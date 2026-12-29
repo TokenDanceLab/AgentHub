@@ -4,7 +4,6 @@ import type { RuntimeEvidenceSnapshot } from '../inspector/RightInspector';
 import type { MainchainNode, MainchainSummary } from './types';
 
 export type MainchainWorkbenchStatus = {
-  dataMode?: string | undefined;
   replayLabel?: string | undefined;
   targetLabel?: string | undefined;
   targetState?: string | undefined;

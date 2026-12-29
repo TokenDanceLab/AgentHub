@@ -22,7 +22,7 @@ api/
 └── events.md          # WebSocket event envelope、源码 owner、事件族和验收边界
 ```
 
-`openapi.yaml` 描述 REST API 与 Hub WebSocket 的 frame/envelope schema。跨 Hub→Edge 的 dispatch、admission、execution intent 与 callback ownership 语义见 `dispatch.md`。WebSocket 的 envelope、frame、事件族、源码 owner 和验收边界写在 `events.md`；完整事件常量由 `edge-server/internal/orchestration/contracts.go`（经 `edge-server/internal/adapters/contract_aliases.go` 别名导出）、`edge-server/internal/adapters/surfacing.go`、`hub-server/internal/ws/frame.go` 和 shared transcript tests 守住；逐条清单以 `events.md` 为 owner。业务解释、权威边界和架构背景写进 `docs/`，不要塞进 OpenAPI。
+`openapi.yaml` 描述 REST API 与 Hub WebSocket 的 frame/envelope schema。跨 Hub→Edge 的 dispatch、admission、execution intent 与 callback ownership 语义见 `dispatch.md`。WebSocket 的 envelope、frame、事件族、源码 owner 和验收边界写在 `events.md`；完整事件常量由 `edge-server/internal/orchestration/contracts.go`（经 `edge-server/internal/adapters/contract_aliases.go` 别名导出）、`edge-server/internal/surfacing/surfacing.go`、`hub-server/internal/ws/frame.go` 和 shared transcript tests 守住；逐条清单以 `events.md` 为 owner。业务解释、权威边界和架构背景写进 `docs/`，不要塞进 OpenAPI。
 
 ## 产品术语
 

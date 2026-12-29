@@ -54,9 +54,6 @@ function makeTasksRoute(overrides: Partial<WorkbenchTasksRoute> = {}): Workbench
     visibleTaskGroups: [],
     visibleTasks: [],
     selectedTask: null,
-    hasMore: false,
-    loadingMore: false,
-    onLoadMore: undefined,
     setTaskViewMode: vi.fn(),
     handleTaskPaneChange: vi.fn(),
     handleCreateTask: vi.fn(),
@@ -83,7 +80,7 @@ function makeTasksRoute(overrides: Partial<WorkbenchTasksRoute> = {}): Workbench
 function renderRouteView(overrides: Partial<WorkbenchTasksRoute> = {}) {
   const tasksRoute = makeTasksRoute(overrides);
   render(
-    <WorkbenchTasksRouteView tasksRoute={tasksRoute} realDataMode={false} profiles={[]} />,
+    <WorkbenchTasksRouteView tasksRoute={tasksRoute} profiles={[]} />,
   );
   return { tasksRoute };
 }

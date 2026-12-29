@@ -10,20 +10,21 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/agenthub/hub-server/internal/model"
+	"github.com/agenthub/hub-server/internal/service/auditport"
 )
 
 type etAuditSpy struct {
 	mu    sync.Mutex
-	calls []PrivilegedActionAuditInput
+	calls []auditport.PrivilegedActionAuditInput
 }
 
-func (s *etAuditSpy) RecordPrivilegedAction(_ context.Context, in PrivilegedActionAuditInput) {
+func (s *etAuditSpy) RecordPrivilegedAction(_ context.Context, in auditport.PrivilegedActionAuditInput) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.calls = append(s.calls, in)
 }
 
-func (s *etAuditSpy) last() *PrivilegedActionAuditInput {
+func (s *etAuditSpy) last() *auditport.PrivilegedActionAuditInput {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(s.calls) == 0 {

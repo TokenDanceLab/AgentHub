@@ -89,7 +89,9 @@ func applyRunEventToSummary(summary *model.AgentRunEventSummary, approvalStates 
 		if key == "" {
 			key = event.ID
 		}
-		approvalStates[key] = FirstNonEmpty(FirstRuntimeString(payload, "status"), "pending")
+		if _, exists := approvalStates[key]; !exists {
+			approvalStates[key] = FirstNonEmpty(FirstRuntimeString(payload, "status"), "pending")
+		}
 	case "run.agent.permission_decided":
 		payload := runtimePayload(event.Payload)
 		key := FirstRuntimeString(payload, "requestId", "request_id", "toolUseId", "tool_use_id")
@@ -132,6 +134,10 @@ func runtimePayloadStrict(raw string) (map[string]any, bool) {
 
 // ProjectTaskApprovals builds pending/decided approval projections from run events.
 func ProjectTaskApprovals(task *model.PendingAgentTask, events []model.AgentRunEvent) *model.AgentTaskApprovalList {
+	return ProjectTaskApprovalsWithIntents(task, events, nil)
+}
+
+func ProjectTaskApprovalsWithIntents(task *model.PendingAgentTask, events []model.AgentRunEvent, intents []model.TaskApprovalIntent) *model.AgentTaskApprovalList {
 	result := &model.AgentTaskApprovalList{
 		TaskID:    task.ID,
 		EdgeRunID: task.EdgeRunID,
@@ -173,6 +179,11 @@ func ProjectTaskApprovals(task *model.PendingAgentTask, events []model.AgentRunE
 			projector.decided(event, payload)
 		}
 	}
+	for _, intent := range intents {
+		if idx, ok := projector.index[intent.RequestID]; ok && intent.MatchesTask(task) {
+			ApplyApprovalIntent(&result.Approvals[idx], &intent)
+		}
+	}
 	for _, approval := range result.Approvals {
 		if PendingApprovalStatus(approval.Status) {
 			result.Pending = append(result.Pending, approval)
@@ -181,6 +192,17 @@ func ProjectTaskApprovals(task *model.PendingAgentTask, events []model.AgentRunE
 		}
 	}
 	return result
+}
+
+// ApplyApprovalIntent keeps unconfirmed decisions visible in the pending list.
+func ApplyApprovalIntent(a *model.AgentTaskApproval, i *model.TaskApprovalIntent) {
+	a.ControlID, a.ApplicationState, a.AppliedAt = i.ControlID, i.State, i.AppliedAt
+	a.Reason, a.DecidedBy, a.DecidedAt = i.Reason, i.DecidedBy, &i.DecidedAt
+	a.EdgeControl = i.Control()
+	a.Status = "pending"
+	if i.State == model.ApprovalApplied {
+		a.Status = i.Decision
+	}
 }
 
 // approvalProjector projects permission_requested / permission_decided events
@@ -197,6 +219,10 @@ func (p *approvalProjector) requested(event model.AgentRunEvent, payload map[str
 	toolUseID := FirstJSONString(payload, "toolUseId", "tool_use_id")
 	key := FirstNonEmptyString(requestID, toolUseID)
 	if key == "" {
+		return
+	}
+	// A replay cannot reopen a decided request.
+	if _, exists := p.index[key]; exists {
 		return
 	}
 	p.index[key] = len(p.result.Approvals)
@@ -297,6 +323,8 @@ func TaskApprovalEdgeControl(payload map[string]any) *model.TeamApprovalEdgeCont
 		return nil
 	}
 	control := &model.TeamApprovalEdgeControl{
+		ControlID: FirstJSONString(controlMap, "controlId"),
+		HubTaskID: FirstJSONString(controlMap, "hubTaskId"),
 		RunID:     FirstJSONString(controlMap, "runId", "run_id"),
 		RequestID: FirstJSONString(controlMap, "requestId", "request_id"),
 		Decision:  FirstJSONString(controlMap, "decision"),

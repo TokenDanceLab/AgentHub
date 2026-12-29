@@ -1,16 +1,18 @@
 // InlineDelegationCard tests — #1406
 // Verifies the inline delegation card renders from MessageDelegationStore
 // entries, shows the correct per-status presentation, expands/collapses,
-// and mounts below a user message via the Transcript renderUserFooter slot.
+// and mounts below a user message via the AssistantConversation
+// renderUserFooter slot.
 
 import { render, screen, fireEvent, act } from '@testing-library/react';
-import { beforeAll, describe, expect, it, beforeEach, vi } from 'vitest';
-import type { ReactNode } from 'react';
+import { beforeAll, describe, expect, it, beforeEach } from 'vitest';
 import { HUB_EVENTS } from '@shared/hubEvents';
+import type { AgentHubPlatform } from '@shared/platform';
+import type { TranscriptBlock } from '@shared/transcript';
+import { AssistantConversation } from '@shared/ui/assistant-ui/AssistantConversation';
 import { getMessageDelegationStore } from './MessageDelegationStore';
 import { getSubagentStreamStore } from './SubagentStreamStore';
 import { InlineDelegationCard } from './InlineDelegationCard';
-import { Transcript } from '@shared/chatview/components/Transcript';
 
 // The delegation card + transcript labels resolve through the shared test
 // i18next instance; opt into the zh bundle for this suite (Issue #1717).
@@ -20,20 +22,11 @@ beforeAll(async () => {
   await useTestI18nLanguage('zh');
 });
 
-// jsdom has no layout engine, so virtua cannot measure the viewport/rows and
-// would mount zero rows — breaking content-level queries. These tests cover
-// the delegation-card business logic, not virtualization, so a passthrough
-// Virtualizer (render every child) preserves their semantics. The real
-// Virtualizer is exercised by Transcript.autoscroll.test.tsx (scroll
-// contract) and Transcript.virtualization.test.tsx (handle wiring).
-vi.mock('virtua', () => ({
-  Virtualizer: ({ children }: { children?: ReactNode }) => <>{children}</>,
-}));
-
-// InlineDelegationCard + SubagentTranscript resolve status labels via the
-// chatview i18n namespace; the registered test instance provides the real
-// zh copy.
-import type { TranscriptUserItem } from '@shared/chatview/transcript-item';
+const platform = {
+  surface: 'web',
+  capabilities: { localEdge: false, localFiles: false, browserPreview: false },
+  runs: { submitComposerIntent: async () => ({ intentId: 'unused' }) },
+} as unknown as AgentHubPlatform;
 
 function feedDispatch(overrides: Record<string, unknown> = {}): void {
   getMessageDelegationStore().handleEvent(HUB_EVENTS.AGENT_DISPATCH, {
@@ -55,8 +48,8 @@ function feedEvent(eventType: string, overrides: Record<string, unknown> = {}): 
   });
 }
 
-function userItem(id: string, text: string): TranscriptUserItem {
-  return { type: 'user', id, name: 'You', time: '10:00', text };
+function userBlock(id: string, text: string): TranscriptBlock {
+  return { id, kind: 'text', author: { id: 'user-1', name: 'You', role: 'human' }, text };
 }
 
 describe('InlineDelegationCard', () => {
@@ -206,13 +199,15 @@ describe('InlineDelegationCard', () => {
 
   // ── Mount into the message timeline (#1406) ─────────────────────
 
-  it('mounts below a user message via the Transcript renderUserFooter slot', () => {
+  it('mounts below a user message via the AssistantConversation renderUserFooter slot', () => {
     act(() => feedDispatch({ task_id: 'task-1', display_name: 'Planner', trigger_message_id: 'msg-mount' }));
     render(
-      <Transcript
-        items={[userItem('msg-mount', '帮我规划一下这个项目')]}
-        chatMode="group"
-        renderUserFooter={(item) => <InlineDelegationCard messageId={item.id} />}
+      <AssistantConversation
+        conversationId="conv-mount"
+        transcript={[userBlock('msg-mount', '帮我规划一下这个项目')]}
+        platform={platform}
+        intent={{ conversationId: 'conv-mount', mode: 'ask', mentions: [], approvalMode: 'suggest' }}
+        renderUserFooter={(id) => <InlineDelegationCard messageId={id} />}
       />,
     );
 
@@ -226,10 +221,12 @@ describe('InlineDelegationCard', () => {
 
   it('renders no card below a user message that triggered no dispatch', () => {
     render(
-      <Transcript
-        items={[userItem('msg-plain', '一条普通消息')]}
-        chatMode="group"
-        renderUserFooter={(item) => <InlineDelegationCard messageId={item.id} />}
+      <AssistantConversation
+        conversationId="conv-mount"
+        transcript={[userBlock('msg-plain', '一条普通消息')]}
+        platform={platform}
+        intent={{ conversationId: 'conv-mount', mode: 'ask', mentions: [], approvalMode: 'suggest' }}
+        renderUserFooter={(id) => <InlineDelegationCard messageId={id} />}
       />,
     );
 

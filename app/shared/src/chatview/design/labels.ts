@@ -4,7 +4,7 @@
 
 import type { RowItem } from '../types'
 import type { TransKey } from '../i18n/resources'
-import { SEP } from '../adapter'
+import { SEP } from '../adapterShared'
 
 const KNOWN_TOOL_KEYS = new Set([
   'read',

@@ -15,13 +15,12 @@ describe('webWorkbench helper seam', () => {
     expect(executionTargetLabel({ id: 't-1', name: 'Edge' })).toBe('Edge (t-1)');
   });
 
-  it('hides execution targets outside real/hub-ready modes', () => {
+  it('reports sign-in requirement when Hub is unavailable', () => {
     expect(resolveWebExecutionTargetStatus({
       hubReady: false,
-      dataMode: 'fixture',
       isFetching: false,
       error: null,
       targets: undefined,
-    })).toEqual({ state: 'hidden' });
+    })).toMatchObject({ state: 'signed-out' });
   });
 });

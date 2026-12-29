@@ -1,8 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
-
-type TauriWindow = Window & {
-  __TAURI_INTERNALS__?: unknown;
-};
+import { desktopHost, isDesktopHostRuntime } from '@/host/desktopHost';
 
 let memoryRefreshToken: string | null = null;
 let memoryAccessToken: string | null = null;
@@ -41,35 +37,35 @@ function clearLegacyLocalStorage(key: string): void {
   }
 }
 
-function canUseTauriInvoke(): boolean {
-  return typeof window !== 'undefined' && typeof (window as TauriWindow).__TAURI_INTERNALS__ !== 'undefined';
+function canUseHostCredentialStore(): boolean {
+  return isDesktopHostRuntime();
 }
 
 // ── Hub refresh token (OS credential store) ────────
 
 export async function loadStoredHubRefreshToken(): Promise<string | null> {
   clearLegacyLocalStorage(REFRESH_TOKEN_KEY);
-  if (!canUseTauriInvoke()) {
+  if (!canUseHostCredentialStore()) {
     return memoryRefreshToken;
   }
 
-  return invoke<string | null>('read_hub_refresh_token');
+  return desktopHost.readHubRefreshToken();
 }
 
 export async function saveStoredHubRefreshToken(token: string | null): Promise<void> {
   memoryRefreshToken = token;
   clearLegacyLocalStorage(REFRESH_TOKEN_KEY);
 
-  if (!canUseTauriInvoke()) {
+  if (!canUseHostCredentialStore()) {
     return;
   }
 
   if (token) {
-    await invoke('store_hub_refresh_token', { token });
+    await desktopHost.storeHubRefreshToken(token);
     return;
   }
 
-  await invoke('clear_hub_refresh_token');
+  await desktopHost.clearHubRefreshToken();
 }
 
 export async function clearStoredHubRefreshToken(): Promise<void> {
@@ -80,30 +76,30 @@ export async function clearStoredHubRefreshToken(): Promise<void> {
 
 export async function loadStoredHubAccessToken(): Promise<string | null> {
   clearLegacyLocalStorage(ACCESS_TOKEN_KEY);
-  if (!canUseTauriInvoke()) {
+  if (!canUseHostCredentialStore()) {
     // Browser dev fallback is tab-scoped to match Web and avoid persistent
-    // Hub session material outside the Tauri credential store.
+    // Hub session material outside the desktop credential store.
     return readSessionStorage(ACCESS_TOKEN_KEY) || memoryAccessToken;
   }
 
-  return invoke<string | null>('read_hub_access_token');
+  return desktopHost.readHubAccessToken();
 }
 
 export async function saveStoredHubAccessToken(token: string | null): Promise<void> {
   memoryAccessToken = token;
   clearLegacyLocalStorage(ACCESS_TOKEN_KEY);
 
-  if (!canUseTauriInvoke()) {
+  if (!canUseHostCredentialStore()) {
     writeSessionStorage(ACCESS_TOKEN_KEY, token);
     return;
   }
 
   if (token) {
-    await invoke('store_hub_access_token', { token });
+    await desktopHost.storeHubAccessToken(token);
     return;
   }
 
-  await invoke('clear_hub_access_token');
+  await desktopHost.clearHubAccessToken();
 }
 
 export async function clearStoredHubAccessToken(): Promise<void> {

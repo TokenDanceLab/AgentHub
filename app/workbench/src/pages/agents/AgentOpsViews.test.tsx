@@ -37,19 +37,9 @@ describe('Agents ops views real-mode unavailable (#1872)', () => {
     expect(screen.getByRole('region', { name: '策略数据当前不可用' })).toBeInTheDocument();
   });
 
-  it('renders the policy matrix instead of unavailable in demo mode', () => {
-    render(<AgentPolicyView {...baseProps({ dataSource: 'demo', policyRules: [] })} />);
-    expect(screen.queryByRole('region', { name: '策略数据当前不可用' })).not.toBeInTheDocument();
-  });
-
   it('shows unavailable state for tool matrix in real mode with no agents', () => {
     render(<AgentToolsView {...baseProps({ dataSource: 'real', toolMatrixAgents: [] })} />);
     expect(screen.getByRole('region', { name: '工具权限矩阵当前不可用' })).toBeInTheDocument();
-  });
-
-  it('renders the tool matrix instead of unavailable in demo mode', () => {
-    render(<AgentToolsView {...baseProps({ dataSource: 'demo', toolMatrixAgents: [] })} />);
-    expect(screen.queryByRole('region', { name: '工具权限矩阵当前不可用' })).not.toBeInTheDocument();
   });
 
   it('shows unavailable state for model health in real mode with no rows', () => {
@@ -57,20 +47,11 @@ describe('Agents ops views real-mode unavailable (#1872)', () => {
     expect(screen.getByRole('region', { name: '模型健康数据当前不可用' })).toBeInTheDocument();
   });
 
-  it('renders the model health section instead of unavailable in demo mode', () => {
-    render(<AgentModelsView {...baseProps({ dataSource: 'demo', models: [], modelRoutes: [], modelHealthRows: [] })} />);
-    expect(screen.queryByRole('region', { name: '模型健康数据当前不可用' })).not.toBeInTheDocument();
-  });
-
   it('shows unavailable state for audit entries in real mode with no rows', () => {
     render(<AgentAuditView {...baseProps({ dataSource: 'real', auditEntries: [] })} />);
     expect(screen.getByRole('region', { name: '审计日志当前不可用' })).toBeInTheDocument();
   });
 
-  it('renders the audit entries section instead of unavailable in demo mode', () => {
-    render(<AgentAuditView {...baseProps({ dataSource: 'demo', auditEntries: [] })} />);
-    expect(screen.queryByRole('region', { name: '审计日志当前不可用' })).not.toBeInTheDocument();
-  });
 });
 
 /* #2154: the audit page mixed three paradigms — the export button
@@ -85,10 +66,10 @@ describe('AgentAuditView interaction honesty (#2154)', () => {
     result: '允许',
     target: 'agenthub-repo',
   };
-  const demoWithEntries = { dataSource: 'demo' as const, auditEntries: [entry] };
+  const withEntries = { auditEntries: [entry] };
 
   it('disables every filter chip when no onAuditFilterChange is wired', () => {
-    render(<AgentAuditView {...baseProps(demoWithEntries)} />);
+    render(<AgentAuditView {...baseProps(withEntries)} />);
 
     for (const label of ['全部', '需确认', '禁止', '今天']) {
       expect(screen.getByRole('button', { name: label })).toBeDisabled();
@@ -97,7 +78,7 @@ describe('AgentAuditView interaction honesty (#2154)', () => {
 
   it('enables the chips and forwards the filter id once a handler is wired', () => {
     const onAuditFilterChange = vi.fn();
-    render(<AgentAuditView {...baseProps({ ...demoWithEntries, onAuditFilterChange })} />);
+    render(<AgentAuditView {...baseProps({ ...withEntries, onAuditFilterChange })} />);
 
     const chip = screen.getByRole('button', { name: '需确认' });
     expect(chip).toBeEnabled();
@@ -106,7 +87,7 @@ describe('AgentAuditView interaction honesty (#2154)', () => {
   });
 
   it('renders audit rows as plain content when there is no row handler', () => {
-    render(<AgentAuditView {...baseProps(demoWithEntries)} />);
+    render(<AgentAuditView {...baseProps(withEntries)} />);
 
     expect(screen.getByText('Builder')).toBeInTheDocument();
     // No button semantics → no hover/focus affordance promising an action.
@@ -114,7 +95,7 @@ describe('AgentAuditView interaction honesty (#2154)', () => {
   });
 
   it('keeps hiding the export button without a handler', () => {
-    render(<AgentAuditView {...baseProps(demoWithEntries)} />);
+    render(<AgentAuditView {...baseProps(withEntries)} />);
 
     expect(screen.queryByRole('button', { name: '导出日志' })).not.toBeInTheDocument();
   });

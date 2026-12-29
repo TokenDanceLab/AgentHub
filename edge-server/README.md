@@ -8,7 +8,7 @@ Runtime: Go 1.27.3.
 
 ## Boundary
 
-Edge 是本地执行权威；Hub 是账号、云端 IM、多端同步、远程中继和审计权威。本地执行不依赖 Hub 登录。完整职责/Boundary 见 [docs/architecture/02-edge-server.md](../docs/architecture/02-edge-server.md)（SSOT）；执行生命周期在 `internal/lifecycle/`，Runtime 协议适配在 `internal/adapters/`。
+Edge 是本地执行权威；Hub 是账号、云端 IM、多端同步、远程中继和审计权威。本地执行不依赖 Hub 登录。完整职责/Boundary 见 [docs/architecture.md](../docs/architecture.md)（SSOT）；执行生命周期在 `internal/lifecycle/`，Runtime 协议适配在 `internal/adapters/`。
 
 ## Source Map
 
@@ -48,7 +48,7 @@ Run `go run ./edge-server/cmd/agenthub-edge --help` from the repository root for
 
 ## Paired text execution
 
-独立 Edge 可通过 `--enroll` 向 HTTPS Hub 发起配对，展示短码；用户在已登录 Hub 中确认设备名、`openai-sdk` runtime 和 workspace 后，Edge 将专用 opaque credential 原子保存到新的私有文件。此流程不使用 Account token 作为设备或模型凭据。完整设备端点、7 天凭据和撤销语义以 [身份设计](../docs/architecture/06-auth-identity.md)、[dispatch 契约](../api/dispatch.md) 为准。
+独立 Edge 可通过 `--enroll` 向 HTTPS Hub 发起配对，展示短码；用户在已登录 Hub 中确认设备名、`openai-sdk` runtime 和 workspace 后，Edge 将专用 opaque credential 原子保存到新的私有文件。此流程不使用 Account token 作为设备或模型凭据。完整设备端点、7 天凭据和撤销语义以 [身份设计](../docs/architecture/auth-identity.md)、[dispatch 契约](../api/dispatch.md) 为准。
 
 此首版独立配对执行器要求 POSIX workspace 与私有文件权限／目录 fsync；Windows 在签发配对请求或读写凭据／journal 前明确拒绝。普通 Windows Local Edge／Desktop 模式不受影响。Windows 原生 ACL、持久存储与 workspace wire 支持完成独立验收前，不宣称支持该配对模式。
 
@@ -70,14 +70,12 @@ Run `go run ./edge-server/cmd/agenthub-edge --help` from the repository root for
 go test ./edge-server/... -short            # 复用 Go test cache
 go test ./edge-server/... -short -count=1   # 需要干净结果时
 go test ./edge-server/internal/device ./edge-server/internal/httpserver -run 'Test(Worker|Enrolled|Enrollment|Client|Workspace|Journal)' -count=1
-python ./scripts/smoke/client-smoke.py --EdgeAddr 127.0.0.1:3228 --EdgeAuthToken local-smoke-token
-python ./scripts/verify/verify-backend-perf-leak-gates.py --Benchtime 100ms
 ```
 
-Performance/leak claims follow [../docs/architecture/05-deployment.md](../docs/architecture/05-deployment.md) §Backend performance and leak evidence (gates enforced by `scripts/verify/verify-backend-perf-leak-gates.py`); Edge lifecycle/store/adapters behavior tests and microbenchmarks are not production capacity proof.
+Performance/leak claims follow [../docs/developer-quickstart.md](../docs/developer-quickstart.md) (`make bench`) and [../docs/governance/verifier-map.md](../docs/governance/verifier-map.md); Edge lifecycle/store/adapters behavior tests and microbenchmarks are not production capacity proof.
 
 ## Links
 
 - API contract: [../api/README.md](../api/README.md)
 - Event contract: [../api/events.md](../api/events.md)
-- Architecture: [../docs/architecture.md](../docs/architecture.md), [../docs/architecture/02-edge-server.md](../docs/architecture/02-edge-server.md), [../docs/architecture/03-runtime-adapters.md](../docs/architecture/03-runtime-adapters.md)
+- Architecture: [../docs/architecture.md](../docs/architecture.md)

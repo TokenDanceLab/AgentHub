@@ -44,6 +44,17 @@ var (
 	// ErrWorkDirRequired rejects adapter runs that omit workDir.
 	ErrWorkDirRequired = New("workdir_required", "workDir is required for adapter runs", http.StatusBadRequest)
 
+	// Git worktree isolation (GET/POST/DELETE /v1/worktrees, POST /v1/worktrees:prune)
+	ErrWorktreeAllowlistEmpty   = New("worktree_allowlist_empty", "workspace allowlist is not configured; worktree isolation is unavailable", http.StatusForbidden)
+	ErrWorktreeOutsideAllowlist = New("worktree_outside_allowlist", "path is outside the Edge workspace allowlist", http.StatusForbidden)
+	ErrWorktreeInvalidThreadID  = New("worktree_invalid_thread_id", "threadId must match [a-zA-Z0-9_-]+ and be at most 128 characters", http.StatusBadRequest)
+	ErrWorktreeNotGitRepository = New("worktree_not_git_repository", "repoRoot must be the root of a git repository inside the workspace allowlist", http.StatusBadRequest)
+	ErrWorktreeMainProtected    = New("worktree_main_protected", "refusing to remove the main repository working tree", http.StatusForbidden)
+	ErrWorktreeNotManaged       = New("worktree_not_managed", "path is not a managed linked worktree of the repository", http.StatusNotFound)
+	ErrWorktreeAlreadyExists    = New("worktree_already_exists", "a worktree or branch already exists for this thread", http.StatusConflict)
+	ErrWorktreeDirty            = New("worktree_dirty", "worktree has modified or untracked files; pass force=true to remove it", http.StatusConflict)
+	ErrWorktreeOperationFailed  = New("worktree_operation_failed", "git worktree operation failed", http.StatusInternalServerError)
+
 	// Permission mode / decision
 	ErrInvalidPermissionMode = New("invalid_permission_mode", "invalid permission mode", http.StatusBadRequest)
 	ErrInvalidDecision       = New("invalid_decision", "decision must be allow or deny", http.StatusBadRequest)

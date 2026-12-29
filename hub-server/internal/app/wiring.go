@@ -160,7 +160,7 @@ func newAgentTeamService(
 	team.SetCompeteMaxAgents(teamConfig.CompeteMaxAgents)
 	team.SetHumanReviewEnabled(teamConfig.HumanReviewEnabled)
 	if auditSvc != nil {
-		team.SetAuditService(agentTeamAuditAdapter{svc: auditSvc})
+		team.SetAuditService(auditSvc)
 	}
 	return team
 }
@@ -265,9 +265,9 @@ func (a *App) initServices(ctx context.Context) error {
 	a.AuditHandler = handler.NewAuditHandler(auditSvc)
 
 	// Wire audit into services that record privileged actions (#2067).
-	a.SessionService.SetAuditService(sessionAuditAdapter{svc: auditSvc})
-	targetSvc.SetAuditService(executionTargetAuditAdapter{svc: auditSvc})
-	a.AgentService.SetAuditService(agentAuditAdapter{svc: auditSvc})
+	a.SessionService.SetAuditService(auditSvc)
+	targetSvc.SetAuditService(auditSvc)
+	a.AgentService.SetAuditService(auditSvc)
 
 	// AgentTeam service
 	a.AgentTeamService = newAgentTeamService(
@@ -424,23 +424,6 @@ func (a *App) startServer(ctx context.Context) error {
 	return shutdownErr
 }
 
-// sessionAuditAdapter satisfies session.PrivilegedActionAuditor.
-type sessionAuditAdapter struct {
-	svc *audit.Service
-}
-
-func (a sessionAuditAdapter) RecordPrivilegedAction(ctx context.Context, in session.PrivilegedActionAuditInput) {
-	a.svc.RecordPrivilegedAction(ctx, audit.PrivilegedActionInput{
-		ActorUserID:  in.ActorUserID,
-		Action:       in.Action,
-		ResourceType: in.ResourceType,
-		ResourceID:   in.ResourceID,
-		Outcome:      in.Outcome,
-		AuthBasis:    in.AuthBasis,
-		Reason:       in.Reason,
-	})
-}
-
 func (a *App) pruneExpiredCredentials(ctx context.Context) {
 	if err := a.AuthService.PruneExpiredSessions(ctx); err != nil {
 		slog.Warn("auth session cleanup unavailable")
@@ -450,55 +433,4 @@ func (a *App) pruneExpiredCredentials(ctx context.Context) {
 			slog.Warn("edge enrollment cleanup unavailable")
 		}
 	}
-}
-
-// executionTargetAuditAdapter satisfies executiontarget.PrivilegedActionAuditor.
-type executionTargetAuditAdapter struct {
-	svc *audit.Service
-}
-
-func (a executionTargetAuditAdapter) RecordPrivilegedAction(ctx context.Context, in executiontarget.PrivilegedActionAuditInput) {
-	a.svc.RecordPrivilegedAction(ctx, audit.PrivilegedActionInput{
-		ActorUserID:  in.ActorUserID,
-		Action:       in.Action,
-		ResourceType: in.ResourceType,
-		ResourceID:   in.ResourceID,
-		Outcome:      in.Outcome,
-		AuthBasis:    in.AuthBasis,
-		Reason:       in.Reason,
-	})
-}
-
-// agentTeamAuditAdapter satisfies agentteam.PrivilegedActionAuditor.
-type agentTeamAuditAdapter struct {
-	svc *audit.Service
-}
-
-func (a agentTeamAuditAdapter) RecordPrivilegedAction(ctx context.Context, in agentteam.PrivilegedActionAuditInput) {
-	a.svc.RecordPrivilegedAction(ctx, audit.PrivilegedActionInput{
-		ActorUserID:  in.ActorUserID,
-		Action:       in.Action,
-		ResourceType: in.ResourceType,
-		ResourceID:   in.ResourceID,
-		Outcome:      in.Outcome,
-		AuthBasis:    in.AuthBasis,
-		Reason:       in.Reason,
-	})
-}
-
-// agentAuditAdapter satisfies agent.PrivilegedActionAuditor.
-type agentAuditAdapter struct {
-	svc *audit.Service
-}
-
-func (a agentAuditAdapter) RecordPrivilegedAction(ctx context.Context, in agent.PrivilegedActionAuditInput) {
-	a.svc.RecordPrivilegedAction(ctx, audit.PrivilegedActionInput{
-		ActorUserID:  in.ActorUserID,
-		Action:       in.Action,
-		ResourceType: in.ResourceType,
-		ResourceID:   in.ResourceID,
-		Outcome:      in.Outcome,
-		AuthBasis:    in.AuthBasis,
-		Reason:       in.Reason,
-	})
 }

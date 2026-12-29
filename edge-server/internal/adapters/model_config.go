@@ -40,7 +40,7 @@ import (
 // override static entries on key conflict; non-conflicting static entries are
 // preserved). Code that reads ModelAliases after startup sees the merged result.
 var ModelAliases = map[string]map[string]string{
-	"claude-code": {
+	"claude-acp": {
 		"opus":   "claude-opus-4-7",
 		"sonnet": "claude-sonnet-4-6",
 		"haiku":  "claude-haiku-4-5-20251001",
@@ -68,7 +68,7 @@ var ModelAliases = map[string]map[string]string{
 
 // ReasoningEfforts maps generic effort levels to CLI-specific values.
 var ReasoningEfforts = map[string]map[string]string{
-	"claude-code": {
+	"claude-acp": {
 		"low":    "low",
 		"medium": "medium",
 		"high":   "high",
@@ -90,8 +90,7 @@ var ReasoningEfforts = map[string]map[string]string{
 
 // DefaultModels holds the default model per agent ID.
 var DefaultModels = map[string]string{
-	"claude-code":   "claude-sonnet-4-6",
-	"orchestrator":  "claude-sonnet-4-6",
+	"claude-acp":    "claude-sonnet-4-6",
 	"anthropic-sdk": "claude-sonnet-4-6",
 	"openai-sdk":    "gpt-5.5",
 }
@@ -141,7 +140,7 @@ func ResolveModelWithDefault(agentID, model string) string {
 // codex / opencode 已迁移到 ACP（codex-acp / opencode-acp），其模型解析在
 // ACP 进程内完成，不走本表的 ModelAliases，因此不再在此消费 cc-switch 别名。
 var appTypeToAgentID = map[string]string{
-	"claude": "claude-code",
+	"claude": "claude-acp",
 }
 
 // ConsumeCCSwitchModels reads model aliases from the cc-switch SQLite database at
@@ -150,7 +149,7 @@ var appTypeToAgentID = map[string]string{
 // # Merge semantics
 //
 // For each cc-switch provider whose app_type maps to a known AgentHub adapter
-// (claude → claude-code), the provider's model aliases (parsed from settings_config
+// (claude → claude-acp), the provider's model aliases (parsed from settings_config
 // env vars like ANTHROPIC_DEFAULT_SONNET_MODEL) are written into ModelAliases[agentID]:
 //
 //   - cc-switch entries override static entries on key match (e.g. if cc-switch

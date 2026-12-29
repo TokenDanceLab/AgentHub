@@ -2,7 +2,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SettingsPort } from '@shared/platform/types';
-import { WORKBENCH_MOCK_SETTINGS_DEFAULTS } from '../mockData';
+import { WORKBENCH_SETTINGS_DEFAULTS } from '../settingsTypes';
 import { createSettingsService } from '../settingsService';
 import type { SettingsService } from '../settingsService';
 import {
@@ -94,16 +94,16 @@ beforeEach(() => {
 });
 
 describe('useWorkbenchSettingsRoute without a settingsService', () => {
-  it('returns mock defaults and a neutral status', () => {
+  it('returns defaults and a neutral status', () => {
     const { result } = renderHook(() => useWorkbenchSettingsRoute({}));
 
     expect(result.current.hasSettingsService).toBe(false);
-    expect(result.current.realDataMode).toBe(false);
     expect(result.current.settingsPane).toBe('appearance');
     expect(result.current.settingsLoading).toBe(false);
     expect(result.current.settingsError).toBeNull();
     expect(result.current.settingsErrorKind).toBeNull();
     expect(result.current.settings).toEqual(createSettingsDefaults());
+    expect(result.current.settings).toMatchObject({ defaultModel: '', defaultExecutor: '', workspacePath: '', targetProjectPath: '', vitePreviewUrl: '' });
     expect(result.current.settings.theme).toBe('浅色');
     expect(result.current.settings.composerSubmitBehavior).toBe('Enter 发送');
     expect(result.current.settings.permissions.Read).toBe('允许');
@@ -124,20 +124,6 @@ describe('useWorkbenchSettingsRoute without a settingsService', () => {
       result.current.setSettingsPane('states');
     });
     expect(result.current.settingsPane).toBe('states');
-  });
-
-  it('treats observed/approved-real (and their aliases) as real data mode', () => {
-    for (const dataMode of ['observed', 'approved-real', 'real', '正常']) {
-      const { result } = renderHook(() => useWorkbenchSettingsRoute({ dataMode }));
-      expect(result.current.realDataMode).toBe(true);
-    }
-  });
-
-  it('treats mock/fixture/auto/undefined as non-real data mode', () => {
-    for (const dataMode of ['mock', 'fixture', 'auto', undefined]) {
-      const { result } = renderHook(() => useWorkbenchSettingsRoute({ dataMode }));
-      expect(result.current.realDataMode).toBe(false);
-    }
   });
 
   it('updates settings locally via handleSettingChange', () => {
@@ -230,7 +216,7 @@ describe('useWorkbenchSettingsRoute with a settingsService', () => {
   });
 
   it('writes plain setting changes through to the service', () => {
-    const service = createFakeSettingsService(WORKBENCH_MOCK_SETTINGS_DEFAULTS);
+    const service = createFakeSettingsService(WORKBENCH_SETTINGS_DEFAULTS);
     const { result } = renderHook(() => useWorkbenchSettingsRoute({ settingsService: service }));
 
     act(() => {
@@ -241,7 +227,7 @@ describe('useWorkbenchSettingsRoute with a settingsService', () => {
   });
 
   it('writes perm_ and stateStrategy_ changes as their parent objects', () => {
-    const service = createFakeSettingsService(WORKBENCH_MOCK_SETTINGS_DEFAULTS);
+    const service = createFakeSettingsService(WORKBENCH_SETTINGS_DEFAULTS);
     const { result } = renderHook(() => useWorkbenchSettingsRoute({ settingsService: service }));
 
     act(() => {
@@ -361,7 +347,7 @@ describe('useWorkbenchSettingsRoute with createSettingsService', () => {
           }),
       ),
     });
-    const service = createSettingsService(port, WORKBENCH_MOCK_SETTINGS_DEFAULTS);
+    const service = createSettingsService(port, WORKBENCH_SETTINGS_DEFAULTS);
     const { result } = renderHook(() => useWorkbenchSettingsRoute({ settingsService: service }));
 
     expect(result.current.hasSettingsService).toBe(true);
@@ -396,7 +382,7 @@ describe('useWorkbenchSettingsRoute with createSettingsService', () => {
         }),
     );
     const port = createPort({ readSettings });
-    const service = createSettingsService(port, WORKBENCH_MOCK_SETTINGS_DEFAULTS);
+    const service = createSettingsService(port, WORKBENCH_SETTINGS_DEFAULTS);
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
     const { result } = renderHook(() => useWorkbenchSettingsRoute({ settingsService: service }));
@@ -442,7 +428,7 @@ describe('useWorkbenchSettingsRoute with createSettingsService', () => {
           }),
       ),
     });
-    const service = createSettingsService(port, WORKBENCH_MOCK_SETTINGS_DEFAULTS);
+    const service = createSettingsService(port, WORKBENCH_SETTINGS_DEFAULTS);
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
     const { result } = renderHook(() => useWorkbenchSettingsRoute({ settingsService: service }));

@@ -28,7 +28,7 @@ func (s *Service) dispatchService() *dispatchsvc.DispatchService {
 	if s.dispatch != nil {
 		return s.dispatch
 	}
-	return dispatchsvc.NewDispatchService(s.db, s.bus, wsManagerAdapter{manager: s.mgr}, s.cacheClient, relayServiceAdapter{relay: s.relay}, s.deliveryOutboxService(), s.edgeCfg, s.edgeClient, s.jwtSecret)
+	return newDispatchService(s)
 }
 
 // TriggerAgentTask creates a pending task for an agent and dispatches it to the inviter's edge.

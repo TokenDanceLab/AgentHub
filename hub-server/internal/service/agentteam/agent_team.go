@@ -8,6 +8,7 @@ import (
 
 	"github.com/agenthub/hub-server/internal/bus"
 	"github.com/agenthub/hub-server/internal/model"
+	"github.com/agenthub/hub-server/internal/service/auditport"
 )
 
 // This file is the thin facade: AgentTeamService's dependency interfaces,
@@ -43,7 +44,7 @@ type AgentTeamService struct {
 	guardrails         AgentTeamGuardrails
 	competeMaxAgents   int
 	humanReviewEnabled bool
-	audit              PrivilegedActionAuditor
+	audit              auditport.PrivilegedActionAuditor
 }
 
 type AgentTeamGuardrails struct {
@@ -118,7 +119,7 @@ func (s *AgentTeamService) SetBus(bus *bus.Bus) {
 // SetCompeteMaxAgents sets the maximum number of parallel agents in compete mode.
 
 // SetAuditService injects the privileged-action auditor (#2067). nil disables recording.
-func (s *AgentTeamService) SetAuditService(a PrivilegedActionAuditor) {
+func (s *AgentTeamService) SetAuditService(a auditport.PrivilegedActionAuditor) {
 	if s == nil {
 		return
 	}

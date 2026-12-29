@@ -17,7 +17,6 @@ import styles from '../AgentHubWorkbench.module.css';
 
 export interface WorkbenchTasksRouteViewProps {
   tasksRoute: WorkbenchTasksRoute;
-  realDataMode: boolean;
   profiles: WorkbenchProfileSource[];
   /**
    * Workbench surface (#1999): Hub-only surfaces state that merging needs
@@ -34,7 +33,6 @@ export interface WorkbenchTasksRouteViewProps {
 /** Thin tasks route shell: pure model + TasksPage prop wiring. */
 export function WorkbenchTasksRouteView({
   tasksRoute,
-  realDataMode,
   profiles,
   platformSurface,
   reviewMergePort,
@@ -44,7 +42,6 @@ export function WorkbenchTasksRouteView({
   const model = useMemo(
     () => buildTasksPageDerivedModel({
       t: tw,
-      realDataMode,
       taskFilterActive: tasksRoute.taskFilterActive,
       taskGroupMode: tasksRoute.taskGroupMode,
       taskShowCreator: tasksRoute.taskShowCreator,
@@ -53,7 +50,6 @@ export function WorkbenchTasksRouteView({
       visibleTasks: tasksRoute.visibleTasks,
     }),
     [
-      realDataMode,
       tasksRoute.taskFilterActive,
       tasksRoute.taskGroupMode,
       tasksRoute.taskShowCreator,
@@ -106,9 +102,6 @@ export function WorkbenchTasksRouteView({
         activeFilterCount={model.activeFilterCount}
         comingSoonEmptyState={model.tasksComingSoon}
         crossProjectCount={model.crossProjectCount}
-        // Mock/demo task rows stay available in non-real modes but are always
-        // labeled as demo data (#1818).
-        demoDataActive={!realDataMode}
         dueTodayCount={model.dueTodayCount}
         fieldConfigActive={model.fieldConfigActive}
         fieldConfigLabel={model.fieldConfigLabel}
@@ -121,20 +114,14 @@ export function WorkbenchTasksRouteView({
         editingDraft={tasksRoute.editingTaskDraft}
         editingTaskId={tasksRoute.editingTaskId}
         incompleteCount={model.incompleteCount}
-        hasMore={tasksRoute.hasMore}
-        loadingMore={tasksRoute.loadingMore}
-        onLoadMore={tasksRoute.onLoadMore}
-        onAddTaskRow={realDataMode ? undefined : tasksRoute.handleCreateTask}
         onAssignSelectedTaskToMe={tasksRoute.handleAssignSelectedTaskToMe}
         onCycleSelectedTaskStatus={tasksRoute.handleCycleSelectedTaskStatus}
-        onCreateTask={realDataMode ? undefined : tasksRoute.handleCreateTask}
         onCancelTaskEdit={tasksRoute.handleCancelTaskEdit}
         onDeleteSelectedTask={tasksRoute.handleDeleteSelectedTask}
         onEditDraftChange={tasksRoute.handleEditTaskDraftChange}
         onEditSelectedTask={tasksRoute.handleEditSelectedTask}
         onFilterBySelectedTaskAssignee={tasksRoute.handleFilterBySelectedTaskAssignee}
         onGroupBySelectedTaskProject={tasksRoute.handleGroupBySelectedTaskProject}
-        onNewGroup={realDataMode ? undefined : tasksRoute.handleNewTaskGroup}
         onPaneChange={tasksRoute.handleTaskPaneChange}
         onTaskClick={tasksRoute.handleTaskClick}
         onSaveTaskEdit={tasksRoute.handleSaveTaskEdit}

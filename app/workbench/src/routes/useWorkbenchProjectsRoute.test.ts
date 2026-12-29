@@ -6,14 +6,6 @@ import {
   type WorkbenchProjectsStatus,
 } from './useWorkbenchProjectsRoute';
 
-/* ═══════════════════════════════════════════════════════════════════════
-   useWorkbenchProjectsRoute — 数据源解析。
-
-   项目数据只有两个来源：父级（两个 shell 各自用 react-query 拉 Hub workspace
-   projects 后传 `projects`/`projectsStatus`/`projectsActions`），或 fixture
-   模式下的 mock 池。
-   ═══════════════════════════════════════════════════════════════════════ */
-
 function project(id: string, name = `Project ${id}`): ProjectInfo {
   return {
     id,
@@ -35,7 +27,6 @@ describe('useWorkbenchProjectsRoute — 数据源解析', () => {
     const { result } = renderHook(() => useWorkbenchProjectsRoute({
       projects: [project('managed')],
       projectsStatus: managedStatus,
-      realDataMode: true,
     }));
 
     expect(result.current.sourceProjects).toHaveLength(1);
@@ -43,17 +34,8 @@ describe('useWorkbenchProjectsRoute — 数据源解析', () => {
     expect(result.current.effectiveProjectsStatus).toBe(managedStatus);
   });
 
-  it('falls back to mock projects in fixture mode', () => {
-    const { result } = renderHook(() => useWorkbenchProjectsRoute({
-      realDataMode: false,
-    }));
-    expect(result.current.sourceProjects.length).toBeGreaterThan(0);
-    expect(result.current.effectiveProjectsStatus).toBeUndefined();
-  });
-
   it('shows an empty list in real mode before the parent has projects', () => {
     const { result } = renderHook(() => useWorkbenchProjectsRoute({
-      realDataMode: true,
     }));
     expect(result.current.sourceProjects).toEqual([]);
   });
@@ -63,15 +45,12 @@ describe('useWorkbenchProjectsRoute — 数据源解析', () => {
       ({ onCreate }: { onCreate?: ((draft: ProjectDraft) => Promise<ProjectInfo | void>) | undefined }) =>
         useWorkbenchProjectsRoute({
           projects: [project('p1')],
-          realDataMode: true,
           ...(onCreate ? { onProjectCreate: onCreate } : {}),
         }),
       { initialProps: { onCreate: undefined } },
     );
 
     expect(result.current.canMutateProject).toBe(false);
-    // 没有父级回调时 create 是 no-op：不抛、不写状态（端口删除前后一致，
-    // 因为两个 shell 在 hubReady 时总会给回调，demo 模式下端口本来就是 undefined）
     await expect(
       result.current.handleProjectCreate({ name: 'ignored' } as ProjectDraft),
     ).resolves.toBeUndefined();

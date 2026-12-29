@@ -83,20 +83,22 @@ func hostDetail(host string) string {
 
 func runtimeProviderLabel(runtimeID string) string {
 	switch runtimeID {
-	case "claude-code":
+	case "claude-code", "claude-acp":
 		return "Claude Code"
 	case "codex":
 		return "Codex"
 	case "opencode":
 		return "OpenCode"
-	case "orchestrator":
-		return "Claude Code"
 	default:
 		return runtimeID
 	}
 }
 
 func reasoningEffortsForRuntime(runtimeID string) []string {
+	// Imported CLI settings retain the local discovery ID.
+	if runtimeID == "claude-code" {
+		runtimeID = "claude-acp"
+	}
 	efforts := adapters.ReasoningEfforts[runtimeID]
 	if len(efforts) == 0 {
 		return nil

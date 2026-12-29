@@ -17,6 +17,7 @@ import (
 
 	"github.com/agenthub/hub-server/internal/config"
 	"github.com/agenthub/hub-server/internal/jwtutil"
+	sharedjwt "github.com/agenthub/pkg/jwtutil"
 	"github.com/agenthub/pkg/testkit/oidcfixture"
 )
 
@@ -514,7 +515,7 @@ func TestAuthMiddlewareRejectsEdgeToken(t *testing.T) {
 
 func TestAuthMiddlewareRejectsCapabilityToken(t *testing.T) {
 	// testSecret is long enough for capability mint (>= 32).
-	token, err := jwtutil.IssueCapabilityToken([]byte(testSecret()), "user-1", "edge-1", "proj_1", "run-start", time.Minute)
+	token, err := sharedjwt.IssueCapabilityToken([]byte(testSecret()), "user-1", "edge-1", "proj_1", "run-start", time.Minute)
 	if err != nil {
 		t.Fatalf("IssueCapabilityToken: %v", err)
 	}
@@ -572,7 +573,7 @@ func TestWSHandlerRejectsEdgeToken(t *testing.T) {
 }
 
 func TestWSHandlerRejectsCapabilityToken(t *testing.T) {
-	token, err := jwtutil.IssueCapabilityToken([]byte(testSecret()), "user-1", "edge-1", "proj_1", "run-start", time.Minute)
+	token, err := sharedjwt.IssueCapabilityToken([]byte(testSecret()), "user-1", "edge-1", "proj_1", "run-start", time.Minute)
 	if err != nil {
 		t.Fatalf("IssueCapabilityToken: %v", err)
 	}

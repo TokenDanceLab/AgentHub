@@ -31,9 +31,6 @@ function fulfill(data: unknown) {
 test.describe('Web stubbed Hub fenced-code transcript (#1971)', () => {
   test('renders fenced code blocks from Hub history for human and agent senders', async ({ page }) => {
     await installBrowserSessionFixture(page);
-    await page.addInitScript(() => {
-      window.localStorage.setItem('agenthub.workbench.dataMode', 'approved-real');
-    });
 
     await page.route('**/*', async (route: Route) => {
       const request = route.request();

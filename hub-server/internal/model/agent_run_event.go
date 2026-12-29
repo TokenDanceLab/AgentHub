@@ -90,24 +90,27 @@ type AgentTaskApprovalList struct {
 }
 
 type AgentTaskApproval struct {
-	ApprovalID    string                   `json:"approval_id"`
-	TaskID        string                   `json:"task_id"`
-	TargetID      string                   `json:"target_id,omitempty"`
-	EdgeDeviceID  string                   `json:"edge_device_id,omitempty"`
-	CorrelationID string                   `json:"correlation_id,omitempty"`
-	EdgeRunID     string                   `json:"edge_run_id,omitempty"`
-	SessionID     string                   `json:"session_id,omitempty"`
-	SourceEventID string                   `json:"source_event_id,omitempty"`
-	EventSeq      int64                    `json:"event_seq,omitempty"`
-	RequestID     string                   `json:"request_id"`
-	ToolName      string                   `json:"tool_name,omitempty"`
-	ToolUseID     string                   `json:"tool_use_id,omitempty"`
-	Status        string                   `json:"status"`
-	Reason        string                   `json:"reason,omitempty"`
-	DecidedBy     string                   `json:"decided_by,omitempty"`
-	CreatedAt     time.Time                `json:"created_at"`
-	DecidedAt     *time.Time               `json:"decided_at,omitempty"`
-	EdgeControl   *TeamApprovalEdgeControl `json:"edge_control,omitempty"`
+	ControlID        string                   `json:"control_id,omitempty"`
+	ApplicationState string                   `json:"application_state,omitempty"`
+	AppliedAt        *time.Time               `json:"applied_at,omitempty"`
+	ApprovalID       string                   `json:"approval_id"`
+	TaskID           string                   `json:"task_id"`
+	TargetID         string                   `json:"target_id,omitempty"`
+	EdgeDeviceID     string                   `json:"edge_device_id,omitempty"`
+	CorrelationID    string                   `json:"correlation_id,omitempty"`
+	EdgeRunID        string                   `json:"edge_run_id,omitempty"`
+	SessionID        string                   `json:"session_id,omitempty"`
+	SourceEventID    string                   `json:"source_event_id,omitempty"`
+	EventSeq         int64                    `json:"event_seq,omitempty"`
+	RequestID        string                   `json:"request_id"`
+	ToolName         string                   `json:"tool_name,omitempty"`
+	ToolUseID        string                   `json:"tool_use_id,omitempty"`
+	Status           string                   `json:"status"`
+	Reason           string                   `json:"reason,omitempty"`
+	DecidedBy        string                   `json:"decided_by,omitempty"`
+	CreatedAt        time.Time                `json:"created_at"`
+	DecidedAt        *time.Time               `json:"decided_at,omitempty"`
+	EdgeControl      *TeamApprovalEdgeControl `json:"edge_control,omitempty"`
 }
 
 type AgentTaskArtifactList struct {

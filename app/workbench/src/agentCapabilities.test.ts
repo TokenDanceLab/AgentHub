@@ -4,7 +4,7 @@ import {
   buildAgentCapabilitySummary,
   validateAgentCapabilityContract,
 } from './agentCapabilities';
-import { WORKBENCH_AGENT_PROFILE_FIXTURES } from './agentProfileCatalog';
+import { WORKBENCH_AGENT_PROFILE_FIXTURES } from './__tests__/fixtures/agentProfileCatalog';
 
 describe('agentCapabilities', () => {
   it('projects the Builder fixture into the visible Agent configuration readiness contract', () => {

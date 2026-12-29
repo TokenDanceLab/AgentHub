@@ -6,12 +6,11 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/agenthub/edge-server/internal/adapters"
 	"github.com/agenthub/edge-server/internal/edgeidentity"
 	"github.com/agenthub/edge-server/internal/errcode"
 	"github.com/agenthub/edge-server/internal/jwtutil"
 	"github.com/agenthub/edge-server/internal/lifecycle"
-	"github.com/agenthub/edge-server/internal/router"
+	"github.com/agenthub/edge-server/internal/mcpconfig"
 	"github.com/agenthub/edge-server/internal/runcontrol"
 	"github.com/agenthub/edge-server/internal/runnerctx"
 	"github.com/agenthub/edge-server/internal/store"
@@ -49,6 +48,7 @@ type runRequest struct {
 	MaxThinkingTokens       int                                  `json:"maxThinkingTokens"`
 	PermissionMode          string                               `json:"permissionMode"`
 	WorkDir                 string                               `json:"workDir"`
+	WorktreeIsolation       bool                                 `json:"worktreeIsolation"`
 	IncludePartial          bool                                 `json:"includePartial"`
 	StructuredOutputSchema  string                               `json:"structuredOutputSchema"`
 	SystemPrompt            string                               `json:"systemPrompt"`
@@ -284,7 +284,7 @@ func (h *Handler) buildRunContext(run store.Run, req *runRequest) lifecycle.RunP
 	// Merge Hub-synced MCP server configs into the run's MCPConfig.
 	// Run-level config wins on key conflicts; Hub configs fill in the gaps.
 	if h.MCPConfigStore != nil {
-		runCtx.MCPConfig = adapters.MergeConfigJSON(runCtx.MCPConfig, h.MCPConfigStore)
+		runCtx.MCPConfig = mcpconfig.MergeConfigJSON(runCtx.MCPConfig, h.MCPConfigStore)
 	}
 	return runCtx
 }
@@ -347,6 +347,29 @@ func (h *Handler) PostRuns(w http.ResponseWriter, r *http.Request) {
 	// applies the same normalization.
 	req.WorkDir = strings.TrimSpace(req.WorkDir)
 
+	// Opt-in git worktree isolation: when requested, the run must execute in
+	// an isolated per-thread worktree under <workDir>/.agenthub-worktrees/
+	// <threadId>. Fail closed — never fall back to the main working tree.
+	worktreeIsolated := false
+	if req.WorktreeIsolation {
+		// Provisioning mutates git state; confirm the target thread/project
+		// exists first so a request for an unknown target cannot create a
+		// worktree. The same check runs inside runcontrol.Create afterwards.
+		if thread, ok := repository.GetThread(req.ThreadID); !ok || thread.ProjectID != req.ProjectID {
+			errcode.Write(w, errcode.ErrNotFound.WithMessage("project or thread not found"))
+			return
+		}
+		if _, ok := repository.GetProject(req.ProjectID); !ok {
+			errcode.Write(w, errcode.ErrNotFound.WithMessage("project or thread not found"))
+			return
+		}
+		if wErr := h.provisionRunWorktree(r.Context(), &req); wErr != nil {
+			errcode.Write(w, wErr)
+			return
+		}
+		worktreeIsolated = true
+	}
+
 	// Resolve adapter label for debug logging.
 	resolvedAdapterID := req.AgentID
 	if resolvedAdapterID == "" {
@@ -357,13 +380,6 @@ func (h *Handler) PostRuns(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	slog.Debug("run.create", "agentId", req.AgentID, "threadId", req.ThreadID, "model", req.Model, "adapterResolved", resolvedAdapterID, "hasExecutor", h.Executor != nil)
-
-	// Classify prompt complexity for execution strategy selection.
-	// Complex tasks may benefit from orchestration/TeamRun; Simple tasks
-	// can dispatch directly to a single agent.
-	promptComplexity := router.ClassifyComplexity(req.Prompt)
-	slog.Debug("run.complexity", "complexity", promptComplexity,
-		"promptLen", len(req.Prompt), "agentId", req.AgentID)
 
 	// The shared run-creation core (internal/runcontrol) owns validation,
 	// active-run guarding, run record creation, run.queued publication, and
@@ -399,6 +415,13 @@ func (h *Handler) PostRuns(w http.ResponseWriter, r *http.Request) {
 		Timeline: func(run store.Run) {
 			publishRunPromptItem(h, run, req.Prompt)
 			publishRunQueuedItem(h, run)
+			// Record the isolated worktree path on the run before the executor
+			// starts so REST/WS responses and diff scoping see it immediately.
+			if worktreeIsolated {
+				if _, ok := repository.SetRunWorkDir(run.ID, req.WorkDir); !ok {
+					slog.Warn("run.workdir_record_failed", "runId", run.ID, "workDir", req.WorkDir)
+				}
+			}
 		},
 		BuildContext: func(run store.Run) lifecycle.RunProcessContext {
 			return h.buildRunContext(run, &req)
@@ -430,6 +453,11 @@ func (h *Handler) PostRuns(w http.ResponseWriter, r *http.Request) {
 	if claim != nil && !claim.Commit(run.ID) {
 		errcode.Write(w, errcode.ErrInternal.WithMessage("run admission receipt could not be committed"))
 		return
+	}
+	if worktreeIsolated {
+		if current, ok := repository.GetRun(run.ID); ok {
+			run = current
+		}
 	}
 	data := runToResponse(run)
 	if replayRunID == run.ID {

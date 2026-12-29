@@ -2,15 +2,14 @@
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { DocRow } from '../pages/index';
-import { WORKBENCH_MOCK_DOC_ROWS, WORKBENCH_MOCK_DOC_SHORTCUTS } from '../mockData';
 import { useWorkbenchDocsRoute } from './useWorkbenchDocsRoute';
 
 /* ═══════════════════════════════════════════════════════════════════════
-   useWorkbenchDocsRoute — nav/tab state, mock-row fallback, real-mode
+   useWorkbenchDocsRoute — nav/tab state, supplied rows,
    loading skeleton, preview open/close and action passthrough.
 
    The route has no pagination/loadMore surface; the load guard is the
-   realDataMode + undefined-documents skeleton branch.
+   undefined-documents skeleton branch.
    ═══════════════════════════════════════════════════════════════════════ */
 
 function docRow(id: string, title: string, overrides: Partial<DocRow> = {}): DocRow {
@@ -24,13 +23,13 @@ function docRow(id: string, title: string, overrides: Partial<DocRow> = {}): Doc
   };
 }
 
-describe('useWorkbenchDocsRoute — defaults and demo-mode rows', () => {
-  it('defaults to the home nav, recent tab and the mock doc rows without loading', () => {
-    const { result } = renderHook(() => useWorkbenchDocsRoute({}));
+describe('useWorkbenchDocsRoute — defaults and rows', () => {
+  it('defaults to the home nav, recent tab and the provided rows without loading', () => {
+    const { result } = renderHook(() => useWorkbenchDocsRoute({ documents: [docRow('a', 'Plan')] }));
 
     expect(result.current.docsNav).toBe('home');
     expect(result.current.docsTab).toBe('recent');
-    expect(result.current.rows).toEqual(WORKBENCH_MOCK_DOC_ROWS);
+    expect(result.current.rows).toEqual([docRow('a', 'Plan')]);
     expect(result.current.documentsLoading).toBe(false);
     expect(result.current.docsPreview).toBeNull();
     expect(result.current.documentsActions).toBeUndefined();
@@ -50,7 +49,7 @@ describe('useWorkbenchDocsRoute — defaults and demo-mode rows', () => {
     expect(result.current.docsTab).toBe('shared');
   });
 
-  it('uses parent-supplied documents instead of the mock rows', () => {
+  it('uses parent-supplied documents', () => {
     const supplied: DocRow[] = [docRow('d1', 'Custom Doc')];
     const { result } = renderHook(() => useWorkbenchDocsRoute({ documents: supplied }));
 
@@ -72,10 +71,10 @@ describe('useWorkbenchDocsRoute — defaults and demo-mode rows', () => {
 describe('useWorkbenchDocsRoute — preview open/close', () => {
   it('opens a preview built from a tagged doc row', () => {
     const { result } = renderHook(() => useWorkbenchDocsRoute({}));
-    const tagged = WORKBENCH_MOCK_DOC_ROWS[0];
+    const tagged = docRow('desktop-design-system', '工作台界面规范（示例）', { tag: '内部' });
 
     act(() => {
-      if (tagged) result.current.openDocPreview(tagged);
+      result.current.openDocPreview(tagged);
     });
 
     const preview = result.current.docsPreview;
@@ -91,10 +90,10 @@ describe('useWorkbenchDocsRoute — preview open/close', () => {
 
   it('keeps an existing file extension in the preview filename and marks untagged docs', () => {
     const { result } = renderHook(() => useWorkbenchDocsRoute({}));
-    const withExtension = WORKBENCH_MOCK_DOC_ROWS.find((row) => row.id === 'session-handoff');
+    const withExtension = docRow('session-handoff', '项目周报-第23周.md');
 
     act(() => {
-      if (withExtension) result.current.openDocPreview(withExtension);
+      result.current.openDocPreview(withExtension);
     });
 
     const preview = result.current.docsPreview;
@@ -106,10 +105,10 @@ describe('useWorkbenchDocsRoute — preview open/close', () => {
 
   it('closes the preview', () => {
     const { result } = renderHook(() => useWorkbenchDocsRoute({}));
-    const tagged = WORKBENCH_MOCK_DOC_ROWS[0];
+    const tagged = docRow('desktop-design-system', '工作台界面规范（示例）', { tag: '内部' });
 
     act(() => {
-      if (tagged) result.current.openDocPreview(tagged);
+      result.current.openDocPreview(tagged);
     });
     expect(result.current.docsPreview).not.toBeNull();
 
@@ -121,8 +120,15 @@ describe('useWorkbenchDocsRoute — preview open/close', () => {
 });
 
 describe('useWorkbenchDocsRoute — real data mode', () => {
+  it('keeps rows and shortcuts empty without a mode', () => {
+    const { result } = renderHook(() => useWorkbenchDocsRoute({}));
+    expect(result.current.documentsLoading).toBe(true);
+    expect(result.current.rows).toEqual([]);
+    expect(result.current.shortcuts).toEqual([]);
+  });
+
   it('shows a loading skeleton when real mode has no documents yet', () => {
-    const { result } = renderHook(() => useWorkbenchDocsRoute({ realDataMode: true }));
+    const { result } = renderHook(() => useWorkbenchDocsRoute({}));
 
     expect(result.current.documentsLoading).toBe(true);
     expect(result.current.rows).toEqual([]);
@@ -131,33 +137,19 @@ describe('useWorkbenchDocsRoute — real data mode', () => {
   it('stops loading once real-mode documents arrive', () => {
     const supplied: DocRow[] = [docRow('d1', 'Real Doc')];
     const { result } = renderHook(() => useWorkbenchDocsRoute({
-      realDataMode: true,
       documents: supplied,
     }));
 
     expect(result.current.documentsLoading).toBe(false);
     expect(result.current.rows).toEqual(supplied);
-    // Real data mode never injects the mock library shortcuts.
     expect(result.current.shortcuts).toEqual([]);
   });
 
-  it('never loads in demo mode, even when documents is undefined', () => {
-    const { result } = renderHook(() => useWorkbenchDocsRoute({ realDataMode: false }));
-
-    expect(result.current.documentsLoading).toBe(false);
-    expect(result.current.rows).toEqual(WORKBENCH_MOCK_DOC_ROWS);
-  });
 });
 
 describe('useWorkbenchDocsRoute — library shortcuts', () => {
-  it('surfaces the mock shortcut list only in demo mode', () => {
-    const { result } = renderHook(() => useWorkbenchDocsRoute({ realDataMode: false }));
-
-    expect(result.current.shortcuts).toEqual(WORKBENCH_MOCK_DOC_SHORTCUTS);
-  });
-
   it('stays empty while real mode is loading or errored', () => {
-    const { result: loading } = renderHook(() => useWorkbenchDocsRoute({ realDataMode: true }));
+    const { result: loading } = renderHook(() => useWorkbenchDocsRoute({}));
     expect(loading.current.shortcuts).toEqual([]);
 
     const { result: errored } = renderHook(() => useWorkbenchDocsRoute({

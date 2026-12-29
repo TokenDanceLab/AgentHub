@@ -3,9 +3,9 @@ import { expect, test, type Page, type Route } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  buildE2EDataModeManifest,
+  buildE2ERequestManifest,
   classifyE2ERequest,
-  createE2EDataModeScenario,
+  createE2ERequestScenario,
   type E2EObservedRequest,
 } from '../../../shared/src/testing/e2eDataModeContract';
 import { fulfillExternalFontIfMatch } from '../../../e2e/fontBlocker';
@@ -16,10 +16,9 @@ const ARTIFACT_DIR = path.resolve(process.cwd(), '.tmp', 'web-stubbed-hub-replay
 const HUB_ORIGIN = BROWSER_FIXTURE_ORIGIN;
 const WEB_E2E_PORT = Number(process.env.AGENTHUB_WEB_E2E_PORT ?? 5174);
 const WEB_E2E_APP_ORIGIN = `http://127.0.0.1:${WEB_E2E_PORT}`;
-const WEB_HUB_SMOKE_SCENARIO = createE2EDataModeScenario({
+const WEB_HUB_SMOKE_SCENARIO = createE2ERequestScenario({
   name: 'web-stubbed-hub-replay-smoke',
   surface: 'web',
-  dataMode: 'approved-real',
   dataSource: 'stubbed-hub-session',
   appOrigin: WEB_E2E_APP_ORIGIN,
   hubOrigin: HUB_ORIGIN,
@@ -31,16 +30,16 @@ test.describe('Web stubbed Hub replay smoke', () => {
     collectPageDiagnostics(page);
   });
 
-  test('shows signed-out Hub state in approved-real mode without demo fallback', async ({ page }) => {
+  test('shows signed-out Hub state', async ({ page }) => {
     const requests = await installHubStub(page);
     await page.route(`${HUB_ORIGIN}/client/auth/browser/session`, (route) => route.fulfill({ status: 401, json: { code: 'auth_required' } }));
-    await setApprovedRealMode(page);
+    await installBrowserSessionFixture(page);
     await page.goto('/');
 
     await expect(page.getByRole('button', { name: /TokenDance Account/ })).toBeVisible();
     await expect(page.getByTestId('agenthub-workbench')).toHaveCount(0);
     await expect(page.getByText('Builder')).toHaveCount(0);
-    buildE2EDataModeManifest(WEB_HUB_SMOKE_SCENARIO, requests.requests, {
+    buildE2ERequestManifest(WEB_HUB_SMOKE_SCENARIO, requests.requests, {
       scenario: 'signed-out',
     });
   });
@@ -209,13 +208,6 @@ interface DispatchCapture {
   directLocalEdge: boolean;
 }
 
-async function setApprovedRealMode(page: Page): Promise<void> {
-  await installBrowserSessionFixture(page);
-  await page.addInitScript(() => {
-    window.localStorage.setItem('agenthub.workbench.dataMode', 'approved-real');
-  });
-}
-
 async function startAuthenticatedHubSmoke(
   page: Page,
   scenario: HubScenario,
@@ -224,7 +216,6 @@ async function startAuthenticatedHubSmoke(
   const requests = await installHubStub(page, scenario);
   await installBrowserSessionFixture(page);
   await page.addInitScript(({ activeTask }) => {
-    window.localStorage.setItem('agenthub.workbench.dataMode', 'approved-real');
     if (activeTask) {
       window.localStorage.setItem('agenthub.web.activeAgentTask.session-web-smoke', JSON.stringify({
         taskId: 'task-web-smoke',
@@ -629,7 +620,7 @@ async function writeSmokeArtifact(page: Page, scenario: string, requests: Backen
   await page.screenshot({ path: screenshotPath, fullPage: true });
 
   const manifestPath = path.join(ARTIFACT_DIR, `${scenario}.manifest.json`);
-  const manifest = buildE2EDataModeManifest(WEB_HUB_SMOKE_SCENARIO, requests.requests, {
+  const manifest = buildE2ERequestManifest(WEB_HUB_SMOKE_SCENARIO, requests.requests, {
     scenario,
     url: page.url(),
     HubSessionSource: 'stubbed-hub-session',

@@ -14,8 +14,12 @@ describe('dispatch recovery through assistant-ui', () => {
     platform.runs.submitComposerIntent = vi.fn().mockResolvedValue({ intentId: 'stored-message', turnInProgress: true });
     if (hasRetry) platform.runs.redispatchTask = vi.fn().mockResolvedValue({ taskId: 'task-1' });
     else delete platform.runs.redispatchTask;
-    const props = { platform, conversations: platform.seed.conversations, activeConversationId: 'team', transcript: [],
-      agents: [{ id: 'builder', name: 'Builder', status: 'available', runtimeId: 'claude-code' }] };
+    const props = {
+      shell: { platform },
+      sidebar: { conversations: platform.seed.conversations, activeConversationId: 'team' },
+      conversation: { transcript: [] },
+      routes: { agents: [{ id: 'builder', name: 'Builder', status: 'available', runtimeId: 'claude-code' }] },
+    };
     const view = render(<AgentHubWorkbench {...props} />);
     fireEvent.change(screen.getByRole('textbox', { name: '输入框' }), { target: { value: 'continue' } });
     fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
@@ -48,7 +52,7 @@ describe('dispatch recovery through assistant-ui', () => {
   it('does not expose a previous conversation recovery action after switching', async () => {
     const { props, view, platform } = setup();
     expect(await screen.findByRole('button', { name: '重试 Agent' })).toBeInTheDocument();
-    view.rerender(<AgentHubWorkbench {...props} activeConversationId="other" />);
+    view.rerender(<AgentHubWorkbench {...props} sidebar={{ ...props.sidebar, activeConversationId: 'other' }} />);
     expect(screen.queryByRole('button', { name: '重试 Agent' })).not.toBeInTheDocument();
     expect(platform.runs.redispatchTask).not.toHaveBeenCalled();
   });

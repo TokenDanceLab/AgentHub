@@ -1,8 +1,9 @@
+import { enterEdgeWorkbench, installEdgeSession } from './edgeSession';
 import { expect, test, type Page } from '@playwright/test';
 import {
-  assertE2EDataModeScenario,
+  assertE2ERequestScenario,
   classifyE2ERequest,
-  createE2EDataModeScenario,
+  createE2ERequestScenario,
   type E2ERequestPhase,
   type E2EObservedRequest,
 } from '../../../shared/src/testing/e2eDataModeContract';
@@ -12,10 +13,9 @@ const DESKTOP_E2E_PORT = Number(process.env.AGENTHUB_DESKTOP_E2E_PORT ?? 5199);
 const DESKTOP_E2E_APP_ORIGIN = `http://127.0.0.1:${DESKTOP_E2E_PORT}`;
 const DESKTOP_WORKSPACE_VIEWPORT = { width: 1440, height: 810 };
 const NARROW_REGRESSION_VIEWPORT = { width: 390, height: 820 };
-const DESKTOP_MOCK_CHAT_FLOW_SCENARIO = createE2EDataModeScenario({
+const DESKTOP_CHAT_FLOW_SCENARIO = createE2ERequestScenario({
   name: 'desktop-chat-flow-ui',
   surface: 'desktop',
-  dataMode: 'mock',
   dataSource: 'local-mock',
   appOrigin: DESKTOP_E2E_APP_ORIGIN,
   mockAdapterUsed: true,
@@ -33,13 +33,11 @@ test.describe('Desktop shared chat flow UI', () => {
     collectPageDiagnostics(page);
     const backendRequests = await blockLiveBackends(page);
     // #2014: registered after blockLiveBackends, so the guard is matched
-    // first and fulfills font requests before the data-mode catch-all.
+    // first and fulfills font requests before the request catch-all.
     const fontGuard = await blockExternalFonts(page, { recordPassthrough: true });
-    await enterDemoWorkbench(page, backendRequests.markWorkbenchRuntime);
+    await enterEdgeWorkbench(page);
+    backendRequests.markWorkbenchRuntime();
     expect(page.viewportSize()).toEqual(DESKTOP_WORKSPACE_VIEWPORT);
-    await expect(page.getByTestId('agenthub-workbench')).toHaveAttribute('data-data-mode', 'mock');
-    await expect(page.getByText('mock (auto fallback)')).toHaveCount(0);
-    await expect(page.getByText('demo+edge')).toHaveCount(0);
 
     const transcript = page.getByRole('log');
     await expectTranscriptWithoutModeDebug(transcript);
@@ -49,7 +47,7 @@ test.describe('Desktop shared chat flow UI', () => {
     await installMessagePresenceProbe(page, firstMessage);
     await submitComposerMessage(page, firstMessage);
 
-    await expect(transcript.locator('.user-bubble').filter({ hasText: firstMessage })).toHaveCount(1);
+    await expect(transcript.locator('[data-slot="aui_user-message-root"]').filter({ hasText: firstMessage })).toHaveCount(1);
     await expect.poll(() => messagePresenceProbe(page)).toMatchObject({
       sawVisible: true,
       disappearedAfterVisible: false,
@@ -59,9 +57,9 @@ test.describe('Desktop shared chat flow UI', () => {
     await submitComposerMessage(page, repeatedMessage);
     await submitComposerMessage(page, repeatedMessage);
 
-    await expect(transcript.locator('.user-bubble').filter({ hasText: repeatedMessage })).toHaveCount(2);
+    await expect(transcript.locator('[data-slot="aui_user-message-root"]').filter({ hasText: repeatedMessage })).toHaveCount(2);
     await expect.poll(() => transcriptScrollGap(page)).toBeLessThanOrEqual(4);
-    assertE2EDataModeScenario(DESKTOP_MOCK_CHAT_FLOW_SCENARIO, backendRequests.requests);
+    assertE2ERequestScenario(DESKTOP_CHAT_FLOW_SCENARIO, backendRequests.requests);
     assertNoExternalFontReachedBackend(fontGuard, backendRequests.requests);
   });
 
@@ -69,42 +67,14 @@ test.describe('Desktop shared chat flow UI', () => {
     collectPageDiagnostics(page);
     const backendRequests = await blockLiveBackends(page);
     // #2014: registered after blockLiveBackends, so the guard is matched
-    // first and fulfills font requests before the data-mode catch-all.
+    // first and fulfills font requests before the request catch-all.
     const fontGuard = await blockExternalFonts(page, { recordPassthrough: true });
 
     await page.setViewportSize(DESKTOP_WORKSPACE_VIEWPORT);
-    await enterDemoWorkbench(page, backendRequests.markWorkbenchRuntime);
+    await enterEdgeWorkbench(page);
+    backendRequests.markWorkbenchRuntime();
     await expect.poll(() => horizontalOverflow(page)).toBeLessThanOrEqual(1);
-    assertE2EDataModeScenario(DESKTOP_MOCK_CHAT_FLOW_SCENARIO, backendRequests.requests);
-    assertNoExternalFontReachedBackend(fontGuard, backendRequests.requests);
-  });
-
-  test('renders consecutive approval and preview cards as one merged stack', async ({ page }) => {
-    collectPageDiagnostics(page);
-    const backendRequests = await blockLiveBackends(page);
-    // #2014: registered after blockLiveBackends, so the guard is matched
-    // first and fulfills font requests before the data-mode catch-all.
-    const fontGuard = await blockExternalFonts(page, { recordPassthrough: true });
-
-    await page.setViewportSize(DESKTOP_WORKSPACE_VIEWPORT);
-    await enterDemoWorkbench(page, backendRequests.markWorkbenchRuntime);
-
-    await expect.poll(() => approvalPreviewCardStackMetrics(page)).toMatchObject({
-      exists: true,
-    });
-
-    const metrics = await approvalPreviewCardStackMetrics(page);
-    expect(metrics.exists).toBe(true);
-    expect(Math.abs(metrics.verticalGap)).toBeLessThanOrEqual(1);
-    expect(metrics.leftDelta).toBeLessThanOrEqual(1);
-    expect(metrics.widthDelta).toBeLessThanOrEqual(1);
-    expect(metrics.approvalBottomLeftRadius).toBeLessThanOrEqual(0.5);
-    expect(metrics.approvalBottomRightRadius).toBeLessThanOrEqual(0.5);
-    expect(metrics.previewTopLeftRadius).toBeLessThanOrEqual(0.5);
-    expect(metrics.previewTopRightRadius).toBeLessThanOrEqual(0.5);
-    expect(metrics.approvalTopLeftRadius).toBeGreaterThan(0);
-    expect(metrics.previewBottomLeftRadius).toBeGreaterThan(0);
-    assertE2EDataModeScenario(DESKTOP_MOCK_CHAT_FLOW_SCENARIO, backendRequests.requests);
+    assertE2ERequestScenario(DESKTOP_CHAT_FLOW_SCENARIO, backendRequests.requests);
     assertNoExternalFontReachedBackend(fontGuard, backendRequests.requests);
   });
 
@@ -112,52 +82,21 @@ test.describe('Desktop shared chat flow UI', () => {
     collectPageDiagnostics(page);
     const backendRequests = await blockLiveBackends(page);
     // #2014: registered after blockLiveBackends, so the guard is matched
-    // first and fulfills font requests before the data-mode catch-all.
+    // first and fulfills font requests before the request catch-all.
     const fontGuard = await blockExternalFonts(page, { recordPassthrough: true });
 
     await page.setViewportSize(NARROW_REGRESSION_VIEWPORT);
-    await enterDemoWorkbench(page, backendRequests.markWorkbenchRuntime);
+    await enterEdgeWorkbench(page);
+    backendRequests.markWorkbenchRuntime();
     await expect.poll(() => horizontalOverflow(page)).toBeLessThanOrEqual(1);
-    assertE2EDataModeScenario(DESKTOP_MOCK_CHAT_FLOW_SCENARIO, backendRequests.requests);
+    assertE2ERequestScenario(DESKTOP_CHAT_FLOW_SCENARIO, backendRequests.requests);
     assertNoExternalFontReachedBackend(fontGuard, backendRequests.requests);
   });
 });
 
-async function enterDemoWorkbench(page: Page, onWorkbenchRuntime?: () => void): Promise<void> {
-  await page.addInitScript(() => {
-    try {
-      window.localStorage.removeItem('agenthub.workbench.composerSubmitBehavior');
-      // First-run onboarding (#1819) is a one-time product overlay; this
-      // suite tests chat-flow behavior, so seed it as seen (persisted state)
-      // to keep the mock workbench deterministically interactive (#1995).
-      window.localStorage.setItem('agenthub_onboarding_seen', 'true');
-    } catch {
-      // Some initial browser documents deny localStorage; the app origin will still run this script.
-    }
-  });
-  await page.goto('/', { waitUntil: 'domcontentloaded' });
-  const demoButton = page.getByRole('button', { name: /^(使用 Demo 模式继续|Continue in Demo mode)$/ });
-  const workbench = page.getByTestId('agenthub-workbench');
-  if (await demoButton.isVisible().catch(() => false)) {
-    await demoButton.click({ timeout: 5_000 }).catch(async (error: unknown) => {
-      if (await workbench.isVisible().catch(() => false)) return;
-      try {
-        await demoButton.evaluate((button) => (button as HTMLButtonElement).click());
-      } catch {
-        throw error;
-      }
-    });
-  }
-  await expect(workbench).toBeVisible();
-  onWorkbenchRuntime?.();
-  await expect(page.getByRole('log')).toBeVisible();
-}
-
 async function expectTranscriptWithoutModeDebug(transcript: ReturnType<Page['getByRole']>): Promise<void> {
   await expect(transcript).not.toContainText('Data:');
   await expect(transcript).not.toContainText('Hub replay:');
-  await expect(transcript).not.toContainText('mock (auto fallback)');
-  await expect(transcript).not.toContainText('demo+edge');
   await expect(transcript).not.toContainText('Local Vite');
   await expect(transcript).not.toContainText('只读预览');
 }
@@ -187,7 +126,7 @@ function isExpectedBrowserDiagnostic(text: string): boolean {
 }
 
 async function submitComposerMessage(page: Page, message: string): Promise<void> {
-  const composer = page.getByLabel('Composer input');
+  const composer = page.getByRole('textbox', { name: 'Message input' });
   const sendButton = page.getByRole('button', { name: /^(Send message|发送消息)$/ });
   await composer.fill(message);
   await expect(sendButton).toBeEnabled();
@@ -203,7 +142,7 @@ async function installMessagePresenceProbe(page: Page, message: string): Promise
       disappearedAfterVisible: false,
     };
     const sample = () => {
-      const visible = Array.from(document.querySelectorAll('.user-bubble'))
+      const visible = Array.from(document.querySelectorAll('[data-slot="aui_user-message-root"]'))
         .some((node) => node.textContent?.includes(text));
       if (visible) state.sawVisible = true;
       if (state.sawVisible && !visible) state.disappearedAfterVisible = true;
@@ -231,7 +170,7 @@ async function messagePresenceProbe(page: Page): Promise<{
 }
 
 async function transcriptScrollGap(page: Page): Promise<number> {
-  return page.getByRole('log').evaluate((node) => {
+  return page.locator('[data-slot="aui_thread-viewport"]').evaluate((node) => {
     const element = node as HTMLElement;
     return Math.max(0, element.scrollHeight - element.scrollTop - element.clientHeight);
   });
@@ -241,64 +180,8 @@ async function horizontalOverflow(page: Page): Promise<number> {
   return page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 }
 
-async function approvalPreviewCardStackMetrics(page: Page): Promise<{
-  exists: boolean;
-  verticalGap: number;
-  leftDelta: number;
-  widthDelta: number;
-  approvalTopLeftRadius: number;
-  approvalBottomLeftRadius: number;
-  approvalBottomRightRadius: number;
-  previewTopLeftRadius: number;
-  previewTopRightRadius: number;
-  previewBottomLeftRadius: number;
-}> {
-  return page.evaluate(() => {
-    const rows = Array.from(document.querySelectorAll('[role="log"] .row-item')) as HTMLElement[];
-    const approval = rows.find((row, index) => (
-      row.classList.contains('approval') && rows[index + 1]?.classList.contains('preview')
-    ));
-    const preview = approval ? rows[rows.indexOf(approval) + 1] : undefined;
-
-    if (!approval || !preview) {
-      return {
-        exists: false,
-        verticalGap: Number.POSITIVE_INFINITY,
-        leftDelta: Number.POSITIVE_INFINITY,
-        widthDelta: Number.POSITIVE_INFINITY,
-        approvalTopLeftRadius: 0,
-        approvalBottomLeftRadius: 0,
-        approvalBottomRightRadius: 0,
-        previewTopLeftRadius: 0,
-        previewTopRightRadius: 0,
-        previewBottomLeftRadius: 0,
-      };
-    }
-
-    approval.scrollIntoView({ block: 'center', inline: 'nearest' });
-    const approvalRect = approval.getBoundingClientRect();
-    const previewRect = preview.getBoundingClientRect();
-    const approvalStyle = window.getComputedStyle(approval);
-    const previewStyle = window.getComputedStyle(preview);
-    const px = (value: string) => Number.parseFloat(value) || 0;
-
-    return {
-      exists: true,
-      verticalGap: previewRect.top - approvalRect.bottom,
-      leftDelta: Math.abs(previewRect.left - approvalRect.left),
-      widthDelta: Math.abs(previewRect.width - approvalRect.width),
-      approvalTopLeftRadius: px(approvalStyle.borderTopLeftRadius),
-      approvalBottomLeftRadius: px(approvalStyle.borderBottomLeftRadius),
-      approvalBottomRightRadius: px(approvalStyle.borderBottomRightRadius),
-      previewTopLeftRadius: px(previewStyle.borderTopLeftRadius),
-      previewTopRightRadius: px(previewStyle.borderTopRightRadius),
-      previewBottomLeftRadius: px(previewStyle.borderBottomLeftRadius),
-    };
-  });
-}
-
 /**
- * #2014 hermetic evidence: font requests must never reach the data-mode
+ * #2014 hermetic evidence: font requests must never reach the request
  * boundary log nor pass the shared guard toward the network.
  */
 function assertNoExternalFontReachedBackend(
@@ -318,7 +201,7 @@ async function blockLiveBackends(page: Page): Promise<BackendRequestLog> {
   await page.route('**/*', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
-    const boundary = classifyE2ERequest(request.url(), DESKTOP_MOCK_CHAT_FLOW_SCENARIO);
+    const boundary = classifyE2ERequest(request.url(), DESKTOP_CHAT_FLOW_SCENARIO);
 
     if (boundary === 'app') {
       await route.continue();
@@ -346,6 +229,7 @@ async function blockLiveBackends(page: Page): Promise<BackendRequestLog> {
     await route.continue();
   });
 
+  await installEdgeSession(page);
   return {
     requests: backendRequests,
     markWorkbenchRuntime: () => {

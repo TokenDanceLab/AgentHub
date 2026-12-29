@@ -1,26 +1,13 @@
 import { useEffect } from 'react';
-import { normalizeWorkbenchDataMode } from '@shared/demo';
 import type { GlobalRailPage } from './GlobalRail';
-import { WORKBENCH_MOCK_TASK_POOL } from './mockData';
 import {
-  deriveActiveTaskQueue,
   useWorkbenchTaskDeepLinkStore,
   type WorkbenchTaskDeepLinkIntent,
-  type WorkbenchTaskQueueSource,
 } from './routes/workbenchTaskDeepLinks';
 
 export interface UseWorkbenchTaskDeepLinksOptions {
   setActivePage: (page: GlobalRailPage) => void;
   onActiveConversationChange?: ((conversationId: string) => void) | undefined;
-  /** Compatibility field only; only explicit mock/fixture may seed local tasks. */
-  dataMode?: string | undefined;
-}
-
-export function resolveTaskQueueDemoSource(dataMode: string | undefined): WorkbenchTaskQueueSource {
-  const normalized = normalizeWorkbenchDataMode(dataMode);
-  if (normalized === 'mock') return 'demo';
-  if (normalized === 'fixture') return 'fixture';
-  return null;
 }
 
 function navigateForDeepLinkIntent(
@@ -53,7 +40,7 @@ function navigateForDeepLinkIntent(
 }
 
 export function useWorkbenchTaskDeepLinks(options: UseWorkbenchTaskDeepLinksOptions): void {
-  const { setActivePage, onActiveConversationChange, dataMode } = options;
+  const { setActivePage, onActiveConversationChange } = options;
   const store = useWorkbenchTaskDeepLinkStore();
 
   useEffect(() => {
@@ -66,15 +53,4 @@ export function useWorkbenchTaskDeepLinks(options: UseWorkbenchTaskDeepLinksOpti
     applyPendingIntent();
     return store.subscribe(applyPendingIntent);
   }, [store, setActivePage, onActiveConversationChange]);
-
-  // dataMode does not prove source. Only explicit mock/fixture modes seed the
-  // local pool; auto/observed/approved-real stay empty until a task backend
-  // publishes a runtime inventory.
-  const demoSource = resolveTaskQueueDemoSource(dataMode);
-  useEffect(() => {
-    store.publishTaskQueue(
-      demoSource ? deriveActiveTaskQueue(WORKBENCH_MOCK_TASK_POOL) : [],
-      demoSource,
-    );
-  }, [store, demoSource]);
 }

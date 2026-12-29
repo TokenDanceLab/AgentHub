@@ -133,7 +133,7 @@ export const PANE_META: Record<SettingsPaneId, PaneMeta> = {
   },
   local: {
     title: '本地开发',
-    description: '配置本地 Vite 预览、工作目录、日志和设计 demo 调试开关。',
+    description: '配置本地 Vite 预览、工作目录、日志与调试开关。',
   },
   shortcuts: {
     title: '快捷键',

@@ -59,6 +59,8 @@ var (
 
 	AgentNotFound      = New("agent_not_found", "agent not found", http.StatusNotFound)
 	AgentTaskNotFound  = New("agent_task_not_found", "agent task not found", http.StatusNotFound)
+	ApprovalConflict   = New("approval_conflict", "approval choice or execution binding conflicts with the recorded decision", http.StatusConflict)
+	ApprovalPending    = New("approval_pending", "approval recorded, executor application unconfirmed", http.StatusServiceUnavailable)
 	AgentTaskCancelled = New("agent_task_cancelled", "task has been cancelled", http.StatusGone)
 	AgentTaskTimeout   = New("agent_task_timeout", "task has timed out", http.StatusGone)
 	// TurnInProgress signals that the agent instance already has a non-terminal

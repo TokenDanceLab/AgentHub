@@ -97,12 +97,11 @@ function getComposerInput(): HTMLTextAreaElement {
 
 describe('Web app root', () => {
   beforeEach(() => {
-    vi.stubEnv('VITE_AGENTHUB_DATA_MODE', 'fixture');
     localStorage.clear();
     sessionStorage.clear();
     queryClient.clear();
     isHubAuthenticatedMock.mockReturnValue(false);
-    useAuthMock.mockReturnValue({ logout: logoutMock, logoutAccount: vi.fn(), isAuthenticated: false, user: null });
+    useAuthMock.mockReturnValue({ logout: logoutMock, logoutAccount: vi.fn(), isAuthenticated: true, user: null });
     ensureAuthMock.mockReturnValue(true);
     useWebAuthMock.mockReturnValue({ ensureAuth: ensureAuthMock, authReady: true });
     useHubStore.getState().clear();
@@ -145,8 +144,7 @@ describe('Web app root', () => {
   });
 
   it('shows Account login instead of demo conversations in a production build without a session', () => {
-    vi.stubEnv('PROD', true);
-    vi.stubEnv('VITE_AGENTHUB_DATA_MODE', '');
+    useAuthMock.mockReturnValue({ logout: logoutMock, logoutAccount: vi.fn(), isAuthenticated: false, user: null });
     render(<App />);
     expect(screen.getByRole('dialog', { name: 'TokenDance Account login' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Agent 协作群' })).not.toBeInTheDocument();
@@ -154,25 +152,14 @@ describe('Web app root', () => {
 
   it('does not show demo conversations while production auto-login is pending', () => {
     vi.stubEnv('PROD', true);
-    vi.stubEnv('VITE_AGENTHUB_DATA_MODE', '');
     useWebAuthMock.mockReturnValue({ ensureAuth: ensureAuthMock, authReady: false });
     render(<App />);
     expect(screen.getByRole('status')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Agent 协作群' })).not.toBeInTheDocument();
   });
 
-  it('uses one production mode despite a stale browser fixture preference', () => {
-    vi.stubEnv('PROD', true);
-    vi.stubEnv('VITE_AGENTHUB_DATA_MODE', '');
-    localStorage.setItem('agenthub.workbench.dataMode', 'fixture');
-    render(<App />);
-    expect(screen.getByRole('dialog', { name: 'TokenDance Account login' })).toBeInTheDocument();
-    expect(useWebWorkbenchModelMock).toHaveBeenCalledWith('approved-real', undefined, undefined);
-  });
-
   it('reuses the authenticated profile without a second profile request', () => {
     vi.stubEnv('PROD', true);
-    vi.stubEnv('VITE_AGENTHUB_DATA_MODE', '');
     isHubAuthenticatedMock.mockReturnValue(true);
     useAuthMock.mockReturnValue({ logout: logoutMock, logoutAccount: vi.fn(), isAuthenticated: true, user: authPageSuccessUser });
     useHubStore.getState().setAuthenticated(true, authPageSuccessUser.id, authPageSuccessUser.username);
@@ -201,7 +188,7 @@ describe('Web app root', () => {
     // showComposerAgentPicker / showMainchainStatus={false} prop gating, on the real shell.
     // The real picker is a <select> (combobox).
     expect(screen.getByRole('combobox', { name: atAgentLabel })).toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: mainChainStatusLabel })).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: mainChainStatusLabel }).querySelector('[data-status]')).toHaveAttribute('data-status', 'disconnected');
     expect(screen.queryByRole('toolbar', { name: 'Composer modes' })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Approval mode')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Work directory')).not.toBeInTheDocument();
@@ -456,7 +443,6 @@ describe('Web app root', () => {
   });
 
   it('opens auth instead of silently using mock data for guarded unauthenticated Hub work', async () => {
-    vi.stubEnv('VITE_AGENTHUB_DATA_MODE', 'observed');
     isHubAuthenticatedMock.mockReturnValue(true);
     useAuthMock.mockReturnValue({ logout: logoutMock, logoutAccount: vi.fn(), isAuthenticated: true, user: null });
     ensureAuthMock.mockImplementation(() => {

@@ -2,8 +2,12 @@
 """AgentHub release gate verifier.
 
 Verifies release readiness: ref divergence, workflow policy, version alignment,
-RC tag policy, and explicit release approvals. It does not sign, notarize,
-staple, tag, push, or upload releases.
+RC tag policy, and explicit release approvals. It does not tag, push, or upload
+releases.
+
+Desktop ships as an unpackaged pure-Go binary (CGO_ENABLED=0), so there is no
+installer/signing surface; the gate requires a release-scoped security risk
+review only.
 
 Exit 0 when the gate is ready, exit 1 when blockers remain.
 """
@@ -99,9 +103,6 @@ def assert_release_refs(repo_root: str, base_ref: str, dev_ref: str, skip_ref_ch
     ready_check(f"{dev_ref} is ahead of {base_ref} by {ahead_count} commit(s)")
 
 
-SIGNING_TOKENS = ("TAURI_SIGNING_PRIVATE_KEY", "APPLE_")
-
-
 def load_workflow(relative_path: str):
     text = read_text(relative_path)
     full_path = os.path.join(REPO_ROOT, relative_path.replace("/", os.sep))
@@ -151,183 +152,66 @@ def step_invokes(step, script: str, *required_args: str) -> bool:
     return False
 
 
-def job_uses_input(job, input_name: str) -> bool:
-    condition = str(job.get("if", ""))
-    return "workflow_dispatch" in condition and f"inputs.{input_name}" in condition
-
-
-def has_artifact_upload_after(job, gate_step) -> bool:
-    ordered = steps(job)
-    gate_index = ordered.index(gate_step)
-    return any(
-        str(candidate.get("uses", "")).startswith("actions/upload-artifact@v7")
-        for candidate in ordered[gate_index + 1:]
-    )
-
-
-def workflow_release_surface(workflow) -> bool:
-    """Readiness must not upload a release or carry signing material."""
-    environments = [workflow.get("env")]
-    for job in (workflow.get("jobs") or {}).values():
-        if not isinstance(job, dict):
-            continue
-        environments.append(job.get("env"))
-        for workflow_step in job.get("steps") or []:
-            if not isinstance(workflow_step, dict):
-                continue
-            if "softprops/action-gh-release" in str(workflow_step.get("uses", "")):
-                return True
-            if any(token in json.dumps(workflow_step) for token in SIGNING_TOKENS):
-                return True
-    return any(
-        isinstance(environment, dict)
-        and any(token in json.dumps(environment) for token in SIGNING_TOKENS)
-        for environment in environments
-    )
-
-
-def workflow_grants_contents_write(workflow) -> bool:
-    """A read-only workflow cannot create a release even if one is scripted."""
-
-    def grants_write(permissions) -> bool:
-        return isinstance(permissions, dict) and str(permissions.get("contents", "")).strip().lower() == "write"
-
-    if grants_write(workflow.get("permissions")):
-        return True
-    return any(
-        isinstance(job, dict) and grants_write(job.get("permissions"))
-        for job in (workflow.get("jobs") or {}).values()
-    )
-
-
 def assert_workflow_policy(repo_root: str) -> None:
-    step("release workflow and dry gates")
-    readiness = load_workflow(".github/workflows/release-readiness.yml")
+    step("release workflow policy")
     release = load_workflow(".github/workflows/release.yml")
 
-    if readiness is not None:
-        triggers = workflow_triggers(readiness)
-        dispatch = triggers.get("workflow_dispatch")
-        if dispatch is None:
-            blocker("release readiness workflow lacks workflow_dispatch")
-            inputs = {}
-        else:
-            ready_check("release readiness workflow is manually dispatchable")
-            inputs = dispatch.get("inputs") if isinstance(dispatch, dict) else {}
-            inputs = inputs if isinstance(inputs, dict) else {}
-        for input_name, ready_message, missing_message in (
-            ("run_windows_package_dry", "Windows package dry gate has an explicit manual input", "Windows package dry gate input is missing"),
-            ("run_macos_unsigned_dry_policy", "macOS future dry policy is manual and policy-only", "macOS unsigned dry policy input is missing"),
-            ("run_macos_package_dry", "macOS unsigned DMG dry build has an explicit manual input", "macOS package dry gate input is missing"),
-        ):
-            (ready_check if input_name in inputs else blocker)(ready_message if input_name in inputs else missing_message)
+    if release is None:
+        return
 
-        jobs = readiness.get("jobs") or {}
-        windows = jobs.get("windows-package-dry")
-        if not isinstance(windows, dict) or not job_uses_input(windows, "run_windows_package_dry"):
-            blocker("Windows dry gate job is missing or not gated by run_windows_package_dry")
-        else:
-            gate = next(
-                (
-                    candidate
-                    for candidate in steps(windows)
-                    if step_invokes(candidate, "verify-tauri-package-dry.py", "-RunWindowsBundle", "-StrictToolchain")
-                ),
-                None,
-            )
-            if gate is None:
-                blocker("Windows dry gate does not call verify-tauri-package-dry.py with -RunWindowsBundle -StrictToolchain")
-            else:
-                ready_check("Windows dry gate delegates to verify-tauri-package-dry.py with bundle and strict toolchain checks")
-                if has_artifact_upload_after(windows, gate):
-                    ready_check("Windows dry outputs are workflow artifacts only")
-                else:
-                    blocker("Windows dry gate does not upload evidence after the gate")
+    triggers = workflow_triggers(release)
+    push = triggers.get("push")
+    tag_triggered = (
+        set(triggers) == {"push"}
+        and isinstance(push, dict)
+        and set(push) == {"tags"}
+        and push.get("tags") == ["v*"]
+    )
+    (ready_check if tag_triggered else blocker)(
+        "release workflow is tag-triggered on v* only"
+        if tag_triggered
+        else "release workflow tag trigger is missing or not constrained to v*"
+    )
 
-        macos_policy = jobs.get("macos-unsigned-dry-policy")
-        if not isinstance(macos_policy, dict) or not job_uses_input(macos_policy, "run_macos_unsigned_dry_policy"):
-            blocker("macOS unsigned policy job is missing or not manually gated")
+    jobs = release.get("jobs") or {}
+    release_gate = jobs.get("release-gate")
+    if not isinstance(release_gate, dict):
+        blocker("release workflow is missing the protected release-gate job")
+    elif str(release_gate.get("environment", "")) != "release":
+        blocker("release-gate job must run in the protected 'release' environment")
+    else:
+        gate_steps = steps(release_gate)
+        if not any(step_invokes(candidate, "scripts/release/verify-release-gate.py") for candidate in gate_steps):
+            blocker("release-gate job does not call scripts/release/verify-release-gate.py")
         else:
-            ready_check("macOS unsigned dry policy is manual and policy-only")
+            ready_check("release-gate job runs in protected environment and invokes the release gate verifier")
 
-        macos = jobs.get("macos-package-dry")
-        if not isinstance(macos, dict) or not job_uses_input(macos, "run_macos_package_dry"):
-            blocker("macOS dry gate job is missing or not gated by run_macos_package_dry")
-        elif "macos" not in str(macos.get("runs-on", "")).lower():
-            blocker("macOS dry gate does not run on a macOS runner")
-        else:
-            gate = next(
-                (
-                    candidate
-                    for candidate in steps(macos)
-                    if step_invokes(candidate, "verify-tauri-package-dry.py", "-RunMacosBundle")
-                ),
-                None,
-            )
-            if gate is None:
-                blocker("macOS dry gate does not call verify-tauri-package-dry.py with -RunMacosBundle")
-            else:
-                ready_check("macOS dry gate delegates to verify-tauri-package-dry.py on a macOS runner")
-                if has_artifact_upload_after(macos, gate):
-                    ready_check("macOS dry outputs are workflow artifacts only")
-                else:
-                    blocker("macOS dry gate does not upload evidence after the gate")
-
-        if workflow_grants_contents_write(readiness):
-            blocker("release-readiness workflow can write repository contents; readiness must stay read-only")
-        else:
-            ready_check("release-readiness workflow cannot publish a GitHub Release (contents: read only)")
-        if workflow_release_surface(readiness):
-            blocker("release-readiness workflow contains a release uploader or signing material")
-        else:
-            ready_check("release-readiness workflow carries no release uploader or signing material")
-
-    if release is not None:
-        triggers = workflow_triggers(release)
-        push = triggers.get("push")
-        tag_triggered = (
-            set(triggers) == {"push"}
-            and isinstance(push, dict)
-            and set(push) == {"tags"}
-            and push.get("tags") == ["v*"]
+    release_job = jobs.get("release")
+    uploader = None
+    if isinstance(release_job, dict):
+        uploader = next(
+            (
+                candidate
+                for candidate in steps(release_job)
+                if str(candidate.get("uses", "")).startswith("softprops/action-gh-release@v3")
+            ),
+            None,
         )
-        (ready_check if tag_triggered else blocker)(
-            "release workflow is tag-triggered on v* only"
-            if tag_triggered
-            else "release workflow tag trigger is missing or not constrained to v*"
-        )
-
-        release_job = (release.get("jobs") or {}).get("release")
-        uploader = None
-        if isinstance(release_job, dict):
-            uploader = next(
-                (
-                    candidate
-                    for candidate in steps(release_job)
-                    if str(candidate.get("uses", "")).startswith("softprops/action-gh-release@v3")
-                ),
-                None,
-            )
-        if uploader is None:
-            blocker("release workflow GitHub Release uploader is missing")
+    if uploader is None:
+        blocker("release workflow GitHub Release uploader is missing")
+    else:
+        ready_check("release workflow has the real GitHub Release uploader in the release job")
+        prerelease = str((uploader.get("with") or {}).get("prerelease", "")).strip()
+        if re.fullmatch(r"\$\{\{\s*contains\(\s*github\.ref_name\s*,\s*'-'\s*\)\s*\}\}", prerelease):
+            ready_check("RC tags become GitHub prereleases via contains(github.ref_name, '-')")
         else:
-            ready_check("release workflow has the real GitHub Release uploader in the release job")
-            prerelease = str((uploader.get("with") or {}).get("prerelease", "")).strip()
-            if re.fullmatch(r"\$\{\{\s*contains\(\s*github\.ref_name\s*,\s*'-'\s*\)\s*\}\}", prerelease):
-                ready_check("RC tags become GitHub prereleases via contains(github.ref_name, '-')")
-            else:
-                blocker("release workflow prerelease policy is not tied to hyphenated semver tags")
+            blocker("release workflow prerelease policy is not tied to hyphenated semver tags")
 
 
 def get_desktop_version(repo_root: str) -> str:
     package_json = read_json("app/desktop/package.json")
-    tauri_conf = read_json("app/desktop/src-tauri/tauri.conf.json")
     package_version = str(package_json["version"])
-    tauri_version = str(tauri_conf["version"])
-    if package_version != tauri_version:
-        blocker(f"desktop package.json version ({package_version}) does not match tauri.conf.json version ({tauri_version})")
-    else:
-        ready_check(f"desktop package metadata version is aligned at {package_version}")
+    ready_check(f"desktop package version is {package_version}")
     return package_version
 
 
@@ -362,7 +246,6 @@ def main() -> int:
 
     step("blocking external approvals")
     assert_risk_review_gate(args.ReleaseTag)
-    assert_signing_approval_gate()
 
     report_full_path = os.path.normpath(args.ReportPath if os.path.isabs(args.ReportPath) else os.path.join(REPO_ROOT, args.ReportPath))
     os.makedirs(os.path.dirname(report_full_path), exist_ok=True)
@@ -398,31 +281,6 @@ def assert_risk_review_gate(release_tag: str = "") -> None:
         blocker("RELEASE_RISK_REVIEWED=true is not release-scoped; set it to the release tag")
     else:
         blocker(f"security risk review not recorded for {tag}; set RELEASE_RISK_REVIEWED={tag} after maintainer review")
-
-
-def assert_signing_approval_gate() -> None:
-    approved = os.environ.get("RELEASE_SIGNING_APPROVED", "").lower() == "true"
-    unsigned_ok = os.environ.get("RELEASE_UNSIGNED_OK", "").lower() == "true"
-    evidence_path = os.path.join(REPO_ROOT, "deployments", "production", "signing-manifest.sha256")
-    evidence_present = os.path.isfile(evidence_path)
-
-    if approved and evidence_present:
-        ready_check("signing/notarization freeze lifted: RELEASE_SIGNING_APPROVED=true and signing evidence present")
-        ready_check("production updater publication approved alongside signing freeze lift")
-        return
-    if unsigned_ok:
-        warn(
-            "unsigned release policy approved via RELEASE_UNSIGNED_OK=true: "
-            "Windows installer/portable publish without Authenticode signing "
-            "(SmartScreen warning expected); updater metadata is self-signed; "
-            "macOS DMG/notarization is out of scope"
-        )
-        return
-    if not approved:
-        blocker("signing/notarization not approved: set repo variable RELEASE_SIGNING_APPROVED=true to lift the freeze")
-    elif not evidence_present:
-        blocker("signing/notarization approval set but signing evidence file is missing: deployments/production/signing-manifest.sha256")
-    blocker("production updater publication remains blocked until signed latest.json and installer signature are approved")
 
 
 if __name__ == "__main__":

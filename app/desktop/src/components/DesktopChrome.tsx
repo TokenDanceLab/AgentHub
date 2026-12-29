@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { getCurrentWindow } from '@tauri-apps/api/window';
+import { desktopHost, isDesktopHostRuntime } from '@/host/desktopHost';
 import { useTranslation } from 'react-i18next';
 import { CHATVIEW_I18N_NAMESPACE } from '@shared/chatview/i18n/resources';
 import { DesignNavIcon } from '@agenthub/workbench/designIcons';
@@ -35,22 +35,17 @@ export function DesktopChrome({ children, showNavigationControls = true }: Deskt
   }
 
   async function runWindowCommand(command: WindowCommand): Promise<void> {
-    if (!isTauriRuntime()) return;
+    if (!isDesktopHostRuntime()) return;
 
-    const currentWindow = getCurrentWindow();
     if (command === 'minimize') {
-      await currentWindow.minimize();
+      await desktopHost.minimizeWindow();
       return;
     }
     if (command === 'close') {
-      await currentWindow.close();
+      await desktopHost.closeWindow();
       return;
     }
-    if (await currentWindow.isMaximized()) {
-      await currentWindow.unmaximize();
-    } else {
-      await currentWindow.maximize();
-    }
+    await desktopHost.toggleMaximizeWindow();
   }
 
   return (
@@ -131,8 +126,4 @@ export function DesktopChrome({ children, showNavigationControls = true }: Deskt
       <div className={styles.content}>{children}</div>
     </div>
   );
-}
-
-function isTauriRuntime(): boolean {
-  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }

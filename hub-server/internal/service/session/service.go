@@ -8,6 +8,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/agenthub/hub-server/internal/bus"
+	"github.com/agenthub/hub-server/internal/service/auditport"
 )
 
 // Bus publishes domain events from session lifecycle paths.
@@ -23,26 +24,12 @@ type Cache interface {
 	InitSeqIfAbsent(ctx context.Context, sessionID string, seq int64) error
 }
 
-// PrivilegedActionAuditor is the subset of *audit.Service used by session
-// Service to record per-action audit trails (#2067). Defined as a local port
-// so this package stays decoupled from service/audit and tests can inject a
-// spy without importing the concrete type.
-type PrivilegedActionAuditor interface {
-	RecordPrivilegedAction(ctx context.Context, in PrivilegedActionAuditInput)
-}
+// PrivilegedActionAuditor is the shared port used by session Service to record
+// per-action audit trails (#2067).
+type PrivilegedActionAuditor = auditport.PrivilegedActionAuditor
 
-// PrivilegedActionAuditInput mirrors audit.PrivilegedActionInput. Kept as a
-// local struct so callers don't need to import service/audit just to spell
-// the input; the wiring layer adapts between the two.
-type PrivilegedActionAuditInput struct {
-	ActorUserID  string
-	Action       string
-	ResourceType string
-	ResourceID   string
-	Outcome      string
-	AuthBasis    string
-	Reason       string
-}
+// PrivilegedActionAuditInput is the shared audit port input.
+type PrivilegedActionAuditInput = auditport.PrivilegedActionAuditInput
 
 // Service owns IM session lifecycle orchestration: private/group create,
 // list/search, member join/leave/remove, ownership transfer, dissolve, group

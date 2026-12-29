@@ -83,14 +83,8 @@ describe('contactInfoToMember', () => {
 });
 
 describe('resolveHubContacts', () => {
-  it('returns undefined in fixture/mock mode while the hub is not ready', () => {
-    expect(resolveHubContacts(undefined, false, 'fixture')).toBeUndefined();
-    expect(resolveHubContacts(undefined, false, 'mock')).toBeUndefined();
-  });
-
   it('returns the empty contacts contract in real modes while the hub is not ready', () => {
-    expect(resolveHubContacts(undefined, false, 'auto')).toEqual(hubEmptyContacts);
-    expect(resolveHubContacts(undefined, false, 'approved-real')).toEqual(hubEmptyContacts);
+    expect(resolveHubContacts(undefined, false)).toEqual(hubEmptyContacts);
   });
 
   it('maps members and derives starred contacts and recent shortcuts when ready', () => {
@@ -102,7 +96,6 @@ describe('resolveHubContacts', () => {
         { user_id: 'u-4', nickname: 'Dave' },
       ],
       true,
-      'auto',
     );
 
     expect(result?.members).toHaveLength(4);
@@ -111,7 +104,7 @@ describe('resolveHubContacts', () => {
   });
 
   it('keeps the empty collections when ready with no contacts', () => {
-    const result = resolveHubContacts(undefined, true, 'auto');
+    const result = resolveHubContacts(undefined, true);
     expect(result?.members).toEqual([]);
     expect(result?.starredContacts).toEqual([]);
     expect(result?.recentShortcuts).toEqual([]);
@@ -119,7 +112,7 @@ describe('resolveHubContacts', () => {
 });
 
 describe('resolveHubProjects', () => {
-  // resolveHubProjects 是纯编排器（错误态 / hubReady / fixture 门 + map），
+  // resolveHubProjects 是纯编排器（错误态 / hubReady + map），
   // per-shell mapper 不在共享包里，测试用 stub 表达合同即可。
   const mapFn = (project: { id: string; name?: string }): ProjectInfo => ({
     id: project.id,
@@ -134,12 +127,8 @@ describe('resolveHubProjects', () => {
     feed: [],
   });
 
-  it('returns undefined in fixture/mock mode while the hub is not ready', () => {
-    expect(resolveHubProjects([], false, 'fixture', mapFn)).toBeUndefined();
-  });
-
   it('returns an empty list in real modes while the hub is not ready', () => {
-    expect(resolveHubProjects(undefined, false, 'auto', mapFn)).toEqual([]);
+    expect(resolveHubProjects(undefined, false, mapFn)).toEqual([]);
   });
 
   it('maps projects through the given mapper when ready', () => {
@@ -147,12 +136,12 @@ describe('resolveHubProjects', () => {
       { id: 'p1', name: 'Alpha' },
       { id: 'p2', name: 'Beta' },
     ];
-    const result = resolveHubProjects(projects, true, 'auto', mapFn);
+    const result = resolveHubProjects(projects, true, mapFn);
     expect(result?.map((p) => p.name)).toEqual(['Alpha', 'Beta']);
   });
 
   it('returns an empty list when ready but no projects exist', () => {
-    expect(resolveHubProjects(undefined, true, 'auto', mapFn)).toEqual([]);
+    expect(resolveHubProjects(undefined, true, mapFn)).toEqual([]);
   });
 });
 
@@ -240,21 +229,17 @@ describe('resolveHubDocuments', () => {
     { id: 'd-2', title: 'Trash', location: 'L', status: 'deleted' },
   ];
 
-  it('returns undefined in fixture/mock mode while the hub is not ready', () => {
-    expect(resolveHubDocuments(docs, false, 'fixture')).toBeUndefined();
-  });
-
   it('returns an empty list in real modes while the hub is not ready', () => {
-    expect(resolveHubDocuments(undefined, false, 'auto')).toEqual([]);
+    expect(resolveHubDocuments(undefined, false)).toEqual([]);
   });
 
   it('filters out deleted documents and maps the rest when ready', () => {
-    const result = resolveHubDocuments(docs, true, 'auto');
+    const result = resolveHubDocuments(docs, true);
     expect(result?.map((d) => d.id)).toEqual(['d-1']);
   });
 
   it('returns an empty list when ready but no documents exist', () => {
-    expect(resolveHubDocuments(undefined, true, 'auto')).toEqual([]);
+    expect(resolveHubDocuments(undefined, true)).toEqual([]);
   });
 });
 

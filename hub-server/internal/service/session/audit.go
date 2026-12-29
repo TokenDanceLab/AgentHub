@@ -1,13 +1,16 @@
 // #2067: privileged-action audit hooks for session member mutations.
 package session
 
-import "context"
+import (
+	"context"
 
-// Outcome constants mirror audit.Outcome* so this package stays decoupled.
+	"github.com/agenthub/hub-server/internal/service/auditport"
+)
+
+// Outcome constants mirror the shared auditport vocabulary.
 const (
-	auditOutcomeSuccess = "success"
-	auditOutcomeDenied  = "denied"
-	auditOutcomeError   = "error"
+	auditOutcomeSuccess = auditport.OutcomeSuccess
+	auditOutcomeDenied  = auditport.OutcomeDenied
 )
 
 // Action constants mirror the audit.Event* values relevant to session members.
@@ -20,7 +23,7 @@ func (s *Service) recordMemberAudit(ctx context.Context, action, sessionID, acto
 	if s == nil || s.audit == nil || actorUserID == "" {
 		return
 	}
-	s.audit.RecordPrivilegedAction(ctx, PrivilegedActionAuditInput{
+	s.audit.RecordPrivilegedAction(ctx, auditport.PrivilegedActionAuditInput{
 		ActorUserID:  actorUserID,
 		Action:       action,
 		ResourceType: "session_member",

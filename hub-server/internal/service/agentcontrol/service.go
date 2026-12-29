@@ -38,6 +38,9 @@ func (s *Service) DeliverToDesktopDevice(ctx context.Context, userID, deviceID s
 	if userID == "" || deviceID == "" || strings.TrimSpace(payload.Kind) == "" {
 		return errcode.ErrBadRequest
 	}
+	if s == nil || s.cacheClient == nil {
+		return errcode.TargetNotRoutable
+	}
 	payload.EdgeDeviceID = deviceID
 
 	payloadJSON, err := json.Marshal(payload)

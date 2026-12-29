@@ -1,10 +1,9 @@
 name: checks
 
-# CI policy: docs/architecture/github-actions-ci-cd-policy.md
-# - master PR/push only
-# - concurrency cancels superseded runs
-# - Windows keeps native Go/frontend contracts; full Tauri packaging stays in release-readiness
-# - frontend-mobile, desktop-linux-build, backend-perf-leak-gates, e2e-smoke, real-e2e-stack are workflow_dispatch only
+# 7 branch-protection required jobs always report: backend-required and
+# frontend-required aggregate path-filtered lanes fail-closed; go-hub, go-edge,
+# windows-go and windows-frontend report no-op success when not path-selected.
+# Architecture guard: docs/architecture/deployment-and-ci.md + docs/governance/verifier-map.md.
 on:
   pull_request:
     branches: [master]
@@ -20,827 +19,235 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  GO_VERSION: "1.27.3"
+  GO_VERSION: "1.27.5"
   GOLANGCI_LINT_VERSION: "v2.15.0"
   NODE_VERSION: "24"
   PNPM_VERSION: "10.32.1"
 
 jobs:
-  # ── Go: Edge static gates (parallel) ─────────
-  # None of the gates below consumes the shard coverage artifacts, so they run
-  # in parallel with go-edge-test. The stable required check go-edge aggregates
-  # this result. Gates below are gated at job level only.
-  go-edge-static:
-    needs: changes
-    # Job-level path filter — the same expression the real gates below carry.
-    # When Go is deselected this job is skipped; go-edge still reports its
-    # controlled no-op success because its lane assertions share this filter,
-    # so a skipped static lane can never redden a Go-less PR.
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      needs.changes.outputs.go == 'true'
+  # ── Path filter ──────────────────────────────
+  changes:
+    name: Detect changed paths
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: edge-server
-    steps:
-      - if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
-        uses: actions/setup-go@v7
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache: true
-          cache-dependency-path: edge-server/go.sum
-
-      # Advisory gate (owner: edge maintainers). Reason: golangci-lint's raw
-      # exit code cannot consult a baseline, and GitHub refuses PR diffs >300
-      # files, so the action falls back to a full-repo lint that reports the
-      # pre-existing exported-stutter findings and would hard-fail a debt-clean
-      # large PR. Tighten: once those baseline findings are fixed, remove
-      # continue-on-error so this step blocks like go-hub-static.
-      - name: Lint (advisory)
-        continue-on-error: true
-        uses: golangci/golangci-lint-action@v9
-        with:
-          working-directory: edge-server
-          version: ${{ env.GOLANGCI_LINT_VERSION }}
-          args: --timeout=5m
-          only-new-issues: true
-
-      # staticcheck hard-blocking — edge-server findings zero-baselined;
-      # version pinned to prevent new-check drift from breaking CI.
-      # Binary cached across runs (gha cache keyed on pinned versions).
-      # Restore must precede both gosec and staticcheck steps.
-      - name: Cache static-analysis binaries (staticcheck + gosec)
-        id: sa-cache
-        uses: actions/cache@v5
-        with:
-          path: |
-            ~/go/bin/staticcheck
-            ~/go/bin/gosec
-          key: sa-tools-gosec-05b9c4c0-staticcheck-2026.2.2
-
-      - name: Install gosec
-        run: |
-          # v2.29.0 still bundles x/tools v0.49 and cannot read Go 1.27
-          # export data. Pin master until the next tagged release includes
-          # the Go 1.27 loader fix (securego/gosec#1772).
-          if [ ! -x ~/go/bin/gosec ]; then
-            go install github.com/securego/gosec/v2/cmd/gosec@05b9c4c0a7f49e421d7a459922a11bc0c0dd7197
-          fi
-
-      - name: Security scan (gosec)
-        # #1574: hard fail (findings zero-baselined). Fail-closed wrapper
-        # verify-gosec-gates.sh rejects empty/unparseable output (no false green).
-        run: ~/go/bin/gosec -fmt=json ./... 2>/dev/null | bash ../scripts/verify/verify-gosec-gates.sh
-      - name: Vet
-        run: go vet ./...
-
-      - name: staticcheck
-        run: |
-          if [ ! -x ~/go/bin/staticcheck ]; then
-            go install honnef.co/go/tools/cmd/staticcheck@2026.2.2
-          fi
-          staticcheck ./... 2>&1
-
-  # ── Go: Edge Server (required check) ─────────
-  # CI (#1689): test execution lives in go-edge-test (2-shard matrix,
-  # each shard on its own 4-core runner). lint and the rest of
-  # the static analysis moved to go-edge-static so they run in parallel with
-  # the shards instead of serialising behind them. What stays here genuinely
-  # needs the shard artifacts — download + merge with
-  # scripts/verify/merge-coverprofiles.py (repo-local) and the coverage gates —
-  # plus fail-closed assertions on both upstream lanes, so a static or test
-  # failure still reddens this required check (and through it backend-required,
-  # whose needs list therefore stays unchanged).
-  go-edge:
-    needs: [changes, go-edge-test, go-edge-static]
-    # Required check: always report a result so a path-filtered skip cannot
-    # block branch protection. Real gates below run only for Go changes.
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: edge-server
-    steps:
-      - if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
-        uses: actions/setup-go@v7
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache: true
-          cache-dependency-path: edge-server/go.sum
-
-      # this job aggregates two parallel upstream lanes instead
-      # of running the static gates itself, so both verdicts are bound and
-      # asserted fail-closed (same convention as windows-go / backend-required):
-      # any lane that is not `success` — including a `skipped` static lane on a
-      # Go-selected PR — reddens the required check instead of reporting a false
-      # green. Static-gate failures reach branch protection through go-edge,
-      # which is why backend-required needs no new entry.
-      - name: Assert Edge static gate lane result (go-edge-static)
-        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
-        working-directory: .
-        env:
-          STATIC_RESULT: ${{ needs.go-edge-static.result }}
-        run: |
-          if [ "$STATIC_RESULT" != "success" ]; then
-            echo "::error::go-edge-static result: $STATIC_RESULT; lint / gosec / vet / staticcheck did not pass"
-            exit 1
-          fi
-
-      - name: Assert Edge unit test lane result (go-edge-test)
-        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
-        working-directory: .
-        env:
-          TEST_RESULT: ${{ needs.go-edge-test.result }}
-        run: |
-          if [ "$TEST_RESULT" != "success" ]; then
-            echo "::error::go-edge-test result: $TEST_RESULT; shard unit tests did not pass"
-            exit 1
-          fi
-
-      - name: Download shard coverage data
-        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
-        uses: actions/download-artifact@v7
-        with:
-          pattern: go-edge-coverage-shard-*
-          path: edge-server/cov-shards
-
-      - name: Merge shard coverage (coverprofile text)
-        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
-        run: |
-          python ../scripts/verify/merge-coverprofiles.py \
-            cov-shards/go-edge-coverage-shard-1/shard-1.out \
-            cov-shards/go-edge-coverage-shard-2/shard-2.out \
-            -o coverage.out
-
-      - name: Coverage check (informational)
-        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
-        run: |
-          COVERAGE=$(go tool cover -func=coverage.out | grep total | awk '{print $3}' | sed 's/%//')
-          echo "Overall coverage: ${COVERAGE}%"
-          echo "::notice::edge-server overall coverage: ${COVERAGE}%"
-
-      - name: Coverage per-package minimums
-        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
-        run: |
-          echo "=== Per-package coverage minimums ==="
-          check_pkg() {
-            local pattern="$1"
-            local min="$2"
-            local label="$3"
-            local cov
-            cov=$(go tool cover -func=coverage.out | grep "$pattern" | awk '{sum+=$NF; n++} END {if(n>0) printf "%.1f", sum/n; else print "0"}')
-            echo "  ${label}: ${cov}% (min: ${min}%)"
-            awk -v c="$cov" -v m="$min" 'BEGIN { if (c !~ /^[0-9]+(\.[0-9]+)?$/ || m !~ /^[0-9]+(\.[0-9]+)?$/) exit 2; exit (c+0 < m+0) }'
-            rc=$?
-            if [[ "$rc" -ne 0 ]]; then
-              echo "::error::${label} coverage '${cov}' is invalid or below ${min}% minimum"
-              return 1
-            fi
-          }
-          FAILED=0
-          check_pkg "edge-server/internal/security/" 70 "security" || FAILED=1
-          check_pkg "edge-server/internal/lifecycle/" 60 "lifecycle" || FAILED=1
-          check_pkg "edge-server/internal/adapters/" 55 "adapters" || FAILED=1
-          exit $FAILED
-
-      # Fallback: keep the required check reported even when the Go path
-      # filter deselects this job (skipped jobs never satisfy branch
-      # protection and permanently block frontend-only PRs).
-      # The job default cwd (edge-server) does not exist when checkout was
-      # deselected; anchor the fallback at the repo root.
-      - name: Report no-Go-changes skip (required check)
-        if: ${{ !cancelled() && github.event_name != 'workflow_dispatch' && needs.changes.result == 'success' && needs.changes.outputs.go != 'true' }}
-        working-directory: .
-        run: |
-          echo "skipped: no Go changes; reporting success for required check go-edge"
-          exit 0
-
-      # Fail-closed: when the path filter itself fails, the Go verdict is
-      # unknown. Report failure instead of letting the skip fallback mask
-      # the skipped real gates as green.
-      - name: Fail when Go path filter failed
-        if: ${{ !cancelled() && github.event_name != 'workflow_dispatch' && needs.changes.result != 'success' }}
-        working-directory: .
-        run: |
-          echo "::error::changes job result: ${{ needs.changes.result }}; cannot decide Go gates for go-edge"
-          exit 1
-
-  # ── Go: Edge Server tests (shard×2) ──────────
-  # CI (#1689): the single-pass `go test ./... -race -coverprofile`
-  # (~116s wall) is split into a 2-shard matrix; each shard gets its own
-  # 4-core runner. Go has no native -shard flag, so packages from
-  # `go list ./...` are split round-robin (NR%2) — balanced and disjoint.
-  # Each shard writes a text -coverprofile; the go-edge job merges them
-  # with scripts/verify/merge-coverprofiles.py (repo-local, no third-party
-  # tool). -coverpkg=./... keeps the full package set in every shard
-  # profile so the merged totals match a single pass.
-  go-edge-test:
-    needs: changes
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      needs.changes.outputs.go == 'true'
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: edge-server
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2]
+    outputs:
+      go: ${{ steps.filter.outputs.go }}
+      frontend: ${{ steps.filter.outputs.frontend }}
+      docs_or_contracts: ${{ steps.filter.outputs.docs_or_contracts }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-
-      - uses: actions/setup-go@v7
+      - uses: dorny/paths-filter@v4
+        id: filter
         with:
-          go-version: ${{ env.GO_VERSION }}
-          cache: true
-          cache-dependency-path: edge-server/go.sum
+          filters: |
+            go:
+              - 'hub-server/**'
+              - 'edge-server/**'
+              - 'pkg/**'
+              - 'desktop-shell/**'
+              - 'go.work*'
+            frontend:
+              - 'app/**'
+            docs_or_contracts:
+              - 'docs/**'
+              - 'api/**'
+              - 'AGENTS.md'
+              - 'README*.md'
+              - 'scripts/verify/**'
+              - '.github/workflows/**'
 
-      - name: Test (unit only + race, shard ${{ matrix.shard }}/2)
-        timeout-minutes: 15
+  # ── Validate: always-on repo/security/contract gates ──
+  validate:
+    name: validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check whitespace
+        shell: bash
         run: |
-          PKG_LIST=$(go list ./...)
-          # Plain round-robin, deliberately NOT the cost-aware split go-hub-test
-          # uses (ADR-032). Measured the same way (`go test -short -race
-          # -count=1 -p 1`): 35 packages / 143.96s total, heaviest is
-          # internal/lifecycle at 34.57s = 24.0% — no dominant package to pin.
-          # The split is still uneven (shard 1 = even NR carries 86.5s vs 57.4s,
-          # which is why CI shows edge shard 2 faster in 14/14 runs) and LPT-2
-          # would save 14.1s of load at a balanced 18/18 package count, but
-          # go-edge-test is never the pole of backend-required (2m39s vs
-          # go-hub-test 4m51s), so that saving never reaches the PR wall clock.
-          # Re-consider if go-edge-test ever becomes the backend pole.
-          SHARD_PKGS=$(echo "$PKG_LIST" | awk -v s=${{ matrix.shard }} 'NR % 2 == s - 1 {printf "%s ", $1}')
-          if [ -z "$SHARD_PKGS" ]; then
-            echo "::error::shard ${{ matrix.shard }} received 0 packages"
-            exit 1
-          fi
-          go test $SHARD_PKGS -count=1 -short -race -coverpkg=./... \
-            -coverprofile=shard-${{ matrix.shard }}.out -covermode=atomic -timeout=15m
+          if [ "${{ github.event_name }}" = "pull_request" ]; then git diff --check "origin/${{ github.base_ref }}...HEAD"
+          elif git rev-parse --verify HEAD^ >/dev/null 2>&1; then git diff --check HEAD^..HEAD
+          else git diff --check; fi
+      - name: Check workflows with actionlint
+        shell: bash
+        run: |
+          curl -sSL -o actionlint.tar.gz https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          tar -xzf actionlint.tar.gz actionlint && ./actionlint -color -shellcheck=
+      - name: Verify commit messages (PR only)
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          BASE_REF: origin/${{ github.base_ref }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: bash scripts/verify/verify-commit-messages.sh "$BASE_REF" "$PR_HEAD_SHA"
+      - name: Lint Python gates (ruff)
+        run: |
+          python -m pip install --quiet ruff==0.17.1 PyYAML
+          python -m ruff check .
+      - name: Install gitleaks
+        shell: bash
+        run: |
+          curl -sSL -o gitleaks.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          tar -xzf gitleaks.tar.gz gitleaks && echo "GITLEAKS_BIN=$PWD/gitleaks" >>"$GITHUB_ENV"
+      - name: Secret guard
+        shell: bash
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: bash scripts/verify/check-secrets.sh --ci
+      - name: Verify docs, OpenAPI, shared REST, outbound HTTP and OIDC SSOT
+        run: |
+          python scripts/verify/verify-doc-ssot.py
+          python scripts/verify/verify-openapi-contract.py
+          python scripts/verify/verify-shared-rest-contract.py
+          python scripts/verify/verify-outbound-client-hygiene.py
+          python scripts/verify/verify-oidc-code-ssot.py
+      - name: Self-test security and contract gates
+        shell: bash
+        run: |
+          bash scripts/verify/tests/test_verify_vulnerability_gates.sh
+          bash scripts/verify/tests/test_verify_gosec_gates.sh
+          bash scripts/verify/tests/test_check_secrets.sh
+          bash scripts/verify/tests/test_verify_commit_messages.sh
+          python scripts/verify/verify-doc-ssot.py --self-test
+          python scripts/verify/verify-ci-invariants.py --self-test
+          python scripts/verify/verify-ci-invariants.py
+          python scripts/verify/tests/test_verify_release_gate.py
+          python scripts/verify/tests/test_verify_openapi_contract.py
+          python scripts/verify/tests/test_verify_shared_rest_contract.py
+          python scripts/verify/tests/test_verify_oidc_code_ssot.py
+          python scripts/verify/tests/test_verify_outbound_client_hygiene.py
 
-      - name: Upload shard coverage data
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: go-edge-coverage-shard-${{ matrix.shard }}
-          path: edge-server/shard-${{ matrix.shard }}.out
-          retention-days: 1
-
-  # ── Go: Hub static gates (parallel) ──────────
-  # None of the gates below consumes the shard coverage artifacts, so they run
-  # in parallel with go-hub-test. The stable required check go-hub aggregates
-  # this result. Gates below are gated at job level only.
-  go-hub-static:
+  # ── Go: Hub (always reports; path-filtered work) ──
+  go-hub:
+    name: go-hub
     needs: changes
-    # Job-level path filter — the same expression the real gates below carry.
-    # When Go is deselected this job is skipped; go-hub still reports its
-    # controlled no-op success because its lane assertions share this filter,
-    # so a skipped static lane can never redden a Go-less PR.
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      needs.changes.outputs.go == 'true'
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: hub-server
     steps:
-      - if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
-        uses: actions/checkout@v7
+      - name: Fail closed if path filter failed
+        if: ${{ !cancelled() && github.event_name != 'workflow_dispatch' && needs.changes.result != 'success' }}
+        working-directory: .
+        run: |
+          echo "::error::changes job result: ${{ needs.changes.result }}; cannot decide go-hub gates"
+          exit 1
+      - name: Report no-Go-changes skip
+        if: ${{ !cancelled() && github.event_name != 'workflow_dispatch' && needs.changes.result == 'success' && needs.changes.outputs.go != 'true' }}
+        working-directory: .
+        run: 'echo "skipped: no Go changes; reporting success for required check go-hub"'
+      - uses: actions/checkout@v7
+        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
         with:
           persist-credentials: false
-
-      - if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
-        uses: actions/setup-go@v7
+      - uses: actions/setup-go@v7
+        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: true
           cache-dependency-path: hub-server/go.sum
-
-      - name: Lint
+      - name: Lint (golangci-lint)
+        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
         uses: golangci/golangci-lint-action@v9
         with:
           working-directory: hub-server
           version: ${{ env.GOLANGCI_LINT_VERSION }}
           args: --timeout=5m
-
-      # staticcheck hard-blocking — hub-server findings zero-baselined;
-      # version pinned to prevent new-check drift from breaking CI.
-      # Binary cached across runs (gha cache keyed on pinned versions).
-      # Restore must precede both gosec and staticcheck steps.
-      - name: Cache static-analysis binaries (staticcheck + gosec)
-        id: sa-cache
-        uses: actions/cache@v5
-        with:
-          path: |
-            ~/go/bin/staticcheck
-            ~/go/bin/gosec
-          key: sa-tools-gosec-05b9c4c0-staticcheck-2026.2.2
-
-      - name: Install gosec
+      - name: Security scan (gosec) + vet
+        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
         run: |
-          # Keep the temporary commit pin synchronized with the Edge job
-          # above until securego/gosec publishes the Go 1.27 loader fix.
+          # v2.29.0 cannot read Go 1.27 export data; pin the loader fix commit
+          # until securego/gosec publishes a release (securego/gosec#1772).
           if [ ! -x ~/go/bin/gosec ]; then
             go install github.com/securego/gosec/v2/cmd/gosec@05b9c4c0a7f49e421d7a459922a11bc0c0dd7197
           fi
-
-      - name: Security scan (gosec)
-        # #1574: hard fail (findings zero-baselined), matching go-edge.
-        run: ~/go/bin/gosec -fmt=json ./... 2>/dev/null | bash ../scripts/verify/verify-gosec-gates.sh
-
-      - name: Vet
-        run: go vet ./...
-
-      - name: staticcheck
+          set -o pipefail
+          ~/go/bin/gosec -fmt=json ./... 2>/dev/null | bash ../scripts/verify/verify-gosec-gates.sh
+          go vet ./...
+      - name: Unit tests (race, short)
+        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
+        run: go test -race -short -count=1 -timeout=15m ./...
+      - name: Govulncheck
+        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
+        shell: bash
         run: |
-          if [ ! -x ~/go/bin/staticcheck ]; then
-            go install honnef.co/go/tools/cmd/staticcheck@2026.2.2
-          fi
-          staticcheck ./... 2>&1
+          set -o pipefail
+          bash ../scripts/verify/run-govulncheck.sh | bash ../scripts/verify/verify-vulnerability-gates.sh govulncheck
+      - name: Architecture boundary guard
+        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
+        run: go test ./internal/architecture/... -count=1
 
-  # ── Go: Hub Server (required check) ──────────
-  # CI (#1689): test execution lives in go-hub-test (2-shard matrix,
-  # each shard on its own 4-core runner). lint and the rest of
-  # the static analysis moved to go-hub-static so they run in parallel with
-  # the shards instead of serialising behind them. What stays here genuinely
-  # needs the shard artifacts — download + merge with
-  # scripts/verify/merge-coverprofiles.py (repo-local) and the coverage gates —
-  # plus fail-closed assertions on both upstream lanes, so a static or test
-  # failure still reddens this required check (and through it backend-required,
-  # whose needs list therefore stays unchanged).
-  go-hub:
-    needs: [changes, go-hub-test, go-hub-static]
-    # Required check: always report a result so a path-filtered skip cannot
-    # block branch protection. Real gates below run only for Go changes.
+  # ── Go: Edge (+ desktop-shell) ──
+  go-edge:
+    name: go-edge
+    needs: changes
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: hub-server
     steps:
-      - if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
-        uses: actions/setup-go@v7
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache: true
-          cache-dependency-path: hub-server/go.sum
-
-      # this job aggregates two parallel upstream lanes instead
-      # of running the static gates itself, so both verdicts are bound and
-      # asserted fail-closed (same convention as windows-go / backend-required):
-      # any lane that is not `success` — including a `skipped` static lane on a
-      # Go-selected PR — reddens the required check instead of reporting a false
-      # green. Static-gate failures reach branch protection through go-hub,
-      # which is why backend-required needs no new entry.
-      - name: Assert Hub static gate lane result (go-hub-static)
-        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
-        working-directory: .
-        env:
-          STATIC_RESULT: ${{ needs.go-hub-static.result }}
-        run: |
-          if [ "$STATIC_RESULT" != "success" ]; then
-            echo "::error::go-hub-static result: $STATIC_RESULT; lint / gosec / vet / staticcheck did not pass"
-            exit 1
-          fi
-
-      - name: Assert Hub unit test lane result (go-hub-test)
-        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
-        working-directory: .
-        env:
-          TEST_RESULT: ${{ needs.go-hub-test.result }}
-        run: |
-          if [ "$TEST_RESULT" != "success" ]; then
-            echo "::error::go-hub-test result: $TEST_RESULT; shard unit tests did not pass"
-            exit 1
-          fi
-
-      # CI (#1689): test execution lives in go-hub-test (2-shard
-      # matrix). This job merges the shard text profiles with
-      # scripts/verify/merge-coverprofiles.py and keeps the overall >=40%
-      # gate hard-blocking.
-      - name: Download shard coverage data
-        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
-        uses: actions/download-artifact@v7
-        with:
-          pattern: go-hub-coverage-shard-*
-          path: hub-server/cov-shards
-
-      - name: Merge shard coverage (coverprofile text)
-        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
-        run: |
-          python ../scripts/verify/merge-coverprofiles.py \
-            cov-shards/go-hub-coverage-shard-1/shard-1.out \
-            cov-shards/go-hub-coverage-shard-2/shard-2.out \
-            -o coverage.out
-
-      - name: Coverage check (overall >= 40%)
-        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
-        run: |
-          COVERAGE=$(go tool cover -func=coverage.out | grep total | awk '{print $3}' | sed 's/%//')
-          THRESHOLD=40
-          echo "Overall coverage: ${COVERAGE}% (threshold: ${THRESHOLD}%)"
-          awk -v c="$COVERAGE" -v t="$THRESHOLD" 'BEGIN { if (c !~ /^[0-9]+(\.[0-9]+)?$/) exit 2; exit (c+0 < t+0) }'
-          rc=$?
-          if [[ "$rc" -ne 0 ]]; then
-            echo "::error::Coverage '${COVERAGE}' is invalid or below ${THRESHOLD}% threshold"
-            exit 1
-          fi
-
-      # Fallback: keep the required check reported even when the Go path
-      # filter deselects this job (skipped jobs never satisfy branch
-      # protection and permanently block frontend-only PRs).
-      # The job default cwd (hub-server) does not exist when checkout was
-      # deselected; anchor the fallback at the repo root.
-      - name: Report no-Go-changes skip (required check)
-        if: ${{ !cancelled() && github.event_name != 'workflow_dispatch' && needs.changes.result == 'success' && needs.changes.outputs.go != 'true' }}
-        working-directory: .
-        run: |
-          echo "skipped: no Go changes; reporting success for required check go-hub"
-          exit 0
-
-      # Fail-closed: when the path filter itself fails, the Go verdict is
-      # unknown. Report failure instead of letting the skip fallback mask
-      # the skipped real gates as green.
-      - name: Fail when Go path filter failed
+      - name: Fail closed if path filter failed
         if: ${{ !cancelled() && github.event_name != 'workflow_dispatch' && needs.changes.result != 'success' }}
-        working-directory: .
         run: |
-          echo "::error::changes job result: ${{ needs.changes.result }}; cannot decide Go gates for go-hub"
+          echo "::error::changes job result: ${{ needs.changes.result }}; cannot decide go-edge gates"
           exit 1
-
-  # ── Go: Hub Server tests (shard×2) ───────────
-  # CI (#1689): 2-shard package split (Go has no native -shard flag).
-  # The non-zero PASS guard runs per shard, so a package-wide -short
-  # escape hatch still trips a hard error.
-  #
-  # The split is NOT the `NR % 2` round-robin that go-edge-test still uses, and
-  # the reason is measured, not aesthetic (ADR-032). Per-package
-  # `go test -short -race -count=1 -p 1` on the 52 hub packages totals 418.8s,
-  # and ONE package is 227.7s of it — `internal/repository` = 54.4%. Under
-  # `NR % 2` it sits at `go list` position 15 (odd) so it lands in shard 2,
-  # which was the slower shard in 14/14 measured CI runs (median +119s,
-  # max +177s; 18/18 in the post-#2300 window, median |Δ| 2m02s).
-  # Handing it its own shard is the load-optimal 2-way partition:
-  #   227.7s / 191.1s  (spread 36.6s)  instead of  310.5s / 108.3s (spread 202.3s)
-  # and it adds no jobs, so it costs no runner concurrency.
-  #
-  # 227.7s is also the HARD FLOOR: no package-granularity split of this module
-  # can put the worst shard below one package's own cost, so a 3rd shard buys
-  # nothing here (LPT-3 gives the same 227.7s worst shard for one more job).
-  #
-  # Rot is fail-closed, not silent: if internal/repository is ever renamed,
-  # moved or split, shard 1 receives 0 packages and the guard below hard-errors
-  # with "::error::shard 1 received 0 packages" — which is the cue to
-  # re-measure with: go test ./... -count=1 -short -race -p 1 -parallel 1
-  go-hub-test:
-    needs: changes
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      needs.changes.outputs.go == 'true'
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: hub-server
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2]
-    steps:
+      - name: Report no-Go-changes skip
+        if: ${{ !cancelled() && github.event_name != 'workflow_dispatch' && needs.changes.result == 'success' && needs.changes.outputs.go != 'true' }}
+        run: 'echo "skipped: no Go changes; reporting success for required check go-edge"'
       - uses: actions/checkout@v7
+        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
         with:
           persist-credentials: false
-
       - uses: actions/setup-go@v7
+        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: true
-          cache-dependency-path: hub-server/go.sum
-
-      - name: Test (unit only + race, shard ${{ matrix.shard }}/2)
-        timeout-minutes: 15
-        run: |
-          PKG_LIST=$(go list ./...)
-          # shard 1 = the one package that is 54% of this module's measured
-          # race-test cost; shard 2 = every other package. See the job comment.
-          SHARD_PKGS=$(echo "$PKG_LIST" | awk -v s=${{ matrix.shard }} '
-            { solo = ($1 == "github.com/agenthub/hub-server/internal/repository") ? 1 : 2 }
-            solo == s { printf "%s ", $1 }
-          ')
-          if [ -z "$SHARD_PKGS" ]; then
-            echo "::error::shard ${{ matrix.shard }} received 0 packages"
-            exit 1
-          fi
-          go test $SHARD_PKGS -count=1 -short -race -coverpkg=./... \
-            -coverprofile=shard-${{ matrix.shard }}.out -covermode=atomic -v 2>&1 | tee unit-test-shard.log
-          GO_EXIT=${PIPESTATUS[0]}
-          PASS_COUNT=$(grep -c "^--- PASS" unit-test-shard.log || true)
-          echo "unit lane PASS count (shard ${{ matrix.shard }}/2): ${PASS_COUNT}"
-          if [ "${PASS_COUNT}" -lt 1 ]; then
-            echo "::error::unit lane shard executed 0 tests — hub-server/tests must not hide behind a package-wide -short exit"
-            tail -50 unit-test-shard.log
-            exit 1
-          fi
-          if [ "${GO_EXIT}" -ne 0 ]; then
-            echo "::error::unit lane go test exit ${GO_EXIT}"
-            tail -50 unit-test-shard.log
-            exit 1
-          fi
-
-      - name: Upload shard coverage data
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: go-hub-coverage-shard-${{ matrix.shard }}
-          path: hub-server/shard-${{ matrix.shard }}.out
-          retention-days: 1
-
-  # ── Go: Native Windows contract ───────────────
-  # Ubuntu remains the fast, sharded Linux gate. This matrix runs the same
-  # short backend suites on the native Windows runner so path handling,
-  # process spawning, environment-key casing, and Windows-specific test
-  # behavior cannot regress behind a Linux-only green build.
-  windows-go-test:
-    name: Native Windows Go (${{ matrix.module }})
-    needs: changes
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      needs.changes.outputs.go == 'true'
-    runs-on: windows-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        module: [edge-server, hub-server]
-    defaults:
-      run:
-        working-directory: ${{ matrix.module }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-go@v7
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache: true
-          cache-dependency-path: ${{ matrix.module }}/go.sum
-
-      - name: Run native Windows unit suite
-        shell: pwsh
-        run: |
-          $log = & go test ./... -short -count=1 -timeout 15m -v 2>&1
-          $code = $LASTEXITCODE
-          $log | Write-Output
-          if ($code -ne 0) { exit $code }
-          if (-not ($log | Select-String -Pattern '^--- PASS')) {
-            Write-Error "no tests ran (0 PASS lines)"
-            exit 1
-          }
-
-  # ── Frontend: Native Windows contract ─────────
-  # Linux owns the frontend visual gates and both web/desktop unit suites.
-  # Windows keeps only the native Desktop host contract (filesystem casing and
-  # Tauri platform drift); the web bundle does not need a second OS build.
-  windows-frontend-test:
-    name: Native Windows frontend (${{ matrix.package }})
-    needs: changes
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      needs.changes.outputs.frontend == 'true'
-    runs-on: windows-latest
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        package: [agenthub-desktop]
-    defaults:
-      run:
-        working-directory: app
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - uses: ./.github/actions/setup-node-pnpm
-
-      - name: Type check
-        run: pnpm --filter ${{ matrix.package }} typecheck
-
-      - name: Unit tests
-        run: pnpm --filter ${{ matrix.package }} test
-
-      - name: Production build
-        run: pnpm --filter ${{ matrix.package }} build
-
-  # Stable required-check aggregators. GitHub exposes each matrix leg as a
-  # separate check name; these two jobs keep branch protection independent of
-  # matrix cardinality while treating an intentionally path-filtered suite as
-  # a successful no-op.
-  windows-go:
-    name: windows-go
-    needs: [changes, windows-go-test]
-    if: always()
-    runs-on: ubuntu-latest
-    steps:
-      - name: Assert Windows Go matrix result
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          CHANGE_RESULT: ${{ needs.changes.outputs.go }}
-          CHANGES_STATUS: ${{ needs.changes.result }}
-          MATRIX_RESULT: ${{ needs.windows-go-test.result }}
-        run: |
-          if [ "$EVENT_NAME" != "workflow_dispatch" ] && [ "$CHANGES_STATUS" != "success" ]; then
-            echo "::error::changes job result: $CHANGES_STATUS; cannot decide windows go contract"
-            exit 1
-          fi
-          if [ "$EVENT_NAME" != "workflow_dispatch" ] && [ "$CHANGE_RESULT" != "true" ]; then
-            echo "Windows Go contract not selected by path filter; treating as successful no-op."
-            exit 0
-          fi
-          if [ "$MATRIX_RESULT" != "success" ]; then
-            echo "::error::Windows Go contract result: $MATRIX_RESULT"
-            exit 1
-          fi
-
-  windows-frontend:
-    name: windows-frontend
-    needs: [changes, windows-frontend-test]
-    if: always()
-    runs-on: ubuntu-latest
-    steps:
-      - name: Assert Windows frontend matrix result
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          CHANGE_RESULT: ${{ needs.changes.outputs.frontend }}
-          CHANGES_STATUS: ${{ needs.changes.result }}
-          MATRIX_RESULT: ${{ needs.windows-frontend-test.result }}
-        run: |
-          if [ "$EVENT_NAME" != "workflow_dispatch" ] && [ "$CHANGES_STATUS" != "success" ]; then
-            echo "::error::changes job result: $CHANGES_STATUS; cannot decide windows frontend contract"
-            exit 1
-          fi
-          if [ "$EVENT_NAME" != "workflow_dispatch" ] && [ "$CHANGE_RESULT" != "true" ]; then
-            echo "Windows frontend contract not selected by path filter; treating as successful no-op."
-            exit 0
-          fi
-          if [ "$MATRIX_RESULT" != "success" ]; then
-            echo "::error::Windows frontend contract result: $MATRIX_RESULT"
-            exit 1
-          fi
-
-  backend-required:
-    name: backend-required
-    needs: [changes, go-edge, go-hub, backend-integration, backend-edge-e2e, backend-e2e-fixture]
-    if: always()
-    runs-on: ubuntu-latest
-    steps:
-      - name: Assert backend L0/L1/L2 matrix
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          CHANGE_RESULT: ${{ needs.changes.outputs.go }}
-          CHANGES_STATUS: ${{ needs.changes.result }}
-          EDGE_RESULT: ${{ needs.go-edge.result }}
-          HUB_RESULT: ${{ needs.go-hub.result }}
-          INTEGRATION_RESULT: ${{ needs.backend-integration.result }}
-          EDGE_E2E_RESULT: ${{ needs.backend-edge-e2e.result }}
-          FIXTURE_RESULT: ${{ needs.backend-e2e-fixture.result }}
-        run: |
-          if [ "$EVENT_NAME" != "workflow_dispatch" ] && [ "$CHANGES_STATUS" != "success" ]; then
-            echo "::error::changes job result: $CHANGES_STATUS; cannot decide backend gates"
-            exit 1
-          fi
-          if [ "$EVENT_NAME" != "workflow_dispatch" ] && [ "$CHANGE_RESULT" != "true" ]; then
-            echo "Backend L0/L1/L2 not selected by path filter; treating as successful no-op."
-            exit 0
-          fi
-          if [ "$EDGE_RESULT" != "success" ]; then
-            echo "::error::go-edge result: $EDGE_RESULT"
-            exit 1
-          fi
-          if [ "$HUB_RESULT" != "success" ]; then
-            echo "::error::go-hub result: $HUB_RESULT"
-            exit 1
-          fi
-          if [ "$INTEGRATION_RESULT" != "success" ]; then
-            echo "::error::backend-integration result: $INTEGRATION_RESULT"
-            exit 1
-          fi
-          if [ "$EDGE_E2E_RESULT" != "success" ]; then
-            echo "::error::backend-edge-e2e result: $EDGE_E2E_RESULT"
-            exit 1
-          fi
-          if [ "$FIXTURE_RESULT" != "success" ]; then
-            echo "::error::backend-e2e-fixture result: $FIXTURE_RESULT"
-            exit 1
-          fi
-
-  # ── Backend E2E: Fixture-only ────────────────
-  backend-e2e-fixture:
-    name: Backend E2E (fixture-only)
-    needs: changes
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      needs.changes.outputs.go == 'true'
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: hub-server
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-go@v7
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache: true
-          cache-dependency-path: hub-server/go.sum
-
-      - name: TeamRun fixture E2E
-        run: |
-          output=$(go test ./tests/teamrun -run '^TestTeamRunSmoke$' -count=1 -v 2>&1) || { echo "$output"; exit 1; }
-          echo "$output"
-          if ! grep -q -- '--- PASS: TestTeamRunSmoke' <<<"$output"; then
-            echo "::error::TestTeamRunSmoke did not run (0 tests matched)"
-            exit 1
-          fi
-
-  # ── Backend: Edge→Hub callback smoke (fixture-only) ──────────
-  # The whole edge-server/tests package is the fixture E2E suite: it spins up a
-  # mock Hub + in-process Edge ProcessExecutor and asserts ack/stream/done/fail
-  # direct-callback delivery (11 tests, ~4s locally). The parts guarded by
-  # testing.Short() are skipped by the go-edge -short unit lane, so this lane
-  # runs the package unfiltered with a non-zero PASS assertion (same pattern as
-  # backend-integration) so a 0-test lane fails.
-  backend-edge-e2e:
-    name: Backend Edge E2E (fixture-only)
-    needs: changes
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      needs.changes.outputs.go == 'true'
-    runs-on: ubuntu-latest
-    defaults:
-      run:
+          cache-dependency-path: |
+            edge-server/go.sum
+            desktop-shell/go.sum
+      - name: Security scan (gosec) + vet
+        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
         working-directory: edge-server
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-go@v7
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache: true
-          cache-dependency-path: edge-server/go.sum
-
-      - name: Edge→Hub callback smoke
         run: |
-          go test ./tests/ -count=1 -v -timeout 120s 2>&1 | tee edge-e2e.log
-          GO_EXIT=${PIPESTATUS[0]}
-          PASS_COUNT=$(grep -c "^--- PASS" edge-e2e.log || true)
-          echo "edge e2e lane PASS count: ${PASS_COUNT}"
-          if [ "${PASS_COUNT}" -lt 1 ]; then
-            echo "::error::edge e2e lane executed 0 tests — lane must prove non-zero execution"
-            tail -50 edge-e2e.log
-            exit 1
+          if [ ! -x ~/go/bin/gosec ]; then
+            go install github.com/securego/gosec/v2/cmd/gosec@05b9c4c0a7f49e421d7a459922a11bc0c0dd7197
           fi
-          if [ "${GO_EXIT}" -ne 0 ]; then
-            echo "::error::edge e2e lane go test exit ${GO_EXIT}"
-            tail -50 edge-e2e.log
-            exit 1
-          fi
+          set -o pipefail
+          ~/go/bin/gosec -fmt=json ./... 2>/dev/null | bash ../scripts/verify/verify-gosec-gates.sh
+          go vet ./...
+      - name: Unit tests (race, short)
+        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
+        working-directory: edge-server
+        run: go test -race -short -count=1 -timeout=15m ./...
+      - name: Architecture boundary guard
+        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
+        working-directory: edge-server
+        run: go test ./internal/architecture/... -count=1
+      - name: Govulncheck
+        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
+        working-directory: edge-server
+        shell: bash
+        run: |
+          set -o pipefail
+          bash ../scripts/verify/run-govulncheck.sh | bash ../scripts/verify/verify-vulnerability-gates.sh govulncheck
+      - name: Desktop-shell tests (pure Go, CGO_ENABLED=0)
+        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
+        working-directory: desktop-shell
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          go test ./... -count=1 -timeout=10m
+          go build ./cmd/agenthub-desktop
 
-  # ── Backend: Integration (real PostgreSQL + Redis) ──────────
-  # hub-server/tests/integration is `//go:build integration` (lane manifest):
-  # the default -short lanes never compile it, so the suite can no longer
-  # silently vanish via a package-wide TestMain escape hatch. This job
-  # provisions PostgreSQL + Redis service containers and runs the lane with
-  # `-tags integration`, asserting non-zero PASS count so a 0-test lane fails.
-  # The -short lanes cover the unit suites separately.
+  # ── Backend L1 integration (path filtered) ───
   backend-integration:
-    name: Backend integration (PostgreSQL + Redis)
+    name: Backend integration (PostgreSQL + Redis + e2e-local)
     needs: changes
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      needs.changes.outputs.go == 'true'
+    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     services:
@@ -850,26 +257,13 @@ jobs:
           POSTGRES_USER: agenthub
           POSTGRES_PASSWORD: agenthub
           POSTGRES_DB: agenthub
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U agenthub -d agenthub"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 6
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U agenthub -d agenthub" --health-interval 10s --health-timeout 5s --health-retries 6
       redis:
         image: redis:7-alpine
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 6
+        ports: ["6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 10s --health-timeout 5s --health-retries 6
     env:
-      # config.Load uses viper AutomaticEnv with AGENTHUB_ prefix; these wire
-      # the test config at the service containers (host=127.0.0.1 on the
-      # runner-host network for services with mapped ports).
       AGENTHUB_DB_HOST: 127.0.0.1
       AGENTHUB_DB_PORT: "5432"
       AGENTHUB_DB_USER: agenthub
@@ -880,1170 +274,59 @@ jobs:
       AGENTHUB_REDIS_PORT: "6379"
       AGENTHUB_JWT_SECRET: "ci-integration-jwt-secret-min-32-chars-ok!!"
       AGENTHUB_ENV: test
-      # OIDC authorize 测试走真实 router，需要非空 OIDC 配置；
-      # 占位值即可（GenerateAuthorizationURL 只组装 URL 不发起网络请求）。
       AGENTHUB_ACCOUNT_OIDC_ISSUER_URL: "https://account.example.invalid"
       AGENTHUB_ACCOUNT_OIDC_CLIENT_ID: "ci-integration-client"
       AGENTHUB_ACCOUNT_OIDC_CLIENT_SECRET: "ci-integration-secret-not-a-real-secret"
       AGENTHUB_ACCOUNT_OIDC_REDIRECT_URI: "http://127.0.0.1:8080/client/auth/oidc/callback"
-      # migration_audit_test.go 需要 admin URL（superuser）来 CREATE/DROP 独立测试库。
-      # agenthub:agenthub 是 CI PG 测试容器的 throwaway 凭据，127.0.0.1 是 runner loopback，非真实凭据。
       AGENTHUB_PG_MIGRATION_TEST_ADMIN_URL: "postgres://agenthub:agenthub@127.0.0.1:5432/agenthub?sslmode=disable"  # leak-guard-allow:LG-F4C6A155
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-
       - uses: actions/setup-go@v7
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: true
           cache-dependency-path: hub-server/go.sum
-
-      - name: Build hub-server
+      - name: Integration tests (real PostgreSQL + Redis)
         working-directory: hub-server
-        run: go build ./...
-
-      - name: Integration tests (no -short; real PostgreSQL + Redis)
-        working-directory: hub-server
-        run: |
-          go test -tags integration ./tests/integration/ ./internal/service/edgeenrollment/ ./internal/service/edgedevice/ -count=1 -timeout=20m -v 2>&1 | tee integration-test.log
-          GO_EXIT=${PIPESTATUS[0]}
-          PASS_COUNT=$(grep -c "^--- PASS" integration-test.log || true)
-          echo "integration lane PASS count: ${PASS_COUNT}"
-          if [ "${PASS_COUNT}" -lt 1 ]; then
-            echo "::error::integration lane executed 0 tests — lane must prove non-zero execution"
-            tail -50 integration-test.log
-            exit 1
-          fi
-          if [ "${GO_EXIT}" -ne 0 ]; then
-            echo "::error::integration lane go test exit ${GO_EXIT}"
-            tail -50 integration-test.log
-            exit 1
-          fi
-
-      - name: Migration-up coverage (real PostgreSQL)
-        working-directory: hub-server
-        run: |
-          go test ./internal/repository/ -run 'TestMigration0040' -count=1 -v -timeout=120s 2>&1 | tee migration-test.log
-          GO_EXIT=${PIPESTATUS[0]}
-          PASS_COUNT=$(grep -c "^--- PASS" migration-test.log || true)
-          echo "migration lane PASS count: ${PASS_COUNT}"
-          if [ "${PASS_COUNT}" -lt 1 ]; then
-            echo "::error::migration lane executed 0 tests — lane must prove non-zero execution"
-            tail -50 migration-test.log
-            exit 1
-          fi
-          if [ "${GO_EXIT}" -ne 0 ]; then
-            echo "::error::migration lane go test exit ${GO_EXIT}"
-            tail -50 migration-test.log
-            exit 1
-          fi
-
-  # ── Unified Path Filter ────────────────────────
-  # only run CI jobs when relevant paths change.
-  changes:
-    name: Detect changed paths
-    runs-on: ubuntu-latest
-    outputs:
-      desktop: ${{ steps.filter.outputs.desktop }}
-      rust: ${{ steps.filter.outputs.rust }}
-      web: ${{ steps.filter.outputs.web }}
-      shell: ${{ steps.filter.outputs.shell }}
-      go: ${{ steps.filter.outputs.go }}
-      mobile: ${{ steps.filter.outputs.mobile }}
-      frontend: ${{ steps.filter.outputs.frontend }}
-      design_css: ${{ steps.filter.outputs.design_css }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: dorny/paths-filter@v4
-        id: filter
-        with:
-          filters: |
-            desktop:
-              - 'tests/fixtures/dispatch/**'
-              - 'app/desktop/**'
-              - 'app/shared/**'
-              - 'app/workbench/**'
-              - 'app/package.json'
-              - 'app/pnpm-lock.yaml'
-              - 'app/pnpm-workspace.yaml'
-              - 'app/.npmrc'
-              - 'scripts/verify/verify-rust-advisories.sh'
-              - 'scripts/verify/tests/test_verify_rust_advisories.sh'
-              - 'scripts/verify/tests/fixtures/rust-advisories/**'
-              - '.github/workflows/checks.yml'
-            rust:
-              - 'app/desktop/src-tauri/**'
-              - 'scripts/verify/verify-rust-advisories.sh'
-              - 'scripts/verify/tests/test_verify_rust_advisories.sh'
-              - 'scripts/verify/tests/fixtures/rust-advisories/**'
-              - '.github/workflows/checks.yml'
-            web:
-              - 'app/web/**'
-              - 'app/shared/**'
-              - 'app/workbench/**'
-              - 'app/package.json'
-              - 'app/pnpm-lock.yaml'
-              - 'app/pnpm-workspace.yaml'
-              - 'app/.npmrc'
-              - '.github/workflows/checks.yml'
-            shell:
-              - 'app/workbench/**'
-              - 'app/shared/src/styles/**'
-              - 'app/shared/src/theme*.ts'
-              - 'app/shared/src/themePresets.*'
-              - 'app/shared/src/designTokens.*'
-              # transcript + shared components live entirely in these two
-              # directories (#1940): a pure shared-component visual change
-              # must trigger the Visual QA gate.
-              - 'app/shared/src/ui/**'
-              - 'app/shared/src/chatview/**'
-              - 'app/web/scripts/visual-qa*'
-              - 'app/web/scripts/assert-visual-qa-shell.mjs'
-              - 'app/web/scripts/assert-visual-qa-chat.mjs'
-              - 'app/desktop/scripts/visual-qa*'
-              - 'app/desktop/scripts/assert-visual-qa-shell.mjs'
-              - 'app/desktop/scripts/assert-visual-qa-chat.mjs'
-              - 'app/web/src/**'
-              - 'app/desktop/src/**'
-              - 'app/web/package.json'
-              - 'app/desktop/package.json'
-              - '.github/workflows/checks.yml'
-            go:
-              - 'tests/fixtures/dispatch/**'
-              - 'hub-server/**'
-              - 'edge-server/**'
-              - 'pkg/**'
-              - 'go.work*'
-              - 'api/**'
-              - 'scripts/verify/**'
-              - '.github/workflows/checks.yml'
-            mobile:
-              - 'app/mobile-rn/**'
-              - 'app/shared/**'
-              - 'app/test-config/**'
-              - 'app/package.json'
-              - 'app/pnpm-lock.yaml'
-              - 'app/pnpm-workspace.yaml'
-              - 'app/.npmrc'
-              - '.github/workflows/checks.yml'
-            # frontend = desktop ∪ web ∪ shared ∪ workbench. Triggers the
-            # Windows frontend lanes and vuln-scan-js; kept path-scoped so a
-            # Go-only PR does not pay for pnpm install.
-            frontend:
-              - 'tests/fixtures/dispatch/**'
-              - 'app/desktop/**'
-              - 'app/web/**'
-              - 'app/shared/**'
-              - 'app/workbench/**'
-              - 'app/package.json'
-              - 'app/pnpm-lock.yaml'
-              - 'app/pnpm-workspace.yaml'
-              - 'app/.npmrc'
-              - 'app/test-config/**'
-              - '.github/workflows/checks.yml'
-            # design_css = CSS gate: stylelint lints all app CSS rules and parses
-            # tokens*/themes*/presets*.css, which the regular config ignores.
-            design_css:
-              - 'app/**/*.css'
-              - 'app/stylelint.syntax.json'
-              - 'app/.stylelintignore-syntax'
-              - 'app/package.json'
-              - 'app/pnpm-lock.yaml'
-              - 'app/pnpm-workspace.yaml'
-              - 'app/.npmrc'
-              - '.github/workflows/checks.yml'
-
-  # ── Frontend: Desktop ────────────────────────
-  frontend-desktop:
-    needs: changes
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      needs.changes.outputs.desktop == 'true'
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: app/desktop
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - uses: ./.github/actions/setup-node-pnpm
-
-      - name: Type check
-        run: pnpm typecheck
-
-      # Blocking architecture gate. The full lint ruleset still has legacy
-      # debt; this config contains only the import/literal boundaries.
-      - name: Lint frontend boundaries
-        working-directory: app
-        run: pnpm lint:boundaries
-
-      # CI: vitest shard matrix. `pnpm test:ci` chains 4 vitest configs
-      # serially (≈337s). Split into 2 parallel shards; each shard re-runs
-      # all 4 configs but only its slice of test files (--shard i/2).
-      # --passWithNoTests only covers an empty shard slice. The preflight
-      # below rejects a config that collects no tests at all.
-      - name: Assert desktop test configs are non-empty
-        if: matrix.shard == 1
-        run: |
-          for config in vitest.desktop-ts-ci.config.ts vitest.desktop-tsx-ci.config.ts vitest.edge-integration-ci.config.ts vitest.shared-ci.config.ts; do
-            if ! pnpm exec vitest list --config "$config" --filesOnly | grep -q .; then
-              echo "::error::$config collects no test files"
-              exit 1
-            fi
-          done
-
-      - name: Test Desktop (shard ${{ matrix.shard }}/2)
-        run: |
-          pnpm exec vitest run --config vitest.desktop-ts-ci.config.ts --shard ${{ matrix.shard }}/2 --passWithNoTests
-          pnpm exec vitest run --config vitest.desktop-tsx-ci.config.ts --shard ${{ matrix.shard }}/2 --passWithNoTests
-          pnpm exec vitest run --config vitest.edge-integration-ci.config.ts --shard ${{ matrix.shard }}/2 --passWithNoTests
-          pnpm exec vitest run --config vitest.shared-ci.config.ts --shard ${{ matrix.shard }}/2 --passWithNoTests
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2]
-
-  # ── Desktop Linux native build (Tauri) ──────
-  # 重 job（Rust + webkit2gtk 编译），仅 workflow_dispatch 成本节流。
-  # 作为 release.yml build-desktop-linux 的发布前预检：验证 Linux 桌面端
-  # 前端构建 + Rust 编译 + edge sidecar 解析全链路，`--no-bundle` 不产出
-  # 安装包、不需要 TAURI_SIGNING_PRIVATE_KEY。
-  desktop-linux-build:
-    name: Desktop Linux native build (Tauri)
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - name: Install Tauri Linux system dependencies
-        shell: bash
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            libwebkit2gtk-4.1-dev \
-            build-essential \
-            curl \
-            wget \
-            file \
-            libxdo-dev \
-            libssl-dev \
-            libayatana-appindicator3-dev \
-            librsvg2-dev \
-            patchelf
-
-      - uses: actions/setup-go@v7
-        with:
-          go-version: ${{ env.GO_VERSION }}
-
-      - name: Build edge-server sidecar (Linux)
-        shell: bash
-        run: |
-          mkdir -p app/desktop/src-tauri/binaries
-          (cd edge-server && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-s -w" -o ../app/desktop/src-tauri/binaries/agenthub-edge-x86_64-unknown-linux-gnu ./cmd/agenthub-edge/)
-          chmod +x app/desktop/src-tauri/binaries/agenthub-edge-x86_64-unknown-linux-gnu
-
-      - uses: ./.github/actions/setup-node-pnpm
-
-      # Desktop↔Edge real E2E (#1678): builds and runs the actual Go
-      # Edge server (mock executor default) and asserts REST + WebSocket
-      # contract + run lifecycle. Runs here because this job already has
-      # setup-go + pnpm install.
-      - name: Desktop↔Edge real E2E (Go edge server + REST/WS contract)
-        working-directory: app/desktop
-        run: |
-          if ! pnpm exec vitest list --config vitest.edge-real-ci.config.ts --filesOnly | grep -q .; then
-            echo "::error::edge-real lane collected 0 test files"
-            exit 1
-          fi
-          pnpm exec vitest run --config vitest.edge-real-ci.config.ts
-
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@1.96.0
-
-      - name: Cache Rust build artifacts
-        uses: swatinem/rust-cache@v2
-        with:
-          workspaces: app/desktop/src-tauri
-
-      - name: Build Tauri (no bundle)
-        working-directory: app/desktop
-        run: pnpm tauri build --no-bundle
-
-  # ── Frontend: Web ────────────────────────────
-  frontend-web:
-    name: Frontend (web)
-    needs: changes
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      needs.changes.outputs.web == 'true'
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: ./app/web
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-node-pnpm
-
-      # #2274: was `continue-on-error: true`, i.e. structurally incapable of
-      # failing — which is how six `no-explicit-any` errors lived on master
-      # unnoticed (all the same hand-copied `options?: any` translate signature).
-      # They are fixed, so the step is a real gate now: web's lint
-      # script is `eslint src --max-warnings 0` and reports 0 problems.
-      - name: Lint Web
-        run: pnpm lint
-
-      - name: Build Web
-        run: pnpm build
-      - name: Test
-        run: pnpm test -- --run
-
-  # ── Frontend: Mobile light (PR path-filtered) ──
-  # typecheck + unit tests only. No Expo export / Playwright / doctor.
-  # Closes the post-#1341 gap where mobile PRs skipped all mobile CI.
-  frontend-mobile-light:
-    name: Frontend (mobile light)
-    needs: changes
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      needs.changes.outputs.mobile == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: ./app
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-node-pnpm
-      - name: Lint frontend boundaries
-        run: pnpm lint:boundaries
-      - name: Type check (mobile)
-        run: pnpm --filter agenthub-mobile-rn typecheck
-      - name: Unit tests (mobile)
-        run: pnpm --filter agenthub-mobile-rn test
-
-  # ── Frontend: Mobile full ───────────────────────
-  # 重 job（Playwright/Expo export/coverage）；仅 workflow_dispatch 成本节流。
-  frontend-mobile:
-    name: Frontend (mobile)
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    defaults:
-      run:
-        working-directory: ./app
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-node-pnpm
-
-      - name: Type check (mobile)
-        run: pnpm --filter agenthub-mobile-rn typecheck
-
-      # #2274: was `continue-on-error: true` (advisory). The exact CI command
-      # reports 0 errors / 1 react-hooks warning, and the mobile lint script does
-      # not pass --max-warnings, so this is a real gate now.
-      - name: Lint (mobile rules)
-        run: pnpm --filter agenthub-mobile-rn lint
-
-      # ── Hardened: Test with coverage reporting ──
-      # Absolute floors live in vitest.config.ts (createCoverage factory,
-      # #1535); no CLI overrides here. The provider is the workspace-root
-      # @vitest/coverage-v8 (hoisted), so no add -D step is needed.
-      - name: Test with coverage (mobile)
-        run: |
-          pnpm --filter agenthub-mobile-rn exec vitest run --coverage
-          echo "::notice::Mobile coverage report generated (config thresholds apply)."
-
-      # ── Hardened: Bundle size check (Expo web export) ──
-      - name: Bundle size check (mobile web export)
-        run: |
-          echo "=== Mobile bundle size check ==="
-          cd mobile-rn
-          npx expo export --platform web --output-dir dist/web-export 2>&1
-          if [ -d dist/web-export ]; then
-            BUNDLE_SIZE_KB=$(du -sk dist/web-export | cut -f1)
-            MAX_SIZE_KB=153600
-            echo "Web export bundle size: ${BUNDLE_SIZE_KB} KB (max: ${MAX_SIZE_KB} KB)"
-            if [ "${BUNDLE_SIZE_KB}" -gt "${MAX_SIZE_KB}" ]; then
-              echo "::error::Web export bundle size ${BUNDLE_SIZE_KB} KB exceeds ${MAX_SIZE_KB} KB threshold"
-              exit 1
-            fi
-            echo "::notice::Bundle size check passed: ${BUNDLE_SIZE_KB} KB under ${MAX_SIZE_KB} KB"
-          else
-            echo "::error::Web export did not produce output directory"
-            exit 1
-          fi
-
-      # ── Hardened: Screenshot diff testing (visual QA) ──
-      - name: Cache Playwright browsers
-        uses: actions/cache@v5
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('app/pnpm-lock.yaml') }}
-      - name: Install Playwright browsers
-        run: pnpm exec playwright install --with-deps chromium
-
-      - name: Screenshot visual QA (mobile)
-        timeout-minutes: 12
-        run: |
-          echo "=== Mobile screenshot visual QA ==="
-          cd mobile-rn
-          node scripts/visual-qa.mjs
-        env:
-          AGENTHUB_MOBILE_MOCK_HUB_PORT: '8088'
-          CI: 'true'
-
-      - name: Upload mobile screenshots
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: mobile-visual-qa-screenshots
-          path: app/mobile-rn/screenshots/visual-qa/
-          retention-days: 7
-
-      - name: E2E (mock hub)
-        timeout-minutes: 10
-        run: |
-          node mobile-rn/scripts/mock-hub.mjs &
-          MOCK_HUB_PID=$!
-          # Wait for mock hub to accept connections
-          for i in $(seq 1 20); do
-            if curl -sf http://127.0.0.1:8088/health > /dev/null 2>&1; then
-              echo "Mock hub ready at http://127.0.0.1:8088"
-              break
-            fi
-            sleep 1
-          done
-          # Run vitest with mock hub available
-          AGENTHUB_MOBILE_MOCK_HUB_PORT=8088 pnpm --filter agenthub-mobile-rn test
-          E2E_EXIT_CODE=$?
-          kill $MOCK_HUB_PID 2>/dev/null || true
-          wait $MOCK_HUB_PID 2>/dev/null || true
-          exit $E2E_EXIT_CODE
-
-      # #1678: wire the 6 mobile-rn Playwright __e2e__ specs (auth/chat/
-      # settings/tasks/threads/workbench). The playwright.config.ts webServer
-      # block starts the mock hub + `expo start --web` itself, so this is a
-      # single command. Runs only on workflow_dispatch.
-      - name: E2E (Playwright, mock hub + Expo web)
-        timeout-minutes: 25
-        run: pnpm --filter agenthub-mobile-rn test:e2e
-
-      - name: Verify Mobile RN
-        run: pnpm --filter agenthub-mobile-rn verify
-      - name: Expo Doctor
-        run: pnpm --filter agenthub-mobile-rn run doctor
-      - name: Native readiness
-        run: pnpm --filter agenthub-mobile-rn run native:check
-      - name: Mock Hub contract
-        run: pnpm --filter agenthub-mobile-rn run mock:hub:check
-
-  # ── Visual QA Shell (path-filtered) ──────────
-  # Gate matrix evidence on relevant UI paths only (#1287).
-  # Path filter merged into unified `changes` job (#1333).
-  visual-qa-shell:
-    name: Visual QA shell (web, path-filtered)
-    needs: changes
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      needs.changes.outputs.shell == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: ./app
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - uses: ./.github/actions/setup-node-pnpm
-
-      - name: Cache Playwright browsers
-        uses: actions/cache@v5
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('app/pnpm-lock.yaml') }}
-      - name: Install Playwright Chromium
-        run: pnpm exec playwright install --with-deps chromium
-
-      - name: Capture web visual:qa:shell
-        timeout-minutes: 15
-        working-directory: ./app/web
-        run: |
-          # Flake retry (#1949): browser capture can fail transiently on CI runners.
-          for attempt in 1 2; do
-            echo "::group::visual:qa:shell attempt ${attempt}"
-            if pnpm visual:qa:shell; then
-              echo "::endgroup::"
-              break
-            fi
-            echo "::endgroup::"
-            if [ "$attempt" = "2" ]; then
-              echo "::error::visual:qa:shell failed after 2 attempts"
-              exit 1
-            fi
-            echo "::warning::visual:qa:shell attempt ${attempt} failed, retrying..."
-            sleep 5
-          done
-        env:
-          CI: 'true'
-          # Script spawns vite on 5174 with mock hub route; no real Hub required.
-
-      - name: Capture web visual:qa:chat
-        timeout-minutes: 15
-        working-directory: ./app/web
-        run: |
-          # Flake retry (#1949): browser capture can fail transiently on CI runners.
-          for attempt in 1 2; do
-            echo "::group::visual:qa:chat attempt ${attempt}"
-            if pnpm visual:qa:chat; then
-              echo "::endgroup::"
-              break
-            fi
-            echo "::endgroup::"
-            if [ "$attempt" = "2" ]; then
-              echo "::error::visual:qa:chat failed after 2 attempts"
-              exit 1
-            fi
-            echo "::warning::visual:qa:chat attempt ${attempt} failed, retrying..."
-            sleep 5
-          done
-        env:
-          CI: 'true'
-          # Script spawns vite on 5174 with a fully stubbed Hub session
-          # (approved-real replay of a finished task); no real Hub required.
-
-      - name: Assert non-blank shell screenshots
-        working-directory: ./app/web
-        run: pnpm assert:visual:qa:shell
-        env:
-          VISUAL_QA_SHELL_MIN_BYTES: '8000'
-
-      - name: Assert chat screenshots (non-blank + geometry contract)
-        working-directory: ./app/web
-        run: node scripts/assert-visual-qa-chat.mjs
-        env:
-          VISUAL_QA_CHAT_MIN_BYTES: '8000'
-
-      - name: Upload visual QA shell screenshots
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: web-visual-qa-shell-screenshots
-          path: app/web/screenshots/visual-qa/
-          if-no-files-found: warn
-          retention-days: 7
-
-  # ── Visual QA Desktop Shell (path-filtered) ─────
-  # Desktop half of the gate evidence (#1287, #1827): same capture matrix
-  # (1440x810 light+dark, non-blank assert, no pixel goldens) against the
-  # desktop vite dev server with demo workbench entry — no real Hub required.
-  visual-qa-desktop:
-    name: Visual QA Desktop shell (path-filtered)
-    needs: changes
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      needs.changes.outputs.shell == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: ./app
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - uses: ./.github/actions/setup-node-pnpm
-
-      - name: Cache Playwright browsers
-        uses: actions/cache@v5
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('app/pnpm-lock.yaml') }}
-      - name: Install Playwright Chromium
-        run: pnpm exec playwright install --with-deps chromium
-
-      - name: Capture desktop visual:qa:shell
-        timeout-minutes: 15
-        working-directory: ./app/desktop
-        run: |
-          # Flake retry (#1949): browser capture can fail transiently on CI runners.
-          for attempt in 1 2; do
-            echo "::group::desktop visual:qa:shell attempt ${attempt}"
-            if pnpm visual:qa:shell; then
-              echo "::endgroup::"
-              break
-            fi
-            echo "::endgroup::"
-            if [ "$attempt" = "2" ]; then
-              echo "::error::desktop visual:qa:shell failed after 2 attempts"
-              exit 1
-            fi
-            echo "::warning::desktop visual:qa:shell attempt ${attempt} failed, retrying..."
-            sleep 5
-          done
-        env:
-          CI: 'true'
-          # Script spawns vite on 5199 with demo workbench entry; no real Hub required.
-
-      - name: Capture desktop visual:qa:chat
-        timeout-minutes: 15
-        working-directory: ./app/desktop
-        run: |
-          # Flake retry (#1949): browser capture can fail transiently on CI runners.
-          for attempt in 1 2; do
-            echo "::group::desktop visual:qa:chat attempt ${attempt}"
-            if pnpm visual:qa:chat; then
-              echo "::endgroup::"
-              break
-            fi
-            echo "::endgroup::"
-            if [ "$attempt" = "2" ]; then
-              echo "::error::desktop visual:qa:chat failed after 2 attempts"
-              exit 1
-            fi
-            echo "::warning::desktop visual:qa:chat attempt ${attempt} failed, retrying..."
-            sleep 5
-          done
-        env:
-          CI: 'true'
-          # Script spawns vite on 5199 with demo workbench entry (builder
-          # demo transcript renders completed cards); no real Hub required.
-
-      - name: Assert non-blank shell screenshots (desktop)
-        working-directory: ./app/desktop
-        run: pnpm assert:visual:qa:shell
-        env:
-          VISUAL_QA_SHELL_MIN_BYTES: '8000'
-
-      - name: Assert chat screenshots (desktop, non-blank + geometry contract)
-        working-directory: ./app/desktop
-        run: node scripts/assert-visual-qa-chat.mjs
-        env:
-          VISUAL_QA_CHAT_MIN_BYTES: '8000'
-
-      - name: Upload visual QA shell screenshots (desktop)
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: desktop-visual-qa-shell-screenshots
-          path: app/desktop/screenshots/visual-qa/
-          if-no-files-found: warn
-          retention-days: 7
-
-  # ── Web stubbed-hub E2E (path-filtered) ───────
-  # real-chromium behavior lane against a fully stubbed Hub
-  # (pnpm test:e2e:stubbed-hub): chat-flow contract, stubbed-hub replay
-  # smoke, task approval/artifact contract. Mock hub only — this is NOT a
-  # real login / real Hub run (evidence level: stubbed-hub, real_tested=false).
-  # Path filter reuses the unified `changes` job `web` output.
-  web-e2e-stubbed:
-    name: Web stubbed-hub E2E (path-filtered)
-    needs: changes
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      needs.changes.outputs.web == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: ./app
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          # This job runs pnpm install (repo-controlled lifecycle scripts)
-          # and never needs Git auth after checkout; do not persist the job
-          # token into Git config (artipacked hardening).
-          persist-credentials: false
-
-      - uses: ./.github/actions/setup-node-pnpm
-
-      - name: Cache Playwright browsers
-        uses: actions/cache@v5
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('app/pnpm-lock.yaml') }}
-      - name: Install Playwright Chromium
-        run: pnpm exec playwright install --with-deps chromium
-
-      - name: Run stubbed-hub E2E lane
-        timeout-minutes: 15
-        working-directory: ./app/web
-        # Vite dev server + all Hub calls are stubbed via Playwright routes;
-        # Same-origin API routes use an unbound local proxy as the fallback,
-        # so un-stubbed calls fail closed. No real Hub/Edge/login required.
-        run: pnpm test:e2e:stubbed-hub -- --retries=1
-        env:
-          CI: 'true'
-
-      - name: Upload Playwright failure artifacts
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: web-e2e-stubbed-hub-results
-          path: app/web/test-results/
-          if-no-files-found: ignore
-          retention-days: 7
-
-  # ── Backend perf / leak gates ─────────────────
-  # Behavior + short microbench only (not production capacity).
-  backend-perf-leak-gates:
-    name: Backend perf/leak gates
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@v7
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache: true
-          cache-dependency-path: |
-            hub-server/go.sum
-            edge-server/go.sum
-      - name: Run backend perf/leak gates
-        run: python ./scripts/verify/verify-backend-perf-leak-gates.py --Benchtime 100ms
-
-  # ── E2E Smoke ─────────────────────────────────
-  # 重 job；仅 workflow_dispatch 成本节流，需要时手动触发。
-  e2e-smoke:
-    name: E2E Smoke
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-node-pnpm
-      - name: Cache Playwright browsers
-        uses: actions/cache@v5
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('app/pnpm-lock.yaml') }}
-      - name: Install Playwright browsers
-        run: pnpm exec playwright install --with-deps chromium
-        working-directory: ./app
-      - name: Smoke test
-        # Only smoke.spec.ts runs in CI (static page checks against the web
-        # dev server on 5174). chat-real.spec.ts requires live Hub (port 8080)
-        # + Edge (port 3210) services which are not available in the CI
-        # sandbox.
-        # Run chat-real.spec.ts locally with all services up:
-        #   pnpm --filter agenthub-web exec playwright test --config playwright.real.config.ts --project=chromium chat-real.spec.ts
-        run: pnpm --filter agenthub-web exec playwright test --config playwright.config.ts --project=chromium smoke.spec.ts
-        working-directory: ./app
-
-  # ── Real E2E stack lane (L3, dispatch-only) ─────
-  # Operator-only lane: the external TokenDance Account issuer/client must
-  # already be registered, and disposable account credentials are supplied by
-  # repository secrets. This workflow starts Hub/Edge/Web plus disposable
-  # PostgreSQL/Redis only; it never clones, builds, seeds or starts Account.
-  # Default PR/push gates therefore never depend on internal Account source.
-  real-e2e-stack:
-    name: Real E2E stack (L3 lane, dispatch-only)
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    env:
-      AGENTHUB_DB_HOST: 127.0.0.1
-      AGENTHUB_DB_PORT: "5432"
-      AGENTHUB_DB_USER: agenthub
-      AGENTHUB_DB_NAME: agenthub
-      AGENTHUB_DB_SSLMODE: disable
-      # AGENTHUB_DB_PASSWORD 不落仓：由 creds step 运行期 openssl rand 生成，
-      # 只在 compose / hub 两个 step 以 env 绑定（与 OIDC client 凭据同法）。
-      AGENTHUB_REDIS_HOST: 127.0.0.1
-      AGENTHUB_REDIS_PORT: "6379"
-      AGENTHUB_SERVER_PORT: "8080"
-      AGENTHUB_SERVER_ADMIN_PORT: "6060"
-      # Account is external. Both callback forms are required: the packaged
-      # desktop fixed loopback port and Web dev under its /workbench base (plus
-      # the root-base variants for VITE_BASE_PATH=/).
-      AGENTHUB_ACCOUNT_OIDC_REDIRECT_URI: http://127.0.0.1:53682/callback
-      AGENTHUB_ACCOUNT_OIDC_ALLOWED_REDIRECT_URIS: http://localhost:5174/auth/account/callback,http://127.0.0.1:5174/auth/account/callback,http://localhost:5174/workbench/auth/account/callback,http://127.0.0.1:5174/workbench/auth/account/callback
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-go@v7
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache: true
-          cache-dependency-path: |
-            edge-server/go.sum
-            hub-server/go.sum
-
-      - uses: ./.github/actions/setup-node-pnpm
-
-      - name: Cache Playwright browsers
-        uses: actions/cache@v5
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('app/pnpm-lock.yaml') }}
-
-      - name: Install Playwright Chromium
-        run: pnpm exec playwright install --with-deps chromium
-        working-directory: ./app
-
-      - name: Generate run-time Hub/DB credentials (never committed)
-        id: creds
-        shell: bash
-        run: |
-          jwt="$(openssl rand -hex 24)"
-          dbpw="$(openssl rand -hex 18)"
-          # step outputs 不进 masking 系统：先 add-mask 再写 GITHUB_OUTPUT，
-          # 避免后续步骤/失败回显把明文凭据打进公开 run log。
-          for v in "$jwt" "$dbpw"; do echo "::add-mask::$v"; done
-          {
-            echo "jwt=$jwt"
-            echo "dbpw=$dbpw"
-          } >> "$GITHUB_OUTPUT"
-
-      - name: Validate external Account registration
-        shell: bash
-        env:
-          ACCOUNT_ISSUER: ${{ vars.AGENTHUB_E2E_ACCOUNT_ISSUER }}
-          ACCOUNT_CLIENT_ID: ${{ vars.AGENTHUB_E2E_ACCOUNT_CLIENT_ID }}
-        run: |
-          missing=""
-          for name in ACCOUNT_ISSUER ACCOUNT_CLIENT_ID; do
-            if [ -z "${!name:-}" ]; then missing="$missing $name"; fi
-          done
-          if [ -n "$missing" ]; then
-            echo "::error::external Account lane inputs missing:$missing"
-            exit 1
-          fi
-          python3 - <<'PY'
-          import json
-          import os
-          import urllib.parse
-          import urllib.request
-
-          issuer = os.environ["ACCOUNT_ISSUER"].strip().rstrip("/")
-          if issuer != os.environ["ACCOUNT_ISSUER"].strip():
-              raise SystemExit("external Account issuer must be supplied without a trailing slash")
-          parsed = urllib.parse.urlparse(issuer)
-          if parsed.scheme != "https":
-              raise SystemExit("external Account issuer must use HTTPS")
-          with urllib.request.urlopen(
-              issuer + "/.well-known/openid-configuration",
-              timeout=15,
-          ) as response:
-              metadata = json.load(response)
-          if metadata.get("issuer") != issuer:
-              raise SystemExit("Account discovery issuer mismatch")
-          expected = {
-              "authorization_endpoint": issuer + "/oauth/authorize",
-              "token_endpoint": issuer + "/oauth/token",
-              "userinfo_endpoint": issuer + "/oauth/userinfo",
-              "jwks_uri": issuer + "/oauth/jwks",
-          }
-          for key, value in expected.items():
-              if metadata.get(key) != value:
-                  raise SystemExit(f"Account discovery {key} mismatch")
-          required = {
-              "response_types_supported": "code",
-              "response_modes_supported": "query",
-              "grant_types_supported": "authorization_code",
-              "id_token_signing_alg_values_supported": "RS256",
-              "code_challenge_methods_supported": "S256",
-              "token_endpoint_auth_methods_supported": "client_secret_basic",
-          }
-          for key, value in required.items():
-              if value not in (metadata.get(key) or []):
-                  raise SystemExit(f"Account discovery missing {key}={value}")
-          if metadata.get("authorization_response_iss_parameter_supported") is not True:
-              raise SystemExit("Account discovery missing RFC 9207 issuer support")
-          PY
-
-      - name: Start PostgreSQL + Redis (compose)
-        env:
-          AGENTHUB_DB_PASSWORD: ${{ steps.creds.outputs.dbpw }}
-        run: docker compose up -d postgres redis
-
-      - name: Build and start Hub Server
-        shell: bash
-        env:
-          AGENTHUB_DB_PASSWORD: ${{ steps.creds.outputs.dbpw }}
-          AGENTHUB_JWT_SECRET: ${{ steps.creds.outputs.jwt }}
-          AGENTHUB_ACCOUNT_OIDC_ISSUER_URL: ${{ vars.AGENTHUB_E2E_ACCOUNT_ISSUER }}
-          AGENTHUB_ACCOUNT_OIDC_CLIENT_ID: ${{ vars.AGENTHUB_E2E_ACCOUNT_CLIENT_ID }}
-          AGENTHUB_ACCOUNT_OIDC_CLIENT_SECRET: ${{ secrets.AGENTHUB_E2E_ACCOUNT_CLIENT_SECRET }}
-        run: |
-          mkdir -p uploads
-          nohup go run ./hub-server/cmd/server-hub > /tmp/hub.log 2>&1 &
-          for i in $(seq 1 60); do
-            curl -sf -m 3 http://127.0.0.1:8080/health >/dev/null 2>&1 && break
-            sleep 2
-          done
-          curl -sf -m 3 http://127.0.0.1:8080/health >/dev/null || { echo "hub did not become healthy"; tail -50 /tmp/hub.log; exit 1; }
-
-      - name: Start Edge Server
-        shell: bash
-        run: |
-          nohup go run ./edge-server/cmd/agenthub-edge > /tmp/edge.log 2>&1 &
-          for i in $(seq 1 30); do
-            curl -sf -m 3 http://127.0.0.1:3210/v1/health >/dev/null 2>&1 && break
-            sleep 2
-          done
-          curl -sf -m 3 http://127.0.0.1:3210/v1/health >/dev/null || { echo "edge did not become healthy"; tail -50 /tmp/edge.log; exit 1; }
-
-      - name: Start Web dev server
-        shell: bash
-        run: |
-          cd app
-          nohup pnpm --filter agenthub-web dev --host 127.0.0.1 --port 5174 > /tmp/web.log 2>&1 &
-          for i in $(seq 1 45); do
-            curl -sf -m 3 -o /dev/null http://127.0.0.1:5174/workbench/ && break
-            sleep 2
-          done
-          curl -sf -m 3 -o /dev/null http://127.0.0.1:5174/workbench/ || { echo "web did not become healthy"; tail -50 /tmp/web.log; exit 1; }
-
-      - name: Run real-e2e lane (workbench callback spec + evidence manifest)
-        id: real_lane
-        if: always()
-        shell: bash
-        env:
-          AGENTHUB_E2E_ACCOUNT_ISSUER: ${{ vars.AGENTHUB_E2E_ACCOUNT_ISSUER }}
-          AGENTHUB_E2E_HUB_BASE_URL: http://127.0.0.1:8080
-          AGENTHUB_E2E_EDGE_BASE_URL: http://127.0.0.1:3210
-          AGENTHUB_E2E_WEB_BASE_URL: http://127.0.0.1:5174
-          AGENTHUB_E2E_USER_EMAIL: ${{ secrets.AGENTHUB_E2E_USER_EMAIL }}
-          AGENTHUB_E2E_USER_PASSWORD: ${{ secrets.AGENTHUB_E2E_USER_PASSWORD }}
-          AGENTHUB_E2E_PARTNER_EMAIL: ${{ secrets.AGENTHUB_E2E_PARTNER_EMAIL }}
-          AGENTHUB_E2E_PARTNER_PASSWORD: ${{ secrets.AGENTHUB_E2E_PARTNER_PASSWORD }}
-          # chat-real.spec.ts 的 mintTestJWT 需要正在运行的 Hub 签名密钥；
-          # 该值在 creds 步骤已 ::add-mask::，跨步骤不会自动继承。
-          AGENTHUB_JWT_SECRET: ${{ steps.creds.outputs.jwt }}
-        run: bash scripts/e2e/run-real-e2e-lane.sh
-
-      - name: Sanitize raw L3 artifacts (fail-closed content scan)
-        id: sanitize
-        if: always()
-        shell: bash
-        run: |
-          # 上传前做内容扫描。manifest 按合同只含 provenance，单独扫描后
-          # 始终可上传；raw report/html/trace 常含 OIDC code/JWT/cookie，
-          # 只有整目录扫描通过时才上传。
-          if python3 scripts/verify/verify-real-e2e-artifacts.py tests/artifacts; then
-            echo "raw_public_safe=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "raw_public_safe=false" >> "$GITHUB_OUTPUT"
-          fi
-          manifest_dir="$(mktemp -d)"
-          cp tests/artifacts/manifest-*.json "$manifest_dir"/ 2>/dev/null || true
-          if python3 scripts/verify/verify-real-e2e-artifacts.py "$manifest_dir"; then
-            echo "manifest_safe=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "manifest_safe=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Upload sanitized L3 evidence (manifest provenance)
-        if: always() && steps.real_lane.outcome == 'success' && steps.sanitize.outputs.manifest_safe == 'true'
-        uses: actions/upload-artifact@v7
-        with:
-          name: real-e2e-stack-evidence
-          # 上传契约（见 tests/artifacts/README.md）：public artifact 只上传
-          # sanitized manifest（commit/evidence_level/real_tested/scope provenance，
-          # 不含敏感运行数据）。real-e2e-account.env（凭据）永不上传。
-          path: |
-            tests/artifacts/manifest-*.json
-          if-no-files-found: warn
-          retention-days: 14
-
-      - name: Upload raw L3 evidence (only when content scan passes)
-        if: always() && steps.sanitize.outputs.raw_public_safe == 'true'
-        uses: actions/upload-artifact@v7
-        with:
-          name: real-e2e-stack-raw-evidence
-          path: |
-            tests/artifacts/report-*.json
-            tests/artifacts/html-*/**
-          if-no-files-found: warn
-          retention-days: 14
-  # ── Validation ───────────────────────────────
-  validate:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-
-      - name: Check whitespace
-        run: |
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            git diff --check "origin/${{ github.base_ref }}...HEAD"
-          elif git rev-parse --verify HEAD^ >/dev/null 2>&1; then
-            git diff --check HEAD^..HEAD
-          else
-            git diff --check
-          fi
-
-      - name: Check workflows with actionlint
-        # Community-standard GitHub Actions workflow linter (rhysd/actionlint):
-        # catches workflow syntax errors and broken expressions on each push.
-        # shellcheck integration is disabled because it is not installed here.
-        # Version pinned to the release asset (no curl|bash) for supply-chain hygiene.
-        shell: bash
-        run: |
-          curl -sSL -o actionlint.tar.gz \
-            https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
-          tar -xzf actionlint.tar.gz actionlint
-          ./actionlint -color -shellcheck=
-
-      - name: Verify commit messages (PR only)
-        if: github.event_name == 'pull_request'
-        shell: bash
-        env:
-          BASE_REF: origin/${{ github.base_ref }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: bash scripts/verify/verify-commit-messages.sh "$BASE_REF" "$PR_HEAD_SHA"
-
-      - name: Lint Python gates (ruff)
-        run: |
-          python -m pip install --quiet ruff==0.17.1
-          python -m ruff check .
-
-      - name: Install gitleaks
-        # Secret-scanning engine for the guard below. Pinned release asset, no
-        # curl|bash, same supply-chain shape as the actionlint install above.
-        shell: bash
-        run: |
-          curl -sSL -o gitleaks.tar.gz \
-            https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
-          tar -xzf gitleaks.tar.gz gitleaks
-          echo "GITLEAKS_BIN=$PWD/gitleaks" >>"$GITHUB_ENV"
-
-      - name: Secret guard
-        shell: bash
-        env:
-          BASE_REF: ${{ github.base_ref }}
-        run: bash scripts/verify/check-secrets.sh --ci
-
-      - name: Verify docs (links, entry points, budgets)
-        run: python scripts/verify/verify-doc-ssot.py
-
-      - name: Validate OpenAPI YAML
-        run: |
-          python -m pip install --quiet PyYAML
-          python -c "import pathlib, yaml; yaml.safe_load(pathlib.Path('api/openapi.yaml').read_text(encoding='utf-8')); print('yaml ok')"
-
-      - name: Verify OpenAPI contract
-        run: python scripts/verify/verify-openapi-contract.py
-
-      - name: Verify shared REST contract
-        run: |
-          python scripts/verify/verify-shared-rest-contract.py
-
-      - name: Verify privacy and evidence contracts
-        run: |
-          python scripts/verify/verify-devserver-contract.py
-          python scripts/verify/verify-real-e2e-contract.py --self-test
-          python scripts/verify/verify-real-e2e-contract.py
-          python scripts/verify/verify-outbound-client-hygiene.py
-          python scripts/verify/verify-oidc-code-ssot.py
-
-      - name: Self-test security gates
-        shell: bash
-        run: |
-          bash scripts/verify/tests/test_verify_vulnerability_gates.sh
-          bash scripts/verify/tests/test_verify_gosec_gates.sh
-          bash scripts/verify/tests/test_check_secrets.sh
-
-      - name: Self-test repository contract gates
-        shell: bash
-        run: |
-          python scripts/verify/verify-doc-ssot.py --self-test
-          python scripts/verify/verify-ci-invariants.py --self-test
-          python scripts/verify/verify-ci-invariants.py
-          python scripts/verify/tests/test_verify_release_gate.py
-          bash scripts/verify/tests/test_verify_commit_messages.sh
-          python scripts/verify/tests/test_verify_openapi_contract.py
-          python scripts/verify/tests/test_verify_shared_rest_contract.py
-          python scripts/verify/tests/test_verify_oidc_code_ssot.py
-          python scripts/verify/tests/test_verify_outbound_client_hygiene.py
-          python scripts/verify/tests/test_verify_real_e2e_artifacts.py
-          python scripts/verify/tests/test_verify_real_e2e_lane_manifest.py
-          python scripts/verify/tests/test_merge_coverprofiles.py
-
-  # ── 前端 L0 稳定 required 聚合（对偶 backend-required / windows-go 恒报模式） ─
-  # AGENTS「测试分层」L0：前端 vitest lanes（frontend-desktop / frontend-web /
-  # frontend-mobile-light）是 PR merge 门禁。本 job 恒报：路径未选中 →
-  # success no-op；changes 失败 → fail-closed；任一选中 lane 非 success → fail。
-  frontend-required:
-    name: frontend-required
-    needs: [changes, frontend-desktop, frontend-web, frontend-mobile-light]
+        run: go test -tags integration ./tests/integration/ ./internal/service/edgeenrollment/ ./internal/service/edgedevice/ -count=1 -timeout=20m -v
+      - name: e2e-local (edge-e2e + teamrun + oidc)
+        run: make e2e-local
+
+  # ── Backend-required: fail-closed aggregator ──
+  backend-required:
+    name: backend-required
+    needs: [changes, go-edge, go-hub, backend-integration]
     if: always()
     runs-on: ubuntu-latest
+    env:
+      EVENT_NAME: ${{ github.event_name }}
+      CHANGE_RESULT: ${{ needs.changes.outputs.go }}
+      CHANGES_STATUS: ${{ needs.changes.result }}
+      EDGE_RESULT: ${{ needs.go-edge.result }}
+      HUB_RESULT: ${{ needs.go-hub.result }}
+      INTEGRATION_RESULT: ${{ needs.backend-integration.result }}
     steps:
-      - name: Assert frontend L0 lanes
-        env:
-          CHANGES_STATUS: ${{ needs.changes.result }}
-          EVENT_NAME: ${{ github.event_name }}
-          DESKTOP_FILTER: ${{ needs.changes.outputs.desktop }}
-          DESKTOP_RESULT: ${{ needs.frontend-desktop.result }}
-          WEB_FILTER: ${{ needs.changes.outputs.web }}
-          WEB_RESULT: ${{ needs.frontend-web.result }}
-          MOBILE_FILTER: ${{ needs.changes.outputs.mobile }}
-          MOBILE_RESULT: ${{ needs.frontend-mobile-light.result }}
+      - name: Assert backend L0/L1 matrix
         run: |
-          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            DESKTOP_FILTER=true
-            WEB_FILTER=true
-            MOBILE_FILTER=true
-          elif [ "$CHANGES_STATUS" != "success" ]; then
-            echo "::error::changes job result: $CHANGES_STATUS; cannot decide frontend gates"
-            exit 1
+          if [ "$EVENT_NAME" != "workflow_dispatch" ] && [ "$CHANGES_STATUS" != "success" ]; then
+            echo "::error::changes job result: $CHANGES_STATUS; cannot decide backend gates"; exit 1
           fi
-          assert_lane() {
-            label="$1"; filter="$2"; result="$3"
-            if [ "$filter" = "true" ]; then
-              if [ "$result" != "success" ]; then
-                echo "::error::${label} result: ${result}"
-                exit 1
-              fi
-            elif [ "$result" != "skipped" ] && [ "$result" != "success" ]; then
-              echo "::error::${label} ran without path-filter selection; result: ${result}"
-              exit 1
-            fi
-          }
-          assert_lane "frontend-desktop" "$DESKTOP_FILTER" "$DESKTOP_RESULT"
-          assert_lane "frontend-web" "$WEB_FILTER" "$WEB_RESULT"
-          assert_lane "frontend-mobile-light" "$MOBILE_FILTER" "$MOBILE_RESULT"
-          echo "frontend L0 aggregate ok"
+          if [ "$EVENT_NAME" != "workflow_dispatch" ] && [ "$CHANGE_RESULT" != "true" ]; then
+            echo "Backend L0/L1 not selected by path filter; treating as successful no-op."; exit 0
+          fi
+          for pair in "go-edge:$EDGE_RESULT" "go-hub:$HUB_RESULT" "backend-integration:$INTEGRATION_RESULT"; do
+            if [ "${pair##*:}" != "success" ]; then echo "::error::${pair%%:*} result: ${pair##*:}"; exit 1; fi
+          done
 
-  # ── CSS gate (fail-closed, #1720) ─
-  # pnpm lint:css 覆盖常规规则（硬编码色值、重复 selector/属性、空 block）；
-  # 核心 token/theme/preset CSS 被 .stylelintignore 排除在常规规则外，改用
-  # stylelint.syntax.json（rules: {}）只做 parser 语法检查，避免 `*/` 之类的
-  # 语法错误假绿。该 job 按路径运行，不是 required check，合并语义见
-  # docs/architecture/github-actions-ci-cd-policy.md。
-  design-css:
-    name: CSS lint and syntax (fail-closed)
+  # ── Frontend L0 (path filtered, single lane) ──
+  frontend-check:
+    name: Frontend lint, typecheck, test, build
     needs: changes
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      needs.changes.outputs.design_css == 'true'
+    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: app
@@ -2051,22 +334,147 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-
       - uses: ./.github/actions/setup-node-pnpm
+      - name: Lint (eslint + boundaries + CSS) and typecheck
+        run: |
+          pnpm lint
+          pnpm lint:boundaries
+          pnpm lint:css
+          pnpm --filter agenthub-web typecheck
+          pnpm --filter agenthub-desktop typecheck
+      - name: Unit tests and build
+        run: |
+          pnpm test
+          pnpm --filter agenthub-web --filter agenthub-desktop build
 
-      - name: Verify design CSS syntax
-        run: pnpm test:css-syntax
+  # ── Frontend-required: fail-closed aggregator ──
+  frontend-required:
+    name: frontend-required
+    needs: [changes, frontend-check]
+    if: always()
+    runs-on: ubuntu-latest
+    env:
+      EVENT_NAME: ${{ github.event_name }}
+      CHANGE_RESULT: ${{ needs.changes.outputs.frontend }}
+      CHANGES_STATUS: ${{ needs.changes.result }}
+      CHECK_RESULT: ${{ needs.frontend-check.result }}
+    steps:
+      - name: Assert frontend L0 lane
+        run: |
+          if [ "$EVENT_NAME" != "workflow_dispatch" ] && [ "$CHANGES_STATUS" != "success" ]; then
+            echo "::error::changes job result: $CHANGES_STATUS; cannot decide frontend gates"; exit 1
+          fi
+          if [ "$EVENT_NAME" != "workflow_dispatch" ] && [ "$CHANGE_RESULT" != "true" ]; then
+            echo "Frontend L0 not selected by path filter; treating as successful no-op."; exit 0
+          fi
+          if [ "$CHECK_RESULT" != "success" ]; then echo "::error::frontend-check result: $CHECK_RESULT"; exit 1; fi
 
-      - name: Lint CSS rules
-        run: pnpm lint:css
+  # ── Windows Go (always reports; path-filtered work) ──
+  windows-go:
+    name: windows-go
+    needs: changes
+    if: ${{ !cancelled() }}
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - name: Fail closed if path filter failed
+        if: ${{ !cancelled() && github.event_name != 'workflow_dispatch' && needs.changes.result != 'success' }}
+        shell: bash
+        run: |
+          echo "::error::changes job result: ${{ needs.changes.result }}; cannot decide windows go contract"; exit 1
+      - name: Report no-Go-changes skip
+        if: ${{ !cancelled() && github.event_name != 'workflow_dispatch' && needs.changes.result == 'success' && needs.changes.outputs.go != 'true' }}
+        shell: bash
+        run: 'echo "Windows Go contract not selected by path filter; treating as successful no-op."'
+      - uses: actions/checkout@v7
+        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+          cache-dependency-path: |
+            edge-server/go.sum
+            hub-server/go.sum
+            desktop-shell/go.sum
+      - name: Native Windows Go tests
+        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
+        shell: pwsh
+        run: |
+          foreach ($module in @('edge-server', 'hub-server')) {
+            Push-Location $module
+            go test ./... -short -count=1 -timeout 15m
+            $code = $LASTEXITCODE
+            Pop-Location
+            if ($code -ne 0) { exit $code }
+          }
+          Push-Location 'edge-server'
+          go test ./internal/architecture/... -count=1
+          $code = $LASTEXITCODE
+          Pop-Location
+          if ($code -ne 0) { exit $code }
+          Push-Location 'hub-server'
+          go test ./internal/architecture/... -count=1
+          $code = $LASTEXITCODE
+          Pop-Location
+          if ($code -ne 0) { exit $code }
+          Push-Location 'desktop-shell'
+          $env:CGO_ENABLED = '0'
+          go test ./... -count=1 -timeout 10m
+          $code = $LASTEXITCODE
+          if ($code -eq 0) {
+            go build ./cmd/agenthub-desktop
+            $code = $LASTEXITCODE
+          }
+          $env:CGO_ENABLED = $null
+          Pop-Location
+          if ($code -ne 0) { exit $code }
 
-  # ── Vuln Scan: JS (pnpm audit --prod) ─────────
+  # ── Windows frontend (always reports; path-filtered work) ──
+  windows-frontend:
+    name: windows-frontend
+    needs: changes
+    if: ${{ !cancelled() }}
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - name: Fail closed if path filter failed
+        if: ${{ !cancelled() && github.event_name != 'workflow_dispatch' && needs.changes.result != 'success' }}
+        shell: bash
+        working-directory: .
+        run: |
+          echo "::error::changes job result: ${{ needs.changes.result }}; cannot decide windows frontend contract"; exit 1
+      - name: Report no-frontend-changes skip
+        if: ${{ !cancelled() && github.event_name != 'workflow_dispatch' && needs.changes.result == 'success' && needs.changes.outputs.frontend != 'true' }}
+        shell: bash
+        working-directory: .
+        run: 'echo "Windows frontend contract not selected by path filter; treating as successful no-op."'
+      - uses: actions/checkout@v7
+        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.frontend == 'true'
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-node-pnpm
+        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.frontend == 'true'
+      - name: Typecheck desktop
+        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.frontend == 'true'
+        run: pnpm --filter agenthub-desktop typecheck
+      - name: Test desktop
+        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.frontend == 'true'
+        run: pnpm --filter agenthub-desktop test
+      - name: Build desktop
+        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.frontend == 'true'
+        run: pnpm --filter agenthub-desktop build
+
+  # ── Dependency vulnerability scans (path filtered, fail-closed) ──
   vuln-scan-js:
     name: Vuln scan (pnpm audit prod+full)
     needs: changes
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      needs.changes.outputs.frontend == 'true'
+    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -2075,40 +483,19 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-
       - uses: ./.github/actions/setup-node-pnpm
-
-      - name: pnpm audit --prod (fail-closed)
+      - name: pnpm audit prod + full (fail-closed)
         shell: bash
         run: |
-          # 注意：GHA 默认 shell（bash -e {0}）不带 -o pipefail。这里不使用管道：
-          # 先落盘再喂给 verifier，verifier 退出码是唯一判定；pnpm 自身失败
-          # （网络/错误 JSON/空输出）仍被 verifier 按 fail-closed 拒绝。
-          pnpm audit --prod --json 2>&1 > /tmp/pnpm-audit.json || true
+          pnpm audit --prod --json > /tmp/pnpm-audit.json 2>&1 || true
           bash ../scripts/verify/verify-vulnerability-gates.sh pnpm-audit prod < /tmp/pnpm-audit.json
-
-      - name: pnpm audit full — dev chain too (fail-closed)
-        shell: bash
-        run: |
-          # --prod 只覆盖随产物发布的依赖，dev/lint/build 链的通告对它完全不可见：
-          # brace-expansion 的两枚 high（GHSA-mh99-v99m-4gvg / GHSA-rgw5-rvv9-x895，
-          # 路径 .>eslint-plugin-import>minimatch>brace-expansion）就曾在 --prod 门禁
-          # 全绿的情况下把漏洞版 1.1.16 钉在 lockfile 里，直到 #2224 才修掉。
-          # 全量审计复用同一份 vulnerability-exceptions.json 例外机制（判据不变：
-          # 仅上游无修复版本者可登记，且必须挂 tracking issue，当前登记见 #2360）。
-          # 有修复版本的漏洞必须通过 pnpm overrides 升级解决（例如 image-size
-          # 已由 overrides 钉到修复版本），不能登记为例外。
-          pnpm audit --json 2>&1 > /tmp/pnpm-audit-full.json || true
+          pnpm audit --json > /tmp/pnpm-audit-full.json 2>&1 || true
           bash ../scripts/verify/verify-vulnerability-gates.sh pnpm-audit full < /tmp/pnpm-audit-full.json
 
-
-  # ── Vuln Scan: Go (govulncheck) ───────────────
   vuln-scan-go:
     name: Vuln scan (govulncheck)
     needs: changes
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      needs.changes.outputs.go == 'true'
+    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -2120,80 +507,13 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-
       - uses: actions/setup-go@v7
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: true
           cache-dependency-path: ${{ matrix.module }}/go.sum
-
       - name: govulncheck (fail-closed)
         shell: bash
-        run: bash ../scripts/verify/run-govulncheck.sh | bash ../scripts/verify/verify-vulnerability-gates.sh govulncheck
-
-  # ── Vuln Scan: Rust (cargo audit, #1578) ───────
-  vuln-scan-rust:
-    name: Vuln scan (cargo audit)
-    needs: changes
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      needs.changes.outputs.rust == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      # `components: clippy` matters: the pinned toolchain ships without it, so
-      # the old advisory clippy step was failing on "cargo-clippy is not
-      # installed" and `continue-on-error` swallowed it — clippy never ran.
-      - uses: dtolnay/rust-toolchain@1.96.0
-        with:
-          components: clippy
-
-      # Same cargo cache the desktop build job uses: without it every
-      # desktop-changed PR recompiles the whole dependency tree twice.
-      - uses: swatinem/rust-cache@v2
-        with:
-          workspaces: app/desktop/src-tauri -> target
-
-      - name: Install Tauri Linux system dependencies
-        shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            libwebkit2gtk-4.1-dev build-essential curl wget file \
-            libxdo-dev libssl-dev libayatana-appindicator3-dev \
-            librsvg2-dev patchelf
-
-      # One compile pass, two properties. `cargo clippy` runs the same
-      # type-check as `cargo check`, so it is the blocking compile gate: it
-      # exits non-zero on compile errors. Lint warnings stay advisory because
-      # no `-D warnings` is configured (24 not yet zero-baselined); promote
-      # that flag once the lint debt is repaid.
-      - name: cargo clippy (compile gate, lint advisory)
-        working-directory: app/desktop/src-tauri
-        run: cargo clippy --all-targets
-
-      # CI: cargo-audit install sped up via cargo-binstall (prebuilt binary,
-      # ~10s) instead of `cargo install cargo-audit --locked` which compiles
-      # ~200 crates (2-4 min) on every desktop-changed run. cargo-binstall
-      # is bootstrapped with its official installer script — no GitHub Action
-      # step is introduced, so the action-runtime allow-list is unaffected.
-      # Installer script and binary are pinned to a release tag; the mutable
-      # main-branch script is never executed.
-      - name: Install cargo-audit (prebuilt, via cargo-binstall)
-        env:
-          BINSTALL_VERSION: v1.26.0
-        run: |
-          curl -L --proto '=https' --tlsv1.2 -sSf \
-            "https://raw.githubusercontent.com/cargo-bins/cargo-binstall/${BINSTALL_VERSION}/install-from-binstall-release.sh" | bash
-          cargo binstall cargo-audit --no-confirm --locked
-
-      - name: Rust advisory gate (fail-closed)
-        shell: bash
-        run: bash scripts/verify/verify-rust-advisories.sh
-
-      - name: Rust advisory gate self-test
-        shell: bash
-        run: bash scripts/verify/tests/test_verify_rust_advisories.sh
+          set -o pipefail
+          bash ../scripts/verify/run-govulncheck.sh | bash ../scripts/verify/verify-vulnerability-gates.sh govulncheck

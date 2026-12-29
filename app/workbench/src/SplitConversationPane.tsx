@@ -11,10 +11,11 @@
 
 import React, { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { WorkbenchConversation } from '@shared/platform';
+import type { AgentHubPlatform, WorkbenchConversation } from '@shared/platform';
 import type { TranscriptBlock } from '@shared/transcript';
 import { CHATVIEW_I18N_NAMESPACE } from '@shared/chatview/i18n/resources';
-import { ChatViewBridge } from './transcript/ChatViewBridge';
+import { AssistantConversation } from '@shared/ui/assistant-ui/AssistantConversation';
+import { InlineDelegationCard } from './team/InlineDelegationCard';
 import { DesignNavIcon } from './designIcons';
 import { ContextMenu, type ContextMenuItem } from './floating/ContextMenu';
 import type { ConversationLiveStatus } from './workbenchAttentionModel';
@@ -24,12 +25,17 @@ import styles from './AgentHubWorkbench.module.css';
 /** Stable empty id-sets: read-only panes never select/hide/pulse blocks. */
 const EMPTY_ID_SET: Set<string> = new Set<string>();
 
+function renderReadOnlyFooter(messageId: string): React.ReactElement {
+  return <InlineDelegationCard messageId={messageId} />;
+}
+
 export interface SplitConversationPaneProps {
   paneId: string;
   /** Conversation metadata; absent when the referenced id is unknown. */
   conversation: WorkbenchConversation | undefined;
   /** Cached transcript snapshot; empty until the conversation was visited. */
   transcript: TranscriptBlock[];
+  platform: AgentHubPlatform;
   liveStatus?: ConversationLiveStatus | undefined;
   /** Move-to-Group targets + close wiring for this pane. */
   splitControls?: WorkbenchSplitControls | undefined;
@@ -43,6 +49,7 @@ export function SplitConversationPane({
   paneId,
   conversation,
   transcript,
+  platform,
   liveStatus,
   splitControls,
   onFocus,
@@ -144,14 +151,16 @@ export function SplitConversationPane({
             {t('split.paneEmpty')}
           </div>
         ) : (
-          <ChatViewBridge
-            displayTranscript={transcript}
-            {...(conversation ? { activeConversation: conversation } : {})}
-            selectedBlockIds={EMPTY_ID_SET}
+          <AssistantConversation
+            key={paneId}
+            conversationId={conversation?.id ?? paneId}
+            transcript={transcript}
+            platform={platform}
+            intent={{ conversationId: conversation?.id ?? paneId, mode: 'ask', mentions: [], approvalMode: 'suggest' }}
+            readOnly
+            selectedIds={EMPTY_ID_SET}
             selectionMode={false}
-            softHiddenBlockIds={EMPTY_ID_SET}
-            actionedBlockIds={EMPTY_ID_SET}
-            dismissedPinnedIds={EMPTY_ID_SET}
+            renderUserFooter={renderReadOnlyFooter}
           />
         )}
       </div>

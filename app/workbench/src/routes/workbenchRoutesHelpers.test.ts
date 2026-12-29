@@ -72,39 +72,6 @@ describe('buildContactsPageProps', () => {
     expect(Object.prototype.hasOwnProperty.call(props, 'onMemberClick')).toBe(false);
   });
 
-  it('wires infinite-scroll pagination from the route ', () => {
-    const onLoadMore = vi.fn();
-    const route = {
-      contactsPane: 'internal',
-      setContactsPane: vi.fn(),
-      contactsData: { members: [] },
-      handleMemberClick: undefined,
-      contactsActions: undefined,
-      hasMore: true,
-      loadingMore: false,
-      onLoadMore,
-    } as unknown as WorkbenchContactsRoute;
-
-    const props = buildContactsPageProps(route);
-    expect(props.hasMore).toBe(true);
-    expect(props.loadingMore).toBe(false);
-    expect(props.onLoadMore).toBe(onLoadMore);
-
-    // Inert pagination (parent-owned data) stays unassigned.
-    const inertRoute = {
-      contactsPane: 'internal',
-      setContactsPane: vi.fn(),
-      contactsData: { members: [] },
-      handleMemberClick: undefined,
-      contactsActions: undefined,
-      hasMore: false,
-      loadingMore: false,
-      onLoadMore: undefined,
-    } as unknown as WorkbenchContactsRoute;
-    const inertProps = buildContactsPageProps(inertRoute);
-    expect(inertProps.hasMore).toBe(false);
-    expect(Object.prototype.hasOwnProperty.call(inertProps, 'onLoadMore')).toBe(false);
-  });
 });
 
 describe('buildDocsPageProps', () => {
@@ -201,7 +168,6 @@ describe('buildSettingsPageProps', () => {
     const handleRetry = vi.fn();
     const handleDismiss = vi.fn();
     const settingsRoute = {
-      realDataMode: false,
       settingsPane: 'appearance',
       setSettingsPane: vi.fn(),
       settings: {
@@ -223,7 +189,6 @@ describe('buildSettingsPageProps', () => {
         deepThinkingDisplay: 'summary',
         permissions: {},
         vitePreviewUrl: 'http://localhost:5173',
-        dataMode: 'demo',
         composerSubmitBehavior: 'enter',
         workspacePath: '/ws',
         targetProjectPath: '/proj',
@@ -249,8 +214,8 @@ describe('buildSettingsPageProps', () => {
     });
 
     expect(props.theme).toBe('dark');
-    expect(props.spaceTitle).toBe('AgentHub Desktop');
-    expect(props.spaceMeta).toBe('桌面设计 demo');
+    expect(props.spaceTitle).toBe('AgentHub');
+    expect(props.spaceMeta).toBe('');
     expect(props.currentUserDisplayName).toBe('Alice');
     expect(props.onOpenAgentConfig).toBe(onOpenAgentConfig);
     expect(Object.prototype.hasOwnProperty.call(props, 'onRetrySettingsLoad')).toBe(false);
@@ -282,7 +247,6 @@ describe('buildSettingsPageProps', () => {
         deepThinkingDisplay: 'hidden',
         permissions: { Shell: 'ask' },
         vitePreviewUrl: '',
-        dataMode: 'real',
         composerSubmitBehavior: 'mod-enter',
         workspacePath: '',
         targetProjectPath: '',

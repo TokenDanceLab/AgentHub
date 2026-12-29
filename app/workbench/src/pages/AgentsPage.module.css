@@ -62,7 +62,6 @@
   color: var(--td-ink);
 }
 
-/* #1872: page-level provenance pill for demo/unavailable data (real = none). */
 .data-source-badge {
   display: inline-flex;
   align-items: center;

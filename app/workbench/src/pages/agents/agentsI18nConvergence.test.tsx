@@ -140,7 +140,7 @@ describe('AgentOpsViews en copy (#2007)', () => {
   it('renders the audit view head and export action in English', () => {
     render(
       <AgentAuditView
-        {...baseProps({ activePane: 'audit', dataSource: 'demo', auditEntries: [], onAuditExport: vi.fn() })}
+        {...baseProps({ activePane: 'audit', auditEntries: [], onAuditExport: vi.fn() })}
       />,
     );
     expect(screen.getByRole('heading', { name: 'Audit log' })).toBeInTheDocument();
@@ -154,7 +154,6 @@ describe('AgentOpsParts en copy (#2007)', () => {
       <AgentPolicyView
         {...baseProps({
           activePane: 'policy',
-          dataSource: 'demo',
           policyRules: [
             { name: 'shell guard', riskLevel: '高风险', action: '禁止', description: 'no shells' },
           ],
@@ -166,7 +165,7 @@ describe('AgentOpsParts en copy (#2007)', () => {
     expect(screen.getByText('Auto-approve read-only actions')).toBeInTheDocument();
     expect(screen.getByText('Policy match order')).toBeInTheDocument();
 
-    render(<AgentToolsView {...baseProps({ activePane: 'tools', dataSource: 'demo' })} />);
+    render(<AgentToolsView {...baseProps({ activePane: 'tools', toolMatrixAgents: [{ id: 'a', name: 'Alpha', initials: 'A', color: 'blue', permissions: {} }] })} />);
     expect(screen.getByText('Allowed: low-risk actions run directly')).toBeInTheDocument();
     expect(screen.getByText('Denied: tool calls are never dispatched')).toBeInTheDocument();
   });
@@ -176,7 +175,6 @@ describe('AgentOpsParts en copy (#2007)', () => {
       <AgentAuditView
         {...baseProps({
           activePane: 'audit',
-          dataSource: 'demo',
           auditEntries: [
             { time: '10:00', agent: 'Alpha', tool: 'shell', result: '允许', target: 'repo' },
           ],
@@ -198,7 +196,6 @@ describe('AgentOpsItemParts en copy (#2007)', () => {
       <AgentModelsView
         {...baseProps({
           activePane: 'models',
-          dataSource: 'demo',
           models: [],
           modelRoutes: [],
           modelHealthRows: [],
@@ -420,8 +417,6 @@ describe('AgentEditItemParts en copy (#2015)', () => {
 
 describe('DataSourceBadge en copy (#2015)', () => {
   it('renders provenance pills in English', () => {
-    const demo = render(<DataSourceBadge source="demo" />);
-    expect(demo.container.querySelector('[data-data-source="demo"]')?.textContent).toBe('Demo data');
     const unavailable = render(<DataSourceBadge source="unavailable" />);
     expect(
       unavailable.container.querySelector('[data-data-source="unavailable"]')?.textContent,

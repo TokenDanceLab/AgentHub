@@ -1,4 +1,3 @@
-export { createMockTerminalPort } from './createMockPlatform';
 export { resolveEvidencePreviewTarget } from './previewTargets';
 export {
   getAttachmentImageUrlResolver,
@@ -38,18 +37,6 @@ export type {
   RuntimeEvidenceContentRef,
   RuntimeSessionSummary,
   SurfaceCapabilities,
-  TerminalPort,
-  TerminalResizePayload,
-  TerminalSession,
-  TerminalSessionId,
-  TerminalSessionStatus,
-  TerminalSpawnOptions,
-  TerminalWritePayload,
   WorkbenchAgent,
   WorkbenchConversation,
-  WorkspaceFileEntry,
-  WorkspaceFilesPort,
-  WorkspaceGitChange,
-  WorkspaceGitCommit,
-  WorkspaceGitPort,
 } from './types';

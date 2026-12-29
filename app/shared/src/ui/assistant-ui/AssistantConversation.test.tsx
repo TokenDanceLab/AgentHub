@@ -113,4 +113,29 @@ describe('AssistantConversation with the real assistant-ui runtime', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Send message' })).toBeEnabled());
     expect(input.platform.runs.submitComposerIntent).toHaveBeenCalledOnce();
   });
+
+  it('renders a read-only snapshot without composer, edit or draft persistence', async () => {
+    const input = props({ readOnly: true, transcript: [
+      { id: 'human-1', kind: 'text', author: { id: 'user-2', name: 'Mira', role: 'human' }, text: 'cached question' },
+      { id: 'agent-1', kind: 'text', author: { id: 'agent-2', name: 'Builder', role: 'agent' }, text: 'cached answer' },
+    ] });
+    const view = render(<AssistantConversation {...input} />);
+    expect(await screen.findByText('cached question')).toBeInTheDocument();
+    expect(await screen.findByText('cached answer')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Send message' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+    // Read-only panes never write drafts for the conversation they mirror.
+    view.rerender(<AssistantConversation {...props({ readOnly: false })} />);
+    expect(screen.getByRole('textbox')).toHaveValue('');
+  });
+
+  it('mounts the user footer slot below human messages only', async () => {
+    render(<AssistantConversation {...props({ transcript: [
+      { id: 'human-1', kind: 'text', author: { id: 'user-2', name: 'Mira', role: 'human' }, text: 'delegate this' },
+      { id: 'agent-1', kind: 'text', author: { id: 'agent-2', name: 'Builder', role: 'agent' }, text: 'done' },
+    ], renderUserFooter: (id) => id === 'human-1' ? <span data-testid="user-footer">delegation</span> : null })} />);
+    expect(await screen.findByTestId('user-footer')).toHaveTextContent('delegation');
+    expect(screen.getAllByTestId('user-footer')).toHaveLength(1);
+  });
 });

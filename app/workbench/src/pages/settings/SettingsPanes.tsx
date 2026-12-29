@@ -175,10 +175,10 @@ export function LocalDevPane(props: SettingsPageProps): React.ReactElement {
     <>
       <SettingsSection title={tw("settings.section.localPreview")}>
         {/* Copy buttons write the value to the clipboard — a real effect (#1818). */}
-        <SettingsRow label="Vite 地址" description="用于实时预览 AgentHub Desktop design demo。">
+        <SettingsRow label="Vite 地址" description="用于在本地实时预览项目。">
           <SettingPath value={props.vitePreviewUrl} onCopy={() => writeClipboardText(props.vitePreviewUrl)} />
         </SettingsRow>
-        <SettingsRow label="工作区" description="当前设计 demo 仓库路径。">
+        <SettingsRow label="工作区" description="当前项目的工作区路径。">
           <SettingPath value={props.workspacePath} onCopy={() => writeClipboardText(props.workspacePath)} />
         </SettingsRow>
         <SettingsRow label="目标项目" description="参考项目路径。">
@@ -197,7 +197,7 @@ export function LocalDevPane(props: SettingsPageProps): React.ReactElement {
         <SettingsRow label="视觉 QA" description="需要时用浏览器截图检查桌面和窄宽布局。">
           <SettingValue value={props.visualQaMode} />
         </SettingsRow>
-        <SettingsRow comingSoon label="日志级别" description="仅 demo 前端事件和交互状态。">
+        <SettingsRow comingSoon label="日志级别" description="前端事件和交互状态的记录级别。">
           <SettingSegment disabled options={['错误', '标准', '详细']} active={props.logLevel} onChange={(v) => props.onChangeSetting('logLevel', v)} />
         </SettingsRow>
         <SettingsRow label="设计系统校验" description="重大 UI 改动后再跑设计治理脚本，日常迭代保持轻量。">

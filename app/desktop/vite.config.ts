@@ -38,7 +38,7 @@ function readEdgeTokenFile(): string {
  *    Desktop restarts Edge with a new token without needing a Vite restart.
  *
  * The per-machine token must never be compiled into a distributable bundle;
- * packaged builds obtain it at runtime through the Tauri host API.
+ * packaged builds obtain it at runtime through the MyGo host bridge (src/host/desktopHost.ts).
  */
 function edgeAuthTokenPlugin(): Plugin {
   return {
@@ -104,7 +104,7 @@ export default defineConfig({
         "img-src 'self' data: blob: https://avatars.githubusercontent.com https://img.example.invalid",
         // Connect covers: Edge localhost API, Hub API + WS, Desktop OIDC redirect.
         "connect-src 'self' http://127.0.0.1:* ws://127.0.0.1:* http://localhost:* ws://localhost:* https://hub.example.invalid wss://hub.example.invalid",
-        // BrowserPreview embeds user/deploy URLs; mirror index.html/tauri.conf.
+        // BrowserPreview embeds user/deploy URLs; mirror index.html and the desktop host CSP.
         "frame-src 'self' http://127.0.0.1:* http://localhost:* https:",
         "frame-ancestors 'none'",
         "form-action 'self'",
@@ -115,11 +115,11 @@ export default defineConfig({
       'Referrer-Policy': 'strict-origin-when-cross-origin',
     },
   },
-  envPrefix: ['VITE_', 'TAURI_'],
+  envPrefix: ['VITE_', 'AGENTHUB_'],
   build: {
     target: ['es2021', 'chrome100', 'safari13'],
-    minify: !process.env.TAURI_DEBUG ? 'esbuild' : false,
-    sourcemap: !!process.env.TAURI_DEBUG,
+    minify: !process.env.AGENTHUB_DEBUG ? 'esbuild' : false,
+    sourcemap: !!process.env.AGENTHUB_DEBUG,
     rollupOptions: {
       output: {
         manualChunks: {

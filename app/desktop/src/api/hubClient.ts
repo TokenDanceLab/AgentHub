@@ -1,8 +1,9 @@
 // Desktop Hub client — thin surface over shared SSOT (#432).
-// Method/DTO SSOT: @shared/hub/hubClient; desktop-only glue: HUB_URL + Tauri proxy.
+// Method/DTO SSOT: @shared/hub/hubClient; desktop-only glue: HUB_URL + MyGo host proxy.
 // Do NOT add new Hub REST methods here; add them to app/shared/src/hub/hubClient.ts first.
 
 import { HUB_URL } from '@/config';
+import { desktopHost, isDesktopHostRuntime } from '@/host/desktopHost';
 import { AppError, isTerminalHubAuthError } from '@shared/errors';
 import {
   createHubClient as createSharedHubClient,
@@ -26,22 +27,23 @@ export interface HubClientOptions extends SharedHubClientOptions {
   baseUrl?: string;
 }
 
-// Tauri proxy fallback ─────────────────────────────────────────────────
+// MyGo host proxy fallback ─────────────────────────────────────────────
 
 /**
  * When WebView2 `fetch()` fails (e.g. doesn't respect HTTP_PROXY env vars),
- * fall back to the Rust backend's `reqwest`-based proxy which does.
- * Only used in Tauri mode; returns `{ used: false }` in browser mode.
+ * fall back to the Go host's HTTP proxy which does.
+ * Only used in desktop host mode; returns `{ used: false }` in browser mode.
+ * The Go host re-validates the URL against its exact Hub-origin SSRF allowlist
+ * and disables redirects.
  */
-async function tauriProxyFallback(
+async function hostProxyFallback(
   url: string,
   allowedOrigin: string,
   options: RequestInit,
   headers: Record<string, string>,
   _originalError: unknown,
 ): Promise<{ used: true; value: unknown } | { used: false }> {
-  const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
-  if (!isTauri) return { used: false };
+  if (!isDesktopHostRuntime()) return { used: false };
   let requestOrigin: string;
   try {
     requestOrigin = new URL(url).origin;
@@ -49,19 +51,15 @@ async function tauriProxyFallback(
     return { used: false };
   }
   if (requestOrigin !== allowedOrigin) {
-    console.warn('[hubClient] refusing Tauri proxy fallback to non-Hub origin');
+    console.warn('[hubClient] refusing host proxy fallback to non-Hub origin');
     return { used: false };
   }
 
   try {
-    const { invoke } = await import('@tauri-apps/api/core');
     const body = typeof options.body === 'string' ? options.body : '';
-    console.debug('[hubClient] tauri proxy fallback →', options.method || 'POST', requestOrigin);
-    const resp = await invoke<{ status: number; body: string; headers: Record<string, string> }>(
-      'proxy_http_post',
-      { url, body, headers },
-    );
-    console.debug('[hubClient] tauri proxy response', resp.status, requestOrigin);
+    console.debug('[hubClient] host proxy fallback →', options.method || 'POST', requestOrigin);
+    const resp = await desktopHost.proxyHttpPost(url, body, headers);
+    console.debug('[hubClient] host proxy response', resp.status, requestOrigin);
 
     // Parse the response body
     let parsed: unknown;
@@ -76,7 +74,7 @@ async function tauriProxyFallback(
         {
           error: {
             code: resp.status >= 500 ? 'internal_error' : 'bad_request',
-            message: `HTTP ${resp.status} (via Tauri proxy)`,
+            message: `HTTP ${resp.status} (via host proxy)`,
           },
         },
         resp.status,
@@ -99,7 +97,7 @@ async function tauriProxyFallback(
         {
           error: {
             code: envelope.code || 'hub_error',
-            message: envelope.message || 'Hub request failed (via Tauri proxy)',
+            message: envelope.message || 'Hub request failed (via host proxy)',
           },
         },
         resp.status,
@@ -109,17 +107,17 @@ async function tauriProxyFallback(
 
     return { used: true, value: parsed };
   } catch (proxyErr) {
-    console.warn('[hubClient] tauri proxy fallback also failed:', proxyErr);
+    console.warn('[hubClient] host proxy fallback also failed:', proxyErr);
     return { used: false };
   }
 }
 
-// ── Tauri proxy fetch fallback ──────────────────────────────────────────────
+// ── Host proxy fetch fallback ──────────────────────────────────────────────
 
 /**
- * Build a fetch impl that retries through the Rust `reqwest` proxy when the
+ * Build a fetch impl that retries through the Go host proxy when the
  * WebView2 `fetch()` throws (e.g. HTTP_PROXY env vars not honored). Browser
- * builds (no `__TAURI_INTERNALS__`) short-circuit inside tauriProxyFallback.
+ * builds (no MyGo runtime) short-circuit inside hostProxyFallback.
  */
 function createDesktopFetch(allowedOrigin: string, userFetch?: typeof fetch): typeof fetch {
   return async (input, init) => {
@@ -138,18 +136,18 @@ function createDesktopFetch(allowedOrigin: string, userFetch?: typeof fetch): ty
       } else if (h && typeof h === 'object') {
         Object.assign(headers, h);
       }
-      const tauriResult = await tauriProxyFallback(
+      const hostResult = await hostProxyFallback(
         url,
         allowedOrigin,
         init ?? {},
         headers,
         fetchErr,
       );
-      if (!tauriResult.used) throw fetchErr;
+      if (!hostResult.used) throw fetchErr;
       // Reconstruct a Response-like object for shared unwrap path.
       const body = JSON.stringify(
         // proxy already unwraps Hub envelope into data; re-wrap as OK for shared unwrapHubResponse
-        { code: 'OK', data: tauriResult.value },
+        { code: 'OK', data: hostResult.value },
       );
       return new Response(body, {
         status: 200,

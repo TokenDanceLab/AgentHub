@@ -35,23 +35,25 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={[]}
-        projects={[{
-          id: 'hub-project-1',
-          name: 'Hub 项目',
-          description: 'Hub workspace',
-          status: 'Hub',
-          meta: '0 runs',
-          members: [],
-          announcement: 'Hub workspace',
-          runs: [],
-          artifacts: [],
-          feed: [],
-        }]}
-        onProjectCreate={handleProjectCreate}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript: [] }}
+        routes={{
+          agents,
+          projects: [{
+            id: 'hub-project-1',
+            name: 'Hub 项目',
+            description: 'Hub workspace',
+            status: 'Hub',
+            meta: '0 runs',
+            members: [],
+            announcement: 'Hub workspace',
+            runs: [],
+            artifacts: [],
+            feed: [],
+          }],
+          onProjectCreate: handleProjectCreate,
+        }}
       />,
     );
 
@@ -96,12 +98,10 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={[]}
-        projects={[]}
-        onProjectCreate={handleProjectCreate}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript: [] }}
+        routes={{ agents, projects: [], onProjectCreate: handleProjectCreate }}
       />,
     );
 
@@ -132,11 +132,10 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={[]}
-        projects={[]}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript: [] }}
+        routes={{ agents, projects: [] }}
       />,
     );
 
@@ -157,22 +156,24 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={[]}
-        projects={[{
-          id: 'hub-project-1',
-          name: 'Hub 项目',
-          description: 'Hub workspace',
-          status: 'Hub',
-          meta: '0 runs',
-          members: [],
-          announcement: 'Hub workspace',
-          runs: [],
-          artifacts: [],
-          feed: [],
-        }]}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript: [] }}
+        routes={{
+          agents,
+          projects: [{
+            id: 'hub-project-1',
+            name: 'Hub 项目',
+            description: 'Hub workspace',
+            status: 'Hub',
+            meta: '0 runs',
+            members: [],
+            announcement: 'Hub workspace',
+            runs: [],
+            artifacts: [],
+            feed: [],
+          }],
+        }}
       />,
     );
 
@@ -196,38 +197,40 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={[]}
-        projects={[
-          {
-            id: 'hub-project-1',
-            name: 'Hub 项目一',
-            description: 'First Hub workspace',
-            status: 'Hub',
-            meta: '0 runs',
-            members: [],
-            announcement: 'First Hub workspace',
-            runs: [],
-            artifacts: [],
-            feed: [],
-          },
-          {
-            id: 'hub-project-2',
-            name: 'Hub 项目二',
-            description: 'Second Hub workspace',
-            status: 'Hub',
-            meta: '0 runs',
-            members: [],
-            announcement: 'Second Hub workspace',
-            runs: [],
-            artifacts: [],
-            feed: [],
-          },
-        ]}
-        activeProjectId="hub-project-1"
-        onActiveProjectChange={handleActiveProjectChange}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript: [] }}
+        routes={{
+          agents,
+          projects: [
+            {
+              id: 'hub-project-1',
+              name: 'Hub 项目一',
+              description: 'First Hub workspace',
+              status: 'Hub',
+              meta: '0 runs',
+              members: [],
+              announcement: 'First Hub workspace',
+              runs: [],
+              artifacts: [],
+              feed: [],
+            },
+            {
+              id: 'hub-project-2',
+              name: 'Hub 项目二',
+              description: 'Second Hub workspace',
+              status: 'Hub',
+              meta: '0 runs',
+              members: [],
+              announcement: 'Second Hub workspace',
+              runs: [],
+              artifacts: [],
+              feed: [],
+            },
+          ],
+          activeProjectId: "hub-project-1",
+          onActiveProjectChange: handleActiveProjectChange,
+        }}
       />,
     );
 
@@ -258,23 +261,25 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={[]}
-        projects={[{
-          id: 'hub-project-1',
-          name: 'Hub 项目',
-          description: 'Hub workspace',
-          status: 'Hub',
-          meta: '0 runs',
-          members: [],
-          announcement: 'Hub workspace',
-          runs: [],
-          artifacts: [],
-          feed: [],
-        }]}
-        onProjectUpdate={handleProjectUpdate}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript: [] }}
+        routes={{
+          agents,
+          projects: [{
+            id: 'hub-project-1',
+            name: 'Hub 项目',
+            description: 'Hub workspace',
+            status: 'Hub',
+            meta: '0 runs',
+            members: [],
+            announcement: 'Hub workspace',
+            runs: [],
+            artifacts: [],
+            feed: [],
+          }],
+          onProjectUpdate: handleProjectUpdate,
+        }}
       />,
     );
 
@@ -307,23 +312,25 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={[]}
-        projects={[{
-          id: 'hub-project-1',
-          name: 'Hub 项目',
-          description: 'Hub workspace',
-          status: 'Hub',
-          meta: '0 runs',
-          members: [],
-          announcement: 'Hub workspace',
-          runs: [],
-          artifacts: [],
-          feed: [],
-        }]}
-        onProjectCreate={handleProjectCreate}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript: [] }}
+        routes={{
+          agents,
+          projects: [{
+            id: 'hub-project-1',
+            name: 'Hub 项目',
+            description: 'Hub workspace',
+            status: 'Hub',
+            meta: '0 runs',
+            members: [],
+            announcement: 'Hub workspace',
+            runs: [],
+            artifacts: [],
+            feed: [],
+          }],
+          onProjectCreate: handleProjectCreate,
+        }}
       />,
     );
 
@@ -356,23 +363,25 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={[{
-          id: 'hub-agent-architect',
-          name: 'Hub Architect',
-          description: 'Architecture owner',
-          status: 'available',
-          runtimeId: 'codex',
-          provider: 'openai',
-          model: 'gpt-5.5',
-          approvalPolicy: 'on-request',
-          permissionMode: 'workspace-write',
-          reasoningEffort: 'high',
-          skills: ['Architecture', 'Review'],
-          toolAllowlist: ['Read File'],
-        }]}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={[]}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript: [] }}
+        routes={{
+          agents: [{
+            id: 'hub-agent-architect',
+            name: 'Hub Architect',
+            description: 'Architecture owner',
+            status: 'available',
+            runtimeId: 'codex',
+            provider: 'openai',
+            model: 'gpt-5.5',
+            approvalPolicy: 'on-request',
+            permissionMode: 'workspace-write',
+            reasoningEffort: 'high',
+            skills: ['Architecture', 'Review'],
+            toolAllowlist: ['Read File'],
+          }],
+        }}
       />,
     );
 
@@ -398,12 +407,10 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={[]}
-        agentProfilesStatus={{ loading: false }}
-        onAgentCreate={onAgentCreate}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={[]}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript: [] }}
+        routes={{ agents: [], agentProfilesStatus: { loading: false }, onAgentCreate }}
       />,
     );
 
@@ -427,7 +434,7 @@ describe('AgentHubWorkbench', () => {
     });
   });
 
-  it('installs a marketplace fixture into the runnable Agents page', async () => {
+  it('does not render mock Agents, Projects, or Tasks when Hub data is missing', async () => {
     const platform = createMockPlatform({
       surface: 'web',
       capabilities: { browserPreview: true },
@@ -436,39 +443,13 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={[]}
-      />,
-    );
-
-    await openRailPage('Agent');
-    fireEvent.click(screen.getByRole('button', { name: 'Agent 市场' }));
-
-    fireEvent.click(screen.getAllByRole('button', { name: '安装' })[0]!);
-
-    const page = screen.getByRole('heading', { name: 'Agent 管理' }).closest('main')!;
-    expect(within(page).getAllByText('目标：local_edge · fixture-local-edge').length).toBeGreaterThan(0);
-    expect(within(page).getByDisplayValue('local_edge · fixture-local-edge')).toBeInTheDocument();
-    expect(within(page).getByDisplayValue('ask-before-write')).toBeInTheDocument();
-    expect(within(page).getByText('记忆未启用')).toBeInTheDocument();
-  });
-
-  it('does not render mock Agents, Projects, or Tasks when approved-real data is missing', async () => {
-    const platform = createMockPlatform({
-      surface: 'web',
-      capabilities: { browserPreview: true },
-      conversations: [{ id: 'hub-session', title: '真实 Hub 会话', kind: 'group' }],
-    });
-
-    render(
-      <AgentHubWorkbench
-        agentProfilesStatus={{ loading: false, error: 'Hub AgentProfiles unavailable' }}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={[]}
-        projectsStatus={{ loading: false, error: 'Hub Projects unavailable' }}
-        workbenchStatus={{ dataMode: 'approved-real' }}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript: [] }}
+        routes={{
+          agentProfilesStatus: { loading: false, error: 'Hub AgentProfiles unavailable' },
+          projectsStatus: { loading: false, error: 'Hub Projects unavailable' },
+        }}
       />,
     );
 
@@ -497,6 +478,65 @@ describe('AgentHubWorkbench', () => {
     expect(within(tasksPage).queryByRole('button', { name: /Agent 市场卡片完善/ })).not.toBeInTheDocument();
   });
 
+  it('keeps unavailable contacts, docs, agents and projects empty', async () => {
+    const platform = createMockPlatform({
+      surface: 'web',
+      capabilities: { browserPreview: true },
+      conversations: [{ id: 'hub-session', title: '真实 Hub 会话', kind: 'group' }],
+    });
+
+    render(
+      <AgentHubWorkbench
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript: [] }}
+      />,
+    );
+
+    await openRailPage('联系人');
+    const contactsMain = screen.getByRole('heading', { name: '组织内联系人' }).closest('main') || document.body;
+    expect(within(contactsMain).queryByText('Demo User')).not.toBeInTheDocument();
+    expect(within(contactsMain).queryByText('Nora Wang')).not.toBeInTheDocument();
+    expect(within(contactsMain).queryByText('Alex Chen')).not.toBeInTheDocument();
+    expect(within(contactsMain).queryByText('账号与权限')).not.toBeInTheDocument();
+
+    await openRailPage('云文档');
+    expect(screen.queryByText('工作台界面规范（示例）')).not.toBeInTheDocument();
+    expect(screen.queryByText('项目周报-第23周.md')).not.toBeInTheDocument();
+
+    await openRailPage('Agent');
+    const agentsPage = screen.getByRole('region', { name: '工作台页面' });
+    expect(within(agentsPage).queryByText('Browser QA')).not.toBeInTheDocument();
+    expect(within(agentsPage).queryByText('DeepSeek-V4-Pro')).not.toBeInTheDocument();
+
+    await openRailPage('项目');
+    const projectsPage = screen.getByRole('region', { name: '工作台页面' });
+    expect(within(projectsPage).getByRole('heading', { name: '暂无项目' })).toBeInTheDocument();
+    expect(within(projectsPage).queryByRole('heading', { name: 'AI 游戏项目' })).not.toBeInTheDocument();
+  });
+
+  it('renders no mock contacts when contacts are unavailable', async () => {
+    const platform = createMockPlatform({
+      surface: 'web',
+      capabilities: { browserPreview: true },
+      conversations: [{ id: 'hub-session', title: '真实 Hub 会话', kind: 'group' }],
+    });
+
+    render(
+      <AgentHubWorkbench
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript: [] }}
+      />,
+    );
+
+    await openRailPage('联系人');
+    const contactsMain = screen.getByRole('heading', { name: '组织内联系人' }).closest('main') || document.body;
+    expect(within(contactsMain).queryByText('Demo User')).not.toBeInTheDocument();
+    expect(within(contactsMain).queryByText('Alice')).not.toBeInTheDocument();
+    expect(within(contactsMain).queryByText('Bob')).not.toBeInTheDocument();
+  });
+
   it('saves and deletes supplied Hub AgentProfiles through shared callbacks', async () => {
     const onAgentUpdate = vi.fn().mockResolvedValue(undefined);
     const onAgentDelete = vi.fn().mockResolvedValue(undefined);
@@ -508,21 +548,23 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={[{
-          id: 'hub-agent-architect',
-          name: 'Hub Architect',
-          description: 'Architecture owner',
-          status: 'available',
-          runtimeId: 'codex',
-          provider: 'openai',
-          model: 'gpt-5.5',
-          permissionMode: 'default',
-        }]}
-        onAgentUpdate={onAgentUpdate}
-        onAgentDelete={onAgentDelete}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={[]}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript: [] }}
+        routes={{
+          agents: [{
+            id: 'hub-agent-architect',
+            name: 'Hub Architect',
+            description: 'Architecture owner',
+            status: 'available',
+            runtimeId: 'codex',
+            provider: 'openai',
+            model: 'gpt-5.5',
+            permissionMode: 'default',
+          }],
+          onAgentUpdate,
+          onAgentDelete,
+        }}
       />,
     );
 
@@ -552,23 +594,25 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={agents}
-        contacts={{
-          members: [{
-            id: 'hub-user-1',
-            name: 'Hub 联系人',
-            initials: 'HU',
-            org: 'TokenDance',
-            status: '在线',
-            tag: 'Hub',
-          }],
-          recentShortcuts: ['Hub 联系人'],
-          orgName: 'TokenDance',
-          orgInitials: 'TD',
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript }}
+        routes={{
+          agents,
+          contacts: {
+            members: [{
+              id: 'hub-user-1',
+              name: 'Hub 联系人',
+              initials: 'HU',
+              org: 'TokenDance',
+              status: '在线',
+              tag: 'Hub',
+            }],
+            recentShortcuts: ['Hub 联系人'],
+            orgName: 'TokenDance',
+            orgInitials: 'TD',
+          },
         }}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={transcript}
       />,
     );
 
@@ -598,11 +642,10 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={transcript}
-        workbenchStatus={{ dataMode: 'mock' }}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript }}
+        routes={{ agents }}
       />,
     );
 
@@ -611,23 +654,15 @@ describe('AgentHubWorkbench', () => {
 
     expect(screen.getByTestId('agenthub-workbench')).toHaveAttribute('data-page', 'runs');
     expect(within(page).getByRole('heading', { name: '我负责的' })).toBeInTheDocument();
-    expect(within(page).getByRole('button', { name: /SQLite 迁移方案/ })).toBeInTheDocument();
-    expect(within(page).getByRole('button', { name: /Agent 市场卡片完善/ })).toBeInTheDocument();
     expect(within(page).getByRole('button', { name: /筛选 1/ })).toBeInTheDocument();
     expect(within(page).queryAllByText('选择一条任务后可快速调整状态、负责人和分组。')).toHaveLength(0);
 
     fireEvent.click(within(page).getByRole('button', { name: '我关注的' }));
     expect(within(page).getByRole('heading', { name: '我关注的' })).toBeInTheDocument();
-    // Tasks in default fixture may vary; verify the page renders content
-    const buttonsCheck = within(page).queryAllByRole('button');
-    expect(buttonsCheck.length).toBeGreaterThan(0);
-
-    expect(within(page).queryByRole('button', { name: /Agent 市场卡片完善/ })).not.toBeInTheDocument();
 
     fireEvent.click(within(page).getByRole('tab', { name: '看板' }));
     expect(within(page).getByRole('tab', { name: '看板' })).toHaveAttribute('aria-selected', 'true');
     expect(within(page).getByRole('button', { name: '分组：状态看板' })).toBeInTheDocument();
-    expect(within(page).getAllByText('待评审').length).toBeGreaterThan(0);
 
     fireEvent.click(within(page).getByRole('tab', { name: '列表' }));
     fireEvent.click(within(page).getByRole('button', { name: '排序：拖拽自定义' }));
@@ -635,7 +670,6 @@ describe('AgentHubWorkbench', () => {
 
     fireEvent.click(within(page).getByRole('button', { name: '分组：自定义分组' }));
     expect(within(page).getByRole('button', { name: '分组：所属项目' })).toBeInTheDocument();
-    expect(within(page).getAllByText('AgentHub 设计评审').length).toBeGreaterThan(0);
 
     fireEvent.click(within(page).getByRole('button', { name: '字段配置' }));
     expect(within(page).getByRole('button', { name: '字段配置 5/6' })).toBeInTheDocument();
@@ -644,63 +678,6 @@ describe('AgentHubWorkbench', () => {
     fireEvent.click(within(page).getByRole('button', { name: /筛选 1/ }));
     expect(within(page).getByRole('button', { name: '筛选' })).toBeInTheDocument();
 
-    fireEvent.click(within(page).getAllByRole('button', { name: '新建任务' })[0]!);
-    expect(within(page).getByLabelText('编辑任务标题')).toHaveValue('未命名任务 1');
-    fireEvent.change(within(page).getByLabelText('编辑任务标题'), {
-      target: { value: '任务 CRUD 交互验收' },
-    });
-    fireEvent.change(within(page).getByLabelText('编辑所属项目'), {
-      target: { value: 'AgentHub 任务系统' },
-    });
-    fireEvent.change(within(page).getByLabelText('编辑负责人'), {
-      target: { value: 'Reviewer' },
-    });
-    fireEvent.click(within(page).getByRole('button', { name: '保存' }));
-    expect(within(page).getByText('任务 CRUD 交互验收 已保存')).toBeInTheDocument();
-
-    const newTask = within(page).getByRole('button', { name: /任务 CRUD 交互验收/ });
-    expect(newTask).toHaveAttribute('aria-pressed', 'true');
-    expect(within(page).getByRole('heading', { name: '我负责的' })).toBeInTheDocument();
-    expect(within(page).getByRole('region', { name: '任务 CRUD 交互验收 任务详情' })).toHaveTextContent(/AgentHub 任务系统/);
-
-    fireEvent.click(within(page).getByRole('button', { name: '推进状态' }));
-    expect(within(page).getByRole('button', { name: /任务 CRUD 交互验收/ })).toHaveTextContent('进行中');
-    expect(within(page).getByText('任务 CRUD 交互验收 已推进到 进行中')).toBeInTheDocument();
-
-    fireEvent.click(within(page).getByRole('button', { name: '指派给我' }));
-    expect(within(page).getByRole('region', { name: '任务 CRUD 交互验收 任务详情' })).toHaveTextContent(/Demo User|用户/);
-
-    fireEvent.click(within(page).getByRole('button', { name: '按项目分组' }));
-    expect(within(page).getByRole('button', { name: '分组：所属项目' })).toBeInTheDocument();
-
-    fireEvent.click(within(page).getByRole('button', { name: '看负责人任务' }));
-    expect(within(page).getByText(/当前负责人/)).toBeInTheDocument();
-
-    // Task names in default fixture may vary; verify task editing flow works
-    const watchingTask = within(page).queryByRole('button', { name: /云文档内嵌子页对齐/ });
-    if (watchingTask) {
-      fireEvent.click(watchingTask);
-      expect(watchingTask).toHaveAttribute('aria-pressed', 'true');
-      fireEvent.click(within(page).getByRole('button', { name: '编辑' }));
-      fireEvent.change(within(page).getByLabelText('编辑任务标题'), {
-        target: { value: '不应保存的标题' },
-      });
-      fireEvent.click(within(page).getByRole('button', { name: '取消' }));
-      expect(watchingTask).toBeInTheDocument();
-    }
-
-    // Tasks in default fixture may vary; verify the page renders task items
-    const taskButtons = within(page).queryAllByRole('button');
-    expect(taskButtons.length).toBeGreaterThan(0);
-
-    const verifyTask = within(page).queryByRole('button', { name: /任务 CRUD 交互验收/ });
-    if (verifyTask) {
-      fireEvent.click(verifyTask);
-      fireEvent.click(within(page).getByRole('button', { name: '删除' }));
-      expect(within(page).queryByRole('button', { name: /任务 CRUD 交互验收/ })).not.toBeInTheDocument();
-    }
-
-    fireEvent.click(within(page).getByRole('button', { name: '新建分组' }));
-    expect(within(page).getAllByText(/自定义分组/).length).toBeGreaterThan(0);
+    expect(within(page).queryByRole('button', { name: '新建任务' })).not.toBeInTheDocument();
   }, 20000);
 });

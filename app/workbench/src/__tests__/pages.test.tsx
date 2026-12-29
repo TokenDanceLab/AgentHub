@@ -1,3 +1,4 @@
+import { projects } from './fixtures/projects';
 // AgentHubWorkbench global rail pages: rail routing/roving, profile popovers
 // and the local data-mode setting (#1763 split of AgentHubWorkbench.test.tsx).
 // Shared vi.mock registration + suite hooks for the #1763 AgentHubWorkbench
@@ -34,10 +35,10 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={transcript}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript }}
+        routes={{ agents, projects }}
       />,
     );
 
@@ -78,10 +79,10 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={transcript}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript }}
+        routes={{ agents }}
       />,
     );
 
@@ -119,10 +120,13 @@ describe('AgentHubWorkbench', () => {
 
     const { container } = render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={aliceTranscript}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript: aliceTranscript }}
+        routes={{
+          agents,
+          contacts: { members: [{ id: 'alice', name: 'Alice', initials: 'A', org: 'AgentHub Desktop', status: '在线', tag: '维护者' }], orgName: 'Team', orgInitials: 'T' },
+        }}
       />,
     );
 
@@ -160,12 +164,14 @@ describe('AgentHubWorkbench', () => {
 
     const { container } = render(
       <AgentHubWorkbench
-        activeConversationId="team"
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        onActiveConversationChange={handleConversationChange}
-        transcript={teamTranscript}
+        shell={{ platform }}
+        sidebar={{
+          activeConversationId: "team",
+          conversations: platform.seed.conversations,
+          onActiveConversationChange: handleConversationChange,
+        }}
+        conversation={{ transcript: teamTranscript }}
+        routes={{ agents }}
       />,
     );
 
@@ -190,10 +196,10 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={transcript}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript }}
+        routes={{ agents }}
       />,
     );
 

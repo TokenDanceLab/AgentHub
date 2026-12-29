@@ -264,8 +264,7 @@ export const TablePreview: React.FC<TablePreviewProps> = ({
 
   // ── Roving tabindex for the sheet tablist (#1823) ────────────────────
   // One Tab stop for the strip; Arrow/Home/End move focus between sheet
-  // tabs without switching the sheet (activation stays on click/Enter,
-  // matching the #1835 TerminalPanel pattern).
+  // tabs without switching the sheet (activation stays on click/Enter).
   const sheetTabsRef = useRef<HTMLDivElement>(null);
   const sheetTabsId = useId();
   const [rovingSheetId, setRovingSheetId] = useState<string | null>(null);

@@ -6,7 +6,6 @@ import (
 	"os"
 	"time"
 
-	"github.com/agenthub/edge-server/internal/adapters"
 	"github.com/agenthub/pkg/safego"
 )
 
@@ -19,23 +18,14 @@ func (e *ProcessExecutor) Cancel(runID string) CancelResult {
 		return CancelResult{Run: run, Found: true, Status: run.Status}
 	}
 
-	// Send adapter-specific interrupt via stdin before canceling context.
-	// This allows Claude Code to clean up gracefully (finish current API call,
-	// flush session state) rather than being killed by SIGTERM.
 	e.mu.Lock()
-	stdin, hasStdin := e.stdins[runID]
-	if hasStdin {
-		if err := adapters.WriteInterrupt(stdin, "interrupt-"+runID); err != nil {
-			slog.Debug("process: interrupt write failed", "runId", runID, "error", err)
-		}
-	}
 	cancel, ok := e.running[runID]
-	e.mu.Unlock()
 	if !ok {
+		e.mu.Unlock()
 		return CancelResult{Found: false, Status: "not_running"}
 	}
 
-	// Graceful shutdown: wait grace period for child to respond to stdin interrupt,
+	// Graceful shutdown: wait grace period for child to exit after context cancellation,
 	// then send SIGTERM (process group on Unix), wait force timeout, and escalate
 	// to SIGKILL as last resort. Register cancelDone BEFORE cancel() so the
 	// context-timeout watcher defers to this path and does not force-kill early.
@@ -43,7 +33,6 @@ func (e *ProcessExecutor) Cancel(runID string) CancelResult {
 	// hold. A repeat or racing Cancel must not overwrite the tracked channel;
 	// overwriting orphans the previous grace goroutine because finish() only
 	// closes the newest entry.
-	e.mu.Lock()
 	proc := e.processes[runID]
 	_, alreadyArmed := e.cancelDone[runID]
 	armGrace := proc != nil && !alreadyArmed

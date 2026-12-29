@@ -1,6 +1,5 @@
 import type { WorkbenchAgent } from '@shared/platform';
 import type { AgentConfig, ToolPermission } from './pages/AgentsPage';
-import { WORKBENCH_MOCK_AGENT_TOOL_OPTIONS } from './mockData';
 
 export function createMarketInstalledAgent(
   name: string,
@@ -21,9 +20,9 @@ export function createMarketInstalledAgent(
     mode: category === '测试' ? 'Review' : 'Reasoning medium',
     approval: category === '安全' ? 'on-request' : 'ask-before-write',
     scope: category === '测试' ? 'read-only' : 'workspace-write',
-    targetPreference: 'local_edge · fixture-local-edge',
+    targetPreference: '',
     state: 'ready',
-    skills: [category, 'Agent Market', 'Install Fixture'].filter(Boolean),
+    skills: [category].filter(Boolean),
     tools: {
       'Read File': '允许',
       'Git Diff': '允许',
@@ -46,14 +45,13 @@ export function workbenchAgentStateToAgentState(status: WorkbenchAgent['status']
   }
 }
 
-function toolPermissionFromAgent(agent: WorkbenchAgent): Record<string, ToolPermission> {
+function toolPermissionFromAgent(
+  agent: WorkbenchAgent,
+): Record<string, ToolPermission> {
   const allowedTools = new Set(agent.toolAllowlist ?? []);
   if (allowedTools.size === 0) return {};
   return Object.fromEntries(
-    WORKBENCH_MOCK_AGENT_TOOL_OPTIONS.map((tool) => [
-      tool,
-      allowedTools.has(tool) ? '允许' : '需确认',
-    ]),
+    Array.from(allowedTools, (tool) => [tool, '允许']),
   ) as Record<string, ToolPermission>;
 }
 
@@ -69,7 +67,9 @@ export function formatAgentTargetPreference(value: string[] | Record<string, unk
   return primary;
 }
 
-export function workbenchAgentToAgentConfig(agent: WorkbenchAgent): AgentConfig {
+export function workbenchAgentToAgentConfig(
+  agent: WorkbenchAgent,
+): AgentConfig {
   const runtimeLabel = agent.runtimeId?.trim() || 'Hub 配置档案';
   const providerLabel = agent.provider?.trim();
   const modelLabel = (runtimeLabel === 'openai-sdk'

@@ -23,7 +23,6 @@ export {
   buildAgentProfileFromConfig,
   buildGroupProfileFromConversation,
   buildHumanProfileLink,
-  configuredAgentProfiles,
   findConversationForProfile,
   matchesProfileIdentity,
   planConversationAvatarOpen,
@@ -44,6 +43,7 @@ export {
 export function useWorkbenchProfileChrome({
   agents,
   conversations,
+  contacts,
   t,
   selectConversation,
   setActivePage,
@@ -67,13 +67,14 @@ export function useWorkbenchProfileChrome({
         conversations,
         t,
         anchor,
+        contacts,
       }));
       return;
     }
     setActiveHumanProfile(null);
     setActiveGroupProfile(null);
     setActiveAgentProfile(attachAgentProfileAnchor(profile, anchor));
-  }, [agents, conversations, t]);
+  }, [agents, contacts, conversations, t]);
 
   const openAgentProfileFromConfig = useCallback((
     agent: {
@@ -102,6 +103,7 @@ export function useWorkbenchProfileChrome({
       conversations,
       anchor,
       agents,
+      contacts,
       t,
     });
     if (plan.kind === 'group') {
@@ -113,7 +115,7 @@ export function useWorkbenchProfileChrome({
       return;
     }
     setActiveHumanProfile(plan.profile);
-  }, [agents, conversations, t]);
+  }, [agents, contacts, conversations, t]);
 
   const openAgentDirectMessage = useCallback((): void => {
     const plan = planDirectMessageOpen({

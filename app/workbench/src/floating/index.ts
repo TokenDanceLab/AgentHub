@@ -8,7 +8,7 @@ import { MultiSelectBar } from './MultiSelectBar';
 import { PersonPanel } from './PersonPanel';
 import { ProfilePopover } from './ProfilePopover';
 import { SelectionDeleteConfirm } from './SelectionDeleteConfirm';
-import { DemoToast } from './DemoToast';
+import { WorkbenchToast } from './WorkbenchToast';
 
 export {
   ContextMenu,
@@ -17,14 +17,14 @@ export {
   PersonPanel,
   ProfilePopover,
   SelectionDeleteConfirm,
-  DemoToast,
+  WorkbenchToast,
 };
 
 export type { ContextMenuProps, ContextMenuItem } from './ContextMenu';
 export type { ForwardConversationPickerProps } from './ForwardConversationPicker';
 export type { MultiSelectBarProps, MultiSelectBarAction } from './MultiSelectBar';
 export type { SelectionDeleteConfirmProps } from './SelectionDeleteConfirm';
-export type { DemoToastProps } from './DemoToast';
+export type { WorkbenchToastProps } from './WorkbenchToast';
 
 // PersonPanel and ProfilePopover use inline prop types that are not exported.
 // Derive them via ComponentProps for consumers that need them.

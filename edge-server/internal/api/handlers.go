@@ -10,7 +10,6 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/agenthub/edge-server/internal/adapters"
-	"github.com/agenthub/edge-server/internal/adapters/orchestrator"
 	"github.com/agenthub/edge-server/internal/agents"
 	"github.com/agenthub/edge-server/internal/ccswitch"
 	"github.com/agenthub/edge-server/internal/deliverydedup"
@@ -18,12 +17,15 @@ import (
 	"github.com/agenthub/edge-server/internal/events"
 	"github.com/agenthub/edge-server/internal/hub"
 	"github.com/agenthub/edge-server/internal/lifecycle"
+	"github.com/agenthub/edge-server/internal/mcpconfig"
 	"github.com/agenthub/edge-server/internal/metrics"
+	"github.com/agenthub/edge-server/internal/orchestration"
 	"github.com/agenthub/edge-server/internal/permission"
 	"github.com/agenthub/edge-server/internal/runners"
 	"github.com/agenthub/edge-server/internal/security"
 	"github.com/agenthub/edge-server/internal/skills"
 	"github.com/agenthub/edge-server/internal/store"
+	"github.com/agenthub/edge-server/internal/worktree"
 )
 
 // Handler holds dependencies for HTTP and WebSocket handlers.
@@ -38,6 +40,13 @@ type Handler struct {
 	Metrics            *metrics.EdgeMetrics
 	WorkspaceAllowlist []string              // optional absolute/relative roots allowed for request workDir
 	SkillRegistry      *skills.SkillRegistry // optional SKILL.md registry; nil = no skills injection
+
+	// WorktreeManager provisions isolated git worktrees for concurrent threads
+	// (GET/POST/DELETE /v1/worktrees, POST /v1/worktrees:prune, and opt-in
+	// worktreeIsolation on POST /v1/runs). It is constructed at the httpserver
+	// composition root from WorkspaceAllowlist; when nil, handlers derive one
+	// from WorkspaceAllowlist so an empty allowlist still fails closed.
+	WorktreeManager *worktree.Manager
 
 	// LocalAuthToken is the pre-shared bearer token required on all state-
 	// changing endpoints (POST/PATCH/DELETE).  It is auto-generated when the
@@ -70,11 +79,11 @@ type Handler struct {
 
 	// PlanApprovalBroker manages pending orchestrator plans and connects
 	// them to user approval/rejection decisions (plan confirmation gate).
-	PlanApprovalBroker *orchestrator.PlanApprovalBroker
+	PlanApprovalBroker *orchestration.PlanApprovalBroker
 
 	// MCPConfigStore holds Hub-synced MCP server configs for injection into runs.
 	// When non-nil, run creation merges Hub-synced configs into the run's MCPConfig.
-	MCPConfigStore *adapters.MCPConfigStore
+	MCPConfigStore *mcpconfig.MCPConfigStore
 
 	// CCSwitchStatus holds the detected cc-switch installation status.
 	// nil means cc-switch was not found on this machine.
@@ -240,6 +249,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	h.registerThreadRoutes(mux)
 	h.registerItemRoutes(mux)
 	h.registerRunRoutes(mux)
+	h.registerWorktreeRoutes(mux)
 	h.registerArtifactRoutes(mux)
 	h.registerPreviewRoutes(mux)
 	mux.HandleFunc("/v1/metrics", h.GetMetrics)
@@ -359,6 +369,7 @@ func (h *Handler) registerRunRoutes(mux *http.ServeMux) {
 			errcode.Write(w, errcode.ErrMethodNotAllowed)
 		}
 	})
+	mux.HandleFunc("/v1/runs/{runId}/items", h.GetRunItems)
 	mux.HandleFunc("/v1/runs/", h.handleRunSubRoute)
 }
 

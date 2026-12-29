@@ -3,21 +3,22 @@
 
   # AgentHub
 
-  把 AI Agent 当队友一样拉进群聊。和真人好友、AI Builder、AI Reviewer 在同一个 IM 里聊天协作——消息就是任务流，聊天就是工作台。
+  把 AI Agent 当队友一样拉进群聊。真人好友与多个 AI Agent 在同一个 IM 工作台里围绕代码、Diff、Preview、审批与产物协作——消息就是任务流，聊天就是工作台。
 
-  [English](README_EN.md) · [官网](https://hub.tokendancelab.com) · [安装文档](https://hub.tokendancelab.com/zh/docs/installation) · [产品宣传片](#产品宣传片) · [架构](docs/architecture.md) · [API](api/)
+  [English](README_EN.md) · [快速上手](docs/developer-quickstart.md) · [产品宣传片](#产品宣传片) · [架构](docs/architecture.md) · [路线图](ROADMAP.md) · [API](api/) · [参与贡献](CONTRIBUTING.md)
 
   [![CI](https://img.shields.io/github/actions/workflow/status/TokenDanceLab/AgentHub/checks.yml?branch=master&style=flat-square&label=CI)](https://github.com/TokenDanceLab/AgentHub/actions/workflows/checks.yml)
   [![release](https://img.shields.io/github/v/release/TokenDanceLab/AgentHub?style=flat-square)](https://github.com/TokenDanceLab/AgentHub/releases)
+  [![stars](https://img.shields.io/github/stars/TokenDanceLab/AgentHub?style=flat-square)](https://github.com/TokenDanceLab/AgentHub/stargazers)
   ![go](https://img.shields.io/badge/go-1.27.3-00ADD8?style=flat-square&logo=go)
   ![react](https://img.shields.io/badge/react-19-61DAFB?style=flat-square&logo=react)
-  ![tauri](https://img.shields.io/badge/tauri-2-FFC131?style=flat-square&logo=tauri&logoColor=black)
+  ![mygo](https://img.shields.io/badge/mygo-pure%20go%20desktop-00ADD8?style=flat-square&logo=go)
   [![license](https://img.shields.io/badge/license-Apache--2.0-lightgrey?style=flat-square)](https://github.com/TokenDanceLab/AgentHub/blob/master/LICENSE)
 </div>
 
 ## 产品定位
 
-AgentHub 让你像在 IM 群聊里协作一样，把真人好友、Builder、Reviewer、Researcher、Deployer 等 AI Agent 放进同一个项目会话，围绕代码、文档、Diff、Preview、Approval 和产物协同工作。
+AgentHub 是 **IM 优先的多 Agent 协作工作台 + ADE（Agent Development Environment）数据面**：上层让真人与 Builder、Reviewer、Researcher、Deployer 等 AI 队友在共享群聊中协作，底层由本地优先的 Edge 引擎承载并发 Git Worktree 隔离、统一 Runtime 调度、确定性审批与持久化事件流。
 
 ## 产品宣传片
 
@@ -28,40 +29,58 @@ AgentHub 让你像在 IM 群聊里协作一样，把真人好友、Builder、Rev
 - [观看 / 下载带 BGM 版（1080p）](https://github.com/TokenDanceLab/AgentHub/releases/download/promo-v1/agenthub-promo.mp4)
 - [观看 / 下载无 BGM 版（保留 SFX，1080p）](https://github.com/TokenDanceLab/AgentHub/releases/download/promo-v1/agenthub-promo-nobgm.mp4)
 
-> 画面来自 AgentHub Demo 模式，使用仓库内置虚构 fixture 数据。
+> 宣传片录制于早期预览版本（v1 演示数据）；当前 v2 主线已移除生产 Demo 模式，所有路径直连真实数据面。
 
 ## 核心特性
 
-- **IM 形态协作** — 单聊、群聊、@Agent，在同一条任务流里完成
-- **多 Runtime 调度** — Claude Code、Codex、OpenCode 通过统一 Adapter 接入
-- **Diff / Preview / Approval** — 代码变更内联展示，审批流可控
-- **三端客户端** — Tauri Desktop + Web + Expo React Native Mobile（Desktop/Web 主线；Mobile 是装配中的 fixture/边界验证 lane，**非 release candidate** —— 发布链路的 `build-mobile` 受 `RELEASE_MOBILE_ENABLED` 门控、默认关闭）
-- **Hub-Edge 分布式** — 本地执行不依赖 Hub；Hub 提供多端同步、远程查看和审计
-- **Account 身份与产品会话分离** — Web 同源 HttpOnly 会话、CSRF 和局部/Account 全局退出；Desktop 保留 native Hub token。服务端配置、迁移和撤销边界见 [身份契约](docs/architecture/06-auth-identity.md)，实际运行激活需独立验收。
+- **IM 形态多 Agent 协作** — 单聊、群聊、`@Agent`，围绕 Diff、Preview、审批与产物在同一条任务流里推进工作
+- **ADE 数据面与 Git Worktree 隔离** — 一等公民 Git Worktree 管理器与 Run 级工作树隔离，并发多 Agent 互不踩踏；支持 `Thread → Turn → Item` 事件归一化投影
+- **双接缝 Runtime 引擎** — **ACP** 统一驱动 Claude Code、Codex、OpenCode + **Direct SDK**（OpenAI / Anthropic），无脆弱 CLI stdout 解析器
+- **零 Sidecar 纯 Go 桌面端 + Web** — MyGo（`CGO_ENABLED=0`）同进程内嵌 `edge-server/embedded`，单二进制交付，零外部 sidecar 监管；Web 提供同源 HttpOnly 会话工作台
+- **可自托管的 Hub 控制面** — `hub-server` 负责 Account OIDC 身份、多人 IM、多端同步、设备路由、确定性审批状态机与审计，永不执行模型 Turn；本地执行不依赖 Hub
+- **清晰的身份与权限边界** — Account 身份与产品会话严格隔离，ACP 无审批方默认 fail-closed 拒绝。详见 [身份契约](docs/architecture/auth-identity.md)
+
+## 架构总览
+
+```text
+┌──────────────────────────────────────────────────────────────────────┐
+│  Thin UI Surface（React 19 + assistant-ui + TanStack Query）          │
+│  • Desktop：MyGo 纯 Go 宿主（CGO_ENABLED=0，同进程内嵌 Edge）          │
+│  • Web：浏览器工作台（同源 HttpOnly Hub 会话 + 共享 Hub 事件响应器）    │
+└──────────────────────────┬──────────────────────────┬────────────────┘
+                           │                          │
+                           ▼                          ▼
+┌────────────────────────────────────┐  ┌────────────────────────────────────┐
+│  Edge Server（ADE 数据面，Go）       │◄─┤  Hub Server（协作控制面，Go）       │
+│  • 同进程嵌入 desktop-shell 或独立跑 │  │  • Account OIDC / 多人 IM / 群聊   │
+│  • Git Worktree 并发隔离            │  │  • 设备配对中继与路由 Outbox       │
+│  • 双接缝 Runtime：ACP + Direct SDK │  │  • 确定性审批状态机（意图/回执分离） │
+│  • SQLite 事件日志与 Item 归一化     │  │  • 审计与配额（永不执行模型 Turn）   │
+└────────────────────────────────────┘  └────────────────────────────────────┘
+```
 
 ## 技术栈
 
 | 层 | 技术 |
 |---|---|
-| Desktop | Tauri 2 · React 19 · TypeScript · Vite |
-| Web | React 19 · TypeScript · Vite |
-| Mobile | React Native · Expo |
-| 后端 | Go · PostgreSQL · Redis · SQLite |
+| Desktop | MyGo（Pure Go, `CGO_ENABLED=0`）· 内嵌 `edge-server/embedded` · React 19 · TypeScript · Vite |
+| Web | React 19 · TypeScript · Vite · `assistant-ui` · TanStack Query |
+| 后端 | Go 1.27.3 · PostgreSQL 18.6 · Redis 7 · SQLite |
 
 ## 仓库结构
 
 | 目录 | 说明 |
 |---|---|
-| `app/web` | 浏览器工作台 |
-| `app/desktop` | Tauri Desktop 工作台 |
-| `app/mobile-rn` | Expo / React Native Mobile |
-| `app/shared` | 共享 UI 组件、类型、transcript 逻辑 |
-| `app/workbench` | 端级工作台壳（`@agenthub/workbench`，依赖方向 workbench → shared 单向） |
-| `hub-server` | Hub API：身份、会话、项目、任务、消息、审批 |
-| `edge-server` | 本地执行节点：CLI Adapter、SQLite、事件回放 |
-| `pkg` | Hub/Edge 共享的 Go 包（errcode、jwtutil、testkit 等；独立 module，经根 `go.work` 联编） |
-| `api` | OpenAPI 与 WebSocket 事件合同 |
-| `docs` | 稳定架构、治理与设计文档；交付进度与路线图在 GitHub issues |
+| `desktop-shell` | MyGo 纯 Go 桌面宿主：WebView + typed IPC、同进程内嵌 Edge、OIDC loopback、OS keyring |
+| `edge-server` | ADE 本地执行引擎：`embedded` 公开入口、Git Worktree 隔离、ACP/SDK 双接缝、SQLite 事件日志与 `Item` 归一化 |
+| `hub-server` | Hub 控制面 API：OIDC、会话、IM、项目、任务、路由 Outbox、确定性审批状态机与审计 |
+| `app/desktop` | MyGo Desktop 前端渲染器（经单一桥接 `desktopHost.ts` 对接宿主） |
+| `app/web` | Hub-only 浏览器工作台 |
+| `app/workbench` | 领域化工作台壳（`@agenthub/workbench`，单向依赖 `shared`） |
+| `app/shared` | 共享 UI、类型、Hub REST 客户端与共享 Hub 事件响应器 |
+| `pkg` | Hub/Edge 共享 Go 包（`errcode`、`jwtutil`、`testkit` 等，由根 `go.work` 联编） |
+| `api` | OpenAPI、WebSocket 事件与 dispatch 契约（SSOT） |
+| `docs` | 架构、身份契约、部署/CI 规范与 ADR 决策记录 |
 
 ## 快速开始
 
@@ -78,27 +97,35 @@ docker compose up -d postgres redis         # 2. 起基础设施（PostgreSQL 18
 cd hub-server && go run ./cmd/server-hub    # 3. 起 Hub Server（自动跑迁移，API 在 :8080）
 ```
 
-终端 B（前端）：
+终端 B（前端与桌面构建）：
 
 ```bash
-cd app && corepack pnpm install             # 4. 装前端依赖
-corepack pnpm dev                           # 5. 起 Desktop Vite（:5173）；web 用 corepack pnpm dev:web
+cd app && corepack pnpm install             # 4. 安装前端依赖
+corepack pnpm dev                           # 5. 启动 Desktop Vite（:5173）；Web 用 corepack pnpm dev:web
 ```
 
-`.env.example` 不提供可复用 JWT secret；Windows PowerShell 命令、完整启动路径、OIDC 接入和 Edge Server 调试见 [docs/developer-quickstart.md](docs/developer-quickstart.md)。生产部署与必填变量见 [docs/architecture/05-deployment.md](docs/architecture/05-deployment.md)。
+需要打包单文件纯 Go 桌面端时，运行 `make fe-build && make build-desktop`（同步前端静态产物并执行 `release_bundle` 校验后编译 `bin/agenthub-desktop`）。
 
-## 开发
+`.env.example` 不提供可复用 JWT secret；Windows PowerShell 命令、OIDC 接入与 Edge 独立调试见 [docs/developer-quickstart.md](docs/developer-quickstart.md)。生产部署与必填变量见 [docs/architecture/deployment-and-ci.md](docs/architecture/deployment-and-ci.md)。
+
+## 开发与文档
 
 | 入口 | 说明 |
 |---|---|
-| [docs/developer-quickstart.md](docs/developer-quickstart.md) | 本地最短启动路径 |
-| [docs/architecture.md](docs/architecture.md) | 架构总览与模块索引 |
-| [docs/README.md](docs/README.md) | 文档导航 |
-| [AGENTS.md](AGENTS.md) | 项目规则 SSOT（分支、红线、证据等级） |
+| [docs/developer-quickstart.md](docs/developer-quickstart.md) | 本地最短启动路径与验证命令 |
+| [docs/architecture.md](docs/architecture.md) | 系统架构与 ADE 数据面设计 |
+| [ROADMAP.md](ROADMAP.md) | 长期演进路线图 |
+| [docs/decisions.md](docs/decisions.md) | 关键架构决策记录（ADR） |
+| [docs/README.md](docs/README.md) | 文档总导航 |
+| [AGENTS.md](AGENTS.md) | 项目工程边界、门禁与协作规范（SSOT） |
 
-## 贡献
+## 贡献与贡献者
 
-欢迎提交 Issue 和 Pull Request。详情见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+欢迎提交 Issue、讨论与 Pull Request。贡献流程、Commit 规范与验证要求见 [CONTRIBUTING.md](CONTRIBUTING.md)；安全问题请按 [SECURITY.md](SECURITY.md) 私下报告。
+
+<a href="https://github.com/TokenDanceLab/AgentHub/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=TokenDanceLab/AgentHub" alt="AgentHub Contributors" />
+</a>
 
 ## License
 

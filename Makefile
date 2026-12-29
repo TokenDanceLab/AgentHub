@@ -4,12 +4,15 @@
 #        make lint        (golangci-lint)
 #        make coverage    (HTML coverage report)
 #        make fe-lint     (frontend eslint + stylelint)
-#        make fe-build    (build all frontend packages)
-
+#        make fe-build    (build frontend web + desktop packages)
+#        make test-desktop (pure-Go desktop-shell unit tests)
+#        make build-desktop (pure-Go CGO_ENABLED=0 desktop binary)
+#        make gc-check    (doc/CI/contract/architecture GC gate suite)
+#
 #        make release  (via git push tag -> release.yml, not built here)
 #        make help        (show this help)
 .PHONY: test test-ci test-all test-edge test-edge-full test-hub test-hub-full test-edge-e2e test-teamrun test-oidc test-hub-integration e2e-local lint coverage sec bench ci release clean fmt \
-        fe-install fe-dev fe-build fe-test fe-test-changed fe-lint fe-typecheck help
+        test-desktop build-desktop gc-check fe-install fe-dev fe-build fe-test fe-test-changed fe-lint fe-typecheck help
 
 # ── Help ───────────────────────────────────────────
 
@@ -37,7 +40,7 @@ help:
 	@echo "  Frontend:"
 	@echo "    fe-install    pnpm install"
 	@echo "    fe-dev        pnpm dev (desktop :5173)"
-	@echo "    fe-build      build web + desktop（mobile 为 Expo，无产物构建）"
+	@echo "    fe-build      build web + desktop"
 	@echo "    fe-test       Vitest 单进程跑全部前端包（比 pnpm -r 更快）"
 	@echo "    fe-test-changed  只跑受 git 变更影响的 Vitest 用例"
 	@echo "    fe-lint       eslint + stylelint"
@@ -45,6 +48,9 @@ help:
 	@echo ""
 	@echo "  Release:"
 	@echo "    release              发布 = git push tag（触发 release.yml）"
+	@echo ""
+	@echo "  GC:"
+	@echo "    gc-check     周期性仓库 GC：doc/CI/contract 门禁 + edge/hub architecture tests"
 	@echo ""
 
 # ── Unit tests (no external deps) ────────────────────
@@ -129,6 +135,30 @@ sec:
 
 ci: test lint sec
 
+# ── Desktop shell (pure Go, CGO_ENABLED=0) ──────
+
+test-desktop:
+	cd desktop-shell && CGO_ENABLED=0 go test ./...
+
+build-desktop:
+	@test -f app/desktop/dist/index.html || (echo "ERROR: app/desktop/dist/index.html missing; run 'make fe-build' first" >&2; exit 1)
+	rm -rf desktop-shell/internal/frontend/dist && mkdir -p desktop-shell/internal/frontend/dist && cp -r app/desktop/dist/. desktop-shell/internal/frontend/dist/
+	cd desktop-shell && CGO_ENABLED=0 go test -tags release_bundle ./internal/frontend/... -count=1
+	cd desktop-shell && CGO_ENABLED=0 go build -o ../bin/agenthub-desktop ./cmd/agenthub-desktop
+
+# ── GC check (periodic repository garbage collection) ──
+
+gc-check:
+	python scripts/verify/verify-doc-ssot.py
+	python scripts/verify/verify-ci-invariants.py
+	python scripts/verify/verify-openapi-contract.py
+	python scripts/verify/verify-shared-rest-contract.py
+	python scripts/verify/verify-oidc-code-ssot.py
+	python scripts/verify/verify-outbound-client-hygiene.py
+	cd edge-server && go test ./internal/architecture/... -count=1
+	cd hub-server && go test ./internal/architecture/... -count=1
+	cd desktop-shell && CGO_ENABLED=0 go test ./internal/architecture/... -count=1
+
 # ── Release ─────────────────────────────────────
 
 # 唯一发布入口：git tag vX.Y.Z[-rc.N] → push → release.yml。
@@ -153,7 +183,6 @@ fe-dev:
 	cd app && pnpm dev
 
 fe-build:
-	# mobile-rn 是 Expo 开发构建（无产物 build script），只 build 有产物的 web/desktop
 	cd app && pnpm --filter agenthub-web --filter agenthub-desktop build
 
 # 单个 Vitest 进程调度全部 project，避免 pnpm -r 为每个包各起一套 worker。

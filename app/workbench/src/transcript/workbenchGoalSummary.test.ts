@@ -222,7 +222,7 @@ describe('deriveGoalSummary (#1998)', () => {
 describe('hub runtime replay pipeline (#1998)', () => {
   it('derives the goal from Hub-persisted runtime events end to end', () => {
     // The exact envelope shape /web/agent-tasks/<id>/events returns for a
-    // Codex goal tool call (web approved-real replay path).
+    // Codex goal tool call (web Hub replay path).
     const blocks = normalizeHubRuntimeEventsToTranscript([
       {
         id: 'evt-hub-1',

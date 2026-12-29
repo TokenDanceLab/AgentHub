@@ -1,7 +1,6 @@
 import type { TFunction } from 'i18next';
 import type { TaskGroup, TaskItem, TaskStatus, TasksPane } from '../pages/index';
 import type { TaskEditDraft } from '../pages/TasksPage';
-import { WORKBENCH_MOCK_TASK_GROUPS } from '../mockData';
 import {
   TASK_STATUS_SEQUENCE,
   type TaskGroupMode,
@@ -26,15 +25,6 @@ import {
  * enum values) stay verbatim — data-plane per the #2023 decision.
  */
 export type TasksTranslator = TFunction<'sharedWorkbench'>;
-
-/** Resolve mock-backed or local task groups for the active data mode. */
-export function resolveSourceTaskGroups(
-  realDataMode: boolean,
-  taskGroups: TaskGroup[],
-  mockGroups: TaskGroup[] = WORKBENCH_MOCK_TASK_GROUPS,
-): TaskGroup[] {
-  return realDataMode ? taskGroups : (taskGroups.length > 0 ? taskGroups : mockGroups);
-}
 
 /** Build a row-edit draft from a task item. */
 export function buildTaskEditDraft(task: TaskItem): TaskEditDraft {

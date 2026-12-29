@@ -8,8 +8,6 @@ import { useWorkbenchDocsRoute } from './routes/useWorkbenchDocsRoute';
 import { useWorkbenchProjectsRoute } from './routes/useWorkbenchProjectsRoute';
 import { useWorkbenchSettingsRoute } from './routes/useWorkbenchSettingsRoute';
 import { useWorkbenchTasksRoute } from './routes/useWorkbenchTasksRoute';
-import { resolveTaskQueueDemoSource } from './useWorkbenchTaskDeepLinks';
-import type { WorkbenchTaskQueueSource } from './routes/workbenchTaskDeepLinks';
 import { buildWorkbenchProfileSources } from './workbenchProfileSources';
 import type { WorkbenchRoutesProps } from './routes/workbenchRoutesTypes';
 import type { WorkbenchProfileSource } from './profileRegistry';
@@ -71,8 +69,6 @@ export type { WorkbenchProjectsStatus } from './routes/useWorkbenchProjectsRoute
 interface WorkbenchTasksRouteGateProps {
   /** 当前是否为该 route 的 active page（rail 上为 'runs'）。 */
   active: boolean;
-  realDataMode: boolean;
-  taskQueueSource: WorkbenchTaskQueueSource;
   currentUserId?: string | undefined;
   userDisplayName?: string | undefined;
   profiles: WorkbenchProfileSource[];
@@ -81,16 +77,12 @@ interface WorkbenchTasksRouteGateProps {
 
 const WorkbenchTasksRouteGate = React.memo(function WorkbenchTasksRouteGate({
   active,
-  realDataMode,
-  taskQueueSource,
   currentUserId,
   userDisplayName,
   profiles,
   platformSurface,
 }: WorkbenchTasksRouteGateProps): React.ReactElement | null {
   const tasksRoute = useWorkbenchTasksRoute({
-    realDataMode,
-    taskQueueSource,
     currentUserId,
     userDisplayName,
   });
@@ -99,7 +91,6 @@ const WorkbenchTasksRouteGate = React.memo(function WorkbenchTasksRouteGate({
     <PageErrorBoundary>
       <WorkbenchTasksRouteView
         tasksRoute={tasksRoute}
-        realDataMode={realDataMode}
         profiles={profiles}
         platformSurface={platformSurface}
       />
@@ -117,13 +108,11 @@ type WorkbenchProjectsRouteGateProps = Pick<
   | 'onProjectUpdate'
 > & {
   active: boolean;
-  realDataMode: boolean;
   profiles: WorkbenchProfileSource[];
 };
 
 const WorkbenchProjectsRouteGate = React.memo(function WorkbenchProjectsRouteGate({
   active,
-  realDataMode,
   profiles,
   projects,
   activeProjectId,
@@ -139,7 +128,6 @@ const WorkbenchProjectsRouteGate = React.memo(function WorkbenchProjectsRouteGat
     onActiveProjectChange,
     onProjectCreate,
     onProjectUpdate,
-    realDataMode,
   });
   if (!active) return null;
   return (
@@ -154,7 +142,6 @@ type WorkbenchDocsRouteGateProps = Pick<
   'documents' | 'documentsError' | 'documentsActions'
 > & {
   active: boolean;
-  realDataMode: boolean;
   profiles: WorkbenchProfileSource[];
 };
 
@@ -164,13 +151,11 @@ const WorkbenchDocsRouteGate = React.memo(function WorkbenchDocsRouteGate({
   documents,
   documentsError,
   documentsActions,
-  realDataMode,
 }: WorkbenchDocsRouteGateProps): React.ReactElement | null {
   const docsRoute = useWorkbenchDocsRoute({
     documents,
     documentsError,
     documentsActions,
-    realDataMode,
   });
   if (!active) return null;
   return (
@@ -184,7 +169,6 @@ export function WorkbenchRoutes({
   activePage,
   agents,
   agentProfilesStatus,
-  dataMode,
   contacts,
   contactsError,
   documents,
@@ -237,19 +221,15 @@ export function WorkbenchRoutes({
   onUsageRetry,
 }: WorkbenchRoutesProps): React.ReactElement {
   const { t } = useTranslation(CHATVIEW_I18N_NAMESPACE);
+  // Single root-resolved route data gate (ADR-043) shared by every route hook.
   const settingsRoute = useWorkbenchSettingsRoute({
     settingsService,
-    dataMode,
   });
-  const { realDataMode } = settingsRoute;
-  const taskQueueSource = resolveTaskQueueDemoSource(dataMode);
-  const tasksRealDataMode = taskQueueSource === null;
 
   const agentsRoute = useWorkbenchAgentsRoute({
     agents,
     agentProfilesStatus,
     focusedAgentId,
-    realDataMode,
     modelCatalog,
     onAgentCreate,
     onAgentUpdate,
@@ -346,8 +326,6 @@ export function WorkbenchRoutes({
       )}
       <WorkbenchTasksRouteGate
         active={activePage === 'runs'}
-        realDataMode={tasksRealDataMode}
-        taskQueueSource={taskQueueSource}
         currentUserId={currentUserId}
         userDisplayName={userDisplayName}
         profiles={profileSources}
@@ -361,7 +339,6 @@ export function WorkbenchRoutes({
         onActiveProjectChange={onActiveProjectChange}
         onProjectCreate={onProjectCreate}
         onProjectUpdate={onProjectUpdate}
-        realDataMode={realDataMode}
         profiles={profileSources}
       />
       <WorkbenchDocsRouteGate
@@ -369,7 +346,6 @@ export function WorkbenchRoutes({
         documents={documents}
         documentsError={documentsError}
         documentsActions={documentsActions}
-        realDataMode={realDataMode}
         profiles={profileSources}
       />
       {!isKnownPage && (

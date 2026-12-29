@@ -498,6 +498,9 @@ func TestRunACPSession_MockAgentStreamsTypedUpdates(t *testing.T) {
 			`{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"reasoning..."}}`),
 		sessionUpdateLine("sess-mock-1",
 			`{"sessionUpdate":"tool_call","toolCallId":"tc_mock","title":"read file","kind":"read","status":"completed","rawOutput":{"ok":true}}`),
+		sessionUpdateLine("sess-mock-1", `{"sessionUpdate":"plan","entries":[{"content":"run tests","status":"pending","priority":"high"}]}`),
+		sessionUpdateLine("sess-mock-1", `{"sessionUpdate":"session_info_update","title":"Testing"}`),
+		sessionUpdateLine("sess-mock-1", `{"sessionUpdate":"tool_call_update","toolCallId":"tc_update","status":"failed","rawOutput":{"ok":false}}`),
 		sessionUpdateLine("sess-mock-1",
 			`{"sessionUpdate":"usage_update","size":100000,"used":42}`),
 	}
@@ -524,6 +527,9 @@ func TestRunACPSession_MockAgentStreamsTypedUpdates(t *testing.T) {
 		{BusEventThinking, map[string]any{"content": "reasoning...", "status": "delta"}},
 		{BusEventToolCall, map[string]any{"tool_call_id": "tc_mock", "title": "read file", "kind": "read", "status": "completed"}},
 		{BusEventToolResult, map[string]any{"tool_call_id": "tc_mock", "status": "completed", "raw_output": `{"ok":true}`}},
+		{BusEventSessionStateChanged, nil},
+		{BusEventSessionStateChanged, map[string]any{"title": "Testing"}},
+		{BusEventToolResult, map[string]any{"tool_call_id": "tc_update", "status": "failed", "raw_output": `{"ok":false}`}},
 		{BusEventContextUsage, map[string]any{"tokens_used": 42, "context_size": 100000}},
 		{BusEventResult, map[string]any{"stop_reason": "end_turn"}},
 	}
@@ -717,7 +723,7 @@ func TestRunACPSession_InvalidMCPConfigKeepsDegradedEvent(t *testing.T) {
 	}
 }
 
-func TestRunACPSession_RequestPermissionAutoAllowWithoutBroker(t *testing.T) {
+func TestRunACPSession_RequestPermissionDeniedWithoutBroker(t *testing.T) {
 	emitter := &recordingEmitter{}
 	run := store.Run{ID: "run-acp-2", ProjectID: "proj-acp", ThreadID: "thread-acp"}
 
@@ -747,21 +753,17 @@ func TestRunACPSession_RequestPermissionAutoAllowWithoutBroker(t *testing.T) {
 		t.Fatalf("runACPSession: %v", err)
 	}
 
-	// Without a broker the handler auto-approves: the agent receives a
-	// "selected" outcome instead of a JSON-RPC error (no silent hang).
+	// The agent offers only allow_once. Without an approver we must cancel.
 	select {
 	case permResp := <-agent.responses:
-		if strings.Contains(permResp, `"error"`) {
-			t.Fatalf("expected selected outcome for request_permission, got JSON-RPC error: %s", permResp)
-		}
-		if !strings.Contains(permResp, `"outcome":"selected"`) || !strings.Contains(permResp, "opt-allow") {
-			t.Errorf("auto-allow response should select the allow_once option, got: %s", permResp)
+		if !strings.Contains(permResp, `"outcome":"cancelled"`) || strings.Contains(permResp, "opt-allow") {
+			t.Errorf("missing broker must cancel an allow-only request, got: %s", permResp)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("fake agent never received a response for session/request_permission")
 	}
 
-	// Events: permission_requested, permission_decided (allow), text_delta,
+	// Events: permission_requested, permission_decided (deny), text_delta,
 	// result. The permission events are emitted from the SDK's request
 	// handler goroutine and the stream events from the notification
 	// goroutine, so absolute order across the two pairs is not guaranteed —
@@ -796,8 +798,8 @@ func TestRunACPSession_RequestPermissionAutoAllowWithoutBroker(t *testing.T) {
 			t.Errorf("permission_requested scope[%s] = %v, want %v", k, permEvt.scope[k], v)
 		}
 	}
-	if byType[BusEventPermissionDecided].payload.(map[string]any)["decision"] != "allow" {
-		t.Errorf("permission_decided decision = %v, want allow", byType[BusEventPermissionDecided].payload.(map[string]any)["decision"])
+	if byType[BusEventPermissionDecided].payload.(map[string]any)["decision"] != "deny" {
+		t.Errorf("permission_decided decision = %v, want deny", byType[BusEventPermissionDecided].payload.(map[string]any)["decision"])
 	}
 	if byType[BusEventTextDelta].payload.(map[string]any)["content"] != "after permission" {
 		t.Errorf("text_delta content = %v, want 'after permission'", byType[BusEventTextDelta].payload.(map[string]any)["content"])

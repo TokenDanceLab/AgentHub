@@ -81,8 +81,7 @@ const (
 
 // AgentTeamRun mode constants.
 const (
-	TeamRunModeSupervisor = "supervisor"
-	TeamRunModeCompete    = "compete"
+	TeamRunModeCompete = "compete"
 )
 
 // CompeteMaxAgentsDefault is the default cap on parallel agents in compete mode.

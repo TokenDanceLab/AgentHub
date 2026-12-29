@@ -23,7 +23,6 @@ type config struct {
 	DeviceJournalPath    string
 	DeviceCredential     *device.Credential
 	Addr                 string
-	StoreFile            string
 	StoreBackend         string
 	StoreDB              string
 	StoreReadiness       bool
@@ -55,13 +54,11 @@ type config struct {
 	TailscaleIP string // tailscale IP for Hub registration identity
 
 	// Agent adapter configuration
-	AgentDefault     string         // default agent adapter ID
-	ClaudeCodePath   string         // path to claude binary (orchestrator inner + legacy fallback)
-	CodexACPPath     string         // npx launcher for the official codex-acp ACP adapter; empty = platform-native npx
-	OpencodeACPPath  string         // path to opencode binary for native `opencode acp` ACP mode; empty = "opencode"
-	ClaudeACPPath    string         // npx launcher for the official claude-agent-acp ACP adapter; empty = platform-native npx
-	AgentModel       string         // model override for the default agent
-	RuntimeManifests repeatedString // fixture-only custom runtime manifests
+	AgentDefault    string // default agent adapter ID
+	CodexACPPath    string // npx launcher for the official codex-acp ACP adapter; empty = platform-native npx
+	OpencodeACPPath string // path to opencode binary for native `opencode acp` ACP mode; empty = "opencode"
+	ClaudeACPPath   string // npx launcher for the official claude-agent-acp ACP adapter; empty = platform-native npx
+	AgentModel      string // model override for the default agent
 
 	// SDK adapter configuration (direct HTTP API calls, no CLI subprocess)
 	AnthropicSDKPath string // enables anthropic-sdk adapter; value is API key or "env" for ANTHROPIC_API_KEY
@@ -166,8 +163,7 @@ func buildConfig(args []string) (config, error) {
 	cfg := config{}
 	cfg.deviceFlags(fs)
 	fs.StringVar(&cfg.Addr, "addr", getEnv("AGENTHUB_ADDR", "127.0.0.1:3210"), "listen address")
-	fs.StringVar(&cfg.StoreFile, "store-file", getEnv("AGENTHUB_STORE_FILE", ""), "JSON store snapshot file path")
-	fs.StringVar(&cfg.StoreBackend, "store-backend", getEnv("AGENTHUB_STORE_BACKEND", ""), "store backend; empty = legacy auto, supported: memory, file, sqlite")
+	fs.StringVar(&cfg.StoreBackend, "store-backend", getEnv("AGENTHUB_STORE_BACKEND", ""), "store backend; empty = in-memory, supported: memory, sqlite")
 	fs.StringVar(&cfg.StoreDB, "store-db", getEnv("AGENTHUB_STORE_DB", ""), "SQLite store database path; requires --store-backend sqlite")
 	fs.BoolVar(&cfg.StoreReadiness, "store-readiness", false, "print store readiness JSON and exit; currently supports --store-backend sqlite")
 	fs.StringVar(&cfg.RunnerProfile, "runner-profile", getEnv("AGENTHUB_RUNNER_PROFILE", ""), "runner profile preset; supported: agenthub-runner-mock, claude-code, codex, opencode")
@@ -194,14 +190,11 @@ func buildConfig(args []string) (config, error) {
 	fs.Var(&cfg.RunnerArgs, "runner-arg", "argument passed to --runner-command; may be repeated")
 	fs.Var(&cfg.RunnerEnv, "runner-env", "environment variable passed to --runner-command as KEY=VALUE; may be repeated")
 
-	fs.StringVar(&cfg.AgentDefault, "agent-default", getEnv("AGENTHUB_AGENT_DEFAULT", ""), "default agent adapter ID (claude-acp, codex-acp, opencode-acp, claude-code)")
-	fs.StringVar(&cfg.ClaudeCodePath, "claude-code-path", getEnv("AGENTHUB_CLAUDE_CODE_PATH", "claude"), "path to claude binary (orchestrator inner + legacy fallback)")
+	fs.StringVar(&cfg.AgentDefault, "agent-default", getEnv("AGENTHUB_AGENT_DEFAULT", ""), "default agent adapter ID (claude-acp, codex-acp, opencode-acp, openai-sdk, anthropic-sdk)")
 	fs.StringVar(&cfg.CodexACPPath, "codex-acp-path", getEnv("AGENTHUB_CODEX_ACP_PATH", ""), "npx launcher for the official codex-acp ACP adapter (e.g. \"npx.cmd\"); empty = platform-native npx")
 	fs.StringVar(&cfg.OpencodeACPPath, "opencode-acp-path", getEnv("AGENTHUB_OPENCODE_ACP_PATH", ""), "path to opencode binary for the native opencode-acp ACP adapter (e.g. \"opencode\"); empty = \"opencode\"")
 	fs.StringVar(&cfg.ClaudeACPPath, "claude-acp-path", getEnv("AGENTHUB_CLAUDE_ACP_PATH", ""), "npx launcher for the official claude-agent-acp ACP adapter (e.g. \"npx.cmd\"); empty = platform-native npx")
 	fs.StringVar(&cfg.AgentModel, "agent-model", getEnv("AGENTHUB_AGENT_MODEL", ""), "model override for the default agent")
-	cfg.RuntimeManifests = append(cfg.RuntimeManifests, splitPathList(getEnv("AGENTHUB_RUNTIME_MANIFESTS", ""))...)
-	fs.Var(&cfg.RuntimeManifests, "runtime-manifest", "fixture-only custom runtime manifest JSON path; may be repeated; env AGENTHUB_RUNTIME_MANIFESTS uses OS path-list separators")
 
 	fs.StringVar(&cfg.AnthropicSDKPath, "anthropic-sdk-path", getEnv("AGENTHUB_ANTHROPIC_SDK_PATH", ""), "enable anthropic-sdk adapter; API key or env-var for ANTHROPIC_API_KEY")
 	fs.StringVar(&cfg.OpenAISDKPath, "openai-sdk-path", getEnv("AGENTHUB_OPENAI_SDK_PATH", ""), "enable openai-sdk adapter; API key or env-var for OPENAI_API_KEY")
@@ -219,7 +212,6 @@ func buildConfig(args []string) (config, error) {
 		return config{}, err
 	}
 	cfg.Addr = strings.TrimSpace(cfg.Addr)
-	cfg.StoreFile = strings.TrimSpace(cfg.StoreFile)
 	cfg.StoreBackend = strings.ToLower(strings.TrimSpace(cfg.StoreBackend))
 	cfg.StoreDB = strings.TrimSpace(cfg.StoreDB)
 	cfg.LocalAuthToken = strings.TrimSpace(cfg.LocalAuthToken)
@@ -240,8 +232,7 @@ func buildConfig(args []string) (config, error) {
 	return cfg, nil
 }
 
-// validateStoreBackend cross-checks --store-backend against the --store-file
-// and --store-db combinations.
+// validateStoreBackend cross-checks --store-backend against --store-db.
 func (cfg *config) validateStoreBackend() error {
 	switch cfg.StoreBackend {
 	case "":
@@ -249,28 +240,15 @@ func (cfg *config) validateStoreBackend() error {
 			return fmt.Errorf("--store-db requires --store-backend sqlite")
 		}
 	case "memory":
-		if cfg.StoreFile != "" {
-			return fmt.Errorf("--store-file cannot be combined with --store-backend memory")
-		}
 		if cfg.StoreDB != "" {
 			return fmt.Errorf("--store-db cannot be combined with --store-backend memory")
-		}
-	case "file":
-		if cfg.StoreFile == "" {
-			return fmt.Errorf("--store-backend file requires --store-file")
-		}
-		if cfg.StoreDB != "" {
-			return fmt.Errorf("--store-db cannot be combined with --store-backend file")
 		}
 	case "sqlite":
 		if cfg.StoreDB == "" {
 			return fmt.Errorf("--store-backend sqlite requires --store-db")
 		}
-		if cfg.StoreFile != "" {
-			return fmt.Errorf("--store-file cannot be combined with --store-backend sqlite")
-		}
 	default:
-		return fmt.Errorf("unknown --store-backend %q; supported values: memory, file, sqlite", cfg.StoreBackend)
+		return fmt.Errorf("unknown --store-backend %q; supported values: memory, sqlite", cfg.StoreBackend)
 	}
 	if cfg.StoreReadiness && cfg.StoreBackend != "sqlite" {
 		return fmt.Errorf("--store-readiness requires --store-backend sqlite")
@@ -317,7 +295,6 @@ func (cfg *config) validateRunnerAndArgs(fs *flag.FlagSet) error {
 	cfg.RunnerCommand = strings.TrimSpace(cfg.RunnerCommand)
 	cfg.AgentDefault = strings.TrimSpace(cfg.AgentDefault)
 	cfg.AllowedOrigins = trimRepeatedStrings(cfg.AllowedOrigins)
-	cfg.RuntimeManifests = trimRepeatedStrings(cfg.RuntimeManifests)
 	if cfg.RunnerCommand == "" && len(cfg.RunnerArgs) > 0 {
 		return fmt.Errorf("--runner-arg requires --runner-command")
 	}
@@ -334,13 +311,6 @@ func (cfg *config) validateRunnerAndArgs(fs *flag.FlagSet) error {
 		return fmt.Errorf("unexpected positional arguments: %v", fs.Args())
 	}
 	return nil
-}
-
-func resolveSDKAPIKey(value, envName string) string {
-	if value == "" || strings.EqualFold(value, "env") {
-		return os.Getenv(envName)
-	}
-	return value
 }
 
 // parseDurationOrDefault parses a duration string (e.g. "5m", "30s") and

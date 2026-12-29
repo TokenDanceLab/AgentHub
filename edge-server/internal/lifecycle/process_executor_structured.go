@@ -42,10 +42,6 @@ func (e *ProcessExecutor) publishStructuredOutput(wg *sync.WaitGroup, run store.
 	// the security hook) so that allowlist-rejected tools are blocked before any
 	// dangerous-pattern analysis. When AllowedTools is empty, the allowlist hook
 	// is a no-op and is not added to the chain.
-	//
-	// This is the unified security layer: all three adapters (Claude Code,
-	// Codex, OpenCode) are covered at the ProcessExecutor level, regardless
-	// of whether they use NDJSONStreamParser or emit events directly.
 	allowedTools, _ := allowedToolsFromParserContext(ctx)
 	hooks := buildProcessSecurityHooks(allowedTools, emitter, scope)
 	emitter = adapters.NewSecureEmitter(ctx, emitter, hooks)

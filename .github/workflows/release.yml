@@ -55,13 +55,10 @@ jobs:
           fi
           echo "tag ancestry ok: $GITHUB_REF_NAME is on master"
 
-  # ── Release gate: signing policy and release prerequisites ─
-  # Hard-blocking (no continue-on-error): version and tag/ref checks must pass.
-  # Signing policy (scripts/release/verify-release-gate.py):
-  #   - RELEASE_SIGNING_APPROVED=true + signing evidence → signed release
-  #   - RELEASE_UNSIGNED_OK=true → Windows unsigned release (SmartScreen
-  #     warning; updater still self-signed via TAURI_SIGNING_PRIVATE_KEY)
-  #   - neither → freeze (conservative default)
+  # ── Release gate: review + release prerequisites ─
+  # Hard-blocking (no continue-on-error): version, tag/ref and risk review
+  # must pass. Desktop is an unpackaged pure-Go binary, so the gate requires a
+  # release-scoped security risk review only.
   release-gate:
     name: Release readiness gate
     needs: tag-guard
@@ -73,8 +70,6 @@ jobs:
     env:
       RELEASE_TAG: ${{ github.ref_name }}
       RELEASE_RISK_REVIEWED: ${{ vars.RELEASE_RISK_REVIEWED }}
-      RELEASE_SIGNING_APPROVED: ${{ vars.RELEASE_SIGNING_APPROVED }}
-      RELEASE_UNSIGNED_OK: ${{ vars.RELEASE_UNSIGNED_OK }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -123,6 +118,7 @@ jobs:
         env:
           GOOS: windows
           GOARCH: amd64
+          CGO_ENABLED: "0"
         run: go build -ldflags="-s -w" -o ../dist/agenthub-edge-${ver}-windows-amd64.exe ./cmd/agenthub-edge/
 
       - name: Build Hub Server (Linux)
@@ -171,14 +167,16 @@ jobs:
           name: go-binaries
           path: dist/
 
-  # ── Tauri Desktop ────────────────────────────
+  # ── Desktop shell (pure Go, CGO_ENABLED=0) + release web assets ──
   build-desktop:
     needs: build-go
-    runs-on: windows-latest
-    env:
-      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
 
       - uses: pnpm/action-setup@v6
         with:
@@ -190,290 +188,68 @@ jobs:
           cache: pnpm
           cache-dependency-path: app/pnpm-lock.yaml
 
-      - name: Install dependencies
+      - name: Install web dependencies
         working-directory: app
         run: pnpm install --frozen-lockfile
 
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@1.96.0
+      - name: Build web and desktop renderer assets
+        working-directory: app
+        run: pnpm --filter agenthub-web --filter agenthub-desktop build
 
-      - name: Cache Rust build artifacts
-        # Community-standard cargo cache (swatinem/rust-cache): caches the
-        # cargo registry + target/ between runs. Tauri dependency compilation
-        # is the slowest part of the desktop build — this cuts later builds
-        # from ~20min to a few minutes.
-        uses: swatinem/rust-cache@v2
-        with:
-          workspaces: app/desktop/src-tauri
-
-      - name: Download Go binaries for sidecar
-        uses: actions/download-artifact@v8
-        with:
-          name: go-binaries
-          path: go-binaries
-
-      - name: Prepare edge-server sidecar binary
-        shell: pwsh
+      - name: Sync and verify desktop renderer bundle in desktop-shell embed dir
+        shell: bash
         run: |
-          $ver = "${{ github.ref_name }}" -replace '^v',''
-          New-Item -ItemType Directory "app\desktop\src-tauri\binaries" -Force
-          Copy-Item "go-binaries\agenthub-edge-${ver}-windows-amd64.exe" "app\desktop\src-tauri\binaries\agenthub-edge-x86_64-pc-windows-msvc.exe"
+          if [ ! -f app/desktop/dist/index.html ] || [ ! -d app/desktop/dist/assets ]; then
+            echo "::error::app/desktop/dist/index.html or assets/ missing; renderer build produced no real bundle"
+            exit 1
+          fi
+          rm -rf desktop-shell/internal/frontend/dist
+          mkdir -p desktop-shell/internal/frontend/dist
+          cp -r app/desktop/dist/. desktop-shell/internal/frontend/dist/
+          (cd desktop-shell && CGO_ENABLED=0 go test -tags release_bundle ./internal/frontend/... -count=1 -v)
 
-      - name: Build Tauri (NSIS)
-        working-directory: app/desktop
-        run: pnpm tauri build
-
-      - name: Create dist directory
-        shell: pwsh
-        run: New-Item -ItemType Directory dist -Force
-
-      - name: Collect NSIS installer
-        shell: pwsh
+      - name: Resolve release version
+        shell: bash
         run: |
-          $ver = "${{ github.ref_name }}" -replace '^v',''
-          $nsis = Get-ChildItem "app\desktop\src-tauri\target\release\bundle\nsis" -Filter "*setup.exe" | Select-Object -First 1
-          Copy-Item $nsis.FullName "dist\AgentHub_${ver}_x64-setup.exe"
-          # Collect updater metadata if present
-          $updater = Get-ChildItem "app\desktop\src-tauri\target\release\bundle" -Filter "latest.json" -Recurse | Select-Object -First 1
-          if ($updater) { Copy-Item $updater.FullName "dist\latest.json" }
-          $sig = Get-ChildItem "app\desktop\src-tauri\target\release\bundle" -Filter "*.sig" -Recurse | Select-Object -First 1
-          if ($sig) { Copy-Item $sig.FullName "dist\AgentHub_${ver}_x64-setup.exe.sig" }
-          # Generate the updater manifest (latest.json) in the format the
-          # tauri-plugin-updater expects; the .sig is produced by tauri
-          # build (createUpdaterArtifacts), the manifest is the release
-          # contract published to GitHub Releases.
-          if ($sig) {
-            $signature = (Get-Content $sig.FullName -Raw).Trim()
-            $updaterJson = [ordered]@{
-              version  = $ver
-              notes    = "AgentHub ${{ github.ref_name }}"
-              pub_date = (Get-Date).ToUniversalTime().ToString("o")
-              platforms = [ordered]@{
-                "windows-x86_64" = [ordered]@{
-                  signature = $signature
-                  url       = "https://github.com/TokenDanceLab/AgentHub/releases/download/${{ github.ref_name }}/AgentHub_${ver}_x64-setup.exe"
-                }
-              }
-            } | ConvertTo-Json -Depth 5
-            Set-Content "dist\latest.json" $updaterJson -Encoding UTF8
-            Write-Host "Generated dist\latest.json"
-          } else {
-            Write-Warning "No .sig found - skipping latest.json (updater manifest)"
-          }
+          VER="${{ github.ref_name }}"
+          echo "ver=${VER#v}" >> "$GITHUB_ENV"
 
-      - name: Collect Tauri portable zip
-        shell: pwsh
+      - name: Build desktop-shell (Linux, Windows, macOS)
+        working-directory: desktop-shell
+        shell: bash
         run: |
-          $ver = "${{ github.ref_name }}" -replace '^v',''
-          $zip = Get-ChildItem "app\desktop\src-tauri\target\release\bundle\zip" -Filter "*.zip" -ErrorAction SilentlyContinue | Select-Object -First 1
-          if ($zip) {
-            Copy-Item $zip.FullName "dist\AgentHub_${ver}_x64-portable.zip"
-            Write-Host "Collected Tauri zip: $($zip.Name)"
-          } else {
-            Write-Warning "No Tauri zip bundle found - falling back to manual assembly"
-            $exe = Get-ChildItem "app\desktop\src-tauri\target\release" -Filter "agenthub-desktop.exe" | Select-Object -First 1
-            if ($exe) {
-              $portableDir = "dist\AgentHub-portable"
-              New-Item -ItemType Directory $portableDir -Force
-              Copy-Item $exe.FullName "$portableDir\AgentHub.exe"
-              Copy-Item "go-binaries\agenthub-edge-${ver}-windows-amd64.exe" "$portableDir\agenthub-edge.exe"
-              @"
-          AgentHub ${{ github.ref_name }} — Portable Edition
+          mkdir -p ../dist
+          map=(
+            "linux amd64 agenthub-desktop-${ver}-linux-amd64"
+            "windows amd64 agenthub-desktop-${ver}-windows-amd64.exe"
+            "darwin amd64 agenthub-desktop-${ver}-darwin-amd64"
+            "darwin arm64 agenthub-desktop-${ver}-darwin-arm64"
+          )
+          for spec in "${map[@]}"; do
+            set -- $spec
+            GOOS="$1" GOARCH="$2" CGO_ENABLED=0 go build -ldflags="-s -w" -o "../dist/$3" ./cmd/agenthub-desktop
+          done
 
-          No installation required. Double-click AgentHub.exe to run.
-          Requires: Windows 10/11 (WebView2 built-in).
+      - name: Package web assets
+        shell: bash
+        run: |
+          if [ ! -f app/web/dist/index.html ]; then
+            echo "::error::app/web/dist/index.html missing; web build produced no bundle"
+            exit 1
+          fi
+          mkdir -p dist/web
+          cp -r app/web/dist/. dist/web/
 
-          Full documentation: https://github.com/TokenDanceLab/AgentHub
-          "@ | Out-File "$portableDir\README.txt" -Encoding UTF8
-              Compress-Archive -Path "$portableDir\*" -DestinationPath "dist\AgentHub_${ver}_x64-portable.zip" -Force
-              Remove-Item -Recurse -Force $portableDir
-            } else {
-              Write-Error "Neither Tauri zip nor release exe found"
-              exit 1
-            }
-          }
-
-      - name: Upload Desktop artifacts
+      - name: Upload Desktop + web artifacts
         uses: actions/upload-artifact@v7
         with:
           name: desktop-artifacts
           path: dist/
 
-  # ── Tauri Desktop (Linux) ────────────────────
-  # Linux 桌面端与 Windows 共用同一套前端 + src-tauri 源码；Cargo.toml 已含
-  # linux-keyutils-keyring-store。首版只出 AppImage + deb（GitHub Releases
-  # 手动更新）；AppImage auto-updater（full-update tar.gz 流）另记账债。
-  build-desktop-linux:
-    needs: build-go
-    runs-on: ubuntu-latest
-    env:
-      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Install Tauri Linux system dependencies
-        shell: bash
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            libwebkit2gtk-4.1-dev \
-            build-essential \
-            curl \
-            wget \
-            file \
-            libxdo-dev \
-            libssl-dev \
-            libayatana-appindicator3-dev \
-            librsvg2-dev \
-            patchelf
-
-      - uses: pnpm/action-setup@v6
-        with:
-          version: ${{ env.PNPM_VERSION }}
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: pnpm
-          cache-dependency-path: app/pnpm-lock.yaml
-
-      - name: Install dependencies
-        working-directory: app
-        run: pnpm install --frozen-lockfile
-
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@1.96.0
-
-      - name: Cache Rust build artifacts
-        uses: swatinem/rust-cache@v2
-        with:
-          workspaces: app/desktop/src-tauri
-
-      - name: Download Go binaries for sidecar
-        uses: actions/download-artifact@v8
-        with:
-          name: go-binaries
-          path: go-binaries
-
-      - name: Prepare edge-server sidecar binary
-        shell: bash
-        run: |
-          ver="${GITHUB_REF_NAME#v}"
-          mkdir -p app/desktop/src-tauri/binaries
-          cp "go-binaries/agenthub-edge-${ver}-linux-amd64" \
-             "app/desktop/src-tauri/binaries/agenthub-edge-x86_64-unknown-linux-gnu"
-          chmod +x "app/desktop/src-tauri/binaries/agenthub-edge-x86_64-unknown-linux-gnu"
-
-      - name: Build Tauri (AppImage + deb)
-        working-directory: app/desktop
-        run: pnpm tauri build
-
-      - name: Collect Linux bundles
-        shell: bash
-        run: |
-          ver="${GITHUB_REF_NAME#v}"
-          mkdir -p dist
-          appimage=$(find app/desktop/src-tauri/target/release/bundle/appimage -name "*.AppImage" -print -quit)
-          if [ -n "$appimage" ]; then
-            cp "$appimage" "dist/AgentHub_${ver}_x86_64.AppImage"
-          else
-            echo "::warning::AppImage 未生成"
-          fi
-          deb=$(find app/desktop/src-tauri/target/release/bundle/deb -name "*.deb" -print -quit)
-          if [ -n "$deb" ]; then
-            cp "$deb" "dist/AgentHub_${ver}_amd64.deb"
-          else
-            echo "::warning::deb 未生成"
-          fi
-          ls -la dist/
-
-      - name: Upload Linux Desktop artifacts
-        uses: actions/upload-artifact@v7
-        with:
-          name: desktop-linux-artifacts
-          path: dist/
-
-  # ── Expo Android APK ─────────────────────────
-  # Mobile 当前是 fixture/边界验证 lane（AGENTS.md「架构与产品边界」），不是 release candidate；且 EAS 需要 EXPO_TOKEN + EAS 账号；
-  # 发布不硬依赖 APK。设置仓库 variable RELEASE_MOBILE_ENABLED=true 且配置
-  # EXPO_TOKEN 后才参与发布；否则该 job 跳过（release job 照常发布其余产物）。
-  build-mobile:
-    needs: tag-guard
-    if: ${{ vars.RELEASE_MOBILE_ENABLED == 'true' }}
-    runs-on: ubuntu-latest
-    env:
-      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: pnpm/action-setup@v6
-        with:
-          version: ${{ env.PNPM_VERSION }}
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: pnpm
-          cache-dependency-path: app/pnpm-lock.yaml
-
-      - name: Install dependencies
-        working-directory: app
-        run: pnpm install --frozen-lockfile
-
-      - name: Install EAS CLI
-        run: npm install -g eas-cli
-
-      - name: Build Android APK via EAS
-        working-directory: app/mobile-rn
-        run: |
-          VER="${{ github.ref_name }}"
-          VER="${VER#v}"
-          eas build \
-            --platform android \
-            --profile preview \
-            --non-interactive \
-            --wait \
-            --message "Release ${{ github.ref_name }}"
-
-          BUILD_LIST=$(eas build:list \
-            --platform android \
-            --status FINISHED \
-            --limit 1 \
-            --json \
-            --non-interactive)
-          BUILD_ID=$(echo "$BUILD_LIST" | jq -r '.[0].id')
-          echo "EAS build ID: $BUILD_ID"
-
-          mkdir -p ../../dist
-
-          BUILD_DETAIL=$(eas build:view "$BUILD_ID" --json --non-interactive)
-          APK_URL=$(echo "$BUILD_DETAIL" | jq -r '.artifacts.applicationArchiveUrl // .artifacts.buildUrl // empty')
-
-          if [ -z "$APK_URL" ] || [ "$APK_URL" = "null" ]; then
-            echo "ERROR: Could not resolve APK download URL from build $BUILD_ID"
-            echo "$BUILD_DETAIL" | jq .
-            exit 1
-          fi
-
-          echo "Downloading APK from $APK_URL"
-          curl -sSL -o "../../dist/agenthub-mobile-${VER}-android.apk" "$APK_URL"
-          ls -lh ../../dist/
-
-      - name: Upload Mobile artifacts
-        uses: actions/upload-artifact@v7
-        with:
-          name: mobile-artifacts
-          path: dist/
-
   # ── GitHub Release ───────────────────────────
   release:
-    needs: [build-go, build-desktop, build-desktop-linux, build-mobile]
-    # build-mobile 未启用时（RELEASE_MOBILE_ENABLED != true）会 skipped，
-    # needs 依赖被跳过会使下游默认跳过；显式放行 skipped、仍拦截 failure。
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') }}
+    needs: [build-go, build-desktop]
     runs-on: ubuntu-latest
-    env:
-      RELEASE_UNSIGNED_OK: ${{ vars.RELEASE_UNSIGNED_OK }}
     permissions:
       contents: write
     steps:
@@ -487,24 +263,10 @@ jobs:
           name: go-binaries
           path: dist
 
-      - name: Download Desktop artifacts
+      - name: Download Desktop + web artifacts
         uses: actions/download-artifact@v8
         with:
           name: desktop-artifacts
-          path: dist
-
-      - name: Download Desktop Linux artifacts
-        uses: actions/download-artifact@v8
-        with:
-          name: desktop-linux-artifacts
-          path: dist
-
-      - name: Download Mobile artifacts
-        # build-mobile 未启用时无 mobile-artifacts，条件跳过避免下载失败
-        if: ${{ needs.build-mobile.result == 'success' }}
-        uses: actions/download-artifact@v8
-        with:
-          name: mobile-artifacts
           path: dist
 
       - name: List assets
@@ -517,8 +279,6 @@ jobs:
         # (the tag is detected from HEAD — do not pass --tag, it would blank
         # the version variable in the template).
         shell: bash
-        env:
-          RELEASE_UNSIGNED_OK: ${{ vars.RELEASE_UNSIGNED_OK }}
         run: |
           curl -sSL -o git-cliff.tar.gz \
             https://github.com/orhun/git-cliff/releases/download/v2.13.1/git-cliff-2.13.1-x86_64-unknown-linux-gnu.tar.gz
@@ -529,12 +289,10 @@ jobs:
             exit 1
           fi
           "$GIT_CLIFF" --latest -o release-notes.md
-          if [ "$RELEASE_UNSIGNED_OK" = "true" ]; then
-            printf '%s\n' \
-              '> **Windows 未签名说明 / Unsigned notice**：安装包未做 Authenticode 签名，首次运行时 Windows SmartScreen 会提示“未知发布者”——点击“更多信息 → 仍要运行”即可。应用内自动更新正常（updater 元数据为自签）。' \
-              '> The installer is not code-signed; SmartScreen may warn on first run — click “More info → Run anyway”. In-app auto-update works (self-signed metadata).' \
-              >> release-notes.md
-          fi
+          printf '%s\n' \
+            '> **未签名产物 / Unsigned binaries**：本发布产物未做代码签名；Windows 首次运行可能提示未知发布者，Linux/macOS 二进制未做签名校验。' \
+            '> Release binaries are not code-signed; Windows may warn on first run, and Linux/macOS binaries are unsigned.' \
+            >> release-notes.md
 
       - name: Generate SHA256SUMS
         shell: bash

@@ -1,37 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { WORKBENCH_DATA_MODE_STORAGE_KEY } from '@shared/demo';
-import { createMockTerminalPort } from '@shared/platform';
 import { createDesktopPlatform } from './desktopPlatform';
 
 describe('createDesktopPlatform', () => {
-  it('keeps the local terminal capability off and injects no port (#2154)', () => {
-    const platform = createDesktopPlatform();
-
-    // The only Desktop terminal host is the in-memory mock from #1193: write()
-    // never produces output and the dock has no close affordance, so declaring
-    // the capability rendered a permanently "host port connected" panel. It is
-    // now false (aligned with webPlatform) and no port is injected; the dock
-    // gate (shouldRenderTerminalDock) keeps the panel hidden until a real
-    // Tauri PTY adapter exists.
-    expect(platform.capabilities.localTerminal).toBe(false);
-    expect(platform.terminal).toBeUndefined();
-  });
-
-  it('keeps the mock TerminalPort builder usable for tests/dev surfaces (#1193)', async () => {
-    const terminal = createMockTerminalPort();
-
-    // In-memory mock only — no Tauri PTY / process spawn.
-    const session = await terminal.spawn({ title: 'Desktop mock' });
-    expect(session.id).toMatch(/^mock-term-/);
-    expect(session.title).toBe('Desktop mock');
-    expect(session.status).toBe('running');
-
-    await expect(terminal.list()).resolves.toEqual([
-      expect.objectContaining({ id: session.id }),
-    ]);
-  });
-
-  it('does not fall back to the demo runtime unless explicitly allowed', async () => {
+  it('rejects submission when the Edge port is absent', async () => {
     const platform = createDesktopPlatform();
 
     await expect(platform.runs.submitComposerIntent({
@@ -44,22 +15,7 @@ describe('createDesktopPlatform', () => {
     })).rejects.toThrow('Local Edge run submission is unavailable');
   });
 
-  it('allows the demo runtime fallback only when the shell opts in', async () => {
-    const platform = createDesktopPlatform({ demoRuntimeFallback: true });
-
-    await expect(platform.runs.submitComposerIntent({
-      conversationId: 'builder',
-      text: 'demo send smoke',
-      mode: 'ask',
-      mentions: [],
-      attachments: [],
-      approvalMode: 'suggest',
-    })).resolves.toEqual(expect.objectContaining({
-      intentId: expect.stringMatching(/^demo-/),
-    }));
-  });
-
-  it('fails closed instead of using the demo runtime when no active Edge thread is selected', async () => {
+  it('rejects submission when no active Edge thread is selected', async () => {
     const submitRun = vi.fn();
     const platform = createDesktopPlatform({ submitRun });
 
@@ -150,7 +106,7 @@ describe('createDesktopPlatform', () => {
     expect(submitRun.mock.calls[0]?.[0]).not.toHaveProperty('cliPath');
   });
 
-  it('exposes Tauri host readiness without granting UI process spawn inputs', async () => {
+  it('exposes desktop host readiness without granting UI process spawn inputs', async () => {
     const platform = createDesktopPlatform({
       getEdgeHostReadiness: vi.fn().mockResolvedValue({
         running: false,
@@ -412,22 +368,6 @@ describe('createDesktopPlatform', () => {
     }
   });
 
-  it('skips the Edge runtime-sessions preflight in pinned mock data mode (#1995)', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
-      ok: true,
-      json: async () => ({ items: [] }),
-    } as Response);
-    window.localStorage.setItem(WORKBENCH_DATA_MODE_STORAGE_KEY, 'mock');
-
-    try {
-      const platform = createDesktopPlatform();
-      await expect(platform.host.listRuntimeSessions(10)).resolves.toEqual([]);
-      expect(fetchSpy).not.toHaveBeenCalled();
-    } finally {
-      window.localStorage.removeItem(WORKBENCH_DATA_MODE_STORAGE_KEY);
-      fetchSpy.mockRestore();
-    }
-  });
 });
 
 describe('Desktop SurfaceCapabilities new domains', () => {

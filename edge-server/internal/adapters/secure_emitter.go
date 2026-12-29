@@ -1,11 +1,6 @@
 // Package adapters — SecureEmitter wraps an EventEmitter and runs security
 // hooks (PreToolUse / PostToolUse) on tool_call and tool_result events emitted
 // by any adapter.
-//
-// Before SecureEmitter, only the NDJSONStreamParser (used by Claude Code) ran
-// security hooks. Codex and OpenCode adapters emitted raw events without any
-// security checks. SecureEmitter provides a unified security layer at the
-// ProcessExecutor level that covers all adapters equally.
 package adapters
 
 import "context"
@@ -73,10 +68,6 @@ func (s *SecureEmitter) emitWithPreToolUse(eventType string, scope, payload map[
 }
 
 // emitWithPostToolUse runs the hook chain's PostToolUse for tool_result events.
-// The output key varies by adapter:
-//   - NDJSON parser (Claude Code): "content"
-//   - Codex / OpenCode:            "output"
-//
 // PostToolUse is only applied when the output value is a string, matching the
 // AgentHook.PostToolUse signature (string -> string).
 func (s *SecureEmitter) emitWithPostToolUse(eventType string, scope, payload map[string]any) {
@@ -85,10 +76,10 @@ func (s *SecureEmitter) emitWithPostToolUse(eventType string, scope, payload map
 		s.inner.Emit(eventType, scope, payload)
 		return
 	}
-	if output, ok := payload["content"].(string); ok {
-		payload["content"] = s.hooks.RunPostToolUse(s.ctx, toolName, output)
-	} else if output, ok := payload["output"].(string); ok {
-		payload["output"] = s.hooks.RunPostToolUse(s.ctx, toolName, output)
+	for _, key := range []string{"content", "output", "raw_output"} {
+		if output, ok := payload[key].(string); ok {
+			payload[key] = s.hooks.RunPostToolUse(s.ctx, toolName, output)
+		}
 	}
 	s.inner.Emit(eventType, scope, payload)
 }

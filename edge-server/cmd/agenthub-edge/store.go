@@ -36,30 +36,9 @@ func newStoreFromConfig(cfg config) (store.Repository, error) {
 			return nil, fmt.Errorf("open sqlite store %q: %w", cfg.StoreDB, err)
 		}
 		return repository, nil
-	case "memory":
+	case "memory", "":
 		return store.New(), nil
-	case "file":
-		if cfg.StoreFile == "" {
-			return nil, fmt.Errorf("--store-backend file requires --store-file")
-		}
-		repository, err := store.NewFile(cfg.StoreFile)
-		if err != nil {
-			return nil, fmt.Errorf("open store file %q: %w", cfg.StoreFile, err)
-		}
-		return repository, nil
-	case "":
-		if cfg.StoreFile == "" {
-			return store.New(), nil
-		}
-		repository, err := store.NewFile(cfg.StoreFile)
-		if err != nil {
-			return nil, fmt.Errorf("open store file %q: %w", cfg.StoreFile, err)
-		}
-		return repository, nil
 	default:
 		return nil, fmt.Errorf("unknown store backend %q", cfg.StoreBackend)
 	}
 }
-
-// resolveSDKAPIKey resolves the API key for an SDK adapter. If the value is
-// "env" or empty, it reads from the specified environment variable. Otherwise

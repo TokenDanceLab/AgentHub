@@ -131,10 +131,7 @@ func TestMapACPSessionUpdate_UsageUpdate(t *testing.T) {
 }
 
 func TestMapACPSessionUpdate_UnmappedVariantsYieldNothing(t *testing.T) {
-	// Plan / SessionInfoUpdate / ToolCallUpdate / UserMessageChunk are
-	// deliberately unmapped until an Edge frame model is agreed.
 	cases := []acp.SessionUpdate{
-		{Plan: &acp.SessionUpdatePlan{Entries: []acp.PlanEntry{}}},
 		{SessionInfoUpdate: &acp.SessionSessionInfoUpdate{}},
 		{ToolCallUpdate: &acp.SessionToolCallUpdate{ToolCallId: "tc_3"}},
 		{UserMessageChunk: &acp.SessionUpdateUserMessageChunk{Content: acp.TextBlock("echo")}},
@@ -188,5 +185,45 @@ func TestMapACPPromptResult(t *testing.T) {
 				t.Errorf("stop_reason = %v, want %q", got.Payload["stop_reason"], tt.reason)
 			}
 		})
+	}
+}
+
+func TestACPSessionSnapshots(t *testing.T) {
+	plan := &acp.SessionUpdatePlan{Entries: []acp.PlanEntry{{Content: "compile", Priority: acp.PlanEntryPriorityHigh, Status: acp.PlanEntryStatusPending, Meta: map[string]any{"private": "ignored"}}}}
+	got := mapACPSessionUpdate(acp.SessionUpdate{Plan: plan})
+	entries := got[0].Payload["plan"].([]map[string]string)
+	if len(entries) != 1 || len(entries[0]) != 3 || entries[0]["content"] != "compile" || entries[0]["priority"] != "high" || entries[0]["status"] != "pending" {
+		t.Errorf("plan: %v", entries)
+	}
+	plan.Entries = nil
+	cleared := mapACPSessionUpdate(acp.SessionUpdate{Plan: plan})[0].Payload["plan"].([]map[string]string)
+	if cleared == nil || len(cleared) != 0 {
+		t.Errorf("empty plan did not clear: %v", cleared)
+	}
+	info := &acp.SessionSessionInfoUpdate{Title: new("build"), UpdatedAt: new("2026-01-01T12:00:00Z")}
+	payload := mapACPSessionUpdate(acp.SessionUpdate{SessionInfoUpdate: info})[0].Payload
+	if payload["title"] != "build" || payload["updatedAt"] != *info.UpdatedAt {
+		t.Errorf("session: %v", payload)
+	}
+}
+
+func TestACPToolCallUpdates(t *testing.T) {
+	for _, status := range []acp.ToolCallStatus{acp.ToolCallStatusInProgress, acp.ToolCallStatusFailed, acp.ToolCallStatusCompleted} {
+		update := &acp.SessionToolCallUpdate{ToolCallId: "tc", Status: &status, Kind: new(acp.ToolKindRead), RawOutput: map[string]any{"x": 1}}
+		events := mapACPSessionUpdate(acp.SessionUpdate{ToolCallUpdate: update})
+		if len(events) != 1 {
+			t.Fatalf("%s: %+v", status, events)
+		}
+		ev := events[0]
+		if ev.Payload["tool_call_id"] != "tc" || ev.Payload["status"] != string(status) || ev.Payload["toolName"] != "read" {
+			t.Errorf("patch: %+v", ev)
+		}
+		if status == acp.ToolCallStatusInProgress {
+			if ev.EventType != BusEventToolCall {
+				t.Errorf("progress: %+v", ev)
+			}
+		} else if ev.EventType != BusEventToolResult || ev.Payload["raw_output"] != `{"x":1}` {
+			t.Errorf("result: %+v", ev)
+		}
 	}
 }

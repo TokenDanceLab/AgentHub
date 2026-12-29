@@ -249,3 +249,87 @@ func TestPostgresCompletionAndAppliedReceiptDoNotRegressEachOther(t *testing.T) 
 		}
 	}
 }
+
+func TestPostgresApprovalOneWinnerAndBoundReceipt(t *testing.T) {
+	f := postgresFixture(t)
+	task := f.createTask(t)
+	ctx := t.Context()
+	require.NoError(t, f.db.Model(task).Updates(map[string]any{"status": model.TaskStatusRunning, "edge_run_id": "original"}).Error)
+	svc := agent.NewService(f.db, nil, nil, cache.NoOpCache{}, nil, config.EdgeDispatchConfig{}, nil, "")
+	require.NoError(t, f.db.Create(&model.AgentRunEvent{
+		TaskID: task.ID, EdgeRunID: "original", SessionID: f.agent.SessionID, AgentInstanceID: f.agent.ID,
+		EventSeq: 1, EventType: "run.agent.permission_requested", Payload: `{"requestId":"request"}`,
+	}).Error)
+	decide := func(user, choice string) error {
+		_, err := svc.DecideTaskApproval(ctx, user, task.ID, "request", model.TeamApprovalDecision{Decision: choice, Reason: choice})
+		return err
+	}
+	require.ErrorIs(t, decide(uuid.NewString(), "allow"), errcode.AgentTaskNotFound)
+	start := make(chan struct{})
+	results := make(chan error, 2)
+	for _, choice := range []string{"allow", "deny"} {
+		go func() { <-start; results <- decide(f.auth.UserID, choice) }()
+	}
+	close(start)
+	// The cache deliberately refuses delivery. Only the winner can reach it.
+	require.ElementsMatch(t, []error{errcode.ApprovalPending, errcode.ApprovalConflict}, []error{<-results, <-results})
+	intents, err := repository.TaskApprovalIntents(f.db, task.ID)
+	require.NoError(t, err)
+	require.Len(t, intents, 1)
+	winner := intents[0]
+	require.Equal(t, winner.Decision, winner.Reason)
+	require.Equal(t, model.ApprovalPending, winner.State)
+	require.Equal(t, f.auth.UserID, winner.DecidedBy)
+	data, err := json.Marshal(model.ApprovalReceipt{
+		ControlID: winner.ControlID, HubTaskID: task.ID, RunID: "original", RequestID: "request", Decision: winner.Decision, Applied: true,
+	})
+	require.NoError(t, err)
+	ack := func(device, run string) error {
+		return svc.HandleTaskStream(ctx, f.auth.UserID, device, task.ID, run, model.AgentRunEventInput{
+			RuntimeOnly: true, EventType: "run.agent.permission_decided", Payload: data, ClientMsgID: uuid.NewString(),
+		})
+	}
+	require.ErrorIs(t, ack(uuid.NewString(), "original"), errcode.AgentTaskNotFound)
+	require.ErrorIs(t, ack(task.EdgeDeviceID, "other"), errcode.ErrBadRequest)
+	// Commit both callbacks after the list reads its event watermark, before
+	// it reads the intents. The in-flight list must still see the old state.
+	var raced atomic.Bool
+	require.NoError(t, f.db.Callback().Query().After("gorm:query").Register("test:approval_receipt", func(tx *gorm.DB) {
+		if _, ok := tx.Statement.Dest.(*[]model.AgentRunEvent); !ok || !raced.CompareAndSwap(false, true) {
+			return
+		}
+		for range 2 {
+			go func() { results <- ack(task.EdgeDeviceID, "original") }()
+		}
+		for range 2 {
+			tx.AddError(<-results)
+		}
+	}))
+	before, err := svc.ListTaskApprovals(ctx, f.auth.UserID, task.ID)
+	require.NoError(t, err)
+	require.True(t, raced.Load())
+	require.EqualValues(t, 1, before.LastEventSeq)
+	require.Len(t, before.Pending, 1)
+	require.Empty(t, before.Decided)
+	require.Equal(t, model.ApprovalPending, before.Pending[0].ApplicationState)
+	require.Nil(t, before.Pending[0].AppliedAt)
+	after, err := svc.ListTaskApprovals(ctx, f.auth.UserID, task.ID)
+	require.NoError(t, err)
+	require.EqualValues(t, 2, after.LastEventSeq)
+	require.Empty(t, after.Pending)
+	require.Len(t, after.Decided, 1)
+	require.Equal(t, model.ApprovalApplied, after.Decided[0].ApplicationState)
+	require.Equal(t, winner.ControlID, after.Decided[0].ControlID)
+	require.Equal(t, winner.Decision, after.Decided[0].Status)
+	require.NotNil(t, after.Decided[0].AppliedAt)
+	require.NoError(t, decide(f.auth.UserID, winner.Decision))
+	events, err := repository.TaskApprovalEvents(f.db, task.ID)
+	require.NoError(t, err)
+	require.Len(t, events, 2)
+	require.Equal(t, "run.agent.permission_decided", events[1].EventType)
+	applied, err := repository.TaskApprovalIntent(f.db, task.ID, "request")
+	require.NoError(t, err)
+	require.Equal(t, winner.ControlID, applied.ControlID)
+	require.Equal(t, model.ApprovalApplied, applied.State)
+	require.NotNil(t, applied.AppliedAt)
+}

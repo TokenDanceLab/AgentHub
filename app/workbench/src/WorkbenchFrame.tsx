@@ -1,13 +1,11 @@
 import React from 'react';
 import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { GlobalRail, type GlobalRailPage } from './GlobalRail';
+import { GlobalRail } from './GlobalRail';
 import { CHATVIEW_I18N_NAMESPACE } from '@shared/chatview/i18n/resources';
 import {
-  buildTerminalPanelDockProps,
   buildWorkbenchShellDataAttrs,
   buildWorkspaceMainDataAttrs,
-  shouldRenderTerminalDock,
 } from './workbenchFrameHelpers';
 import type { WorkbenchFrameProps } from './workbenchFrameTypes';
 import { sumUsageTeamTokens } from './routes/workbenchUsageSummary';
@@ -31,11 +29,9 @@ import { findConversationById } from './transcript/workbenchSessionChromeHelpers
 import type { WorkbenchSplitControls } from './workbenchFrameTypes';
 import type { GroupLeaf } from './workbenchSplitLayout';
 import styles from './AgentHubWorkbench.module.css';
-import { TerminalPanel } from './terminal/index';
 import { MainchainStatusStrip } from './transcript/MainchainStatusStrip';
 import { WORKBENCH_APPROVAL_JUMP_EVENT } from './workbenchApprovalEvents';
 import { firstPendingApprovalBlockId } from './workbenchApprovalSummary';
-import { useExiting } from '@shared/ui/useExiting';
 
 export type { WorkbenchFrameProps } from './workbenchFrameTypes';
 
@@ -45,82 +41,17 @@ export type { WorkbenchFrameProps } from './workbenchFrameTypes';
  * No local state or resize math — consumes already-resolved hook outputs only.
  */
 export function WorkbenchFrame({
-  platform,
-  activePage,
-  isChatPage,
-  layout,
-  session,
-  transcriptChrome,
-  profile,
-  conversations,
-  agents,
-  composerExecutionTargets,
-  workbenchStatus,
-  agentProfilesStatus,
-  contacts,
-  projects,
-  activeProjectId,
-  projectsStatus,
-  onConversationPin,
-  onConversationArchive,
-  conversationActions,
-  onActiveProjectChange,
-  onAgentCreate,
-  onAgentUpdate,
-  onAgentDelete,
-  onAgentsRetry,
-  onLogout,
-  onProjectCreate,
-  onProjectUpdate,
-  onNavigateToConversation,
-  onStartNewConversation,
-  contactsActions,
-  contactsError,
-  documents,
-  documentsError,
-  documentsActions,
-  modelCatalog,
-  ccSwitchStatus,
-  ccSwitchProviders,
-  runtimeEvidence,
-  showComposerAgentPicker,
-  showComposerStatus,
-  showMainchainStatus,
-  transcript,
-  transcriptUnreadDivider,
-  userDisplayName,
-  userAvatarUrl,
-  currentUserId,
-  skillMarketItems,
-  skillMarketLoading,
-  skillMarketError,
-  mcpMarketItems,
-  mcpMarketLoading,
-  mcpMarketError,
-  highlightedBlockId,
-  onHighlightEnd,
-  connectionStatus,
-  isAgentRunning,
-  onCancelRun,
-  onEditMessage,
-  transcriptLoading,
-  hasEarlierMessages,
-  loadEarlierMessages,
-  devicesTargets,
-  devicesPairing,
-  devicesLoading,
-  devicesError,
-  onDevicesRetry,
-  devicesPingingId,
-  onDevicePing,
-  usageTeams,
-  usageLoading,
-  usageError,
-  onUsageRetry,
-  attention,
-  setActivePage,
-  children,
+  shell, sidebar, conversation, routes, children,
 }: WorkbenchFrameProps): React.ReactElement {
+  const {
+    platform, activePage, setActivePage, layout, session, profile, attention,
+    workbenchStatus, connectionStatus, currentUserId, userDisplayName, userAvatarUrl,
+    onLogout, runtimeEvidence, showMainchainStatus = true,
+  } = shell;
+  const { conversations, onStartNewConversation, conversationActions, onNavigateToConversation } = sidebar;
+  const { transcript, transcriptChrome, isAgentRunning } = conversation;
+  const { usageTeams } = routes;
+  const isChatPage = activePage === 'chat';
   const { t } = useTranslation(CHATVIEW_I18N_NAMESPACE);
   const {
     inspectorWidth,
@@ -163,7 +94,6 @@ export function WorkbenchFrame({
   const {
     focusedAgentId,
     openAgentProfileFromConfig,
-    openConversationAvatar,
   } = profile;
 
   /* ── Attention: one derivation feeds sidebar dots, rail badge and
@@ -279,6 +209,7 @@ export function WorkbenchFrame({
         paneId={leaf.paneId}
         conversation={conversation}
         transcript={(leaf.conversationId && splitTranscriptCache.get(leaf.conversationId)) || []}
+        platform={platform}
         {...(attentionSummary && leaf.conversationId && attentionSummary.liveStatusByConversation[leaf.conversationId]
           ? { liveStatus: attentionSummary.liveStatusByConversation[leaf.conversationId] }
           : {})}
@@ -289,32 +220,20 @@ export function WorkbenchFrame({
         onClose={(): void => split?.unsplitPane(leaf.paneId)}
       />
     );
-  }, [split, splitAllowed, conversations, splitTranscriptCache, attentionSummary, selectConversation, buildMoveTargets]);
+  }, [platform, split, splitAllowed, conversations, splitTranscriptCache, attentionSummary, selectConversation, buildMoveTargets]);
 
   const chatHostElement = (
     <ChatConversationHostFrame
+      {...conversation}
       currentUserId={currentUserId}
       platform={platform}
       session={session}
-      transcriptChrome={transcriptChrome}
       profile={profile}
-      transcript={transcript}
-      transcriptUnreadDivider={transcriptUnreadDivider}
       connectionStatus={connectionStatus}
       inspectorCollapsed={inspectorCollapsed}
       toggleInspector={toggleInspector}
       workbenchStatus={workbenchStatus}
-      composerExecutionTargets={composerExecutionTargets}
-      showComposerAgentPicker={showComposerAgentPicker}
-      showComposerStatus={showComposerStatus}
-      highlightedBlockId={highlightedBlockId}
-      onHighlightEnd={onHighlightEnd}
-      isAgentRunning={isAgentRunning}
-      onCancelRun={onCancelRun}
-      onEditMessage={onEditMessage}
-      transcriptLoading={transcriptLoading}
-      hasEarlierMessages={hasEarlierMessages} loadEarlierMessages={loadEarlierMessages}
-      {...(activeSplitControls ? { splitControls: activeSplitControls } : {})}
+      splitControls={activeSplitControls}
     />
   );
 
@@ -325,7 +244,6 @@ export function WorkbenchFrame({
     selectionMode,
     sidebarCollapsed,
     sidebarResizing,
-    dataMode: workbenchStatus?.dataMode,
   });
   const workspaceDataAttrs = buildWorkspaceMainDataAttrs({
     isChatPage,
@@ -338,14 +256,6 @@ export function WorkbenchFrame({
   const showInitialLoading = Boolean(
     !showLoadError && workbenchStatus?.initialLoading && conversations.length === 0,
   );
-
-  // Terminal dock mount/unmount choreography (#1825): keep the dock mounted
-  // 180ms while the exit animation plays; instant flip under reduced motion.
-  const dockVisible = shouldRenderTerminalDock({
-    isChatPage,
-    localTerminal: platform.capabilities.localTerminal,
-  });
-  const { mounted: dockMounted, exiting: dockExiting } = useExiting(dockVisible, 180);
 
   return (
     <div
@@ -367,9 +277,6 @@ export function WorkbenchFrame({
           conversations={conversations}
           currentConversationId={currentConversationId}
           onSelectConversation={handleSidebarSelectConversation}
-          onAvatarClick={openConversationAvatar}
-          onConversationPin={onConversationPin}
-          onConversationArchive={onConversationArchive}
           conversationActions={conversationActions}
           onStartNewConversation={onStartNewConversation}
           {...(attentionSummary
@@ -414,60 +321,22 @@ export function WorkbenchFrame({
           )
         ) : (
           <WorkbenchRoutesFrame
-            activePage={activePage as Exclude<GlobalRailPage, 'chat'>}
+            {...routes}
+            activePage={activePage}
             platformSurface={platform.surface}
-            agents={agents}
-            agentProfilesStatus={agentProfilesStatus}
-            dataMode={workbenchStatus?.dataMode}
-            contacts={contacts}
-            contactsError={contactsError}
-            documents={documents}
-            documentsError={documentsError}
             focusedAgentId={focusedAgentId}
-            projects={projects}
-            activeProjectId={activeProjectId}
-            projectsStatus={projectsStatus}
-            onActiveProjectChange={onActiveProjectChange}
-            onProjectCreate={onProjectCreate}
-            onProjectUpdate={onProjectUpdate}
-            onAgentCreate={onAgentCreate}
-            onAgentUpdate={onAgentUpdate}
-            onAgentDelete={onAgentDelete}
-            onAgentsRetry={onAgentsRetry}
             onAgentProfileOpen={openAgentProfileFromConfig}
             onStartConversation={onNavigateToConversation}
-            contactsActions={contactsActions}
-            documentsActions={documentsActions}
             localCliDiscovery={localCliDiscovery}
             sessionImportItems={sessionImportItems}
             sessionImportLoading={sessionImportLoading}
             sessionImportError={sessionImportError}
             sessionImportVisible={sessionImportVisible}
             onRefreshSessionImport={refreshSessionImport}
-            modelCatalog={modelCatalog}
-            ccSwitchStatus={ccSwitchStatus}
-            ccSwitchProviders={ccSwitchProviders}
             settingsService={settingsService}
-            skillMarketItems={skillMarketItems}
-            skillMarketLoading={skillMarketLoading}
-            skillMarketError={skillMarketError}
-            mcpMarketItems={mcpMarketItems}
-            mcpMarketLoading={mcpMarketLoading}
-            mcpMarketError={mcpMarketError}
             onNavigatePage={setActivePage}
             currentUserId={currentUserId}
             userDisplayName={userDisplayName}
-            devicesTargets={devicesTargets}
-            devicesPairing={devicesPairing}
-            devicesLoading={devicesLoading}
-            devicesError={devicesError}
-            onDevicesRetry={onDevicesRetry}
-            devicesPingingId={devicesPingingId}
-            onDevicePing={onDevicePing}
-            usageTeams={usageTeams}
-            usageLoading={usageLoading}
-            usageError={usageError}
-            onUsageRetry={onUsageRetry}
           />
         )}
       </main>
@@ -482,15 +351,6 @@ export function WorkbenchFrame({
           resizeInspectorBy={resizeInspectorBy}
           beginInspectorResize={beginInspectorResize}
         />
-      )}
-      {dockMounted && (
-        <div
-          className={`${styles.terminalDock}${dockExiting ? ` ${styles.terminalDockExiting}` : ''}`}
-          data-testid="workbench-terminal-dock"
-          data-local-terminal="enabled"
-        >
-          <TerminalPanel {...buildTerminalPanelDockProps(platform)} />
-        </div>
       )}
       {/* #1994: global bottom status bar — visible on every rail
           page; conversation chain segments only on the chat page. */}

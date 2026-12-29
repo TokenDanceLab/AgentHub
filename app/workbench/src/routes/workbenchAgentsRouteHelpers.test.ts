@@ -64,11 +64,9 @@ const AGENT_B: AgentConfig = {
 const tZh = createTestI18n({ lng: 'zh' }).getFixedT('zh', SHARED_WORKBENCH_I18N_NAMESPACE);
 
 describe('workbenchAgentsRouteHelpers', () => {
-  it('resolves source agent configs for mock and real modes', () => {
-    const mock = [AGENT_A];
-    expect(resolveSourceAgentConfigs(undefined, true, mock)).toEqual([]);
-    expect(resolveSourceAgentConfigs(undefined, false, mock)).toEqual(mock);
-    expect(resolveSourceAgentConfigs([], false, mock)).toEqual([]);
+  it('resolves source agent configs from the supplied inventory', () => {
+    expect(resolveSourceAgentConfigs(undefined)).toEqual([]);
+    expect(resolveSourceAgentConfigs([])).toEqual([]);
     expect(resolveSourceAgentConfigs([
       {
         id: 'hub-1',
@@ -76,7 +74,7 @@ describe('workbenchAgentsRouteHelpers', () => {
         status: 'available',
         skills: ['code'],
       },
-    ], true, mock)).toEqual([
+    ])).toEqual([
       expect.objectContaining({
         id: 'hub-1',
         name: 'Hub Agent',
@@ -104,7 +102,7 @@ describe('workbenchAgentsRouteHelpers', () => {
     expect(pruneAgentDirtyIds(['draft-1', 'a1', 'gone'], ['draft-1'], [AGENT_A])).toEqual(['draft-1', 'a1']);
   });
 
-  it('maps model catalog state/assignment and falls back for skills/tools', () => {
+  it('maps model catalog state/assignment and derives skills/tools', () => {
     expect(resolveModelCatalogState({
       id: 'm1',
       label: 'GPT',
@@ -151,23 +149,6 @@ describe('workbenchAgentsRouteHelpers', () => {
       status: 'healthy',
     })).toBe('—');
 
-    expect(resolveAgentModels(undefined, [AGENT_A], [{
-      name: 'mock',
-      state: '默认',
-      description: 'd',
-      assignedAgents: '—',
-    }])).toEqual([{
-      name: 'mock',
-      state: '默认',
-      description: 'd',
-      assignedAgents: '—',
-    }]);
-    expect(resolveAgentModels([], [AGENT_A], [{
-      name: 'mock',
-      state: '默认',
-      description: 'd',
-      assignedAgents: '—',
-    }])[0]?.name).toBe('mock');
     expect(resolveAgentModels([
       {
         id: 'm1',
@@ -184,14 +165,12 @@ describe('workbenchAgentsRouteHelpers', () => {
     }]);
 
     expect(resolveAgentSkills([AGENT_A, AGENT_B])).toEqual(['browser', 'code', 'review']);
-    expect(resolveAgentSkills([], ['skill-a'])).toEqual(['skill-a']);
     expect(resolveAgentTools([AGENT_A, AGENT_B])).toEqual(['Browser Screenshot', 'Read File', 'Shell']);
-    expect(resolveAgentTools([], ['tool-a'])).toEqual(['tool-a']);
 
     // #1872: real mode must not silently fall back to mock catalogs.
-    expect(resolveAgentModels(undefined, [AGENT_A], undefined, true)).toEqual([]);
-    expect(resolveAgentSkills([], undefined, true)).toEqual([]);
-    expect(resolveAgentTools([], undefined, true)).toEqual([]);
+    expect(resolveAgentModels(undefined, [AGENT_A])).toEqual([]);
+    expect(resolveAgentSkills([])).toEqual([]);
+    expect(resolveAgentTools([])).toEqual([]);
   });
 
   it('resolves selection guards and adjacent agent ids', () => {

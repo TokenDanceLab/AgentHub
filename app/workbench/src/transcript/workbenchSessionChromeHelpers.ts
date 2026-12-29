@@ -78,7 +78,6 @@ export interface UseWorkbenchSessionChromeOptions {
   transcript: TranscriptBlock[];
   runtimeEvidence?: RuntimeEvidenceSnapshot | undefined;
   workbenchStatus?: {
-    dataMode?: string;
     replayLabel?: string;
     targetLabel?: string;
     targetState?: string;

@@ -20,7 +20,7 @@ beforeAll(async () => {
 // (module CSS exports class names only; the styles never reach the
 // document), so rules that only matter visually are asserted as a
 // CSS-contract test against the module source (same pattern as
-// chatview/components/Transcript.css.test.ts).
+// ui/assistant-ui/* CSS contract tests).
 const markdownCss = readFileSync(
   path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'Markdown.module.css'),
   'utf8',

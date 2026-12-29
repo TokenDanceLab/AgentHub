@@ -3,7 +3,7 @@
  *
  * Sets data-theme / data-theme-preset on <html> before first paint so the
  * app does not flash the default theme when the stored mode/preset differs.
- * This is a classic (non-module) script on purpose: the packaged Tauri CSP is
+ * This is a classic (non-module) script on purpose: the packaged Desktop host CSP is
  * `script-src 'self'`, which blocks inline scripts — so the bootstrap must
  * live in a same-origin file (public/theme-bootstrap.js, copied to dist/).
  *

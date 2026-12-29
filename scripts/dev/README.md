@@ -3,7 +3,7 @@
 ## devserver.sh（远程 dev 服务器测试平台，L3 真实测试面）
 
 面向维护者的远程测试入口。外部贡献者用本地 `dev-up.sh` + `make test`，或
-`scripts/e2e/wsl-full-stack-e2e.sh` 跑全栈；远程目标、仓库路径和 `.env`
+本地全栈可用 `scripts/dev/dev-up.sh` + `make test` 或 `dev-start.sh`；远程目标、仓库路径和 `.env`
 由维护者在本地配置，仓库不提供默认值。
 
 统一入口：`scripts/dev/devserver.sh <sync|start|stop|status|test|integration>`。
@@ -11,7 +11,7 @@
 远程服务器承载 L3 真实测试（外部 TokenDance Account + hub + edge + web
 vite），本脚本从本地发起同步、启动、健康检查与测试报告回传。Account
 issuer/client 由 operator 在服务器本地配置并已注册；仓库不启动或克隆内部
-Account provider。分层定义见根 `AGENTS.md` 的“测试分层（L0-L4）”。
+Account provider。
 
 ### 前置配置
 
@@ -53,5 +53,7 @@ Redis）：每次运行前在服务器 PG 上 DROP+CREATE 独立测试库
 | 脚本 | 职责 |
 |---|---|
 | `dev-start.py` / `dev-start.sh` | 本地开发栈（edge+hub+desktop），Ctrl+C 前台模型 |
-| `dev-up.sh` / `dev-down.sh` | 本地依赖容器（compose postgres/redis）启停 |
+| `dev-up.py` / `dev-up.sh` | 本地依赖容器（compose postgres/redis + Hub）启停 |
+| `dev-down.py` / `dev-down.sh` | 停止并清理本地依赖容器 |
+| `setup.py` / `setup.sh` | 启用仓库 git hooks（`scripts/git-hooks`） |
 | `devserver.sh` | 远程 dev 服务器测试平台（本文件） |

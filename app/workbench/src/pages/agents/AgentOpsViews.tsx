@@ -32,7 +32,6 @@ import type { AgentsPageProps } from './types';
 
 export const AgentPolicyView: React.FC<AgentsPageProps> = (props) => {
   const {
-    dataSource,
     policyRules = [],
     onPolicyAdd,
     approvalReadAuto = true,
@@ -43,7 +42,7 @@ export const AgentPolicyView: React.FC<AgentsPageProps> = (props) => {
   } = props;
 
   const { t } = useTranslation(SHARED_WORKBENCH_I18N_NAMESPACE);
-  const realNoPolicy = dataSource === 'real' && policyRules.length === 0;
+  const noPolicy = policyRules.length === 0;
   const checks = [
     { label: t('agents.ops.policy.approvalReadAuto'), checked: approvalReadAuto },
     { label: t('agents.ops.policy.approvalWriteConfirm'), checked: approvalWriteConfirm },
@@ -57,9 +56,7 @@ export const AgentPolicyView: React.FC<AgentsPageProps> = (props) => {
         <div>
           <h1>{t('agents.ops.policy.title')}</h1>
           <p className={styles['head-subcopy']}>
-            {dataSource === 'real'
-              ? t('agents.ops.policy.subcopyReal')
-              : t('agents.ops.policy.subcopyDemo')}
+            {t('agents.ops.policy.subcopyReal')}
           </p>
         </div>
         {onPolicyAdd && (
@@ -71,7 +68,7 @@ export const AgentPolicyView: React.FC<AgentsPageProps> = (props) => {
       </div>
 
       <div className={styles['agent-policy-layout']}>
-        {realNoPolicy ? (
+        {noPolicy ? (
           <EmptyState
             title={t('agents.ops.policy.emptyTitle')}
             description={t('agents.ops.policy.emptyDescription')}
@@ -92,13 +89,12 @@ export const AgentPolicyView: React.FC<AgentsPageProps> = (props) => {
 
 export const AgentToolsView: React.FC<AgentsPageProps> = (props) => {
   const {
-    dataSource,
     toolMatrixAgents = [],
     toolMatrixTools = [],
     onToolsAddAgent,
   } = props;
   const { t } = useTranslation(SHARED_WORKBENCH_I18N_NAMESPACE);
-  const realNoTools = dataSource === 'real' && toolMatrixAgents.length === 0;
+  const noTools = toolMatrixAgents.length === 0;
 
   return (
     <main className={`${styles['agent-main']} workbench-main`}>
@@ -117,7 +113,7 @@ export const AgentToolsView: React.FC<AgentsPageProps> = (props) => {
         )}
       </div>
 
-      {realNoTools ? (
+      {noTools ? (
         <EmptyState
           title={t('agents.ops.tools.emptyTitle')}
           description={t('agents.ops.tools.emptyDescription')}
@@ -140,7 +136,6 @@ export const AgentToolsView: React.FC<AgentsPageProps> = (props) => {
 
 export const AgentModelsView: React.FC<AgentsPageProps> = (props) => {
   const {
-    dataSource,
     models = [],
     modelRoutes = [],
     modelHealthRows = [],
@@ -150,7 +145,7 @@ export const AgentModelsView: React.FC<AgentsPageProps> = (props) => {
     ccSwitchProviders = [],
   } = props;
   const { t } = useTranslation(SHARED_WORKBENCH_I18N_NAMESPACE);
-  const realNoHealth = dataSource === 'real' && modelHealthRows.length === 0;
+  const noHealth = modelHealthRows.length === 0;
 
   return (
     <main className={`${styles['agent-main']} workbench-main`}>
@@ -158,9 +153,7 @@ export const AgentModelsView: React.FC<AgentsPageProps> = (props) => {
         <div>
           <h1>{t('agents.ops.models.title')}</h1>
           <p className={styles['head-subcopy']}>
-            {dataSource === 'real'
-              ? t('agents.ops.models.subcopyReal')
-              : t('agents.ops.models.subcopyDemo')}
+            {t('agents.ops.models.subcopyReal')}
           </p>
         </div>
         {onModelAdd && (
@@ -180,7 +173,7 @@ export const AgentModelsView: React.FC<AgentsPageProps> = (props) => {
 
       <ModelCardsGrid models={models} />
       <ModelRoutingSection modelRoutes={modelRoutes} onModelRouteClick={onModelRouteClick} />
-      {realNoHealth ? (
+      {noHealth ? (
         <EmptyState
           title={t('agents.ops.models.emptyTitle')}
           description={t('agents.ops.models.emptyDescription')}
@@ -199,14 +192,13 @@ export const AgentModelsView: React.FC<AgentsPageProps> = (props) => {
 
 export const AgentAuditView: React.FC<AgentsPageProps> = (props) => {
   const {
-    dataSource,
     auditEntries = [],
     activeAuditFilter = '全部',
     onAuditFilterChange,
     onAuditExport,
   } = props;
   const { t } = useTranslation(SHARED_WORKBENCH_I18N_NAMESPACE);
-  const realNoAudit = dataSource === 'real' && auditEntries.length === 0;
+  const noAudit = auditEntries.length === 0;
 
   // Filter identifiers (data plane): display labels resolve through
   // AuditFilterBar's i18n label map so the IDs stay stable. #2007
@@ -218,9 +210,7 @@ export const AgentAuditView: React.FC<AgentsPageProps> = (props) => {
         <div>
           <h1>{t('agents.ops.audit.title')}</h1>
           <p className={styles['head-subcopy']}>
-            {dataSource === 'real'
-              ? t('agents.ops.audit.subcopyReal')
-              : t('agents.ops.audit.subcopyDemo')}
+            {t('agents.ops.audit.subcopyReal')}
           </p>
         </div>
         {onAuditExport && (
@@ -236,7 +226,7 @@ export const AgentAuditView: React.FC<AgentsPageProps> = (props) => {
         activeAuditFilter={activeAuditFilter}
         onAuditFilterChange={onAuditFilterChange}
       />
-      {realNoAudit ? (
+      {noAudit ? (
         <EmptyState
           title={t('agents.ops.audit.emptyTitle')}
           description={t('agents.ops.audit.emptyDescription')}

@@ -1,12 +1,7 @@
-import { invoke } from '@tauri-apps/api/core';
+import { desktopHost } from '@/host/desktopHost';
 import { formatComposerPromptWithContext } from '@shared/composer';
 import type { AttachmentRef, ComposerIntent, ComposerSubmitResult } from '@shared/composer';
 import { computeFileHash } from '@shared/composer';
-import {
-  isWorkbenchFixtureDataMode,
-  resolveWorkbenchDataMode,
-  workbenchDemoRuntimeStore,
-} from '@shared/demo';
 import {
   registerAttachmentImageUrlResolver,
   registerAttachmentMediaUrlResolver,
@@ -47,7 +42,6 @@ interface DesktopPlatformOptions {
   openPreview?: (evidence: EvidenceRef) => Promise<void>;
   pickLocalAttachments?: NonNullable<AgentHubPlatform['attachments']>['pickFiles'];
   submitRun?: (request: StartRunRequest) => Promise<RunInfo>;
-  demoRuntimeFallback?: boolean;
 }
 
 interface DesktopEdgeHostReadiness {
@@ -127,9 +121,6 @@ interface DesktopPlatform extends AgentHubPlatform {
 }
 
 export function createDesktopPlatform(options: DesktopPlatformOptions = {}): DesktopPlatform {
-  // No real Tauri PTY adapter exists yet; declare the capability false so the
-  // terminal dock is not advertised with a mock host. The renderer has no raw
-  // process access either way.
   // #1938: let the shared transcript reach the desktop attachment-image
   // resolver without prop threading through workbench glue.
   registerAttachmentImageUrlResolver(resolveDesktopAttachmentImageUrl);
@@ -142,11 +133,6 @@ export function createDesktopPlatform(options: DesktopPlatformOptions = {}): Des
       localEdge: true,
       localFiles: true,
       browserPreview: true,
-      // #2154: no real PTY / Tauri host adapter yet (#1174 foundation +
-      // #1193 mock only). Declared false so the terminal dock stays hidden
-      // instead of advertising a mock host as connected; UI gates on this flag
-      // plus the presence of a port.
-      localTerminal: false,
       // Desktop Local Edge backs approval flows, runtime evidence content,
       // and a local sandbox boundary. Remote execution stays un-declared
       // until a cloud/remote target is wired through the Desktop host.
@@ -163,7 +149,7 @@ export function createDesktopPlatform(options: DesktopPlatformOptions = {}): Des
     },
     conversations: {
       async list(): Promise<WorkbenchConversation[]> {
-        return workbenchDemoRuntimeStore.getSnapshot().conversations;
+        return [];
       },
     },
     attachments: {
@@ -247,10 +233,6 @@ export function createDesktopPlatform(options: DesktopPlatformOptions = {}): Des
           };
         }
 
-        if (options.demoRuntimeFallback) {
-          return workbenchDemoRuntimeStore.submitComposerIntent(intent);
-        }
-
         throw new Error('Local Edge run submission is unavailable');
       },
     },
@@ -258,25 +240,19 @@ export function createDesktopPlatform(options: DesktopPlatformOptions = {}): Des
 }
 
 function readEdgeHostReadiness(): Promise<DesktopEdgeHostReadiness> {
-  return invoke<DesktopEdgeHostReadiness>('get_edge_host_readiness');
+  return desktopHost.getEdgeHostReadiness() as Promise<DesktopEdgeHostReadiness>;
 }
 
 function readLocalEdgeDiagnostics(): Promise<DesktopLocalEdgeDiagnostics> {
-  return invoke<DesktopLocalEdgeDiagnostics>('get_local_edge_diagnostics');
+  return desktopHost.getLocalEdgeDiagnostics() as Promise<DesktopLocalEdgeDiagnostics>;
 }
 
 function readLocalCliDiscovery(): Promise<LocalCliDiscoveryManifest> {
-  return invoke<LocalCliDiscoveryManifest>('get_local_cli_discovery');
+  return desktopHost.getLocalCliDiscovery() as unknown as Promise<LocalCliDiscoveryManifest>;
 }
 
 /** Desktop host: Edge GET /v1/runtime-sessions via typed fetch (no foreign store). */
 async function readRuntimeSessions(limit = 50): Promise<RuntimeSessionSummary[]> {
-  // Data-mode gate (#1995): the workbench chrome calls this port on mount
-  // (entry preflight). Pinned mock/fixture surfaces must not contact the
-  // Local Edge, so they receive an honest empty import list instead of a
-  // live fetch; auto/observed/approved-real keep the Edge fetch unchanged.
-  const mode = resolveWorkbenchDataMode(import.meta.env.VITE_AGENTHUB_DATA_MODE);
-  if (isWorkbenchFixtureDataMode(mode)) return [];
   return fetchDesktopRuntimeSessions({
     edgeBaseUrl: getEdgeBaseUrl(),
     limit,

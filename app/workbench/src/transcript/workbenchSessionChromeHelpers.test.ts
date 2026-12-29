@@ -288,7 +288,7 @@ describe('workbenchSessionChromeHelpers', () => {
     const payload = buildMainchainEvidenceExportPayload({
       exportedAt: '2026-01-01T00:00:00.000Z',
       surface: 'desktop',
-      status: { dataMode: 'mock' },
+      status: { targetLabel: 'Edge' },
       nodes: [],
       evidence: [],
       runtimeEvidence: null,
@@ -296,7 +296,7 @@ describe('workbenchSessionChromeHelpers', () => {
     expect(payload).toEqual({
       exportedAt: '2026-01-01T00:00:00.000Z',
       surface: 'desktop',
-      status: { dataMode: 'mock' },
+      status: { targetLabel: 'Edge' },
       nodes: [],
       evidence: [],
       runtimeEvidence: null,

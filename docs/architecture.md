@@ -1,106 +1,97 @@
-# AgentHub 架构概览
+# AgentHub 架构
 
-最后更新：2026-10-23
-
-本文档是架构入口，只保留当前结构、边界和 owner 链接。
+> 主入口。规则见 [../AGENTS.md](../AGENTS.md)；长期路线图见 [../ROADMAP.md](../ROADMAP.md)；身份与安全见 [architecture/auth-identity.md](architecture/auth-identity.md)；部署与 CI 见 [architecture/deployment-and-ci.md](architecture/deployment-and-ci.md)。
 
 ## 产品定位
 
-AgentHub 是 IM 形态的多 Agent 协作工作台。用户面对的是联系人、群聊、项目会话、Agent 队友、审批、Diff、Preview、产物和部署结果，而不是 runtime 下拉框。
+AgentHub 是 **IM 优先的多 Agent 协作工作台 + ADE（Agent Development Environment）数据面**：上层让真人与 AI Agent 在共享会话/群聊中围绕 Diff、Preview、Approval、Artifact 协作（消息即任务流，聊天即工作台）；底层数据面（`edge-server`）对标 Orca / T3 Code 的 ADE 范式，独占运行环境、并发 Git Worktree 隔离、多 Runtime 适配与持久化事件日志。
+
+## 3-Stack 结构
 
 ```text
-AgentHub = shared IM workbench + local/remote Agent execution + Hub collaboration network
-```
-
-## 结构分层
-
-```text
-Desktop shared workbench
-  -> Desktop platform adapter
-  -> Local Edge Server
-  -> Agent Runtime adapter
-  -> Codex / OpenCode / Claude Code / SDK adapters
-  (Hub Server: session, IM, sync, remote approval; not in the model-turn path)
-
-Web shared workbench
-  -> Web platform adapter
-  -> Hub Server
-  -> Edge routing / relay
-  -> Edge Server
-  -> Agent Runtime adapter
-
-Mobile (fixture-only by default; independent RN rendering)
-  -> Mobile platform adapter
-  -> Hub Server
-  -> Edge routing / relay (via Hub)
+┌─ Desktop（MyGo 纯 Go 宿主 + React 19 前端）─────────────────────────┐
+│  app/desktop renderer → typed Go↔TS IPC → desktop-shell            │
+│    → Local Edge Server（edge-server，数据面）→ Runtime adapter → CLI/SDK │
+│                                  ↓ 出站 HTTPS（可选配对）              │
+└──────────────────────────────────┼──────────────────────────────────┘
+                                   ↓
+┌─ Web（React 19，Hub-only）────────┼──────────────────────────────────┐
+│  app/web → Hub Server（hub-server，控制面）→ relay/设备路由 → Remote Edge │
+└──────────────────────────────────┼──────────────────────────────────┘
+                                   ↓
+┌─ Hub Server（Go 1.27.3）────────────────────────────────────────────┐
+│  TokenDance Account OIDC RP · Hub session · IM · AgentTeam · 路由 outbox │
+│  · 审批 · 审计 · 设备管理（不执行模型 Turn）                             │
+└──────────────────────────────────────────────────────────────────────┘
 ```
 
 | 层 | 目录 | 职责 |
 |---|---|---|
-| Shared UI | `app/shared/` | transcript、composer、inspector、platform contracts、design token |
-| Workbench | `app/workbench/` | 端级工作台 shell（`@agenthub/workbench`，依赖方向 workbench → shared 单向） |
-| Desktop | `app/desktop/` | Tauri shell、Desktop adapter、Local Edge、本机能力 |
-| Web | `app/web/` | Hub session、Web adapter、远程审批和查看 |
-| Mobile | `app/mobile-rn/` | RN shell、Mobile adapter、Hub viewer surface（默认 fixture-only；真实 Account 登录需显式开关，非 release candidate） |
-| Edge | `edge-server/` | 本地项目、Thread、Run lifecycle、Runtime adapter、Artifact index |
-| Hub | `hub-server/` | TokenDance Account OIDC relying party、Hub session、IM、AgentTeam、同步、中继、审计 |
-| API | `api/` | REST API、WebSocket event 与 Hub→Edge dispatch 契约 |
+| Hub 控制面 | `hub-server/` | OIDC 接入、Hub session、IM、路由 outbox、审批、审计、设备配对 |
+| Edge 数据面 | `edge-server/` | 本地项目、Thread、Run lifecycle、Runtime adapter、SQLite 事件存储、产物 |
+| 共享 Go 包 | `pkg/` | errcode、jwtutil、reqlog、outboundmetrics、testkit 等；独立 module 经 `go.work` 联编 |
+| 桌面宿主 | `desktop-shell` | MyGo v1.0.0-beta.18，纯 Go `CGO_ENABLED=0`；原生 WebView + typed IPC，Edge 生命周期、OIDC loopback、OS keyring、allowlist 文件访问、托盘 |
+| 前端共享层 | `app/shared/`, `app/workbench/` | 共享 UI/契约/Hub client SSOT；端级工作台壳；依赖方向 workbench → shared 单向 |
+| 客户端 | `app/web/`, `app/desktop/` | Hub-only 浏览器工作台；MyGo Desktop 前端 |
+| 契约 | `api/` | OpenAPI、WS 事件、dispatch、conventions（SSOT） |
 
-## 核心数据流
+无 Mobile 端；Expo/RN 移动端已退役。Desktop 不再使用 Tauri/Rust。
 
-本地执行线 `Desktop Workbench -> Platform Adapter -> Local Edge -> Runtime adapter -> Runtime`；Web/Mobile 只走 `Web/Mobile -> Hub -> relayed Edge -> Runtime`，不直连 Local Edge。Hub 负责 session、IM、同步和远程审批，不进入模型 Turn 路径。事件/证据/同步线的详细路径见 [02-edge-server.md](architecture/02-edge-server.md) §事件流 与 [04-frontend-data-flow.md](architecture/04-frontend-data-flow.md)。
+## 双平面模型
 
-## 非协商边界
+- **Hub 是控制面**：身份、会话、IM、多端同步、设备路由、审批、审计。**不执行模型 Turn**。
+- **Edge 是数据面**：本地执行、adapter、workspace、事件和产物。本地执行不依赖 Hub。
+- **本地执行线**：`Desktop Workbench → typed IPC → Local Edge → Runtime adapter → CLI/SDK`。
+- **远程执行线**：`Web → Hub → relay/设备路由 → Edge → Runtime adapter`。Web 不直连 Local Edge。
+- **确定性状态机**：路由、重试、审批、超时、dead-letter 不由 LLM 决定；LLM 只提供建议。
+- **交付语义**：Hub→Edge dispatch 走 outbox（record / ack / retry / dead-letter），至少一次、幂等、可审计。
+- **证据与执行同侧**：`runtimeEvidence` / `artifact` / `real_tested` 由数据面产生，Hub 校验与审计，UI 不改写证据。
 
-1. UI 不能直接启动 Agent CLI；Web 只和 Hub 通信；Desktop renderer 不获得 raw process 权限，危险能力走 typed Tauri host API + allowlist。
-2. 所有来源必须 normalize 到统一 transcript contract 后再渲染。
-3. Mock、fixture、observed、approved-real、production 必须显式区分；stub/fixture/readiness-only 不能冒充真实登录、真实模型/API、packaged Desktop 或 release。
-4. Hub 是控制面、不执行模型 Turn；Edge 是数据面；任务拆分、路由、审批、重试由确定性状态机承担。
-5. Hub/Edge 自有 REST/WS 是产品契约 SSOT；MCP/A2A/AG-UI 只做 capability mapping。
-6. 授权按最小代理权：task-scoped 凭据 + per-action 授权；secret 不进入 agent context/sandbox。
-7. Hub 只消费 Account 公开 OIDC endpoint，不持有或调用 Account 内部管理 API/DB；Account `issuer + subject` 是外部身份键。
-8. Account token 只停留在 Hub OIDC service；Hub REST/WS 只接受 Hub HS256 native session，或配置后的同源 HttpOnly browser session。Web 使用同源 HttpOnly browser session 与 CSRF 头，Desktop 保留 native Hub token。
-9. Mobile 默认是 fixture-only lane；真实 Account 登录必须显式开启，不能把 mock、fixture 或 stubbed Hub 结果记为真实 L3。
+## MyGo Desktop Host 接缝
 
-## 产品模型
+- MyGo 以纯 Go（`CGO_ENABLED=0`）承载桌面原生壳，替换 Tauri 2/Rust。
+- renderer 不获得 raw process 权限；native 能力只在 typed Go↔TS IPC 接口后面。
+- 宿主职责：Edge 生命周期、OIDC loopback callback（`127.0.0.1:53682`）、OS keyring 存储、allowlist 文件访问、托盘与窗口。
+- 前端通过 `app/shared/src/platform/types.ts` 的 `AgentHubPlatform` 消费宿主能力；Web 实现 Hub-only 能力集，不伪造本地能力。
+- Vite renderer 证据不等于 packaged Desktop；打包结论必须走 packaged-release/approved-real 证据。
 
-四个核心概念的唯一定义（字段映射由 `api/README.md` 与 shared 类型各自维护）：
+## 核心产品概念
 
 | 概念 | 含义 |
 |---|---|
-| Agent Runtime | 执行器 adapter（如 `claude-acp`、`codex-acp`），负责把 run 变成 CLI 进程；不是用户管理的 Agent |
+| Conversation | 用户可见 IM 会话：私聊、群聊、项目会话 |
+| Agent Runtime | 执行器 adapter（如 `claude-acp`、`codex-acp`、`opencode-acp`、`openai-sdk`），不是用户管理的 Agent |
 | Agent Profile | 用户可管理的 Agent 实体，绑定 Runtime 与默认配置 |
-| Agent Configuration | 单次 run 的模型、推理强度、权限模式、Skill、MCP 等参数 |
+| Agent Configuration | 单次 run 的模型、推理强度、权限模式、Skill、MCP 等 |
 | Execution Target | 运行位置：`local_edge`、`remote_ssh`、`tailscale`、`cloud_edge`、`hub_relay` |
+| Run Session | 一次执行的生命周期与事件序列（Edge lifecycle + EventStore） |
+| Artifact | Agent 产物的索引、预览、应用与版本 |
 
-架构侧新增概念：
+## 前端分层
 
-| 概念 | 含义 | Owner |
-|---|---|---|
-| Conversation | 用户可见 IM 会话：私聊、群聊、项目会话 | Hub/Edge conversation store |
-| Run Session | 一次执行生命周期和事件序列 | Edge lifecycle + EventStore |
-| Artifact | Agent 产物索引、预览、应用和版本 | Edge artifact index + workspace |
+- `app/shared`：通用 UI（`src/ui`）、transcript/composer/inspector、platform contract、Hub client SSOT（`src/hub/hubClient.ts`）、认证状态机（`src/api/auth`）。
+- `app/workbench`：端级工作台壳（rail、sidebar、inspector、routes）；只能 import shared。
+- `app/web` 与 `app/desktop`：只做平台适配、认证接线、查询缓存与壳层；禁止复制 shared UI 或分叉 Hub REST 实现。
+- 桌面端只通过 typed host port 访问本地能力；Web 只走 Hub。
 
-## Frontend Contract
+## 协议边界
 
-共享 UI 只消费 platform adapter，不直接调用 Tauri invoke、Hub client 或 Edge client。`AgentHubPlatform` 接口以 [app/shared/src/platform/types.ts](../app/shared/src/platform/types.ts) 为准；Transcript 合同与消息流规则见 [04-frontend-data-flow.md](architecture/04-frontend-data-flow.md)。
+- 产品契约 SSOT 是 `api/openapi.yaml`、`api/events.md`、`api/dispatch.md`、`api/conventions.md`。
+- 外部协议（MCP、A2A、AG-UI）只做 capability mapping，不替换自有 REST/WS。
+- ACP / Agent SDK 是 Edge 与 coding agent runtime 的进程契约，仅在数据面使用。
+- Edge 对 Hub 只发起出站 HTTPS；浏览器只连 Hub。
 
-## Module Owners
+## Runtime adapter
 
-| 主题 | 文档 |
-|---|---|
-| Hub Server | [architecture/01-hub-server.md](architecture/01-hub-server.md) |
-| Edge Server | [architecture/02-edge-server.md](architecture/02-edge-server.md) |
-| Runtime adapters | [architecture/03-runtime-adapters.md](architecture/03-runtime-adapters.md) |
-| Frontend data flow | [architecture/04-frontend-data-flow.md](architecture/04-frontend-data-flow.md) |
-| Deployment | [architecture/05-deployment.md](architecture/05-deployment.md) |
-| Auth and identity | [architecture/06-auth-identity.md](architecture/06-auth-identity.md) |
-| Design system SSOT | [architecture/07-design-system-ssot.md](architecture/07-design-system-ssot.md) |
-| Outbound HTTP | [architecture/08-outbound-http.md](architecture/08-outbound-http.md) |
-| Macro engineering + protocol mapping | [architecture/10-macro-engineering-design.md](architecture/10-macro-engineering-design.md) |
-| CI/CD policy | [architecture/github-actions-ci-cd-policy.md](architecture/github-actions-ci-cd-policy.md) |
-| Architecture decisions | [decisions.md](decisions.md) |
+- Edge adapter registry 将各 Runtime 事件 normalize 为统一 `RunEvent` → EventStore → WebSocket → Transcript。
+- ACP 家族（`claude-acp`、`codex-acp`、`opencode-acp`）共享 ACP 运行时；SDK adapter（`anthropic-sdk`、`openai-sdk`）走 HTTP；新增 runtime 只经 adapter 接口接入。
+- 前端不感知 CLI 差异，只消费规范化后的 transcript blocks。
 
-## Acceptance Gates
+## 反目标（Anti-goals）
 
-验收矩阵见 [governance/verifier-map.md](governance/verifier-map.md)；测试分层与证据纪律见 [../AGENTS.md](../AGENTS.md) 的「验证与证据」。可见 UI 变化的标准审阅视口为 1440x810 light+dark，矩阵与补充窄视口见 [architecture/07-design-system-ssot.md](architecture/07-design-system-ssot.md) §7。
+- 不让 LLM 充当控制面、路由或审批状态机。
+- 不让 Web 直连 Local Edge 或 raw runtime。
+- 不把 Account token、Edge API JWT 或 Edge 设备凭据混作 Hub 产品会话。
+- 不引入 MCP + A2A + AG-UI 三套并行内部协议。
+- 不以 stub/fixture/readiness-only 证据宣称真实登录、真实模型执行或生产发布。
+- 不保留已退役的 Tauri/Rust 或 Mobile/RN 代码路径作为第二套执行面。

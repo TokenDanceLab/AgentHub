@@ -34,6 +34,11 @@ func newAgentRunEventTestDB(t *testing.T) *gorm.DB {
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
 
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	require.NoError(t, db.AutoMigrate(&model.TaskApprovalIntent{}))
 	ddl := []string{
 		`CREATE TABLE sessions (
 			id TEXT PRIMARY KEY,
@@ -602,7 +607,7 @@ func TestDecideTaskApprovalRoundTripsExactTargetDeviceAndCorrelation(t *testing.
 	base := time.Date(2026, 6, 9, 9, 0, 0, 0, time.UTC)
 	require.NoError(t, db.Create(&model.AgentRunEvent{
 		TaskID:          "task-1",
-		EdgeRunID:       "edge-run-1",
+		EdgeRunID:       "run-1",
 		SessionID:       "sess-1",
 		AgentInstanceID: "agent-1",
 		EventSeq:        1,
@@ -625,20 +630,37 @@ func TestDecideTaskApprovalRoundTripsExactTargetDeviceAndCorrelation(t *testing.
 		Reason:   "known safe",
 	})
 	require.NoError(t, err)
-	require.Equal(t, "allow", approval.Status)
+	require.Equal(t, "pending", approval.Status)
+	require.Equal(t, model.ApprovalPending, approval.ApplicationState)
+	require.NotEmpty(t, approval.ControlID)
 	require.Equal(t, "user-1", approval.DecidedBy)
 	require.Equal(t, "target-1", approval.TargetID)
 	require.Equal(t, "dev-1", approval.EdgeDeviceID)
 	require.Equal(t, "corr-web-hub-edge-1", approval.CorrelationID)
 	require.NotNil(t, approval.EdgeControl)
-	require.Equal(t, "edge-run-1", approval.EdgeControl.RunID)
+	require.Equal(t, "run-1", approval.EdgeControl.RunID)
 	require.Equal(t, "req-1", approval.EdgeControl.RequestID)
 
 	require.Len(t, controlCache.controls, 1)
 	require.Equal(t, "user-1", controlCache.controls[0].userID)
 	require.Equal(t, "dev-1", controlCache.controls[0].deviceID)
-	require.JSONEq(t, `{"kind":"permission.decide","agent_task_id":"task-1","target_id":"target-1","edge_device_id":"dev-1","correlation_id":"corr-web-hub-edge-1","approval_id":"req-1","edge_control":{"runId":"edge-run-1","requestId":"req-1","decision":"allow","reason":"known safe"}}`, controlCache.controls[0].payload)
-
+	var control model.AgentControlPayload
+	require.NoError(t, json.Unmarshal([]byte(controlCache.controls[0].payload), &control))
+	require.Equal(t, model.AgentControlPayload{
+		ControlID: approval.ControlID, Kind: "permission.decide", AgentTaskID: "task-1",
+		TargetID: "target-1", EdgeDeviceID: "dev-1", CorrelationID: "corr-web-hub-edge-1", ApprovalID: "req-1",
+		EdgeControl: &model.TeamApprovalEdgeControl{
+			RunID: "run-1", RequestID: "req-1", ControlID: approval.ControlID,
+			HubTaskID: "task-1", Decision: "allow", Reason: "known safe",
+		},
+	}, control)
+	pending, err := svc.ListTaskApprovals(t.Context(), "user-1", "task-1")
+	require.NoError(t, err)
+	require.Len(t, pending.Pending, 1)
+	require.Empty(t, pending.Decided)
+	require.Equal(t, approval.ControlID, pending.Pending[0].ControlID)
+	receipt := model.ApprovalReceipt{ControlID: control.ControlID, HubTaskID: control.AgentTaskID, RunID: "run-1", RequestID: "req-1", Decision: "allow", Applied: true}
+	require.NoError(t, sendReceipt(t, svc, "dev-1", receipt))
 	result, err := svc.ListTaskApprovals(context.Background(), "user-1", "task-1")
 	require.NoError(t, err)
 	require.Len(t, result.Decided, 1)
@@ -661,7 +683,7 @@ func TestDecideTaskApprovalRejectsInvalidState(t *testing.T) {
 		{name: "missing approval", approvalID: "missing", decision: "allow", wantErr: errcode.AgentTaskNotFound},
 		{name: "invalid decision", approvalID: "req-1", decision: "maybe", wantErr: errcode.ErrBadRequest},
 		{name: "missing edge run", event: &model.AgentRunEvent{TaskID: "task-1", SessionID: "sess-1", AgentInstanceID: "agent-1", EventSeq: 1, EventType: "run.agent.permission_requested", Payload: `{"requestId":"req-1"}`}, approvalID: "req-1", decision: "allow", clearRunID: true, wantErr: errcode.ErrBadRequest},
-		{name: "missing target", event: &model.AgentRunEvent{TaskID: "task-1", EdgeRunID: "run-1", SessionID: "sess-1", AgentInstanceID: "agent-1", EventSeq: 1, EventType: "run.agent.permission_requested", Payload: `{"requestId":"req-1"}`}, approvalID: "req-1", decision: "allow", wantErr: errcode.ErrBadRequest},
+		{name: "missing device", event: &model.AgentRunEvent{TaskID: "task-1", EdgeRunID: "run-1", SessionID: "sess-1", AgentInstanceID: "agent-1", EventSeq: 1, EventType: "run.agent.permission_requested", Payload: `{"requestId":"req-1"}`}, approvalID: "req-1", decision: "allow", wantErr: errcode.ErrBadRequest},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -669,8 +691,8 @@ func TestDecideTaskApprovalRejectsInvalidState(t *testing.T) {
 			if tt.clearRunID {
 				require.NoError(t, db.Exec(`UPDATE pending_agent_tasks SET edge_run_id = ? WHERE id = ?`, "", "task-1").Error)
 			}
-			if tt.name == "missing target" {
-				require.NoError(t, db.Exec(`UPDATE pending_agent_tasks SET target_id = ? WHERE id = ?`, "", "task-1").Error)
+			if tt.name == "missing device" {
+				require.NoError(t, db.Exec(`UPDATE pending_agent_tasks SET edge_device_id = ? WHERE id = ?`, "", "task-1").Error)
 			}
 			if tt.event != nil {
 				require.NoError(t, db.Create(tt.event).Error)

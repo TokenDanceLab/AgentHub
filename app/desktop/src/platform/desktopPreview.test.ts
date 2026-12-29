@@ -22,7 +22,6 @@ vi.mock('@/api/edgeAuth', () => ({
 }));
 
 import type { AttachmentRef } from '@shared/composer';
-import { WORKBENCH_DATA_MODE_STORAGE_KEY } from '@shared/demo';
 import {
   downloadDesktopArtifactContent,
   resolveDesktopAttachmentImageUrl,
@@ -143,35 +142,10 @@ describe('resolveDesktopAttachmentImageUrl (#1938)', () => {
   });
 });
 
-// ── #1995: data-mode gate — pinned mock/fixture surfaces never fetch Hub
-// attachment bytes; the transcript row degrades to the honest chip fallback.
-
-describe('attachment resolver data-mode gate (#1995)', () => {
-  afterEach(() => {
-    window.localStorage.removeItem(WORKBENCH_DATA_MODE_STORAGE_KEY);
-  });
-
-  it('returns undefined without any Hub fetch in mock data mode', async () => {
-    fetchImpl.mockReset();
-    window.localStorage.setItem(WORKBENCH_DATA_MODE_STORAGE_KEY, 'mock');
-
-    await expect(
-      resolveDesktopAttachmentImageUrl(makeRef('att-gate-mock-image')),
-    ).resolves.toBeUndefined();
-    await expect(
-      resolveDesktopAttachmentMediaUrl(makeRef('att-gate-mock-audio'), 'audio'),
-    ).resolves.toBeUndefined();
-    await expect(
-      resolveDesktopAttachmentMediaUrl(makeRef('att-gate-mock-video'), 'video'),
-    ).resolves.toBeUndefined();
-
-    expect(fetchImpl).not.toHaveBeenCalled();
-  });
-
-  it('keeps the authenticated Hub fetch path in approved-real data mode', async () => {
+describe('attachment resolver (#1995)', () => {
+  it('keeps the authenticated Hub fetch path', async () => {
     fetchImpl.mockReset();
     fetchImpl.mockResolvedValue(imageResponse());
-    window.localStorage.setItem(WORKBENCH_DATA_MODE_STORAGE_KEY, 'approved-real');
 
     await expect(
       resolveDesktopAttachmentImageUrl(makeRef('att-gate-real-image')),

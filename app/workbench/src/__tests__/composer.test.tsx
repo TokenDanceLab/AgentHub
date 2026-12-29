@@ -33,11 +33,10 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        activeConversationId="team"
-        transcript={[]}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations, activeConversationId: "team" }}
+        conversation={{ transcript: [] }}
+        routes={{ agents }}
       />,
     );
 
@@ -88,11 +87,10 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        activeConversationId="team"
-        transcript={[]}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations, activeConversationId: "team" }}
+        conversation={{ transcript: [] }}
+        routes={{ agents }}
       />,
     );
 
@@ -148,18 +146,20 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={agents}
-        composerExecutionTargets={[{ id: 'target-local-edge-1', label: 'Alpha Desktop' }]}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        activeConversationId="team"
-        workbenchStatus={{
-          dataMode: 'approved-real',
-          replayLabel: 'Hub replay: 0 runtime events observed',
-          targetState: 'ready',
-          targetLabel: 'Alpha Desktop',
+        shell={{
+          platform,
+          workbenchStatus: {
+            replayLabel: 'Hub replay: 0 runtime events observed',
+            targetState: 'ready',
+            targetLabel: 'Alpha Desktop',
+          },
         }}
-        transcript={[]}
+        sidebar={{ conversations: platform.seed.conversations, activeConversationId: "team" }}
+        conversation={{
+          composerExecutionTargets: [{ id: 'target-local-edge-1', label: 'Alpha Desktop' }],
+          transcript: [],
+        }}
+        routes={{ agents }}
       />,
     );
 
@@ -205,33 +205,35 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={agents}
-        composerExecutionTargets={[{ id: 'target-local-edge-1', label: 'Alpha Desktop' }]}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        activeConversationId="team"
-        workbenchStatus={{
-          dataMode: 'approved-real',
-          replayLabel: 'Hub replay: task task-v4',
-          targetState: 'ready',
-          targetLabel: 'Alpha Desktop',
-        }}
-        runtimeEvidence={{
-          runId: 'run-edge-1',
-          diffs: [],
-          artifacts: [{
-            id: 'artifact-1',
+        shell={{
+          platform,
+          workbenchStatus: {
+            replayLabel: 'Hub replay: task task-v4',
+            targetState: 'ready',
+            targetLabel: 'Alpha Desktop',
+          },
+          runtimeEvidence: {
             runId: 'run-edge-1',
-            threadId: 'thread-1',
-            kind: 'patch',
-            path: 'reports/runtime.patch',
-            sizeBytes: 2048,
-            createdAt: '2026-06-08T08:10:00.000Z',
-          }],
-          previews: [],
-          sources: { diff: 'edge', artifacts: 'edge', previews: 'none' },
+            diffs: [],
+            artifacts: [{
+              id: 'artifact-1',
+              runId: 'run-edge-1',
+              threadId: 'thread-1',
+              kind: 'patch',
+              path: 'reports/runtime.patch',
+              sizeBytes: 2048,
+              createdAt: '2026-06-08T08:10:00.000Z',
+            }],
+            previews: [],
+            sources: { diff: 'edge', artifacts: 'edge', previews: 'none' },
+          },
         }}
-        transcript={transcript}
+        sidebar={{ conversations: platform.seed.conversations, activeConversationId: "team" }}
+        conversation={{
+          composerExecutionTargets: [{ id: 'target-local-edge-1', label: 'Alpha Desktop' }],
+          transcript,
+        }}
+        routes={{ agents }}
       />,
     );
 
@@ -266,17 +268,19 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={agents}
-        composerExecutionTargets={[{ id: 'target-local-edge-1', label: 'Alpha Desktop', healthy: false }]}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        activeConversationId="team"
-        workbenchStatus={{
-          dataMode: 'approved-real',
-          replayLabel: 'Hub replay: 0 runtime events observed',
-          targetState: 'no-target',
+        shell={{
+          platform,
+          workbenchStatus: {
+            replayLabel: 'Hub replay: 0 runtime events observed',
+            targetState: 'no-target',
+          },
         }}
-        transcript={[]}
+        sidebar={{ conversations: platform.seed.conversations, activeConversationId: "team" }}
+        conversation={{
+          composerExecutionTargets: [{ id: 'target-local-edge-1', label: 'Alpha Desktop', healthy: false }],
+          transcript: [],
+        }}
+        routes={{ agents }}
       />,
     );
 
@@ -301,16 +305,15 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={agents}
-        composerExecutionTargets={[]}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        activeConversationId="team"
-        workbenchStatus={{
-          dataMode: 'approved-real',
-          targetState: 'no-target',
+        shell={{
+          platform,
+          workbenchStatus: {
+            targetState: 'no-target',
+          },
         }}
-        transcript={[]}
+        sidebar={{ conversations: platform.seed.conversations, activeConversationId: "team" }}
+        conversation={{ composerExecutionTargets: [], transcript: [] }}
+        routes={{ agents }}
       />,
     );
 
@@ -333,11 +336,10 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        activeConversationId="team"
-        transcript={[]}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations, activeConversationId: "team" }}
+        conversation={{ transcript: [] }}
+        routes={{ agents }}
       />,
     );
 
@@ -365,11 +367,10 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        activeConversationId="team"
-        transcript={[]}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations, activeConversationId: "team" }}
+        conversation={{ transcript: [] }}
+        routes={{ agents }}
       />,
     );
 
@@ -402,11 +403,10 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        activeConversationId="team"
-        transcript={[]}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations, activeConversationId: "team" }}
+        conversation={{ transcript: [] }}
+        routes={{ agents }}
       />,
     );
 

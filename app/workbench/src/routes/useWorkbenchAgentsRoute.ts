@@ -30,7 +30,6 @@ export function useWorkbenchAgentsRoute({
   agents,
   agentProfilesStatus,
   focusedAgentId,
-  realDataMode,
   modelCatalog,
   onAgentCreate,
   onAgentUpdate,
@@ -45,8 +44,8 @@ export function useWorkbenchAgentsRoute({
   const [agentDraftCounter, setAgentDraftCounter] = useState(1);
 
   const sourceAgentConfigs = useMemo(
-    () => resolveSourceAgentConfigs(agents, realDataMode),
-    [agents, realDataMode],
+    () => resolveSourceAgentConfigs(agents),
+    [agents],
   );
   const agentConfigs = useMemo(
     () => mergeAgentConfigs(draftAgentIds, agentDrafts, sourceAgentConfigs),
@@ -54,16 +53,16 @@ export function useWorkbenchAgentsRoute({
   );
 
   const resolvedModels = useMemo(
-    () => resolveAgentModels(modelCatalog, agentConfigs, undefined, realDataMode),
-    [modelCatalog, agentConfigs, realDataMode],
+    () => resolveAgentModels(modelCatalog, agentConfigs),
+    [modelCatalog, agentConfigs],
   );
   const resolvedSkills = useMemo(
-    () => resolveAgentSkills(agentConfigs, undefined, realDataMode),
-    [agentConfigs, realDataMode],
+    () => resolveAgentSkills(agentConfigs),
+    [agentConfigs],
   );
   const resolvedTools = useMemo(
-    () => resolveAgentTools(agentConfigs, undefined, realDataMode),
-    [agentConfigs, realDataMode],
+    () => resolveAgentTools(agentConfigs),
+    [agentConfigs],
   );
 
   const effectiveSelectedAgentId = resolveEffectiveSelectedAgentId(selectedAgentId, agentConfigs);
@@ -114,7 +113,6 @@ export function useWorkbenchAgentsRoute({
     agentsPane,
     setAgentsPane,
     agentConfigs,
-    realDataMode,
     resolvedModels,
     resolvedSkills,
     resolvedTools,

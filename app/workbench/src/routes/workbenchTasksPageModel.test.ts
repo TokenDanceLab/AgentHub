@@ -74,7 +74,6 @@ describe('workbenchTasksPageModel', () => {
     const t = getI18n()!.getFixedT('zh', SHARED_WORKBENCH_I18N_NAMESPACE);
     const model = buildTasksPageDerivedModel({
       t,
-      realDataMode: true,
       taskFilterActive: true,
       taskGroupMode: 'project',
       taskShowCreator: false,
@@ -98,11 +97,8 @@ describe('workbenchTasksPageModel', () => {
       sortLabel: '排序：截止时间',
     });
 
-    // Real mode without any tasks renders the honest coming-soon empty
-    // state (#1818).
-    const realEmpty = buildTasksPageDerivedModel({
+    const unfiltered = buildTasksPageDerivedModel({
       t,
-      realDataMode: true,
       taskFilterActive: false,
       taskGroupMode: 'custom',
       taskShowCreator: true,
@@ -110,21 +106,9 @@ describe('workbenchTasksPageModel', () => {
       taskViewMode: 'list',
       visibleTasks: [],
     });
-    expect(realEmpty.tasksComingSoon).toBe(true);
-
-    const demo = buildTasksPageDerivedModel({
-      t,
-      realDataMode: false,
-      taskFilterActive: false,
-      taskGroupMode: 'custom',
-      taskShowCreator: true,
-      taskSortMode: 'custom',
-      taskViewMode: 'list',
-      visibleTasks: [],
-    });
-    expect(demo.tasksComingSoon).toBe(false);
-    expect(demo.activeFilterCount).toBe(0);
-    expect(demo.groupActive).toBe(false);
-    expect(demo.sortActive).toBe(false);
+    expect(unfiltered.tasksComingSoon).toBe(true);
+    expect(unfiltered.activeFilterCount).toBe(0);
+    expect(unfiltered.groupActive).toBe(false);
+    expect(unfiltered.sortActive).toBe(false);
   });
 });

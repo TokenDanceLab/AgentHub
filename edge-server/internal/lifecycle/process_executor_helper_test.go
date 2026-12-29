@@ -1,7 +1,6 @@
 package lifecycle
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -9,8 +8,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/agenthub/edge-server/internal/adapters/sdk"
 )
 
 func TestProcessExecutorHelperRunsFromModeArgument(t *testing.T) {
@@ -122,172 +119,31 @@ func TestProcessExecutorHelper(t *testing.T) {
 		if password := os.Getenv("AGENTHUB_DB_PASSWORD"); password != "" {
 			fmt.Fprintf(os.Stdout, "dbPassword=%s\n", password)
 		}
-	case "sdk-fixture-json":
-		success := true
-		stream := sdk.SDKFixtureStream{
-			Provider: "opencode-agent-sdk-fixture",
-			Events: []sdk.SDKFixtureEvent{
-				{
-					ID:             "fixture_session_1",
-					Type:           "sidecar_session_ready",
-					SessionID:      "fixture_session_1",
-					Model:          "opencode/gpt-5.1-fixture",
-					PermissionMode: "approval-required",
-					Tools:          []string{"read", "bash"},
-				},
-				{
-					ID:        "fixture_tool_1",
-					Type:      "tool_state",
-					SessionID: "fixture_session_1",
-					CallID:    "call_read",
-					ToolName:  "read",
-					Status:    "running",
-					Input:     map[string]any{"path": "README.md"},
-				},
-				{
-					ID:        "fixture_permission_1",
-					Type:      "permission.asked",
-					RequestID: "perm_fixture_shell",
-					CallID:    "call_shell",
-					ToolName:  "bash",
-					RiskLevel: "high",
-					Reason:    "fixture shell approval",
-					Input:     map[string]any{"command": "go test ./internal/adapters -short -count=1"},
-				},
-				{
-					ID:        "fixture_result_1",
-					Type:      "run_result",
-					SessionID: "fixture_session_1",
-					Success:   &success,
-					Summary:   "Fixture SDK stream completed.",
-				},
-			},
-		}
-		data, err := json.Marshal(stream)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "marshal fixture stream: %v\n", err)
-			os.Exit(4)
-		}
-		fmt.Fprintln(os.Stdout, string(data))
-	case "sdk-fixture-runner-contract-json":
-		success := true
-		stream := sdk.SDKFixtureStream{
-			Provider: "agenthub-runner-process-fixture",
-			Events: []sdk.SDKFixtureEvent{
-				{
-					ID:             "runner_session_1",
-					Type:           "sidecar_session_ready",
-					SessionID:      "runner_session_1",
-					Model:          "fixture/model",
-					PermissionMode: "approval-required",
-					Tools:          []string{"read", "write", "bash"},
-				},
-				{
-					ID:        "runner_text_1",
-					Type:      "text_block",
-					SessionID: "runner_session_1",
-					Content:   "runner transcript fixture api_key=sk-fixture-runner-123456 path=D:\\private\\notes.md",
-				},
-				{
-					ID:           "runner_task_1",
-					Type:         "task_progress",
-					TaskID:       "task_runner_fixture",
-					Status:       "running",
-					Description:  "normalize fixture process stream",
-					LastToolName: "write",
-					Percent:      50,
-				},
-				{
-					ID:           "runner_route_1",
-					Type:         "route_suggestion",
-					Action:       "delegate",
-					NextWorker:   "edge-fixture-adapter-runner",
-					Instructions: "continue fixture-only contract validation",
-					Reason:       "approval and artifact evidence ready",
-				},
-				{
-					ID:        "runner_permission_1",
-					Type:      "permission.asked",
-					RequestID: "perm_runner_write",
-					CallID:    "call_write_fixture",
-					ToolName:  "write",
-					RiskLevel: "high",
-					Reason:    "write action requires approval evidence",
-					Input: map[string]any{
-						"path":      "C:\\Users\\Example\\private\\fixture.patch",
-						"api_token": "sk-fixture-runner-123456",
-						"header":    "Authorization: Bearer runner-secret-token",
-					},
-				},
-				{
-					ID:       "runner_file_1",
-					Type:     "file_change",
-					ToolName: "write",
-					CallID:   "call_write_fixture",
-					Path:     "D:\\private\\fixture.patch",
-					Kind:     "modified",
-					Diff:     "@@ fixture @@\n-api_key=sk-fixture-runner-123456\n+api_key=[redacted]\n",
-				},
-				{
-					ID:         "runner_artifact_1",
-					Type:       "artifact",
-					ArtifactID: "artifact_runner_report",
-					Path:       "/home/example/private/runner-report.json",
-					Kind:       "file",
-					SizeBytes:  256,
-					Summary:    "runner artifact summary token=sk-fixture-runner-123456",
-					Metadata: map[string]any{
-						"api_token": "sk-fixture-runner-123456",
-					},
-				},
-				{
-					ID:        "runner_result_1",
-					Type:      "run_result",
-					SessionID: "runner_session_1",
-					Success:   &success,
-					Summary:   "runner fixture completed with Authorization: Bearer runner-secret-token",
-				},
-			},
-		}
-		data, err := json.Marshal(stream)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "marshal runner fixture stream: %v\n", err)
-			os.Exit(4)
-		}
-		fmt.Fprintln(os.Stdout, string(data))
-	case "sdk-fixture-malformed-json":
-		fmt.Fprintln(os.Stdout, `{"provider":"agenthub-runner-process-fixture","events":[`)
-		fmt.Fprintln(os.Stdout, `not-json`)
-	case "sdk-fixture-error-json":
-		stream := sdk.SDKFixtureStream{
-			Provider: "agenthub-runner-process-fixture",
-			Events: []sdk.SDKFixtureEvent{
-				{
-					ID:        "error_permission_1",
-					Type:      "permission.asked",
-					RequestID: "perm_error_fixture",
-					ToolName:  "bash",
-					RiskLevel: "high",
-					Reason:    "fixture error stream approval event",
-					Input: map[string]any{
-						"command":   "go test ./internal/adapters -run SDKFixture -short -count=1",
-						"api_token": "sk-error-fixture-123456",
-					},
-				},
-				{
-					ID:     "error_result_1",
-					Type:   "error",
-					Error:  "runtime failed with api_key=sk-error-fixture-123456",
-					Reason: "fixture runtime error",
-				},
-			},
-		}
-		data, err := json.Marshal(stream)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "marshal error fixture stream: %v\n", err)
-			os.Exit(4)
-		}
-		fmt.Fprintln(os.Stdout, string(data))
+	case "events-json":
+		fmt.Fprintln(os.Stdout, `[
+            {"type":"run.agent.session_init","payload":{"sessionId":"session_1"}},
+            {"type":"run.agent.tool_call","payload":{"callId":"call_read","toolName":"read"}},
+            {"type":"run.agent.permission_requested","payload":{"requestId":"perm_shell","toolName":"bash"}},
+            {"type":"run.agent.result","payload":{"success":true}}
+        ]`)
+	case "runner-contract-json":
+		fmt.Fprintln(os.Stdout, `[
+            {"type":"run.agent.session_init","payload":{"sessionId":"runner_session_1"}},
+            {"type":"run.agent.text_block","payload":{"content":"runner transcript fixture"}},
+            {"type":"run.agent.task_progress","payload":{"status":"running","percent":50}},
+            {"type":"run.agent.route_decision","payload":{"action":"delegate"}},
+            {"type":"run.agent.permission_requested","payload":{"requestId":"perm_runner_write","toolName":"write","riskLevel":"high","input":{"path":"fixture.patch"}}},
+            {"type":"run.agent.file_change","payload":{"path":"fixture.patch","kind":"modified","diff":"@@ fixture @@"}},
+            {"type":"artifact.created","payload":{"artifactId":"artifact_runner_report","path":"runner-report.json","kind":"file","sizeBytes":256}},
+            {"type":"run.agent.result","payload":{"success":true}}
+        ]`)
+	case "malformed-json":
+		fmt.Fprintln(os.Stdout, `[not-json`)
+	case "error-json":
+		fmt.Fprintln(os.Stdout, `[
+            {"type":"run.agent.permission_requested","payload":{"requestId":"perm_error","toolName":"bash"}},
+            {"type":"run.agent.result","payload":{"success":false,"terminalReason":"error"}}
+        ]`)
 	default:
 		fmt.Fprintf(os.Stderr, "unknown helper mode %q\n", mode)
 		os.Exit(2)

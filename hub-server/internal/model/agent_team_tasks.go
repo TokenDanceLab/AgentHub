@@ -76,7 +76,6 @@ const (
 
 const (
 	TeamTaskRiskNormal = "normal"
-	TeamTaskRiskHigh   = "high"
 )
 
 // AgentTeamTask represents a first-class task inside a TeamRun. It can be

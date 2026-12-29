@@ -26,10 +26,6 @@ type acpEdgeMapEntry struct {
 	// edgeEvents 列出该 ACP 事件应映射到的 Edge 事件常量，
 	// 顺序与 mapACPUpdate 或 mapACPPromptResult 输出一致。
 	edgeEvents []string
-
-	// mapped 表示该 ACP 类型是否已被映射。
-	// Plan / SessionInfoUpdate / ToolCallUpdate remain false.
-	mapped bool
 }
 
 // acpVocabularyLock 是 ACP→Edge 事件映射的规范表。此处定义的每一项
@@ -41,47 +37,28 @@ func acpVocabularyLock() []acpEdgeMapEntry {
 		{
 			acpType:    "AgentMessageChunk",
 			edgeEvents: []string{BusEventTextDelta},
-			mapped:     true,
 		},
 		{
 			acpType:    "AgentThoughtChunk",
 			edgeEvents: []string{BusEventThinking},
-			mapped:     true,
 		},
 		{
 			acpType:    "ToolCall",
 			edgeEvents: []string{BusEventToolCall, BusEventToolResult},
-			mapped:     true,
 		},
 		{
 			acpType:    "UsageUpdate",
 			edgeEvents: []string{BusEventContextUsage},
-			mapped:     true,
 		},
 
-		// ------ 有意未映射 ------
-		{
-			acpType:    "Plan",
-			edgeEvents: nil,
-			mapped:     false,
-		},
-		{
-			acpType:    "SessionInfoUpdate",
-			edgeEvents: nil,
-			mapped:     false,
-		},
-		{
-			acpType:    "ToolCallUpdate",
-			edgeEvents: nil,
-			mapped:     false,
-		},
-
+		{acpType: "Plan", edgeEvents: []string{BusEventSessionStateChanged}},
+		{acpType: "SessionInfoUpdate", edgeEvents: []string{BusEventSessionStateChanged}},
+		{acpType: "ToolCallUpdate", edgeEvents: []string{BusEventToolResult}},
 		// ------ 非 session/update 通道：session/prompt 响应 ------
 		// mapACPPromptResult 使用 BusEventResult 发出 stop_reason。
 		{
 			acpType:    "PromptResult",
 			edgeEvents: []string{BusEventResult},
-			mapped:     true,
 		},
 	}
 }
@@ -124,19 +101,8 @@ func TestACPVocabularyLock(t *testing.T) {
 		input := buildACPInput(e.acpType)
 		got := mapACPSessionUpdate(input)
 
-		if !e.mapped {
-			// 有意未映射的类型应返回 nil。
-			if len(got) != 0 {
-				t.Errorf("ACP %q: intentionally unmapped but mapACPUpdate returned %d events: %+v",
-					e.acpType, len(got), got)
-			}
-			continue
-		}
-
-		// 已映射的类型：输出事件数量必须与规范表一致。
 		if len(got) != len(e.edgeEvents) {
-			// ToolCall 只有 completed 时才是 1:2 映射；running 时只发 tool_call。
-			// 阶段 3 覆盖 running 场景；阶段 2 仅验证 completed 场景。
+
 			t.Errorf("ACP %q: expected %d edge events, got %d (events=%+v)",
 				e.acpType, len(e.edgeEvents), len(got), got)
 			continue
@@ -183,18 +149,14 @@ func buildACPInput(acpType string) acp.SessionUpdate {
 		return acp.SessionUpdate{
 			UsageUpdate: &acp.SessionUsageUpdate{Used: 10, Size: 100000},
 		}
+	case "Plan":
+		return acp.SessionUpdate{Plan: &acp.SessionUpdatePlan{}}
+	case "SessionInfoUpdate":
+		return acp.SessionUpdate{SessionInfoUpdate: &acp.SessionSessionInfoUpdate{Title: new("title")}}
+	case "ToolCallUpdate":
+		return acp.SessionUpdate{ToolCallUpdate: &acp.SessionToolCallUpdate{ToolCallId: "tc_vocab", Status: new(acp.ToolCallStatusCompleted)}}
 	default:
-		// Plan / SessionInfoUpdate / ToolCallUpdate / unknown
-		switch acpType {
-		case "Plan":
-			return acp.SessionUpdate{Plan: &acp.SessionUpdatePlan{Entries: []acp.PlanEntry{}}}
-		case "SessionInfoUpdate":
-			return acp.SessionUpdate{SessionInfoUpdate: &acp.SessionSessionInfoUpdate{}}
-		case "ToolCallUpdate":
-			return acp.SessionUpdate{ToolCallUpdate: &acp.SessionToolCallUpdate{ToolCallId: "tc_vocab"}}
-		default:
-			return acp.SessionUpdate{}
-		}
+		return acp.SessionUpdate{}
 	}
 }
 

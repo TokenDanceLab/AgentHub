@@ -15,6 +15,7 @@ import (
 	"github.com/agenthub/hub-server/internal/seqalloc"
 	"github.com/agenthub/hub-server/internal/service"
 	"github.com/agenthub/hub-server/internal/service/agentcontrol"
+	"github.com/agenthub/hub-server/internal/service/auditport"
 	"github.com/agenthub/hub-server/internal/service/deliveryoutbox"
 	"github.com/agenthub/hub-server/internal/service/dispatchsvc"
 	"github.com/agenthub/hub-server/internal/service/relay"
@@ -74,14 +75,12 @@ type Service struct {
 	// reach the edge HTTP path.
 	edgeClient *http.Client
 	jwtSecret  string
-	audit      PrivilegedActionAuditor
+	audit      auditport.PrivilegedActionAuditor
 }
 
-// SetAuditService injects the privileged-action auditor (#2067) and propagates
-// it to composed sub-services (RunEventService, DispatchService). Each sub-
-// service defines its own local port type; we adapt between them here so the
-// caller only needs to satisfy this package's port.
-func (s *Service) SetAuditService(a PrivilegedActionAuditor) {
+// SetAuditService injects the shared privileged-action auditor (#2067) and
+// propagates it to composed sub-services (RunEventService, DispatchService).
+func (s *Service) SetAuditService(a auditport.PrivilegedActionAuditor) {
 	if s == nil {
 		return
 	}
@@ -90,27 +89,10 @@ func (s *Service) SetAuditService(a PrivilegedActionAuditor) {
 		s.runEvents.SetAuditService(a)
 	}
 	if s.dispatch != nil {
-		s.dispatch.SetAuditService(dispatchAuditAdapter{a: a})
+		s.dispatch.SetAuditService(a)
 	}
 }
 
-// dispatchAuditAdapter adapts this package's PrivilegedActionAuditor to the
-// dispatchsvc-local port type.
-type dispatchAuditAdapter struct {
-	a PrivilegedActionAuditor
-}
-
-func (d dispatchAuditAdapter) RecordPrivilegedAction(ctx context.Context, in dispatchsvc.PrivilegedActionAuditInput) {
-	d.a.RecordPrivilegedAction(ctx, PrivilegedActionAuditInput{
-		ActorUserID:  in.ActorUserID,
-		Action:       in.Action,
-		ResourceType: in.ResourceType,
-		ResourceID:   in.ResourceID,
-		Outcome:      in.Outcome,
-		AuthBasis:    in.AuthBasis,
-		Reason:       in.Reason,
-	})
-}
 func NewService(db *gorm.DB, bus *bus.Bus, mgr *ws.Manager, cacheClient agentCache, relay relayDispatcher, edgeCfg config.EdgeDispatchConfig, edgeClient *http.Client, jwtSecret string) *Service {
 	s := &Service{db: db, bus: bus, mgr: mgr, cacheClient: cacheClient, relay: relay, edgeCfg: edgeCfg, edgeClient: edgeClient, jwtSecret: jwtSecret, seqAlloc: seqalloc.New(cacheClient, db)}
 	s.runEvents = NewRunEventService(db, agentcontrol.NewService(cacheClient, mgr))
@@ -124,9 +106,26 @@ func NewService(db *gorm.DB, bus *bus.Bus, mgr *ws.Manager, cacheClient agentCac
 		s.deliveryOutbox, // DeliveryOutbox implements edgeCallbackOutbox via autoAckDeliveriesForTask
 	)
 	// Dispatch after outbox so RecordDelivery/MarkDeliverySent ports are ready.
-	s.dispatch = dispatchsvc.NewDispatchService(db, bus, wsManagerAdapter{manager: mgr}, s.cacheClient, relayServiceAdapter{relay: relay}, s.deliveryOutbox, edgeCfg, edgeClient, jwtSecret)
+	s.dispatch = newDispatchService(s)
+	s.runEvents.direct = s.dispatch.DeliverDirectApproval
 	s.deliveryOutbox.SetRedispatcher(dispatchRedispatcher{s.dispatch})
 	return s
+}
+
+// newDispatchService is the single place that assembles the nine-argument
+// DispatchService dependency set from a parent Service.
+func newDispatchService(s *Service) *dispatchsvc.DispatchService {
+	return dispatchsvc.NewDispatchService(
+		s.db,
+		s.bus,
+		wsManagerAdapter{manager: s.mgr},
+		s.cacheClient,
+		relayServiceAdapter{relay: s.relay},
+		s.deliveryOutboxService(),
+		s.edgeCfg,
+		s.edgeClient,
+		s.jwtSecret,
+	)
 }
 
 // AddAgentToSession adds an agent instance to a session (invite agent into group).

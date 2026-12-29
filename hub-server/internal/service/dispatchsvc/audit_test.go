@@ -9,17 +9,18 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/agenthub/hub-server/internal/config"
-
 	"github.com/stretchr/testify/require"
+
+	"github.com/agenthub/hub-server/internal/config"
+	"github.com/agenthub/hub-server/internal/service/auditport"
 )
 
 type dsAuditSpy struct {
 	mu    sync.Mutex
-	calls []PrivilegedActionAuditInput
+	calls []auditport.PrivilegedActionAuditInput
 }
 
-func (s *dsAuditSpy) RecordPrivilegedAction(_ context.Context, in PrivilegedActionAuditInput) {
+func (s *dsAuditSpy) RecordPrivilegedAction(_ context.Context, in auditport.PrivilegedActionAuditInput) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.calls = append(s.calls, in)

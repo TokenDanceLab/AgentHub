@@ -17,7 +17,7 @@ import (
 )
 
 // SecurityHook validates tool calls against the AgentHub security policy.
-// It implements AgentHook and integrates into the NDJSONStreamParser hook chain.
+// It implements AgentHook and integrates into the SecureEmitter hook chain.
 type SecurityHook struct {
 	// Mode determines how PermissionRequest gates tool calls:
 	//   YOLO  — auto-approve all except RiskCritical

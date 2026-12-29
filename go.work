@@ -1,6 +1,7 @@
 go 1.27.3
 
 use (
+	./desktop-shell
 	./edge-server
 	./hub-server
 	./pkg

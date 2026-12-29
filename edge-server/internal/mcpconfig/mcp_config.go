@@ -1,0 +1,147 @@
+// Package mcpconfig loads and merges MCP server configuration for Edge runs.
+package mcpconfig
+
+import (
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"os"
+	"strings"
+	"sync"
+)
+
+// MCPServerConfig describes a single MCP server entry for injection into agent CLIs.
+// It mirrors the Hub model.MCPServer but is kept decoupled to avoid importing Hub models.
+type MCPServerConfig struct {
+	Name      string            `json:"name"`
+	Transport string            `json:"transport,omitempty"` // "stdio" | "sse" | "streamable-http"
+	Command   string            `json:"command,omitempty"`
+	Args      []string          `json:"args,omitempty"`
+	Env       map[string]string `json:"env,omitempty"`
+	URL       string            `json:"url,omitempty"`
+}
+
+// MCPServerConfigFile is the top-level structure for Claude Code's --mcp-config JSON.
+// It maps server names to their configurations.
+type MCPServerConfigFile struct {
+	MCPServers map[string]MCPServerConfig `json:"mcpServers"`
+}
+
+// MCPConfigStore holds MCP server configs synced from the Hub. It is safe for
+// concurrent access. When non-empty, these configs are merged into every run's
+// MCPConfig during injection.
+type MCPConfigStore struct {
+	mu      sync.RWMutex
+	servers map[string]MCPServerConfig
+}
+
+// NewMCPConfigStore creates an empty config store.
+func NewMCPConfigStore() *MCPConfigStore {
+	return &MCPConfigStore{servers: make(map[string]MCPServerConfig)}
+}
+
+// Set replaces all stored MCP server configs.
+func (s *MCPConfigStore) Set(servers map[string]MCPServerConfig) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.servers = servers
+}
+
+// Get returns a copy of the current MCP server configs.
+func (s *MCPConfigStore) Get() map[string]MCPServerConfig {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make(map[string]MCPServerConfig, len(s.servers))
+	for k, v := range s.servers {
+		out[k] = v
+	}
+	return out
+}
+
+// ConfigJSON returns the merged MCP config as a JSON string suitable for
+// --mcp-config (Claude Code) or equivalent injection. If no servers are
+// configured, returns empty string.
+func (s *MCPConfigStore) ConfigJSON() string {
+	servers := s.Get()
+	if len(servers) == 0 {
+		return ""
+	}
+	cfg := MCPServerConfigFile{MCPServers: servers}
+	data, err := json.Marshal(cfg)
+	if err != nil {
+		slog.Error("mcp: failed to marshal config JSON", "error", err)
+		return ""
+	}
+	return string(data)
+}
+
+// MergeConfigJSON merges the Hub-synced MCP configs into a run's existing
+// MCPConfig string. If the run already has MCPConfig, the Hub configs are
+// merged in (run-level wins on conflicts). Returns the merged JSON string,
+// or empty string if both are empty.
+func MergeConfigJSON(runConfig string, hubStore *MCPConfigStore) string {
+	hubJSON := ""
+	if hubStore != nil {
+		hubJSON = hubStore.ConfigJSON()
+	}
+	if hubJSON == "" {
+		return runConfig
+	}
+	if runConfig == "" {
+		return hubJSON
+	}
+
+	// Both present: merge, run-level wins on key conflicts.
+	var runCfg, hubCfg MCPServerConfigFile
+	if err := json.Unmarshal([]byte(runConfig), &runCfg); err != nil {
+		slog.Warn("mcp: failed to parse run MCPConfig, using hub config only", "error", err)
+		return hubJSON
+	}
+	if err := json.Unmarshal([]byte(hubJSON), &hubCfg); err != nil {
+		slog.Warn("mcp: failed to parse hub MCP config, using run config only", "error", err)
+		return runConfig
+	}
+	if runCfg.MCPServers == nil {
+		runCfg.MCPServers = make(map[string]MCPServerConfig)
+	}
+	for k, v := range hubCfg.MCPServers {
+		if _, exists := runCfg.MCPServers[k]; !exists {
+			runCfg.MCPServers[k] = v
+		}
+	}
+	merged, err := json.Marshal(runCfg)
+	if err != nil {
+		return runConfig
+	}
+	return string(merged)
+}
+
+// WriteMCPConfigTempFile writes the MCP config JSON to a temporary file and
+// returns the file path. The caller is responsible for cleaning up (the file
+// is removed when the process exits). Returns empty string if config is empty.
+func WriteMCPConfigTempFile(configJSON string) (string, error) {
+	if configJSON == "" {
+		return "", nil
+	}
+	f, err := os.CreateTemp("", "agenthub-mcp-config-*.json")
+	if err != nil {
+		return "", fmt.Errorf("mcp: create temp config file: %w", err)
+	}
+	if _, err := f.WriteString(configJSON); err != nil {
+		_ = f.Close()
+		_ = os.Remove(f.Name())
+		return "", fmt.Errorf("mcp: write temp config file: %w", err)
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(f.Name())
+		return "", fmt.Errorf("mcp: close temp config file: %w", err)
+	}
+	return f.Name(), nil
+}
+
+// IsMCPToolCall reports whether a tool name originates from an MCP server.
+// MCP tool names follow the convention: "mcp__<server>__<tool>" (used by
+// Claude Code and Codex adapters).
+func IsMCPToolCall(toolName string) bool {
+	return strings.HasPrefix(toolName, "mcp__")
+}

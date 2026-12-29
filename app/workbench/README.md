@@ -1,24 +1,24 @@
 # @agenthub/workbench
 
-端级工作台（workbench shell）：`AgentHubWorkbench` 主壳、GlobalRail/会话侧栏/
-右侧 Inspector、UnifiedComposer、WorkbenchRoutes 页面路由、agents/contacts/
-docs/projects/tasks/settings 页面、mainchain 状态条、terminal host、floating
+端级工作台（workbench shell）：`AgentHubWorkbench` 主壳、GlobalRail/会话侧栏(
+`AssistantThreadList`)/右侧 Inspector、`AssistantConversation` 对话宿主、WorkbenchRoutes 页面路由、agents/contacts/
+docs/projects/tasks/settings 页面、mainchain 状态条、floating
 组件与 team subagent stream 等。
 
-`workbench` 是端级 shell 层；`shared` 是跨端原语层，
-workbench 是端级巨石，两者拆包后依赖方向固定为 **workbench → shared 单向**。
+Web 和 Desktop 按五组参数接入 `AgentHubWorkbench`。
+`shell` 提供平台和用户状态，`sidebar` 负责会话选择，`conversation` 提供消息与输入区状态，
+`routes` 提供页面数据，`actions` 只传当前端可执行的消息操作。
 
 ## 目录
 
 根目录只放 shell 与跨域件：`AgentHubWorkbench*`、`WorkbenchFrame*`、
 `WorkspaceHeader`、`GlobalRail`、`WorkbenchRoutes`、`index.ts` 入口、图标
-registry、preferences/layout、以及 `pages/`、`auxPanel/`、`terminal/`、
+registry、preferences/layout、以及 `pages/`、`auxPanel/`、
 `team/`、`floating/`、`mainchain/`、`sessionImport/`、`__tests__/`。
 
 | 目录 | 内容 |
 |---|---|
-| `composer/` | UnifiedComposer 与其 picker / 附件 / mention / 审批 / dispatch queue 子件、纯 helper |
-| `transcript/` | 会话转录与工程列：ConversationHost/Sidebar、ChatViewBridge、transcript chrome、goal banner、mainchain 状态条 |
+| `transcript/` | 会话转录与工程列：ConversationHost（assistant-ui）、transcript chrome、goal banner、mainchain 状态条 |
 | `routes/` | 每个 route 的 view + hook + helpers/planners/model（agents、tasks、docs、projects、settings、usage） |
 | `inspector/` | 右侧 Inspector 面板、resizer、模式面板、自动展开 hook |
 
@@ -33,7 +33,6 @@ registry、preferences/layout、以及 `pages/`、`auxPanel/`、`terminal/`、
 - 消费者：web / desktop 从 `@agenthub/workbench`（及显式子路径
   `./hubDataMapping`、`./pages`、`./designIcons`、`./desktopChromeEvents`、
   `./WorkbenchRoutes`）导入。
-- mobile-rn 不依赖本包（Hub-only，boundary verifier 禁止 workbench 导入）。
 
 ## 常用命令
 
