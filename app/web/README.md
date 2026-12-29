@@ -13,7 +13,7 @@ Web UI -> Hub Server -> Edge relay / sync -> Edge Server -> Agent Runtime adapte
 - Web 不直接启动 Codex/OpenCode/Claude Code，也不直连 Local Edge。
 - Web 生产路径只通过 Hub session、Hub REST/WS、Edge target routing 访问执行能力。
 - 开发与生产构建均使用 Hub 数据。自动登录检查完成后，无会话时展示 Account 登录页。
-- Account 头像通过 `https://img.tokendancelab.com` 展示；Web CSP 仅增加该精确图片来源。
+- 默认 CSP 的 `img-src` 仅放行 `'self' data: blob:`；若自托管部署使用独立外部头像域，可在部署层 `nginx.conf` 中按精确 origin 追加。
 - Web 使用 Hub 的同源 HttpOnly browser session（`__Host-agenthub_session`）与 `X-Hub-CSRF`，不把 Hub token 存进 `sessionStorage`；旧 token 存储只做清理。
 - TokenDance Account 只作为 Hub 的公共 OIDC provider。Web 不直接调用 Account 管理 API，不持有 Account access/ID token；登录成功后只使用 Hub session。
 - Hub 认证状态机（browser-session authorize/callback/session、CSRF、logout 清理）共享自 `../shared/src/api/auth/`；`src/api/hubAuth.ts` 只注入 Web Port（`/auth/account/callback` 浏览器 callback 路由、当前窗口跳转）。
@@ -43,7 +43,7 @@ corepack pnpm --dir app/web install --ignore-scripts
 corepack pnpm --dir app/web dev --host 127.0.0.1
 ```
 
-`vite.config.ts` owns strict port `5174`. Desktop/Tauri Vite uses `5173`.
+`vite.config.ts` owns strict port `5174`. Desktop Vite uses `5173`.
 
 ## Verification
 

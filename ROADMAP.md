@@ -47,14 +47,14 @@
 - **W2-3 直连 SDK 组装统一与无审批方必拒（已完成）**：统一 `edge-server/cmd/agenthub-edge/adapter_registry.go` 与 `edge-server/embedded/embedded.go` 至 `httpserver.BuildAdapterRegistry`；修复 ACP 无 permission broker 默认放行缺口为 fail-closed 拒绝；以受控上游验证流式首段、取消释放后同会话重入、终态与防重（在尚无真实工具循环前不作工具循环承诺）。
 - **W2-4 清除旧版聊天死轨（ADR-043，已完成）**：已删除零生产渲染的 `UnifiedComposer`、旧 composer 子树、`ConversationSidebar` 与 `ChatViewBridge`，并将 `SplitConversationPane` 迁至只读 `AssistantConversation`。
 - **W2-5 彻底清空五态 `dataMode` 与生产 mock/demo 污染（已完成）**：已彻底删除 `auto/mock/fixture/observed/approved-real` 五态体系、`shared/src/demo`、`desktop/src/demo`、`webPlatformFixtures.ts` 与全部 `WORKBENCH_MOCK_*` 回退，Web 与 Desktop 生产源码及构建产物零残留。
-- **W2-6（Milestone 2）深化 Workbench Shell、前端平台接缝与 `knip`**：收敛 `AgentHubWorkbench` / `WorkbenchFrame` 标量 prop 透传为域视图模型并收缩 barrel；合并双端 Hub 事件响应器；删除零真实实现的假想 Port 并接入 `knip` 死代码门禁。
+- **W2-6 深化 Workbench Shell、前端平台接缝与共享事件响应（已完成）**：已删除零实现的 `TerminalPort` / `WorkspaceFilesPort` / `WorkspaceGitPort` / `localTerminal` 与假终端面板，将 `AgentHubWorkbench` 收敛为 5 组领域模型（`shell`/`sidebar`/`conversation`/`actions`/`routes`）并将 `app/workbench/src/index.ts` 从 216 行收缩至 18 行，新增 `app/shared/src/hub/hubEventReactor.ts` 统一双端 Hub 事件响应。后续按需引入 `knip` 死代码门禁。
 - **W2-7 后端消融与自愈守卫（ADR-045，已完成）**：已删除 Edge `FileStore`、log-only 路由与 demo seed；已统一 Hub `PrivilegedActionAuditor` 端口与 `NewDispatchService` 构造；已补齐 Edge 自愈 `architecture_test.go` 与 `make gc-check`。
 
 ### Wave 3 — 2026 SOTA ADE 数据面与协议跃迁（Milestone 2）
 - **W3-1 ADE 数据面 Runtime Adapter 收敛（ADR-044，已完成）**：已将 `edge-server/internal/adapters/` 从 6 族收口为 **ACP（`profiles.go` 统一 `claude`/`codex`/`opencode`）+ Direct SDK** 两条深度接缝，删除旧 `claude_code.go`、`parser_ndjson*`、控制协议桩与自由文本 `adapters/orchestrator/`（净删 >10,400 LOC），补齐 ACP `Plan`/`SessionInfoUpdate`/`ToolCallUpdate` 映射与防回退架构守卫。
 - **W3-2 统一流式原语与确定性审批（ADR-044，已完成）**：Edge 侧已落地 `edge-server/internal/events/item_normalizer.go`（`Thread → Turn → Item` 7 类原语 + 3 态生命周期）与 `GET /v1/runs/{id}/items`，并将 `surfacing` / `mcpconfig` 迁出 `adapters/`、删净 `sdk_fixture_mapper`；Hub 侧已落地持久化审批意图与执行回执分离（#2353，含 PostgreSQL 16 `REPEATABLE READ` 快照一致与双进程 Edge 重试幂等验证）。
 - **W3-3 Worktree UI 闭环**：在工作台内联展示并发 Thread 的独立 Git worktree 分支 Diff、审查、应用与清理。
-- **W3-4 前后端事件投影统一**：抽出 Web 与 Desktop 同语义的 Hub 事件响应器到 `app/shared/src/hub/`，消除双端缓存桥重复逻辑。
+- **W3-4 前后端事件投影统一（已完成）**：已抽出 Web 与 Desktop 共享的 `app/shared/src/hub/hubEventReactor.ts`（统一消息、会话、置顶、设备、团队事件与断线恢复），保留 Desktop 独占 Local Edge 边界。
 - **W3-5 原子目录/概念命名收口（待维护者拍板）**：保留独立品牌 `AgentHub`，按需通过一次原子切换将模糊的内部目录名收敛为清晰角色名，同步 `go.work`、CI 与部署配置，不留双轨别名。
 
 ### Wave 4 — 舰队协作与远端沙箱（远期）
