@@ -41,6 +41,22 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ steps.ref.outputs.ref }}
+          fetch-depth: 0
+
+      - name: Verify official release eligibility for latest tag
+        id: release_check
+        shell: bash
+        run: |
+          REF="${{ steps.ref.outputs.ref }}"
+          IS_OFFICIAL="false"
+          if [[ "$REF" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            version=$(python3 -c "import json; print(json.load(open('app/desktop-ui/package.json'))['version'])")
+            git fetch origin master --quiet
+            if [ "v$version" = "$REF" ] && git rev-parse -q --verify "refs/tags/$REF" >/dev/null && git merge-base --is-ancestor "refs/tags/$REF" origin/master; then
+              IS_OFFICIAL="true"
+            fi
+          fi
+          echo "is_official_release=${IS_OFFICIAL}" >> "$GITHUB_OUTPUT"
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v4
@@ -63,7 +79,7 @@ jobs:
           tags: |
             type=raw,value=${{ steps.ref.outputs.ref }},priority=900
             type=sha,prefix=,priority=800
-            type=raw,value=latest,enable=${{ startsWith(steps.ref.outputs.ref, 'v') && !contains(steps.ref.outputs.ref, '-') }}
+            type=raw,value=latest,enable=${{ steps.release_check.outputs.is_official_release == 'true' }}
 
       - name: Build and push Docker image
         id: build

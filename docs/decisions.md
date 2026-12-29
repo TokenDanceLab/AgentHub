@@ -33,11 +33,11 @@
 | ADR-029/035 | Web 的 Query key 唯一产出点是 `app/shared/src/stores/queryKeys.ts`；键工厂必须有消费者，失效只引用工厂；Web 使用 `webQueryKeys`，Desktop 的 Hub query keys 按同一规则收敛。 |
 | ADR-036 | Browser preview：`frame-src` 放行任意 https 与 loopback http；HTML/远程 iframe 用 `sandbox=allow-scripts`（不含 `allow-same-origin`）；PDF 不加 sandbox。 |
 | ADR-037 | 授权/会话撤销世代是持久安全事实：browser session 绑定 subject epoch，Account back-channel logout 推进 epoch 并可拒绝旧 callback；不可回退到不检查 generation/client 的旧代码。 |
-| ADR-038 | 桌面宿主迁移：Tauri 2 / Rust → MyGo v1.0.0-beta.18（纯 Go，`CGO_ENABLED=0`）。原生 WebView + typed Go↔TS IPC 承担 Edge 生命周期、OIDC loopback（`127.0.0.1:53682`）、OS keyring、allowlist 文件访问与托盘；Rust/Tauri 不再属于构建栈。 |
+| ADR-038 | 桌面宿主迁移：Tauri 2 / Rust → MyGo（版本见 `desktop/go.mod`，纯 Go `CGO_ENABLED=0`）。原生 WebView + typed Go↔TS IPC 承担宿主能力，本地执行走同进程内嵌 `daemon`；Rust/Tauri 不再属于构建栈。 |
 | ADR-039 | 退役 Expo / React Native 移动端车道：产品端收敛为 MyGo Desktop + Web；移动端相关包、依赖、CI lane 与发布路径全部移除，不再作为 fixture/边界验证 lane 存在。 |
 | ADR-040 | CI 与 verifier 收敛到高杠杆契约：保留 7 个 required checks 与 `docs/governance/verifier-map.md` 登记的门禁；Tauri/Mobile/真实 E2E/性能泄漏等重 verifier 与遗留 lane 退休，证据改由实际运行命令与运维/发布流程单独记录。 |
 | ADR-041 | Local-First 同进程内嵌 Edge：MyGo `desktop` 通过公开包 `daemon/embedded` 同进程运行本地 Edge，彻底淘汰外部 sidecar 子进程监管与打包；独立 `agenthub-daemon` 二进制仅用于远端/无头节点。 |
 | ADR-042 | 并发 Agent 一等公民 Git Worktree 隔离：`daemon/internal/worktree` 提供 fail-closed allowlist、严格 `ThreadID` 与主仓防删保护，避免多 Agent 同目录互踩。 |
 | ADR-043 | 单一聊天面与生产单一真实模式：`assistant-ui` ExternalStore 是唯一聊天表面，彻底清除 `UnifiedComposer`/`ConversationSidebar`/`ChatViewBridge` 死轨；生产 Web/Desktop 恒为真实数据模式，demo/mock 不进入生产回退路径。 |
-| ADR-044 | Runtime 与流式原语收敛：数据面 Adapter 向 `ACP + Direct SDK + 可选 Codex App-Server` 收敛，逐步淘汰手搓 CLI stdout 解析器；内部执行流向 `Thread → Turn → Item` 与确定性审批回执收敛。 |
-| ADR-045 | 倒金字塔工程治理（Poteto Pyramid + Harness Engineering）：优先用强类型、自愈 `architecture_test.go`、标准 GC 工具（`knip` / Go `deadcode`）与协议代码生成替代散文规则和手写正则门禁；退役双轨同批次删净。 |
+| ADR-044 | Runtime 与流式原语收敛：数据面 Adapter 向 `ACP + Direct SDK` 收敛，淘汰手搓 CLI stdout 解析器；内部执行流向 `Thread → Turn → Item` 与确定性审批回执收敛。 |
+| ADR-045 | 工程治理收敛：优先用强类型、Go `architecture_test.go`、ESLint 包边界与现役 CI 契约检查替代重复散文规则和手写正则门禁；退役双轨同批次删净。 |

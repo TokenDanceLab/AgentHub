@@ -32,8 +32,9 @@ def main() -> int:
     if args.clean:
         print("  Stopping all services and removing volumes (clean reset)...")
         run = subprocess.run(["docker", "compose", "down", "-v", "--remove-orphans"])
-        print("  Volumes removed: agenthub_pg_data, agenthub_redis_data, agenthub_uploads")
-        print("  Done.")
+        if run.returncode == 0:
+            print("  Volumes removed: agenthub_pg18_data, agenthub_redis_data, agenthub_uploads")
+            print("  Done.")
         return run.returncode
 
     print("=== Tearing down Hub Server dev environment ===")

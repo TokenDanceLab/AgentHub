@@ -46,57 +46,56 @@ func readTarGz(t *testing.T, data []byte) map[string]string {
 // buildArtifactArchive
 // ---------------------------------------------------------------------------
 
-func TestBuildArtifactArchive_PlaceholderNilContentSource(t *testing.T) {
-	artifacts := []store.Artifact{
-		{ID: "art-1", Path: "/workspace/out/index.html"},
-	}
-	var buf bytes.Buffer
-	if err := buildArtifactArchive("", artifacts, &buf); err != nil {
-		t.Fatalf("buildArtifactArchive: %v", err)
-	}
-	entries := readTarGz(t, buf.Bytes())
-	if len(entries) != 1 {
-		t.Fatalf("got %d entries, want 1: %v", len(entries), entries)
-	}
-	if entries["index.html"] != "" {
-		t.Errorf("placeholder entry content = %q, want empty", entries["index.html"])
-	}
-	// entry name is the basename of artifact.Path, not the full path.
-	if _, ok := entries["/workspace/out/index.html"]; ok {
-		t.Error("entry uses full artifact path, want basename")
-	}
-}
-
-func TestBuildArtifactArchive_PlaceholderNotReadable(t *testing.T) {
-	artifacts := []store.Artifact{{
-		ID:   "art-2",
-		Path: "/workspace/out/app.js",
-		ContentSource: &store.ArtifactContentSource{
-			Kind: "workspace_relative", Path: "/workspace/out/app.js", Readable: false,
+func TestBuildArtifactArchive_FailsClosedOnUnreadableOrMissingArtifacts(t *testing.T) {
+	dir := t.TempDir()
+	cases := []struct {
+		name      string
+		workDir   string
+		artifacts []store.Artifact
+	}{
+		{
+			name:      "nil content source",
+			artifacts: []store.Artifact{{ID: "art-1", Path: "/workspace/out/index.html"}},
 		},
-	}}
-	var buf bytes.Buffer
-	if err := buildArtifactArchive("", artifacts, &buf); err != nil {
-		t.Fatalf("buildArtifactArchive: %v", err)
+		{
+			name: "unreadable content source",
+			artifacts: []store.Artifact{{
+				ID:   "art-2",
+				Path: "/workspace/out/app.js",
+				ContentSource: &store.ArtifactContentSource{
+					Kind: "workspace_relative", Path: "/workspace/out/app.js", Readable: false,
+				},
+			}},
+		},
+		{
+			name:    "missing source file",
+			workDir: dir,
+			artifacts: []store.Artifact{{
+				ID:   "art-5",
+				Path: "nope.txt",
+				ContentSource: &store.ArtifactContentSource{
+					Kind: "workspace_relative", Path: "nope.txt", Readable: true,
+				},
+			}},
+		},
+		{
+			name: "empty source path",
+			artifacts: []store.Artifact{{
+				ID:   "art-6",
+				Path: "x.txt",
+				ContentSource: &store.ArtifactContentSource{
+					Kind: "workspace_relative", Readable: true,
+				},
+			}},
+		},
 	}
-	entries := readTarGz(t, buf.Bytes())
-	if _, ok := entries["app.js"]; !ok {
-		t.Errorf("missing placeholder entry app.js, got %v", entries)
-	}
-	if entries["app.js"] != "" {
-		t.Errorf("placeholder entry content = %q, want empty", entries["app.js"])
-	}
-}
-
-func TestBuildArtifactArchive_PlaceholderEmptyPathUsesID(t *testing.T) {
-	artifacts := []store.Artifact{{ID: "art-empty"}}
-	var buf bytes.Buffer
-	if err := buildArtifactArchive("", artifacts, &buf); err != nil {
-		t.Fatalf("buildArtifactArchive: %v", err)
-	}
-	entries := readTarGz(t, buf.Bytes())
-	if _, ok := entries["art-empty"]; !ok {
-		t.Errorf("missing placeholder entry art-empty, got %v", entries)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			if err := buildArtifactArchive(tc.workDir, tc.artifacts, &buf); err == nil {
+				t.Fatalf("buildArtifactArchive(%s) = nil, want fail-closed error", tc.name)
+			}
+		})
 	}
 }
 
@@ -172,47 +171,20 @@ func TestBuildArtifactArchive_DirectoryWalk(t *testing.T) {
 	}
 }
 
-func TestBuildArtifactArchive_MissingSourceFileSkipped(t *testing.T) {
+func TestBuildArtifactArchive_OutputIsGzip(t *testing.T) {
 	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("hello"), 0o644); err != nil {
+		t.Fatalf("write fixture: %v", err)
+	}
 	artifacts := []store.Artifact{{
-		ID:   "art-5",
-		Path: "nope.txt",
+		ID:   "art-7",
+		Path: "a.txt",
 		ContentSource: &store.ArtifactContentSource{
-			Kind: "workspace_relative", Path: "nope.txt", Readable: true,
+			Kind: "workspace_relative", Path: "a.txt", Readable: true,
 		},
 	}}
 	var buf bytes.Buffer
 	if err := buildArtifactArchive(dir, artifacts, &buf); err != nil {
-		t.Fatalf("buildArtifactArchive: %v", err)
-	}
-	entries := readTarGz(t, buf.Bytes())
-	if len(entries) != 0 {
-		t.Errorf("got %d entries, want 0 (missing source file skipped): %v", len(entries), entries)
-	}
-}
-
-func TestBuildArtifactArchive_EmptySourcePathSkipped(t *testing.T) {
-	artifacts := []store.Artifact{{
-		ID:   "art-6",
-		Path: "x.txt",
-		ContentSource: &store.ArtifactContentSource{
-			Kind: "workspace_relative", Readable: true, // Path empty
-		},
-	}}
-	var buf bytes.Buffer
-	if err := buildArtifactArchive("", artifacts, &buf); err != nil {
-		t.Fatalf("buildArtifactArchive: %v", err)
-	}
-	entries := readTarGz(t, buf.Bytes())
-	if len(entries) != 0 {
-		t.Errorf("got %d entries, want 0 (empty source path skipped): %v", len(entries), entries)
-	}
-}
-
-func TestBuildArtifactArchive_OutputIsGzip(t *testing.T) {
-	artifacts := []store.Artifact{{ID: "art-7", Path: "/out/a.txt"}}
-	var buf bytes.Buffer
-	if err := buildArtifactArchive("", artifacts, &buf); err != nil {
 		t.Fatalf("buildArtifactArchive: %v", err)
 	}
 	data := buf.Bytes()
@@ -243,8 +215,12 @@ func TestAddDirToArchive_NestedFiles(t *testing.T) {
 	var buf bytes.Buffer
 	gw := gzip.NewWriter(&buf)
 	tw := tar.NewWriter(gw)
-	if err := addDirToArchive(tw, dir); err != nil {
+	n, err := addDirToArchive(tw, dir)
+	if err != nil {
 		t.Fatalf("addDirToArchive: %v", err)
+	}
+	if n != 3 {
+		t.Fatalf("addDirToArchive count = %d, want 3", n)
 	}
 	if err := tw.Close(); err != nil {
 		t.Fatalf("tar close: %v", err)
@@ -273,7 +249,7 @@ func TestAddDirToArchive_MissingDirReturnsError(t *testing.T) {
 	var buf bytes.Buffer
 	gw := gzip.NewWriter(&buf)
 	tw := tar.NewWriter(gw)
-	err := addDirToArchive(tw, filepath.Join(t.TempDir(), "does-not-exist"))
+	_, err := addDirToArchive(tw, filepath.Join(t.TempDir(), "does-not-exist"))
 	if err == nil {
 		t.Error("addDirToArchive on missing dir = nil, want error")
 	}

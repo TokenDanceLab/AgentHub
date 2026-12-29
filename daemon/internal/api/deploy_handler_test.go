@@ -129,8 +129,8 @@ func readDeployStubLog(t *testing.T, dir string) string {
 // PostDeployments behavior tests (#2056)
 // ---------------------------------------------------------------------------
 
-// seedDeployRun creates the project/thread/run chain used by deploy tests.
-// New runs start in status "queued".
+// seedDeployRun creates the project/thread/run chain used by deploy tests with
+// a temporary workspace directory. New runs start in status "queued".
 func seedDeployRun(t *testing.T, repo store.Repository, runID string) {
 	t.Helper()
 	if _, err := repo.CreateProject("proj-deploy", "Deploy", ""); err != nil {
@@ -142,17 +142,33 @@ func seedDeployRun(t *testing.T, repo store.Repository, runID string) {
 	if _, err := repo.CreateRun(runID, "proj-deploy", "thread-deploy"); err != nil {
 		t.Fatalf("CreateRun: %v", err)
 	}
+	if _, ok := repo.SetRunWorkDir(runID, t.TempDir()); !ok {
+		t.Fatalf("SetRunWorkDir(%s) failed", runID)
+	}
 }
 
-// seedDeployArtifact adds a placeholder artifact (no readable content source)
-// so the archive builder succeeds without touching workspace files.
+// seedDeployArtifact writes a real readable artifact inside the run's workspace
+// so archive packaging exercises the real fail-closed file-reading path.
 func seedDeployArtifact(t *testing.T, repo store.Repository, runID, id, path string) {
 	t.Helper()
+	run, ok := repo.GetRun(runID)
+	if !ok || run.WorkDir == "" {
+		t.Fatalf("seedDeployArtifact: run %s missing workDir", runID)
+	}
+	rel := strings.TrimLeft(filepath.ToSlash(path), "/")
+	full := filepath.Join(run.WorkDir, filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+		t.Fatalf("MkdirAll(%s): %v", full, err)
+	}
+	if err := os.WriteFile(full, []byte("<html>ok</html>"), 0o644); err != nil {
+		t.Fatalf("WriteFile(%s): %v", full, err)
+	}
 	if _, err := repo.UpsertArtifact(store.Artifact{
-		ID:    id,
-		RunID: runID,
-		Kind:  "file",
-		Path:  path,
+		ID:            id,
+		RunID:         runID,
+		Kind:          "file",
+		Path:          rel,
+		ContentSource: &store.ArtifactContentSource{Kind: "workspace_relative", Path: rel, Readable: true},
 	}); err != nil {
 		t.Fatalf("UpsertArtifact: %v", err)
 	}

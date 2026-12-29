@@ -16,7 +16,7 @@
 
 AgentHub 是 IM 优先的多 Agent 协作工作台：真人与 AI Agent 在共享会话/群聊中协作，围绕 Diff、Preview、Approval、Artifact 完成工作。
 
-- **Go 1.27+ 后端与桌面宿主**
+- **Go 1.27.3+ 后端与桌面宿主**
   - `server`: 控制面（OIDC、会话、IM、路由 outbox、审批、审计），**永不执行模型 Turn**。
   - `daemon`: 数据面（本地项目、Thread、Run、CLI/SDK adapter、Git Worktree 隔离、SQLite 事件存储、产物）；本地执行不依赖 `server`。
   - `pkg`: `server`/`daemon` 共享 Go 包，经 `go.work` 联编。
@@ -26,13 +26,13 @@ AgentHub 是 IM 优先的多 Agent 协作工作台：真人与 AI Agent 在共�
   - `app/desktop-ui`: MyGo 桌面前端（Vite :5173）。
   - `app/shared` 与 `app/workbench`: 共享 UI/契约与端级壳；依赖方向仅 workbench → shared（由 `app/eslint.boundaries.config.mjs` 阻塞）。
   - 通用 UI 只在 `app/shared/src/ui`；`app/shared/src/hub/hubClient.ts` 是 Server REST/WS 唯一 SSOT，平台 hubClient 只能做薄胶水；shared 禁止 import workbench。
-  - Desktop renderer 不获得 raw process 权限；本地执行走 `desktop` typed IPC + 本地 `daemon`。
+  - Desktop renderer 不获得 raw process 权限；原生宿主能力走 `desktop` typed IPC，本地执行数据面经内嵌 `daemon` 的本机 loopback HTTP/WS。
 - **契约（`api`，SSOT）**：`api/openapi.yaml`、`api/events.md`、`api/dispatch.md`、`api/conventions.md`。自有 REST JSON + typed WebSocket 是产品契约；MCP/A2A/AG-UI 只做 capability mapping。
 
 ## 硬边界
 
 - Hub 是控制面、不执行模型 Turn；Edge 是数据面并产生证据；调度/审批/重试由确定性状态机承担。
-- Hub→Edge 交付走 outbox：可重试、幂等、可审计（ack/retry/dead-letter）；重复投递不产生第二个 run owner。
+- Hub→Edge 交付走 outbox：可重试、幂等、可审计（ack/retry/dead-letter）；接收侧在进程内去重窗口与持久任务身份约束下避免重复拉起第二个 run owner。
 - 授权遵循 task-scoped / per-action 最小代理权；secret 不进入 agent context/sandbox/日志；出站 HTTP 统一 timeout、拒 redirect、TLS 校验、正文上限。
 - 登录通过标准 OIDC Provider（`AGENTHUB_ACCOUNT_OIDC_*`）接入：OIDC 只证明身份，业务授权由 `server` 本地 membership/resource/action 决定。
 - 上游 OIDC token / ID token / client secret 只留在 `server` OIDC service；**上游 OIDC token 不能作为服务端 REST/WS bearer**。

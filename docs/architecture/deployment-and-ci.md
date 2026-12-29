@@ -15,14 +15,14 @@
 | Local Edge | 3210 |
 | Desktop OIDC loopback callback | 53682 |
 
-默认只绑 `127.0.0.1`；远程调试需显式配置网络与防火墙，不能暴露默认开发密码或 admin 端口。
+Docker Compose 宿主机端口默认只绑 `127.0.0.1`（裸机直接运行 `agenthub-server` 主 HTTP 服务默认监听 `:${AGENTHUB_SERVER_PORT}`）；远程调试需显式配置网络与防火墙，不能暴露默认开发密码或 admin 端口。
 
 ## 仓库内部署资产
 
 | 资产 | 用途 |
 |---|---|
 | `docker-compose.yml` | 本地开发：PostgreSQL、Redis、Hub Server |
-| `deployments/production/docker-compose.yml` | 生产形状 compose 模板（唯一 in-repo 模板） |
+| `deployments/production/docker-compose.yml` | 仓内自托管生产参考模板（唯一 in-repo 模板；实际运维拓扑由外部运维配置管理） |
 | `deployments/production/.env.example` | 生产 env 占位模板 |
 | `server/deployments/` | Hub 镜像 Dockerfile、entrypoint、README |
 | `scripts/verify/verify-deployment-shape.py` | 部署形状 SSOT（fail-closed） |

@@ -10,8 +10,9 @@ AgentHub 是 **IM 优先的多 Agent 协作工作台 + ADE（Agent Development E
 
 ```text
 ┌─ Desktop（MyGo 纯 Go 宿主 + React 19 前端）─────────────────────────┐
-│  app/desktop-ui renderer → typed Go↔TS IPC → desktop/            │
-│    → Embedded Daemon（daemon/embedded，数据面）→ Runtime → CLI/SDK │
+│  app/desktop-ui renderer ──► typed Go↔TS IPC → desktop/（宿主能力）  │
+│                          ──► loopback HTTP/WS → daemon/embedded     │
+│                                              → Runtime → CLI/SDK    │
 │                                  ↓ 出站 HTTPS（可选配对）            │
 └──────────────────────────────────┼──────────────────────────────────┘
                                    ↓
@@ -30,7 +31,7 @@ AgentHub 是 **IM 优先的多 Agent 协作工作台 + ADE（Agent Development E
 | Hub 控制面 | `server/` | OIDC 接入、Hub session、IM、路由 outbox、审批、审计、设备配对 |
 | Edge 数据面 | `daemon/` | 本地项目、Thread、Run lifecycle、Runtime adapter、SQLite 事件存储、产物 |
 | 共享 Go 包 | `pkg/` | errcode、jwtutil、reqlog、outboundmetrics、testkit 等；独立 module 经 `go.work` 联编 |
-| 桌面宿主 | `desktop` | MyGo v1.0.0-beta.18，纯 Go `CGO_ENABLED=0`；原生 WebView + typed IPC，Edge 生命周期、OIDC loopback、OS keyring、allowlist 文件访问、托盘 |
+| 桌面宿主 | `desktop` | MyGo（版本见 `desktop/go.mod`），纯 Go `CGO_ENABLED=0`；原生 WebView + typed IPC，Edge 生命周期、OIDC loopback、OS keyring、allowlist 文件访问、托盘 |
 | 前端共享层 | `app/shared/`, `app/workbench/` | 共享 UI/契约/Hub client SSOT；端级工作台壳；依赖方向 workbench → shared 单向 |
 | 客户端 | `app/web/`, `app/desktop-ui/` | Hub-only 浏览器工作台；MyGo Desktop 前端 |
 | 契约 | `api/` | OpenAPI、WS 事件、dispatch、conventions（SSOT） |
@@ -39,7 +40,7 @@ AgentHub 是 **IM 优先的多 Agent 协作工作台 + ADE（Agent Development E
 
 - **Hub 是控制面**：身份、会话、IM、多端同步、设备路由、审批、审计。**不执行模型 Turn**。
 - **Edge 是数据面**：本地执行、adapter、workspace、事件和产物。本地执行不依赖 Hub。
-- **本地执行线**：`Desktop Workbench → typed IPC → Local Edge → Runtime adapter → CLI/SDK`。
+- **本地执行线**：`Desktop Workbench → loopback HTTP/WS (daemon/embedded) + typed IPC (desktop host) → Runtime adapter → CLI/SDK`。
 - **远程执行线**：`Web → Hub → relay/设备路由 → Edge → Runtime adapter`。Web 不直连 Local Edge。
 - **确定性状态机**：路由、重试、审批、超时、dead-letter 不由 LLM 决定；LLM 只提供建议。
 - **交付语义**：Hub→Edge dispatch 走 outbox（record / ack / retry / dead-letter），至少一次、幂等、可审计。
@@ -69,7 +70,7 @@ AgentHub 是 **IM 优先的多 Agent 协作工作台 + ADE（Agent Development E
 - `app/shared`：通用 UI（`src/ui`）、transcript/composer/inspector、platform contract、Hub client SSOT（`src/hub/hubClient.ts`）、认证状态机（`src/api/auth`）。
 - `app/workbench`：端级工作台壳（rail、sidebar、inspector、routes）；只能 import shared。
 - `app/web` 与 `app/desktop-ui`：只做平台适配、认证接线、查询缓存与壳层；禁止复制 shared UI 或分叉 Hub REST 实现。
-- 桌面端只通过 typed host port 访问本地能力；Web 只走 Hub。
+- 桌面端原生宿主能力走 typed host port，本地执行数据面经内嵌 `daemon` 的本机 HTTP/WS；Web 只走 Hub。
 
 ## 协议边界
 
