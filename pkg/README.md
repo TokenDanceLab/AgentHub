@@ -1,6 +1,6 @@
 # pkg/ — Go 共享包 SSOT
 
-`hub-server` 与 `edge-server` 共享的 Go 包。独立 Go module（`pkg/go.mod`），由根 `go.work` 与两个服务联编。
+`server` 与 `daemon` 共享的 Go 包。独立 Go module（`pkg/go.mod`），由根 `go.work` 与两个服务联编。
 
 ## 上提规则
 

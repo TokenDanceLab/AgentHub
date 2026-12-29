@@ -21,7 +21,7 @@ env:
   GO_VERSION: "1.27.3"
   REGISTRY: ghcr.io
   # Image name is the single product image; do not add a second alias.
-  IMAGE_NAME: tokendancelab/agenthub-hub-server
+  IMAGE_NAME: tokendancelab/agenthub-server
   # Build and push only. Real deployment is a manual operation outside this
   # repository; deployment shape lives in deployments/production/.
 
@@ -71,7 +71,7 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: .
-          file: hub-server/deployments/Dockerfile
+          file: server/deployments/Dockerfile
           platforms: linux/amd64,linux/arm64
           build-args: |
             VERSION=${{ steps.ref.outputs.ref }}

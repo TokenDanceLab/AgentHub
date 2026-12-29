@@ -20,8 +20,8 @@ export default defineConfig({
         test: { name: 'workbench', sequence: { groupOrder: 2 } },
       },
       {
-        extends: 'desktop/vitest.desktop-ci.config.ts',
-        root: projectRoot('desktop'),
+        extends: 'desktop-ui/vitest.desktop-ci.config.ts',
+        root: projectRoot('desktop-ui'),
         test: { name: 'desktop', sequence: { groupOrder: 3 } },
       },
       {

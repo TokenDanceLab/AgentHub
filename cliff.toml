@@ -19,9 +19,9 @@ body = """# AgentHub {{ version }}
 
 ## 安装 / Installation
 
-**Windows**：下载 `AgentHub_{{ version | trim_start_matches(pat="v") }}_x64-setup.exe`（NSIS 安装版，推荐）或 `AgentHub_{{ version | trim_start_matches(pat="v") }}_x64-portable.zip`（便携版，解压即用）。安装版自带应用内自动更新（updater 元数据 `latest.json` 已随本发布提供）。
+**桌面端 / Desktop**：按平台下载单二进制 `agenthub-desktop-{{ version | trim_start_matches(pat="v") }}-*`（Windows / Linux / macOS，内置本地 Daemon，零 sidecar）。
 
-**服务器 / Server**：`agenthub-edge-{{ version | trim_start_matches(pat="v") }}-*`（本地执行运行时）与 `agenthub-hub-{{ version | trim_start_matches(pat="v") }}-*`（云端 Hub）按平台下载；macOS 用户可用 `darwin-*` 二进制自建。
+**后端 / Backend**：`agenthub-daemon-{{ version | trim_start_matches(pat="v") }}-*`（本地执行守护进程）与 `agenthub-server-{{ version | trim_start_matches(pat="v") }}-*`（云端/自托管协作服务）按平台下载。
 
 ### 校验和 / Checksums
 
@@ -31,7 +31,7 @@ body = """# AgentHub {{ version }}
 # Linux / macOS
 sha256sum -c SHA256SUMS
 # Windows (PowerShell)
-Get-FileHash AgentHub_{{ version | trim_start_matches(pat="v") }}_x64-setup.exe -Algorithm SHA256
+Get-FileHash agenthub-desktop-{{ version | trim_start_matches(pat="v") }}-windows-amd64.exe -Algorithm SHA256
 ```
 
 ### 帮助 / Support

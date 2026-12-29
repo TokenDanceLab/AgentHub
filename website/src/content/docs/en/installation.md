@@ -56,12 +56,12 @@ After setup, inspect the repository layout:
 
 | Path | Role |
 |---|---|
-| `app/desktop` | Tauri 2 Desktop UI, connects to Local Edge |
+| `app/desktop-ui` | Tauri 2 Desktop UI, connects to Local Edge |
 | `app/web` | Hub-backed Web workbench (port 5174), shares workbench UI with Desktop |
 | `app/mobile` | Expo React Native mobile client (port 5177) |
 | `app/shared` | Shared workbench UI components used by Desktop and Web |
-| `edge-server` | Local execution, adapter registry, event log, diffs, results, approvals |
-| `hub-server` | OIDC PKCE sessions, projects, messages, agent collaboration, routing, audit |
+| `daemon` | Local execution, adapter registry, event log, diffs, results, approvals |
+| `server` | OIDC PKCE sessions, projects, messages, agent collaboration, routing, audit |
 | `api` | Public contract vocabulary and OpenAPI/event references |
 
 ## Runtime CLI Preparation
@@ -106,8 +106,8 @@ pnpm --version
 Then start the mock Local Edge and run a health check:
 
 ```powershell
-cd edge-server
-go run ./cmd/agenthub-edge --addr 127.0.0.1:3210 --runner-profile agenthub-runner-mock
+cd daemon
+go run ./cmd/agenthub-daemon --addr 127.0.0.1:3210 --runner-profile agenthub-runner-mock
 curl.exe http://127.0.0.1:3210/health
 ```
 

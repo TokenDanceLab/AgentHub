@@ -209,7 +209,7 @@ def assert_workflow_policy(repo_root: str) -> None:
 
 
 def get_desktop_version(repo_root: str) -> str:
-    package_json = read_json("app/desktop/package.json")
+    package_json = read_json("app/desktop-ui/package.json")
     package_version = str(package_json["version"])
     ready_check(f"desktop package version is {package_version}")
     return package_version

@@ -6,8 +6,8 @@
 # 启动 PostgreSQL 18.6 + Redis 7，然后在前台运行 Hub Server（--full 改为构建并启动 Hub 容器后返回）。
 #
 # 用法:
-#   ./scripts/dev/dev-up.sh          # 启动 postgres + redis，然后前台 go run hub-server
-#   ./scripts/dev/dev-up.sh --full   # 启动全部服务（包含 hub-server Docker 镜像）并返回
+#   ./scripts/dev/dev-up.sh          # 启动 postgres + redis，然后前台 go run server
+#   ./scripts/dev/dev-up.sh --full   # 启动全部服务（包含 server Docker 镜像）并返回
 # ───────────────────────────────────────────────
 set -euo pipefail
 

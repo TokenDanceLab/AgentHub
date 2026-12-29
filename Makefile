@@ -5,13 +5,13 @@
 #        make coverage    (HTML coverage report)
 #        make fe-lint     (frontend eslint + stylelint)
 #        make fe-build    (build frontend web + desktop packages)
-#        make test-desktop (pure-Go desktop-shell unit tests)
+#        make test-desktop (pure-Go desktop host unit tests)
 #        make build-desktop (pure-Go CGO_ENABLED=0 desktop binary)
 #        make gc-check    (doc/CI/contract/architecture GC gate suite)
 #
 #        make release  (via git push tag -> release.yml, not built here)
 #        make help        (show this help)
-.PHONY: test test-ci test-all test-edge test-edge-full test-hub test-hub-full test-edge-e2e test-teamrun test-oidc test-hub-integration e2e-local lint coverage sec bench ci release clean fmt \
+.PHONY: test test-ci test-all test-daemon test-daemon-full test-server test-server-full test-daemon-e2e test-teamrun test-oidc test-server-integration e2e-local lint coverage sec bench ci release clean fmt \
         test-desktop build-desktop gc-check fe-install fe-dev fe-build fe-test fe-test-changed fe-lint fe-typecheck help
 
 # ── Help ───────────────────────────────────────────
@@ -20,17 +20,17 @@ help:
 	@echo "AgentHub Makefile targets:"
 	@echo ""
 	@echo "  Backend:"
-	@echo "    test          本地快速单元测试 (edge + hub, -short, 复用 Go test cache)"
+	@echo "    test          本地快速单元测试 (daemon + server, -short, 复用 Go test cache)"
 	@echo "    test-ci       同 test，但 -count=1 绕过测试缓存（CI 语义）"
 	@echo "    test-all      完整测试 (需 Redis + PG)"
-	@echo "    test-edge     Edge Server 单元测试"
-	@echo "    test-edge-e2e Edge→Hub 回调冒烟 (零外部依赖, 进程内 mock hub)"
-	@echo "    test-hub      Hub Server 单元测试"
+	@echo "    test-daemon   Daemon 单元测试"
+	@echo "    test-daemon-e2e Daemon→Server 回调冒烟 (零外部依赖, 进程内 mock server)"
+	@echo "    test-server   Server 单元测试"
 	@echo "    test-teamrun  团队编排 smoke (零外部依赖, in-memory sqlite)"
 	@echo "    test-oidc     OIDC/scenarios smoke (零外部依赖)"
-	@echo "    test-hub-integration  Hub 集成 lane (需 PG + Redis)"
-	@echo "    e2e-local     零依赖 E2E 组合: edge-e2e + teamrun + oidc"
-	@echo "    lint          golangci-lint (edge + hub)"
+	@echo "    test-server-integration  Server 集成 lane (需 PG + Redis)"
+	@echo "    e2e-local     零依赖 E2E 组合: daemon-e2e + teamrun + oidc"
+	@echo "    lint          golangci-lint (daemon + server)"
 	@echo "    coverage      覆盖率报告 (HTML + func)"
 	@echo "    sec           gosec + govulncheck"
 	@echo "    bench         Benchmark (本地手动运行，不在 CI required check 内：events+adapters / service+jwtutil)"
@@ -39,112 +39,112 @@ help:
 	@echo ""
 	@echo "  Frontend:"
 	@echo "    fe-install    pnpm install"
-	@echo "    fe-dev        pnpm dev (desktop :5173)"
-	@echo "    fe-build      build web + desktop"
+	@echo "    fe-dev        pnpm dev (desktop-ui :5173)"
+	@echo "    fe-build      build web + desktop-ui"
 	@echo "    fe-test       Vitest 单进程跑全部前端包（比 pnpm -r 更快）"
 	@echo "    fe-test-changed  只跑受 git 变更影响的 Vitest 用例"
 	@echo "    fe-lint       eslint + stylelint"
-	@echo "    fe-typecheck  tsc --noEmit (desktop + web)"
+	@echo "    fe-typecheck  tsc --noEmit (desktop-ui + web)"
 	@echo ""
 	@echo "  Release:"
 	@echo "    release              发布 = git push tag（触发 release.yml）"
 	@echo ""
 	@echo "  GC:"
-	@echo "    gc-check     周期性仓库 GC：doc/CI/contract 门禁 + edge/hub architecture tests"
+	@echo "    gc-check     周期性仓库 GC：doc/CI/contract 门禁 + daemon/server/desktop architecture tests"
 	@echo ""
 
 # ── Unit tests (no external deps) ────────────────────
 
 # 本地默认复用 Go test cache：未变化的包直接命中缓存。
 # 需要与 CI 一致的干净结果时用 make test-ci（-count=1）。
-test: test-edge test-hub
+test: test-daemon test-server
 
 test-ci:
-	$(MAKE) test-edge test-hub GO_TEST_FLAGS=-count=1
+	$(MAKE) test-daemon test-server GO_TEST_FLAGS=-count=1
 
-test-edge:
-	cd edge-server && go test ./... -short $(GO_TEST_FLAGS) -timeout 60s
+test-daemon:
+	cd daemon && go test ./... -short $(GO_TEST_FLAGS) -timeout 60s
 
-# Edge→Hub 回调冒烟：mock hub + 进程内 edge，零外部依赖（不需 PG/Redis/真实 CLI）。
+# Daemon→Server 回调冒烟：mock server + 进程内 daemon，零外部依赖（不需 PG/Redis/真实 CLI）。
 # 覆盖 ack/stream/done/fail 直连回调链；-short 下这些用例会被跳过，故单独入口。
-test-edge-e2e:
-	cd edge-server && go test ./tests/ -count=1 -timeout 120s
+test-daemon-e2e:
+	cd daemon && go test ./tests/ -count=1 -timeout 120s
 
-test-hub:
-	cd hub-server && go test ./... -short $(GO_TEST_FLAGS) -timeout 60s
+test-server:
+	cd server && go test ./... -short $(GO_TEST_FLAGS) -timeout 60s
 
 # 零外部依赖的 E2E smoke（in-memory sqlite，无 build tag，CI 直跑）。
 test-teamrun:
-	cd hub-server && go test ./tests/teamrun/ -count=1 -timeout 60s
+	cd server && go test ./tests/teamrun/ -count=1 -timeout 60s
 
 test-oidc:
-	cd hub-server && go test ./tests/oidc/ ./tests/scenarios/ -count=1 -timeout 60s
+	cd server && go test ./tests/oidc/ ./tests/scenarios/ -count=1 -timeout 60s
 
-# Hub 集成 lane（//go:build integration，需 PG + Redis service 容器）。
-test-hub-integration:
-	cd hub-server && go test -tags integration ./tests/integration/ ./internal/service/edgeenrollment/ ./internal/service/edgedevice/ -count=1 -timeout 300s
+# Server 集成 lane（//go:build integration，需 PG + Redis service 容器）。
+test-server-integration:
+	cd server && go test -tags integration ./tests/integration/ ./internal/service/edgeenrollment/ ./internal/service/edgedevice/ -count=1 -timeout 300s
 
 # 零依赖 E2E 组合（无需 PG/Redis/真实 CLI）。
-e2e-local: test-edge-e2e test-teamrun test-oidc
+e2e-local: test-daemon-e2e test-teamrun test-oidc
 
 # ── Full tests (requires Redis + PG) ─────────────────
 # test-all 含 integration lane（//go:build integration，需 PG + Redis service 容器）。
 
-test-all: test-edge-full test-hub-full test-hub-integration
+test-all: test-daemon-full test-server-full test-server-integration
 
-test-edge-full:
-	cd edge-server && go test ./... -count=1 -timeout 120s -race
+test-daemon-full:
+	cd daemon && go test ./... -count=1 -timeout 120s -race
 
-test-hub-full:
-	cd hub-server && go test ./... -count=1 -timeout 120s -race
+test-server-full:
+	cd server && go test ./... -count=1 -timeout 120s -race
 
 # ── Benchmarks ───────────────────────────────────
 # 本地手动运行，不在 CI required check 内。
 
 bench:
-	cd edge-server && go test -bench=. -benchmem ./internal/events/ ./internal/adapters/
-	cd hub-server && go test -bench=. -benchmem ./internal/service/ ./internal/jwtutil/
+	cd daemon && go test -bench=. -benchmem ./internal/events/ ./internal/adapters/
+	cd server && go test -bench=. -benchmem ./internal/service/ ./internal/jwtutil/
 
 # ── Lint ─────────────────────────────────────────
 
 lint:
-	cd edge-server && golangci-lint run ./...
-	cd hub-server && golangci-lint run ./...
+	cd daemon && golangci-lint run ./...
+	cd server && golangci-lint run ./...
 
 # ── Format ───────────────────────────────────────
 
 fmt:
-	cd edge-server && gofmt -w .
-	cd hub-server && gofmt -w .
+	cd daemon && gofmt -w .
+	cd server && gofmt -w .
 
 # ── Coverage ─────────────────────────────────────
 
 coverage:
-	cd edge-server && go test ./... -short -coverprofile=coverage.out && go tool cover -html=coverage.out -o coverage.html
-	cd hub-server && go test ./... -short -coverprofile=coverage.out && go tool cover -func=coverage.out
+	cd daemon && go test ./... -short -coverprofile=coverage.out && go tool cover -html=coverage.out -o coverage.html
+	cd server && go test ./... -short -coverprofile=coverage.out && go tool cover -func=coverage.out
 
 # ── Security ─────────────────────────────────────
 
 sec:
-	cd edge-server && gosec ./...
-	cd hub-server && gosec ./...
-	cd edge-server && govulncheck ./...
-	cd hub-server && govulncheck ./...
+	cd daemon && gosec ./...
+	cd server && gosec ./...
+	cd daemon && govulncheck ./...
+	cd server && govulncheck ./...
 
 # ── All checks (CI pipeline) ─────────────────────
 
 ci: test lint sec
 
-# ── Desktop shell (pure Go, CGO_ENABLED=0) ──────
+# ── Desktop host (pure Go, CGO_ENABLED=0) ───────
 
 test-desktop:
-	cd desktop-shell && CGO_ENABLED=0 go test ./...
+	cd desktop && CGO_ENABLED=0 go test ./...
 
 build-desktop:
-	@test -f app/desktop/dist/index.html || (echo "ERROR: app/desktop/dist/index.html missing; run 'make fe-build' first" >&2; exit 1)
-	rm -rf desktop-shell/internal/frontend/dist && mkdir -p desktop-shell/internal/frontend/dist && cp -r app/desktop/dist/. desktop-shell/internal/frontend/dist/
-	cd desktop-shell && CGO_ENABLED=0 go test -tags release_bundle ./internal/frontend/... -count=1
-	cd desktop-shell && CGO_ENABLED=0 go build -o ../bin/agenthub-desktop ./cmd/agenthub-desktop
+	@test -f app/desktop-ui/dist/index.html || (echo "ERROR: app/desktop-ui/dist/index.html missing; run 'make fe-build' first" >&2; exit 1)
+	rm -rf desktop/internal/frontend/dist && mkdir -p desktop/internal/frontend/dist && cp -r app/desktop-ui/dist/. desktop/internal/frontend/dist/
+	cd desktop && CGO_ENABLED=0 go test -tags release_bundle ./internal/frontend/... -count=1
+	cd desktop && CGO_ENABLED=0 go build -o ../bin/agenthub-desktop ./cmd/agenthub-desktop
 
 # ── GC check (periodic repository garbage collection) ──
 
@@ -155,9 +155,9 @@ gc-check:
 	python scripts/verify/verify-shared-rest-contract.py
 	python scripts/verify/verify-oidc-code-ssot.py
 	python scripts/verify/verify-outbound-client-hygiene.py
-	cd edge-server && go test ./internal/architecture/... -count=1
-	cd hub-server && go test ./internal/architecture/... -count=1
-	cd desktop-shell && CGO_ENABLED=0 go test ./internal/architecture/... -count=1
+	cd daemon && go test ./internal/architecture/... -count=1
+	cd server && go test ./internal/architecture/... -count=1
+	cd desktop && CGO_ENABLED=0 go test ./internal/architecture/... -count=1
 
 # ── Release ─────────────────────────────────────
 
@@ -169,10 +169,10 @@ release:
 # ── Clean ────────────────────────────────────────
 
 clean:
-	cd edge-server && go clean -testcache
-	cd hub-server && go clean -testcache
-	rm -f edge-server/coverage.out edge-server/coverage.html
-	rm -f hub-server/coverage.out hub-server/coverage.html
+	cd daemon && go clean -testcache
+	cd server && go clean -testcache
+	rm -f daemon/coverage.out daemon/coverage.html
+	rm -f server/coverage.out server/coverage.html
 
 # ── Frontend ─────────────────────────────────────
 
@@ -183,7 +183,7 @@ fe-dev:
 	cd app && pnpm dev
 
 fe-build:
-	cd app && pnpm --filter agenthub-web --filter agenthub-desktop build
+	cd app && pnpm --filter @agenthub/web --filter @agenthub/desktop build
 
 # 单个 Vitest 进程调度全部 project，避免 pnpm -r 为每个包各起一套 worker。
 fe-test:
@@ -198,5 +198,5 @@ fe-lint:
 	cd app && pnpm lint:css
 
 fe-typecheck:
-	cd app && pnpm --filter agenthub-desktop typecheck
-	cd app && pnpm --filter agenthub-web typecheck
+	cd app && pnpm --filter @agenthub/desktop typecheck
+	cd app && pnpm --filter @agenthub/web typecheck

@@ -9,11 +9,11 @@ WebSocket 事件合同入口：协议边界、源码 owner、**重复投递/幂�
 | 层 | 当前 owner | 说明 |
 |---|---|---|
 | Edge envelope | `app/shared/src/events.ts` | 前端 `EventEnvelope` |
-| Edge event bus | `edge-server/internal/events/` | 发布、订阅、背压、gap |
-| Runtime event names | `edge-server/internal/orchestration/contracts.go`、`edge-server/internal/surfacing/surfacing.go`、`edge-server/internal/events/item_normalizer.go` | `run.agent.*` 常量与 `Thread → Turn → Item` 归一化投影 |
-| Hub WS frame | `hub-server/internal/ws/frame.go` | `{type, seq_id?, payload?}` + 32 常量 |
+| Edge event bus | `daemon/internal/events/` | 发布、订阅、背压、gap |
+| Runtime event names | `daemon/internal/orchestration/contracts.go`、`daemon/internal/surfacing/surfacing.go`、`daemon/internal/events/item_normalizer.go` | `run.agent.*` 常量与 `Thread → Turn → Item` 归一化投影 |
+| Hub WS frame | `server/internal/ws/frame.go` | `{type, seq_id?, payload?}` + 32 常量 |
 | Hub client constants | `app/shared/src/hubEvents.ts` | 与 `frame.go` 1:1 |
-| Hub runtime replay | `hub-server/internal/service/agent/agent_edge_callback.go` | `agent.stream` / 聊天投影 |
+| Hub runtime replay | `server/internal/service/agent/agent_edge_callback.go` | `agent.stream` / 聊天投影 |
 | Transcript normalization | `app/shared/src/transcript/` | Edge/Hub → 聊天流 |
 
 改事件：先改源码 owner，再同步本文件语义表、`api/openapi.yaml` WS schema、normalizer/tests。

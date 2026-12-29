@@ -7,9 +7,9 @@ reason. Cases:
 
 1. positive: intact authoritative template + empty legacy dir -> 0
 2. second hand-maintained production compose under deployments/production/ -> 1
-3. any compose file under hub-server/deployments/ (legacy resurrection) -> 1
+3. any compose file under server/deployments/ (legacy resurrection) -> 1
 4. authoritative template missing required service -> 1
-5. hub-server image off product SSOT -> 1
+5. server image off product SSOT -> 1
 """
 
 import os
@@ -82,21 +82,21 @@ class VerifyDeploymentShapeTests(unittest.TestCase):
             os.path.join(self.fixture, "deployments", "production", "docker-compose.yml"),
             """\
 services:
-  hub-server:
+  server:
     environment: {}
   redis:
     image: redis:7-alpine
 """,
         )
-        self.assert_fails_with("must declare an image", "hub-server without image")
+        self.assert_fails_with("must declare an image", "server without image")
 
     def test_second_production_compose_fails_closed(self):
         write_utf8(
             os.path.join(self.fixture, "deployments", "production", "docker-compose.production.yml"),
             """\
 services:
-  hub-server:
-    image: ghcr.io/tokendancelab/agenthub-hub-server:latest
+  server:
+    image: ghcr.io/tokendancelab/agenthub-server:latest
   redis:
     image: redis:7-alpine
 """,
@@ -108,8 +108,8 @@ services:
             os.path.join(self.fixture, "deployments", "production", "compose.yaml"),
             """\
 services:
-  hub-server:
-    image: ghcr.io/tokendancelab/agenthub-hub-server:latest
+  server:
+    image: ghcr.io/tokendancelab/agenthub-server:latest
 """,
         )
         self.assert_fails_with("second hand-maintained production compose", "standard compose.yaml name")
@@ -121,58 +121,58 @@ services:
             os.path.join(nested, "docker-compose.yml"),
             """\
 services:
-  hub-server:
-    image: ghcr.io/tokendancelab/agenthub-hub-server:latest
+  server:
+    image: ghcr.io/tokendancelab/agenthub-server:latest
 """,
         )
         self.assert_fails_with("second hand-maintained production compose", "nested production compose")
 
     def test_legacy_compose_resurrection_fails_closed(self):
-        legacy_dir = os.path.join(self.fixture, "hub-server", "deployments")
+        legacy_dir = os.path.join(self.fixture, "server", "deployments")
         os.makedirs(legacy_dir, exist_ok=True)
         write_utf8(
             os.path.join(legacy_dir, "docker-compose.eu1.yml"),
             """\
 services:
-  hub-server:
-    image: ghcr.io/tokendancelab/agenthub-hub-server:latest
+  server:
+    image: ghcr.io/tokendancelab/agenthub-server:latest
 """,
         )
-        self.assert_fails_with("legacy compose inventory closed", "compose under hub-server/deployments/")
+        self.assert_fails_with("legacy compose inventory closed", "compose under server/deployments/")
 
     def test_legacy_standard_compose_name_fails_closed(self):
-        legacy_dir = os.path.join(self.fixture, "hub-server", "deployments")
+        legacy_dir = os.path.join(self.fixture, "server", "deployments")
         os.makedirs(legacy_dir, exist_ok=True)
         write_utf8(
             os.path.join(legacy_dir, "compose.yml"),
             """\
 services:
-  hub-server:
-    image: ghcr.io/tokendancelab/agenthub-hub-server:latest
+  server:
+    image: ghcr.io/tokendancelab/agenthub-server:latest
 """,
         )
-        self.assert_fails_with("legacy compose inventory closed", "compose.yml under hub-server/deployments/")
+        self.assert_fails_with("legacy compose inventory closed", "compose.yml under server/deployments/")
 
     def test_legacy_multi_suffix_compose_fails_closed(self):
-        legacy_dir = os.path.join(self.fixture, "hub-server", "deployments")
+        legacy_dir = os.path.join(self.fixture, "server", "deployments")
         os.makedirs(legacy_dir, exist_ok=True)
         write_utf8(
             os.path.join(legacy_dir, "docker-compose.prod.eu1.yml"),
             """\
 services:
-  hub-server:
-    image: ghcr.io/tokendancelab/agenthub-hub-server:latest
+  server:
+    image: ghcr.io/tokendancelab/agenthub-server:latest
 """,
         )
-        self.assert_fails_with("legacy compose inventory closed", "multi-suffix compose under hub-server/deployments/")
+        self.assert_fails_with("legacy compose inventory closed", "multi-suffix compose under server/deployments/")
 
     def test_missing_required_service_fails(self):
         write_utf8(
             os.path.join(self.fixture, "deployments", "production", "docker-compose.yml"),
             """\
 services:
-  hub-server:
-    image: ghcr.io/tokendancelab/agenthub-hub-server:latest
+  server:
+    image: ghcr.io/tokendancelab/agenthub-server:latest
 """,
         )
         self.assert_fails_with("missing service 'redis'", "missing redis service")
@@ -182,26 +182,26 @@ services:
             os.path.join(self.fixture, "deployments", "production", "docker-compose.yml"),
             """\
 services:
-  hub-server:
+  server:
     image: ghcr.io/example/agenthub-hub:latest
   redis:
     image: redis:7-alpine
 """,
         )
-        self.assert_fails_with("off SSOT", "hub-server image off product SSOT")
+        self.assert_fails_with("off SSOT", "server image off product SSOT")
 
     def test_hub_server_image_with_ssot_only_as_substring_fails(self):
         write_utf8(
             os.path.join(self.fixture, "deployments", "production", "docker-compose.yml"),
             """\
 services:
-  hub-server:
-    image: evil.example/ghcr.io/tokendancelab/agenthub-hub-server:latest
+  server:
+    image: evil.example/ghcr.io/tokendancelab/agenthub-server:latest
   redis:
     image: redis:7-alpine
 """,
         )
-        self.assert_fails_with("off SSOT", "hub-server image with SSOT prefix as a substring")
+        self.assert_fails_with("off SSOT", "server image with SSOT prefix as a substring")
 
 
 if __name__ == "__main__":

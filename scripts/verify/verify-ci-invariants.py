@@ -17,8 +17,8 @@ POLICY = {
     "checks.yml": {
         "required_jobs": (
             "validate",
-            "go-hub",
-            "go-edge",
+            "go-server",
+            "go-daemon",
             "windows-go",
             "windows-frontend",
             "backend-required",
@@ -26,8 +26,8 @@ POLICY = {
         ),
         "must_always_report": (
             "validate",
-            "go-hub",
-            "go-edge",
+            "go-server",
+            "go-daemon",
             "windows-go",
             "windows-frontend",
             "backend-required",
@@ -35,8 +35,8 @@ POLICY = {
         ),
         "exact_check_names": (
             "validate",
-            "go-hub",
-            "go-edge",
+            "go-server",
+            "go-daemon",
             "windows-go",
             "windows-frontend",
             "backend-required",
@@ -55,8 +55,8 @@ POLICY = {
                 "scripts/verify/verify-outbound-client-hygiene.py",
                 "scripts/verify/verify-commit-messages.sh",
             ),
-            "go-hub": ("scripts/verify/verify-gosec-gates.sh", "scripts/verify/run-govulncheck.sh"),
-            "go-edge": ("scripts/verify/verify-gosec-gates.sh", "scripts/verify/run-govulncheck.sh"),
+            "go-server": ("scripts/verify/verify-gosec-gates.sh", "scripts/verify/run-govulncheck.sh"),
+            "go-daemon": ("scripts/verify/verify-gosec-gates.sh", "scripts/verify/run-govulncheck.sh"),
         },
         "required_steps": {
             "validate": {

@@ -51,12 +51,12 @@ macOS 或 Linux 环境请按 AgentHub 仓库 README 中的等价方式安装本�
 
 | 路径 | 作用 | 本指南是否需要 |
 |---|---|---|
-| `app/desktop` | Desktop UI（Tauri 2），本地执行的主要入口 | 需要 |
+| `app/desktop-ui` | Desktop UI（Tauri 2），本地执行的主要入口 | 需要 |
 | `app/web` | Hub 驱动的 Web 协作界面（端口 5174） | 可选 |
 | `app/shared` | Desktop 和 Web 共享的工作台 UI 组件 | 阅读 |
 | `app/mobile` | Expo React Native 移动客户端（端口 5177） | 独立路径 |
-| `edge-server` | Local Edge，管理 workspace、run、adapter 注册和事件日志 | 需要 |
-| `hub-server` | Hub API，管理 session、project、message、agent 协作和审计 | 可选 |
+| `daemon` | Local Edge，管理 workspace、run、adapter 注册和事件日志 | 需要 |
+| `server` | Hub API，管理 session、project、message、agent 协作和审计 | 可选 |
 | `api/` | OpenAPI、事件词汇和协议约定 | 阅读 |
 
 ## 步骤 2：启动 Local Edge
@@ -64,16 +64,16 @@ macOS 或 Linux 环境请按 AgentHub 仓库 README 中的等价方式安装本�
 在 AgentHub 仓库中运行：
 
 ```powershell
-cd edge-server
-go run ./cmd/agenthub-edge --addr 127.0.0.1:3210 --runner-profile agenthub-runner-mock
+cd daemon
+go run ./cmd/agenthub-daemon --addr 127.0.0.1:3210 --runner-profile agenthub-runner-mock
 ```
 
 如果只是验证 UI、事件流和 diff 渲染，建议先用 mock runtime。本地 UI 链路稳定后，再切到真实 runtime：
 
 ```powershell
-go run ./cmd/agenthub-edge --addr 127.0.0.1:3210 --runner-profile claude-code --agent-default claude-code
-go run ./cmd/agenthub-edge --addr 127.0.0.1:3210 --runner-profile codex --agent-default codex
-go run ./cmd/agenthub-edge --addr 127.0.0.1:3210 --runner-profile opencode --agent-default opencode
+go run ./cmd/agenthub-daemon --addr 127.0.0.1:3210 --runner-profile claude-code --agent-default claude-code
+go run ./cmd/agenthub-daemon --addr 127.0.0.1:3210 --runner-profile codex --agent-default codex
+go run ./cmd/agenthub-daemon --addr 127.0.0.1:3210 --runner-profile opencode --agent-default opencode
 ```
 
 `--runner-profile` 选择兼容 runtime preset。`--agent-default` 选择 run 未指定 `agentId` 时使用的默认 adapter。真实 CLI 必须已在本地 shell 中安装并完成鉴权。
@@ -178,7 +178,7 @@ mock-first 预览应该能稳定给出下面这些公开安全信号：
 ```json
 {
   "ok": true,
-  "service": "agenthub-edge",
+  "service": "agenthub-daemon",
   "mode": "local",
   "runtimes": [
     {

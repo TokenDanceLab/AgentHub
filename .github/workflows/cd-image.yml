@@ -1,6 +1,6 @@
 # Reusable multi-arch image pipeline: build each platform on its native
 # runner, then merge the digests into one manifest. `cd-web.yml` and
-# `cd-hub-server.yml` differ only in their path filters and the inputs below,
+# `cd-server.yml` differ only in their path filters and the inputs below,
 # so the pipeline itself lives in exactly one place.
 name: CD - Image
 

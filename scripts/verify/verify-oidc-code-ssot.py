@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """verify-oidc-code-ssot — 校验 OIDC 错误码前后端 SSOT。
 
-后端 hub-server/internal/errcode/codes.go 的 oidc_* 错误码集合必须与前端
+后端 server/internal/errcode/codes.go 的 oidc_* 错误码集合必须与前端
 app/shared/src/api/auth/types.ts 的 OidcBackendErrorCodes 值集合完全一致：
 任一侧新增/删除/改名而另一侧未同步即红，避免后端改码前端静默失配。
 
@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-BACKEND_PATH = ROOT / "hub-server/internal/errcode/codes.go"
+BACKEND_PATH = ROOT / "server/internal/errcode/codes.go"
 FRONTEND_PATH = ROOT / "app/shared/src/api/auth/types.ts"
 
 BACKEND_RE = re.compile(r'New\("(oidc_[a-z0-9_]+)"')

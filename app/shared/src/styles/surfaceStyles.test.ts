@@ -5,9 +5,9 @@ import { fileURLToPath } from 'node:url';
 
 const appRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const surfaces = [
-  'desktop/src/styles/tokens.css',
-  'desktop/src/styles/themes.css',
-  'desktop/src/styles/presets.css',
+  'desktop-ui/src/styles/tokens.css',
+  'desktop-ui/src/styles/themes.css',
+  'desktop-ui/src/styles/presets.css',
   'web/src/styles/tokens.css',
   'web/src/styles/themes.css',
   'web/src/styles/presets.css',

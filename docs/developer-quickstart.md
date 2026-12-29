@@ -52,7 +52,7 @@ Get-Content .env | ForEach-Object { if ($_ -match '^([^#=]+)=(.*)$') { Set-Item 
 - `AGENTHUB_REDIS_HOST` / `_PORT`
 - `AGENTHUB_JWT_SECRET`（≥32 字符，随机）
 - 真实登录才需 Account OIDC：`AGENTHUB_ACCOUNT_OIDC_ISSUER_URL`、`_CLIENT_ID`、`_CLIENT_SECRET`、`_REDIRECT_URI`、`_ALLOWED_REDIRECT_URIS`
-- 前端入口：`VITE_EDGE_URL`、`VITE_HUB_URL`（见 `.env.example`）
+- 前端入口：`VITE_DAEMON_URL`、`VITE_SERVER_URL`（见 `.env.example`）
 
 本地基础设施：
 
@@ -65,14 +65,14 @@ docker compose up -d postgres redis
 Hub Server：
 
 ```bash
-cd hub-server && go run ./cmd/server-hub
+cd server && go run ./cmd/agenthub-server
 curl http://127.0.0.1:8080/health
 ```
 
 Edge Server：
 
 ```bash
-go run ./edge-server/cmd/agenthub-edge --addr 127.0.0.1:3210 --agent-default claude-acp
+go run ./daemon/cmd/agenthub-daemon --addr 127.0.0.1:3210 --agent-default claude-acp
 curl http://127.0.0.1:3210/v1/health
 ```
 
@@ -90,7 +90,7 @@ corepack pnpm dev:web                    # Web 监听 127.0.0.1:5174
 corepack pnpm dev                        # Desktop renderer 监听 127.0.0.1:5173
 ```
 
-Desktop 宿主为 MyGo（`desktop-shell`，纯 Go）；只跑 Vite renderer 不等于 packaged Desktop。
+Desktop 宿主为 MyGo（`desktop`，纯 Go）；只跑 Vite renderer 不等于 packaged Desktop。
 
 ## 登录模式
 
@@ -113,8 +113,8 @@ Web 使用同源 HttpOnly browser session + `X-Hub-CSRF`；browser-session 未�
 
 | 层 | 命令 | 真实范围 |
 |---|---|---|
-| 后端单元 | `make test` / `make test-ci` | `test-edge` + `test-hub`（`go test -short`） |
-| 后端 fixture E2E | `make test-edge-e2e` / `make e2e-local` | 进程内 mock hub / in-memory sqlite |
+| 后端单元 | `make test` / `make test-ci` | `test-daemon` + `test-server`（`go test -short`） |
+| 后端 fixture E2E | `make test-daemon-e2e` / `make e2e-local` | 进程内 mock hub / in-memory sqlite |
 | 前端 | `make fe-test` / `make fe-typecheck` / `make fe-build` / `pnpm --dir app lint:boundaries` | Vitest 单进程；tsc；构建；包边界 |
 | 文档/契约 | `python scripts/verify/verify-doc-ssot.py` / `verify-openapi-contract.py` | 文档入口、链接、OpenAPI |
 | 收尾 | `git diff --check` / `git status --short` | 空白与工作区 |
