@@ -1,5 +1,4 @@
 import type { Dispatch, SetStateAction } from 'react';
-import { isWorkbenchRouteRealDataMode } from '@shared/demo';
 import type { WorkbenchConversation } from '@shared/platform';
 import type { GlobalRailPage } from './GlobalRail';
 import type { WorkbenchFrameProps } from './workbenchFrameTypes';
@@ -70,7 +69,6 @@ export function isWorkbenchChatPage(activePage: GlobalRailPage): boolean {
 }
 
 export interface BuildSessionChromeOptionsInput {
-  realDataMode?: boolean;
   props: Pick<
     AgentHubWorkbenchProps,
     | 'platform'
@@ -107,7 +105,6 @@ export function buildSessionChromeOptions(
     t,
   };
 
-  assignDefined(options, 'realDataMode', input.realDataMode);
   assignDefined(options, 'activeConversationId', props.activeConversationId);
   assignDefined(options, 'onActiveConversationChange', props.onActiveConversationChange);
   assignDefined(options, 'agents', props.agents);
@@ -176,14 +173,12 @@ export interface BuildProfileChromeOptionsInput {
   setActivePage: Dispatch<SetStateAction<GlobalRailPage>>;
   showWorkbenchToast: (message: string) => void;
   copyText: (text: string) => void;
-  /** Root-resolved real-data gate; demo/test callers omit and keep fixture profiles. */
-  realDataMode?: boolean | undefined;
 }
 
 export function buildProfileChromeOptions(
   input: BuildProfileChromeOptionsInput,
 ): UseWorkbenchProfileChromeOptions {
-  const { props, t, session, setActivePage, showWorkbenchToast, copyText, realDataMode } = input;
+  const { props, t, session, setActivePage, showWorkbenchToast, copyText } = input;
   const options: UseWorkbenchProfileChromeOptions = {
     conversations: props.conversations,
     t,
@@ -197,7 +192,6 @@ export function buildProfileChromeOptions(
   assignDefined(options, 'agents', props.agents);
   assignDefined(options, 'onNavigateToConversation', props.onNavigateToConversation);
   assignDefined(options, 'contacts', props.contacts?.members);
-  assignDefined(options, 'realDataMode', realDataMode);
 
   return options;
 }
@@ -206,8 +200,6 @@ export interface BuildWorkbenchFramePropsInput {
   props: AgentHubWorkbenchProps;
   activePage: GlobalRailPage;
   isChatPage: boolean;
-  /** Root-resolved real-data gate; defaults to the route gate for workbenchStatus.dataMode. */
-  realDataMode?: boolean | undefined;
   layout: WorkbenchPanelLayout;
   session: WorkbenchSessionChrome;
   transcriptChrome: WorkbenchTranscriptChrome;
@@ -226,7 +218,6 @@ export function buildWorkbenchFrameProps(
     props,
     activePage,
     isChatPage,
-    realDataMode,
     layout,
     session,
     transcriptChrome,
@@ -242,7 +233,6 @@ export function buildWorkbenchFrameProps(
     platform: props.platform,
     activePage,
     isChatPage,
-    realDataMode: realDataMode ?? isWorkbenchRouteRealDataMode(props.workbenchStatus?.dataMode),
     layout,
     session,
     transcriptChrome,

@@ -5,7 +5,6 @@ import type {
   ProjectInfo,
   ProjectTab,
 } from '../pages/index';
-import { WORKBENCH_MOCK_PROJECTS } from '../mockData';
 import type { WorkbenchDocumentPreview } from '../documentPreview';
 import { createProjectArtifactPreview } from './workbenchProjectPreview';
 
@@ -26,7 +25,6 @@ export interface UseWorkbenchProjectsRouteOptions {
     projectId: string,
     draft: ProjectDraft,
   ) => Promise<ProjectInfo | void> | ProjectInfo | void) | undefined;
-  realDataMode: boolean;
 }
 
 export interface WorkbenchProjectsRoute {
@@ -51,7 +49,6 @@ export function useWorkbenchProjectsRoute({
   onActiveProjectChange,
   onProjectCreate,
   onProjectUpdate,
-  realDataMode,
 }: UseWorkbenchProjectsRouteOptions): WorkbenchProjectsRoute {
   const handleProjectCreate = useCallback(async (draft: ProjectDraft): Promise<ProjectInfo | void> => {
     if (onProjectCreate) return onProjectCreate(draft);
@@ -64,7 +61,7 @@ export function useWorkbenchProjectsRoute({
     if (onProjectUpdate) return onProjectUpdate(projectId, draft);
   }, [onProjectUpdate]);
 
-  const sourceProjects = projects ?? (realDataMode ? [] : WORKBENCH_MOCK_PROJECTS);
+  const sourceProjects = projects ?? [];
   const effectiveProjectsStatus = projectsStatus;
   const canMutateProject = Boolean(onProjectCreate ?? onProjectUpdate);
   const [localProjectId, setLocalProjectId] = useState(sourceProjects[0]?.id ?? null);

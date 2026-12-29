@@ -129,21 +129,6 @@
   margin-bottom: var(--sp-xxs);
 }
 
-/* Explicit demo-data marker for mock task rows (#1818) — demo content must
-   never be mistaken for real workspace tasks. */
-.demoBadge {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 8px;
-  border: 1px solid var(--td-line-strong);
-  border-radius: var(--td-radius-control);
-  background: var(--td-tint);
-  color: var(--td-plum);
-  font: 600 0.6875rem/1.4 var(--td-font);
-  letter-spacing: 0.02em;
-  white-space: nowrap;
-}
-
 .headSubcopy {
   margin-top: 5px;
   color: var(--td-ink-muted);

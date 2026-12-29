@@ -1,5 +1,5 @@
 import { QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AgentHubWorkbench } from '@agenthub/workbench';
 import { fetchAllPages } from '@shared/hub/paginate';
@@ -7,13 +7,6 @@ import { errorMessage } from '@shared/errors';
 import { webQueryKeys } from '@shared/stores/queryKeys';
 import { CHATVIEW_I18N_NAMESPACE } from '@shared/chatview/i18n/resources';
 import type { AgentConfig, ContactMember, ProjectDraft, ProjectInfo, SkillMarketItem, MCPMarketItem } from '@agenthub/workbench';
-import {
-  allowsWorkbenchDemoRuntimeMutation,
-  getWorkbenchDataModeContract,
-  getWorkbenchDataModeOverrideSnapshot,
-  resolveAppWorkbenchDataMode,
-  subscribeWorkbenchDataModeOverride,
-} from '@shared/demo';
 import { ThemeProvider } from '@/contexts/ThemeContext';
 import { queryClient } from '@/api/queryClient';
 import {
@@ -74,44 +67,25 @@ function WebWorkbenchRoot() {
     isConnected: wsConnected,
     reconnecting: wsReconnecting,
   });
-  const dataModeOverride = useSyncExternalStore(
-    subscribeWorkbenchDataModeOverride,
-    getWorkbenchDataModeOverrideSnapshot,
-    getWorkbenchDataModeOverrideSnapshot,
-  );
-  const dataMode = resolveAppWorkbenchDataMode({
-    prod: import.meta.env.PROD,
-    envValue: import.meta.env.VITE_AGENTHUB_DATA_MODE,
-    override: dataModeOverride,
-  });
-  const dataModeContract = getWorkbenchDataModeContract(dataMode);
-  const realMode = dataModeContract.isRealDataMode;
   const webPlatform = useMemo(
     () => createWebPlatform({
       ensureAuth,
-      dataMode: dataModeContract.mode,
-      // only explicit mock/fixture modes may use demo runtime fallback.
-      // Never silent-fallback from auto/real/observed/approved-real.
-      demoRuntimeFallback: allowsWorkbenchDemoRuntimeMutation({
-        demoRuntimeFallback: true,
-        dataMode: dataModeContract.mode,
-      }),
     }),
-    [dataModeContract.mode, ensureAuth],
+    [ensureAuth],
   );
   const agentList = useAgentList(true);
   const createAgentProfile = useCreateAgentProfile();
   const updateAgentProfile = useUpdateAgentProfile();
   const deleteAgentProfile = useDeleteAgentProfile();
-  const workbench = useWebWorkbenchModel(dataMode, selectedConversationId, selectedProjectId);
+  const workbench = useWebWorkbenchModel(selectedConversationId, selectedProjectId);
   const chatActions = workbench.chatActions;
-  const agents = resolveWebWorkbenchAgents(agentList.data?.items, dataMode);
+  const agents = resolveWebWorkbenchAgents(agentList.data?.items);
 
-  const agentLoadError = realMode && agentList.error
+  const agentLoadError = agentList.error
     ? errorMessage(agentList.error, t('error.agentProfile.load'))
     : undefined;
   const hubClientForConversations = useMemo(() => createHubClient(), []);
-  const hubReady = !realMode ? false : isAuthenticated;
+  const hubReady = isAuthenticated;
 
   // Fetch public Skills for the Skill Market tab
   const skillMarketQuery = useQuery({
@@ -278,12 +252,12 @@ function WebWorkbenchRoot() {
   }, [logout, sessionQueryClient, setShowAuthModal]);
 
   const agentProfilesStatus = useMemo(() => ({
-    loading: realMode && agentList.isFetching,
+    loading: agentList.isFetching,
     error: agentLoadError,
     actionError: agentActionError,
     savingAgentId,
     deletingAgentId,
-  }), [realMode, agentList.isFetching, agentLoadError, agentActionError, savingAgentId, deletingAgentId]);
+  }), [agentList.isFetching, agentLoadError, agentActionError, savingAgentId, deletingAgentId]);
 
   const handleAgentsRetry = useCallback(() => {
     setAgentActionError(undefined);
@@ -296,7 +270,7 @@ function WebWorkbenchRoot() {
     // primary key). The pre-fix port stripped a `hub-message-` prefix and sent
     // what it called a "message id" — which is in fact the message's
     // client_msg_id, a third identifier domain — so every live click 404'd
-    // (agent_task_not_found) and unauthenticated demo mode fired real
+    // (agent_task_not_found) and unauthenticated clients fired real
     // unauthenticated requests at the hub (401). The workbench chrome now
     // offers the entry only for blocks carrying the hub-stamped task id
     // (`agent_task.task_id` → block.agentTaskId) and passes it here.
@@ -308,10 +282,10 @@ function WebWorkbenchRoot() {
       .then(() => undefined);
   }, []);
 
-  if (realMode && !authReady) {
+  if (!authReady) {
     return <div role="status">{t('loading', { ns: 'common' })}</div>;
   }
-  if (realMode && !isAuthenticated) {
+  if (!isAuthenticated) {
     if (authUnavailable) return <div role="alert">
       <p>{t('browserSession.unavailable', { ns: 'common' })}</p>
       <button type="button" onClick={retryAuth}>{t('browserSession.retry', { ns: 'common' })}</button>
@@ -336,7 +310,7 @@ function WebWorkbenchRoot() {
         usageLoading={workbench.usageLoading}
         usageError={workbench.usageError}
         onUsageRetry={workbench.onUsageRetry}
-        connectionStatus={realMode ? connectionStatus : undefined}
+        connectionStatus={connectionStatus}
         agentProfilesStatus={agentProfilesStatus}
         contacts={workbench.contacts}
         contactsError={workbench.contactsError}
@@ -363,7 +337,7 @@ function WebWorkbenchRoot() {
         conversationActions={hubReady ? conversationActions : undefined}
         // #2274: regenerate is a real Hub mutation, so it rides the same
         // fail-closed gate as the other five chat actions — outside hubReady
-        // (demo / unauthenticated) the port is undefined and the shared menu
+        // (unauthenticated) the port is undefined and the shared menu
         // hides the entry instead of offering a click that can only fail.
         onRegenerate={chatActions ? handleRegenerate : undefined}
         isAgentRunning={workbench.isAgentRunning}

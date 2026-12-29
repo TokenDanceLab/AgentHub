@@ -154,7 +154,6 @@ describe('AgentHubWorkbench', () => {
         conversations={platform.seed.conversations}
         activeConversationId="team"
         workbenchStatus={{
-          dataMode: 'approved-real',
           replayLabel: 'Hub replay: 0 runtime events observed',
           targetState: 'ready',
           targetLabel: 'Alpha Desktop',
@@ -211,7 +210,6 @@ describe('AgentHubWorkbench', () => {
         conversations={platform.seed.conversations}
         activeConversationId="team"
         workbenchStatus={{
-          dataMode: 'approved-real',
           replayLabel: 'Hub replay: task task-v4',
           targetState: 'ready',
           targetLabel: 'Alpha Desktop',
@@ -272,7 +270,6 @@ describe('AgentHubWorkbench', () => {
         conversations={platform.seed.conversations}
         activeConversationId="team"
         workbenchStatus={{
-          dataMode: 'approved-real',
           replayLabel: 'Hub replay: 0 runtime events observed',
           targetState: 'no-target',
         }}
@@ -307,7 +304,6 @@ describe('AgentHubWorkbench', () => {
         conversations={platform.seed.conversations}
         activeConversationId="team"
         workbenchStatus={{
-          dataMode: 'approved-real',
           targetState: 'no-target',
         }}
         transcript={[]}

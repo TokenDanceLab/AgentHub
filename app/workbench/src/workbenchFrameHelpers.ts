@@ -30,7 +30,6 @@ export interface WorkbenchShellDataAttrs {
   'data-selection-mode': ShellBooleanAttr;
   'data-sidebar-collapsed': ShellBooleanAttr;
   'data-sidebar-resizing': ShellBooleanAttr;
-  'data-data-mode'?: string;
   'data-testid': 'agenthub-workbench';
 }
 
@@ -41,7 +40,6 @@ export function buildWorkbenchShellDataAttrs(input: {
   selectionMode: boolean;
   sidebarCollapsed: boolean;
   sidebarResizing: boolean;
-  dataMode?: string | undefined;
 }): WorkbenchShellDataAttrs {
   const attrs: WorkbenchShellDataAttrs = {
     'data-inspector-collapsed': shellBooleanAttr(input.inspectorCollapsed),
@@ -53,9 +51,6 @@ export function buildWorkbenchShellDataAttrs(input: {
     'data-testid': 'agenthub-workbench',
   };
   // exactOptionalPropertyTypes: only assign when defined
-  if (input.dataMode !== undefined) {
-    attrs['data-data-mode'] = input.dataMode;
-  }
   return attrs;
 }
 

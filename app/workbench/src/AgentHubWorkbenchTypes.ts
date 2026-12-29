@@ -23,7 +23,6 @@ import type { WorkbenchAttentionInput } from './workbenchAttentionModel';
    ═══════════════════════════════════════════════════════════════════════ */
 
 export interface AgentHubWorkbenchStatus {
-  dataMode?: string;
   replayLabel?: string;
   targetLabel?: string;
   targetState?: string;

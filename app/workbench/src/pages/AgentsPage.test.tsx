@@ -6,7 +6,7 @@ import {
   WORKBENCH_AGENT_PROFILE_FIXTURES,
   WORKBENCH_AGENT_SKILL_OPTIONS,
   WORKBENCH_AGENT_TOOL_OPTIONS,
-} from '../agentProfileCatalog';
+} from '../__tests__/fixtures/agentProfileCatalog';
 import { AgentsPage } from './AgentsPage';
 
 // AgentInstalledViews resolves empty-state copy via i18n (agents.empty.*);
@@ -331,24 +331,6 @@ describe('AgentsPage load/action status', () => {
 });
 
 describe('AgentsPage data source badge', () => {
-  it('renders a demo provenance badge when dataSource=demo', () => {
-    const { container } = render(
-      <AgentsPage
-        activePane="installed"
-        onPaneChange={() => undefined}
-        installedCount={0}
-        runnableCount={0}
-        confirmCount={0}
-        defaultModelLabel="—"
-        agents={[]}
-        dataSource="demo"
-      />,
-    );
-    const badge = container.querySelector('[data-data-source="demo"]');
-    expect(badge).not.toBeNull();
-    expect(badge?.textContent).toContain('Demo 数据');
-  });
-
   it('renders nothing when dataSource=real', () => {
     const { container } = render(
       <AgentsPage

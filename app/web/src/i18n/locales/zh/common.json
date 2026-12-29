@@ -46,8 +46,6 @@
   "surface.status.interfaceGap.description": "入口可见，但客户端或接口接线尚未完成。",
   "surface.status.error.label": "Hub 不可用/错误",
   "surface.status.error.description": "Hub 工作台不可用/错误：这个 Web 外壳没有连接到已验证的 Hub 工作台来源。",
-  "surface.status.demoFallback.label": "演示兜底",
-  "surface.status.demoFallback.description": "群组/项目演示兜底：真实来源不可用时，协作和项目预览数据会标注为演示内容。",
   "surface.status.catalogFallback.label": "目录兜底",
   "surface.status.catalogFallback.description": "智能体广场目录兜底：Hub 自定义智能体数据不可用，因此目录状态会明确标注为兜底。",
   "surface.desktop.commandCenter.label": "命令中心",

@@ -51,7 +51,11 @@ function renderProfileChrome(overrides: Partial<UseWorkbenchProfileChromeOptions
   const copyText = vi.fn();
   const composerInputRef: { current: HTMLTextAreaElement | null } = { current: null };
 
+  const agents = [{ id: 'builder-agent', name: 'Builder', description: '代码实现' }];
+  const contacts = [aliceProfile()];
   const rendered = renderHook(() => useWorkbenchProfileChrome({
+    agents,
+    contacts,
     conversations: [],
     t,
     selectConversation,

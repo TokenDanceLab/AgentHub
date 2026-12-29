@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { WORKBENCH_DATA_MODE_STORAGE_KEY } from '@shared/demo';
-import { createMockTerminalPort } from '@shared/platform';
+import { createMockTerminalPort } from '@shared/platform/createMockPlatform';
 import { createDesktopPlatform } from './desktopPlatform';
 
 describe('createDesktopPlatform', () => {
@@ -31,7 +30,7 @@ describe('createDesktopPlatform', () => {
     ]);
   });
 
-  it('does not fall back to the demo runtime unless explicitly allowed', async () => {
+  it('rejects submission when the Edge port is absent', async () => {
     const platform = createDesktopPlatform();
 
     await expect(platform.runs.submitComposerIntent({
@@ -44,37 +43,7 @@ describe('createDesktopPlatform', () => {
     })).rejects.toThrow('Local Edge run submission is unavailable');
   });
 
-  it('never lists or writes demo conversations in production, even with a stale opt-in', async () => {
-    vi.stubEnv('PROD', true);
-    vi.stubEnv('VITE_AGENTHUB_DATA_MODE', 'fixture');
-    try {
-      const platform = createDesktopPlatform({ demoRuntimeFallback: true });
-      await expect(platform.conversations.list()).resolves.toEqual([]);
-      await expect(platform.runs.submitComposerIntent({
-        conversationId: 'builder', text: 'real only', mode: 'ask',
-        mentions: [], attachments: [], approvalMode: 'suggest',
-      })).rejects.toThrow('Local Edge run submission is unavailable');
-    } finally {
-      vi.unstubAllEnvs();
-    }
-  });
-
-  it('allows the demo runtime fallback only when the shell opts in', async () => {
-    const platform = createDesktopPlatform({ demoRuntimeFallback: true });
-
-    await expect(platform.runs.submitComposerIntent({
-      conversationId: 'builder',
-      text: 'demo send smoke',
-      mode: 'ask',
-      mentions: [],
-      attachments: [],
-      approvalMode: 'suggest',
-    })).resolves.toEqual(expect.objectContaining({
-      intentId: expect.stringMatching(/^demo-/),
-    }));
-  });
-
-  it('fails closed instead of using the demo runtime when no active Edge thread is selected', async () => {
+  it('rejects submission when no active Edge thread is selected', async () => {
     const submitRun = vi.fn();
     const platform = createDesktopPlatform({ submitRun });
 
@@ -427,22 +396,6 @@ describe('createDesktopPlatform', () => {
     }
   });
 
-  it('skips the Edge runtime-sessions preflight in pinned mock data mode (#1995)', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
-      ok: true,
-      json: async () => ({ items: [] }),
-    } as Response);
-    window.localStorage.setItem(WORKBENCH_DATA_MODE_STORAGE_KEY, 'mock');
-
-    try {
-      const platform = createDesktopPlatform();
-      await expect(platform.host.listRuntimeSessions(10)).resolves.toEqual([]);
-      expect(fetchSpy).not.toHaveBeenCalled();
-    } finally {
-      window.localStorage.removeItem(WORKBENCH_DATA_MODE_STORAGE_KEY);
-      fetchSpy.mockRestore();
-    }
-  });
 });
 
 describe('Desktop SurfaceCapabilities new domains', () => {

@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from 'react';
-import { isWorkbenchRouteRealDataMode } from '@shared/demo';
 import {
   composerSubmitBehaviorFromLabel,
   composerSubmitBehaviorLabel,
@@ -7,7 +6,6 @@ import {
   writeComposerSubmitBehavior,
 } from '../workbenchPreferences';
 import { WORKBENCH_SETTINGS_DEFAULTS } from '../settingsTypes';
-import { WORKBENCH_MOCK_SETTINGS_DEFAULTS } from '../mockData';
 import type { SettingsService } from '../settingsService';
 import type { SettingsPaneId } from '../pages/index';
 
@@ -16,13 +14,9 @@ export type WorkbenchSettingsErrorKind = 'init' | 'write';
 
 export interface UseWorkbenchSettingsRouteOptions {
   settingsService?: SettingsService | null | undefined;
-  dataMode?: string | undefined;
-  /** Root-resolved real-data gate from AgentHubWorkbench / WorkbenchRoutes. */
-  realDataMode?: boolean | undefined;
 }
 
 export interface WorkbenchSettingsRoute {
-  realDataMode: boolean;
   settingsPane: SettingsPaneId;
   setSettingsPane: (pane: SettingsPaneId) => void;
   settings: WorkbenchSettingsValues;
@@ -40,23 +34,18 @@ function persistedComposerSubmitBehaviorLabel(): string {
   return composerSubmitBehaviorLabel(readComposerSubmitBehavior());
 }
 
-export function createSettingsDefaults(realDataMode = true): WorkbenchSettingsValues {
+export function createSettingsDefaults(): WorkbenchSettingsValues {
   return {
-    ...(realDataMode ? WORKBENCH_SETTINGS_DEFAULTS : WORKBENCH_MOCK_SETTINGS_DEFAULTS),
+    ...WORKBENCH_SETTINGS_DEFAULTS,
     composerSubmitBehavior: persistedComposerSubmitBehaviorLabel(),
   };
 }
 
 export function useWorkbenchSettingsRoute({
   settingsService,
-  dataMode,
-  realDataMode: rootRealDataMode,
 }: UseWorkbenchSettingsRouteOptions): WorkbenchSettingsRoute {
-  // Respect the root-resolved gate; only an explicitly provided non-real
-  // fixture lane (mock/fixture) may disable real mode.
-  const realDataMode = rootRealDataMode ?? isWorkbenchRouteRealDataMode(dataMode);
   const [settingsPane, setSettingsPane] = useState<SettingsPaneId>('appearance');
-  const [settings, setSettings] = useState(() => createSettingsDefaults(realDataMode));
+  const [settings, setSettings] = useState(createSettingsDefaults);
   const [settingsLoading, setSettingsLoading] = useState(false);
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [settingsErrorKind, setSettingsErrorKind] = useState<WorkbenchSettingsErrorKind | null>(null);
@@ -145,7 +134,6 @@ export function useWorkbenchSettingsRoute({
   }
 
   return {
-    realDataMode,
     settingsPane,
     setSettingsPane,
     settings,

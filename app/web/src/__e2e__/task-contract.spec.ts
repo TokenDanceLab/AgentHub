@@ -3,8 +3,8 @@ import { expect, test } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  buildE2EDataModeManifest,
-  createE2EDataModeScenario,
+  buildE2ERequestManifest,
+  createE2ERequestScenario,
   type E2EObservedRequest,
 } from '../../../shared/src/testing/e2eDataModeContract';
 import { fulfillExternalFontIfMatch } from '../../../e2e/fontBlocker';
@@ -15,10 +15,9 @@ const ARTIFACT_DIR = path.resolve(process.cwd(), '.tmp', 'task-contract-replay')
 const HUB_ORIGIN = BROWSER_FIXTURE_ORIGIN;
 const WEB_E2E_PORT = Number(process.env.AGENTHUB_WEB_E2E_PORT ?? 5174);
 const WEB_E2E_APP_ORIGIN = `http://127.0.0.1:${WEB_E2E_PORT}`;
-const WEB_TASK_CONTRACT_SCENARIO = createE2EDataModeScenario({
+const WEB_TASK_CONTRACT_SCENARIO = createE2ERequestScenario({
   name: 'web-task-contract-replay',
   surface: 'web',
-  dataMode: 'approved-real',
   dataSource: 'stubbed-hub-session',
   appOrigin: WEB_E2E_APP_ORIGIN,
   hubOrigin: HUB_ORIGIN,
@@ -273,7 +272,6 @@ test.describe('Web Hub task approval/artifact contract', () => {
 
     await installBrowserSessionFixture(page);
     await page.addInitScript(() => {
-      window.localStorage.setItem('agenthub.workbench.dataMode', 'approved-real');
       window.localStorage.setItem('agenthub.web.activeAgentTask.session-web-contract', JSON.stringify({
         taskId: 'task-web-contract',
         sessionId: 'session-web-contract',
@@ -334,7 +332,7 @@ function json(body: unknown): {
 function writeReplayManifest(requested: BackendRequestLog): void {
   fs.mkdirSync(ARTIFACT_DIR, { recursive: true });
   const requestedEndpoints = Array.from(requested.endpoints).sort();
-  const manifest = buildE2EDataModeManifest(WEB_TASK_CONTRACT_SCENARIO, requested.requests, {
+  const manifest = buildE2ERequestManifest(WEB_TASK_CONTRACT_SCENARIO, requested.requests, {
     taskId: 'task-web-contract',
     sessionId: 'session-web-contract',
     approvalReplayObserved: requestedEndpoints.includes('GET /web/agent-tasks/task-web-contract/approvals'),

@@ -2,16 +2,9 @@ import type { TFunction } from 'i18next';
 import type { WorkbenchAgent } from '@shared/platform';
 import type { AgentConfig, AgentsPaneId, ModelInfo, ModelState, ToolPermission } from '../pages/AgentsPage';
 import {
-  WORKBENCH_MOCK_AGENT_CONFIGS,
-  WORKBENCH_MOCK_AGENT_MODELS,
-  WORKBENCH_MOCK_AGENT_SKILL_OPTIONS,
-  WORKBENCH_MOCK_AGENT_TOOL_OPTIONS,
-} from '../mockData';
-import {
   createMarketInstalledAgent,
   workbenchAgentToAgentConfig,
 } from '../workbenchAgentMapping';
-import { uniqueSorted } from '../agentProfileCatalogHelpers';
 
 /* ═══════════════════════════════════════════════════════════════════════
    workbenchAgentsRouteHelpers — pure helpers for
@@ -50,7 +43,6 @@ export interface UseWorkbenchAgentsRouteOptions {
   agents?: WorkbenchAgent[] | undefined;
   agentProfilesStatus?: WorkbenchAgentsRouteStatus | undefined;
   focusedAgentId?: string | undefined;
-  realDataMode: boolean;
   modelCatalog?: WorkbenchAgentsModelCatalogItem[] | undefined;
   onAgentCreate?: ((agent: AgentConfig) => Promise<void> | void) | undefined;
   onAgentUpdate?: ((agent: AgentConfig) => Promise<void> | void) | undefined;
@@ -61,7 +53,6 @@ export interface WorkbenchAgentsRoute {
   agentsPane: AgentsPaneId;
   setAgentsPane: (pane: AgentsPaneId) => void;
   agentConfigs: AgentConfig[];
-  realDataMode: boolean;
   resolvedModels: ModelInfo[];
   resolvedSkills: string[];
   resolvedTools: string[];
@@ -78,16 +69,10 @@ export interface WorkbenchAgentsRoute {
   agentSaveStateLabel: () => string;
 }
 
-/** Resolve mock-backed or mapped agent configs for the active data mode. */
 export function resolveSourceAgentConfigs(
   agents: WorkbenchAgent[] | undefined,
-  realDataMode: boolean,
-  mockConfigs: AgentConfig[] = WORKBENCH_MOCK_AGENT_CONFIGS,
 ): AgentConfig[] {
-  if (agents === undefined) {
-    return realDataMode ? [] : mockConfigs;
-  }
-  return agents.map((agent) => workbenchAgentToAgentConfig(agent, realDataMode));
+  return (agents ?? []).map(workbenchAgentToAgentConfig);
 }
 
 /** Merge draft agents ahead of source agents (draft overrides win). */
@@ -126,10 +111,8 @@ export function resolveAssignedAgentsLabel(
 export function resolveAgentModels(
   modelCatalog: WorkbenchAgentsModelCatalogItem[] | undefined,
   agentConfigs: AgentConfig[],
-  mockModels: ModelInfo[] = WORKBENCH_MOCK_AGENT_MODELS,
-  realDataMode: boolean = false,
 ): ModelInfo[] {
-  if (!modelCatalog || modelCatalog.length === 0) return realDataMode ? [] : mockModels;
+  if (!modelCatalog || modelCatalog.length === 0) return [];
   return modelCatalog.map((item) => ({
     name: item.label || item.value,
     state: resolveModelCatalogState(item),
@@ -140,22 +123,14 @@ export function resolveAgentModels(
 
 export function resolveAgentSkills(
   agentConfigs: AgentConfig[],
-  mockSkills: string[] = WORKBENCH_MOCK_AGENT_SKILL_OPTIONS,
-  realDataMode: boolean = false,
 ): string[] {
-  // uniqueSorted keeps the same collation that builds the mock option
-  // lists — a bare .sort() orders mixed zh/en names differently (#1826).
-  const fromAgents = uniqueSorted(agentConfigs.flatMap((a) => a.skills).filter(Boolean));
-  return fromAgents.length > 0 ? fromAgents : realDataMode ? [] : mockSkills;
+  return Array.from(new Set(agentConfigs.flatMap((a) => a.skills).filter(Boolean))).sort();
 }
 
 export function resolveAgentTools(
   agentConfigs: AgentConfig[],
-  mockTools: string[] = WORKBENCH_MOCK_AGENT_TOOL_OPTIONS,
-  realDataMode: boolean = false,
 ): string[] {
-  const fromAgents = uniqueSorted(agentConfigs.flatMap((a) => Object.keys(a.tools)).filter(Boolean));
-  return fromAgents.length > 0 ? fromAgents : realDataMode ? [] : mockTools;
+  return Array.from(new Set(agentConfigs.flatMap((a) => Object.keys(a.tools)).filter(Boolean))).sort();
 }
 
 export function resolveEffectiveSelectedAgentId(

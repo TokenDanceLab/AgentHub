@@ -1,10 +1,4 @@
 import type { ProjectDraft, ProjectInfo } from '@agenthub/workbench';
-import type { WorkbenchDataMode } from '@shared/demo';
-import {
-  getWorkbenchDataModeContract,
-  isWorkbenchRealDataMode,
-  resolveRuntimeWorkbenchDataMode,
-} from '@shared/demo';
 import type {
   WorkspaceProject,
   WorkspaceProjectThread,
@@ -15,12 +9,10 @@ import { errorMessage } from '@shared/errors';
 export function resolveWebWorkbenchProjects(
   projects: WorkspaceProject[] | undefined,
   hubReady: boolean,
-  dataMode = resolveRuntimeWorkbenchDataMode(),
   projectGroups?: Record<string, WorkspaceProjectGroupProjection | undefined>,
-): ProjectInfo[] | undefined {
+): ProjectInfo[] {
   if (!hubReady) {
-    const contract = getWorkbenchDataModeContract(dataMode);
-    return contract.mode === 'mock' || contract.mode === 'fixture' ? undefined : [];
+    return [];
   }
   return (projects ?? []).map((project) => workspaceProjectToProjectInfo(project, projectGroups?.[project.id]));
 }
@@ -236,27 +228,23 @@ export function resolveWebProjectsStatus(
   createError: unknown,
   updateError: unknown,
   hubReady: boolean,
-  dataMode: WorkbenchDataMode = resolveRuntimeWorkbenchDataMode(),
   saving = false,
   selectedProject: { isFetching: boolean; error?: unknown } = { isFetching: false },
   projectGroups: { isFetching: boolean; error?: unknown } = { isFetching: false },
   t?: WebTranslate,
 ): { loading: boolean; error?: string | undefined; actionError?: string | undefined; saving: boolean } {
-  const realMode = isWorkbenchRealDataMode(dataMode);
-  const effectiveRealMode = hubReady || realMode;
-  const signedOutRealMode = realMode && !hubReady;
   return {
-    loading: effectiveRealMode && (projects.isFetching || selectedProject.isFetching || projectGroups.isFetching),
-    error: signedOutRealMode
+    loading: projects.isFetching || selectedProject.isFetching || projectGroups.isFetching,
+    error: !hubReady
       ? 'Sign in to Hub to load workspace projects.'
-      : effectiveRealMode && projects.error
+      : projects.error
         ? errorMessage(projects.error, t?.('projects.hubLoadFailed') ?? 'Hub Projects 加载失败')
-        : effectiveRealMode && selectedProject.error
+        : selectedProject.error
           ? errorMessage(selectedProject.error, t?.('projects.hubDetailLoadFailed') ?? 'Hub Project 详情加载失败')
-          : effectiveRealMode && projectGroups.error
+          : projectGroups.error
             ? errorMessage(projectGroups.error, t?.('projects.hubGroupLoadFailed') ?? 'Hub Project Group 加载失败')
-        : undefined,
-    actionError: effectiveRealMode ? errorMessage(createError ?? updateError, '') || undefined : undefined,
+            : undefined,
+    actionError: errorMessage(createError ?? updateError, '') || undefined,
     saving,
   };
 }

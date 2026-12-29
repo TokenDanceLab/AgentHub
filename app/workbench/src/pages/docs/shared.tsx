@@ -13,9 +13,6 @@ import styles from '../DocsPage.module.css';
 import type { DocsPane, DocsPageNavItem } from './types';
 
 // ── Design icons ──
-//
-// Demo shortcut names live in mockData.ts and reach the page through the docs
-// route; real mode renders no shortcut block.
 
 export function NavGlyph({ name }: { name: DesignNavIconName }) {
   return (

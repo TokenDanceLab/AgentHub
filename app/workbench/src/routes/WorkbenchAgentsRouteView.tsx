@@ -2,12 +2,6 @@ import React, { useMemo } from 'react';
 import type { WorkbenchAgent } from '@shared/platform';
 import type { AgentConfig, SkillMarketItem, MCPMarketItem } from '../pages/AgentsPage';
 import { AgentsPage } from '../pages/AgentsPage';
-import {
-  WORKBENCH_MOCK_AGENT_AUDIT_ROWS,
-  WORKBENCH_MOCK_AGENT_MODEL_HEALTH,
-  WORKBENCH_MOCK_AGENT_POLICY_RULES,
-  WORKBENCH_MOCK_AGENT_TOOL_OPTIONS,
-} from '../mockData';
 import type {
   WorkbenchAgentsRoute,
   WorkbenchAgentsRouteStatus,
@@ -51,28 +45,24 @@ export function WorkbenchAgentsRouteView({
       agentsRoute.agentConfigs,
       agentsRoute.resolvedTools,
       agents !== undefined,
-      agentsRoute.realDataMode,
     ),
-    [agents, agentsRoute.agentConfigs, agentsRoute.resolvedTools, agentsRoute.realDataMode],
+    [agents, agentsRoute.agentConfigs, agentsRoute.resolvedTools],
   );
 
   return (
     <AgentsPage
       activePane={agentsRoute.agentsPane}
-      dataSource={agentsRoute.realDataMode ? 'real' : 'demo'}
       agents={agentsRoute.agentConfigs}
       agentActionError={agentProfilesStatus?.actionError}
       agentsError={agentProfilesStatus?.error}
       agentsLoading={agentProfilesStatus?.loading}
       allSkills={agentsRoute.resolvedSkills}
       allTools={agentsRoute.resolvedTools}
-      auditEntries={agentsRoute.realDataMode ? [] : WORKBENCH_MOCK_AGENT_AUDIT_ROWS}
       confirmCount={model.confirmCount}
       defaultModelLabel={model.defaultModelLabel}
       installedCount={model.installedCount}
       marketFeatured={model.marketFeatured}
       marketTemplates={model.marketTemplates}
-      modelHealthRows={agentsRoute.realDataMode ? [] : WORKBENCH_MOCK_AGENT_MODEL_HEALTH}
       modelRoutes={model.modelRoutes}
       models={agentsRoute.resolvedModels}
       onPaneChange={agentsRoute.setAgentsPane}
@@ -86,7 +76,6 @@ export function WorkbenchAgentsRouteView({
       onMarketInstall={agentsRoute.handleMarketInstall}
       onAgentsRetry={onAgentsRetry}
       onToolPermissionSet={agentsRoute.handleToolPermissionSet}
-      policyRules={agentsRoute.realDataMode ? [] : WORKBENCH_MOCK_AGENT_POLICY_RULES}
       recentShortcuts={model.recentShortcuts}
       runnableCount={model.runnableCount}
       saveStateLabel={agentsRoute.agentSaveStateLabel()}
@@ -94,7 +83,7 @@ export function WorkbenchAgentsRouteView({
       savingAgentId={agentProfilesStatus?.savingAgentId}
       deletingAgentId={agentProfilesStatus?.deletingAgentId}
       toolMatrixAgents={model.toolMatrixAgents}
-      toolMatrixTools={agentsRoute.realDataMode ? [] : WORKBENCH_MOCK_AGENT_TOOL_OPTIONS}
+      toolMatrixTools={agentsRoute.resolvedTools}
       {...(agentsRoute.effectiveSelectedAgentId ? { selectedAgentId: agentsRoute.effectiveSelectedAgentId } : {})}
       skillMarketItems={skillMarketItems ?? []}
       skillMarketLoading={skillMarketLoading ?? false}

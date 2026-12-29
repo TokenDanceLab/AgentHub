@@ -30,12 +30,12 @@ describe('AgentMarketHelpers', () => {
     expect(resolveMarketRuntimeName({ name: 'A' })).toBe('A');
   });
 
-  it('formats runtime stack and falls back to fixture', () => {
+  it('formats runtime stack and marks absent values', () => {
     expect(
       formatMarketRuntimeStack({ runtime: 'claude', provider: 'anthropic', model: 'opus' }),
     ).toBe('claude / anthropic / opus');
     expect(formatMarketRuntimeStack({ runtime: 'claude' })).toBe('claude');
-    expect(formatMarketRuntimeStack({})).toBe('fixture');
+    expect(formatMarketRuntimeStack({})).toBe('—');
   });
 
   it('formats full-template list meta with detail fallback', () => {

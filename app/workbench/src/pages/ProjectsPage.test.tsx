@@ -2,7 +2,7 @@ import React from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '../__tests__/setup';
 import { ProjectsPage } from './ProjectsPage';
-import { WORKBENCH_MOCK_PROJECTS } from '../mockData';
+import { projects as sampleProjects } from '../__tests__/fixtures/projects';
 import type { ProjectInfo, ProjectsPageProps } from './projects/index';
 
 // Projects copy resolves via the sharedWorkbench namespace; opt into the zh
@@ -57,7 +57,7 @@ describe('ProjectsPage empty state', () => {
   });
 
   it('does not render EmptyState when projects are present', () => {
-    const projects: ProjectInfo[] = WORKBENCH_MOCK_PROJECTS;
+    const projects: ProjectInfo[] = sampleProjects;
 
     render(
       <ProjectsPage
@@ -78,7 +78,7 @@ describe('ProjectsPage empty state', () => {
 describe('ProjectsPage detail tabs', () => {
   it('switches between overview and runs without losing project chrome', () => {
     const onTabChange = vi.fn();
-    const projects = WORKBENCH_MOCK_PROJECTS;
+    const projects = sampleProjects;
 
     render(
       <ProjectsPage
@@ -103,8 +103,8 @@ describe('ProjectsPage per-folder theme color', () => {
   });
 
   it('applies the active folder accent token on render', () => {
-    const projects: ProjectInfo[] = WORKBENCH_MOCK_PROJECTS;
-    const [first] = projects;
+    const projects: ProjectInfo[] = sampleProjects;
+    const [first] = sampleProjects;
     expect(first?.themeColor).toBe('emerald');
 
     const { unmount } = render(
@@ -123,8 +123,8 @@ describe('ProjectsPage per-folder theme color', () => {
   });
 
   it('switches --td-accent token when the active folder changes', () => {
-    const projects: ProjectInfo[] = WORKBENCH_MOCK_PROJECTS;
-    const [first, second] = projects;
+    const projects: ProjectInfo[] = sampleProjects;
+    const [first, second] = sampleProjects;
     expect(first?.themeColor).toBe('emerald');
     expect(second?.themeColor).toBe('amber');
 
@@ -151,7 +151,7 @@ describe('ProjectsPage per-folder theme color', () => {
 
   it('leaves no accent attribute when the active folder has no themeColor', () => {
     const projects: ProjectInfo[] = [
-      { ...WORKBENCH_MOCK_PROJECTS[0]!, id: 'plain', themeColor: undefined },
+      { ...sampleProjects[0]!, id: 'plain', themeColor: undefined },
     ];
 
     render(
@@ -223,8 +223,8 @@ describe('ProjectsPage theme color picker', () => {
   });
 
   it('pre-selects the active project themeColor when editing', () => {
-    const projects: ProjectInfo[] = WORKBENCH_MOCK_PROJECTS;
-    const [first] = projects;
+    const projects: ProjectInfo[] = sampleProjects;
+    const [first] = sampleProjects;
     const onProjectUpdate = vi.fn(async () => undefined);
 
     render(
@@ -239,7 +239,7 @@ describe('ProjectsPage theme color picker', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '编辑项目' }));
 
-    // WORKBENCH_MOCK_PROJECTS[0].themeColor === 'emerald'
+    // projects[0].themeColor === 'emerald'
     expect(screen.getByRole('radio', { name: 'Emerald' })).toHaveAttribute('aria-checked', 'true');
   });
 });

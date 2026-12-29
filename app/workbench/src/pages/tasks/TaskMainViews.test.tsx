@@ -18,7 +18,6 @@ const baseProps = {
   groups: [],
   emptyStateLabel: '暂无任务',
   comingSoonEmptyState: false,
-  demoDataActive: false,
   profiles: [],
   selectedTask: null,
   taskActionLabel: '',

@@ -790,7 +790,6 @@ export const chatviewResources = {
     'aria.expandInspector': '展开右侧概览',
     'aria.collapseInspector': '收起右侧概览',
     'aria.copyPath': '复制路径',
-    'aria.dataModeStatus': '数据模式状态',
     'aria.editTaskTitle': '编辑任务标题',
     'aria.editProject': '编辑所属项目',
     'aria.editAssignee': '编辑负责人',
@@ -838,8 +837,6 @@ export const chatviewResources = {
 
     // ═══ Task queue / task-conversation deep links (#1963) ═══
     'taskQueue.title': '任务队列',
-    'taskQueue.sourceDemo': '演示',
-    'taskQueue.sourceFixture': 'Fixture',
     'taskQueue.openConversation': '进入承载会话',
     'taskQueue.backToTask': '返回任务',
     'taskQueue.backToConversation': '返回会话',
@@ -1680,7 +1677,6 @@ export const chatviewResources = {
     'aria.expandInspector': 'Expand inspector',
     'aria.collapseInspector': 'Collapse inspector',
     'aria.copyPath': 'Copy path',
-    'aria.dataModeStatus': 'Data mode status',
     'aria.editTaskTitle': 'Edit task title',
     'aria.editProject': 'Edit project',
     'aria.editAssignee': 'Edit assignee',
@@ -1728,8 +1724,6 @@ export const chatviewResources = {
 
     // ═══ Task queue / task-conversation deep links (#1963) ═══
     'taskQueue.title': 'Task queue',
-    'taskQueue.sourceDemo': 'Demo',
-    'taskQueue.sourceFixture': 'Fixture',
     'taskQueue.openConversation': 'Open hosting conversation',
     'taskQueue.backToTask': 'Back to task',
     'taskQueue.backToConversation': 'Back to conversation',

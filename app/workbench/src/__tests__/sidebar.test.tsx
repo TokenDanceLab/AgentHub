@@ -211,9 +211,8 @@ describe('AgentHubWorkbench', () => {
     expect(within(sidebar).getByRole('button', { name: 'Alpha' })).toBeInTheDocument();
   });
 
-  it.each(['auto', 'observed', 'approved-real'])(
-    'does not mix demo tasks into the %s workbench surface',
-    (dataMode) => {
+    it('keeps the sidebar empty without a task source',
+    () => {
       const platform = createMockPlatform({
         surface: 'web',
         conversations: [{ id: 'c1', title: 'Conversation One', kind: 'direct' }],
@@ -225,7 +224,6 @@ describe('AgentHubWorkbench', () => {
           platform={platform}
           conversations={platform.seed.conversations}
           transcript={transcript}
-          workbenchStatus={{ dataMode }}
         />,
       );
       expect(screen.queryByText('任务队列')).not.toBeInTheDocument();

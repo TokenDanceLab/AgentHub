@@ -1,8 +1,7 @@
-import { renderHook, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderHook } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import React from 'react';
-import { WORKBENCH_DATA_MODE_STORAGE_KEY, resolveDemoWorkbenchTranscript } from '@shared/demo';
 import { HUB_EVENTS } from '@shared/hubEvents';
 import { hubQueryKeys } from '@shared/stores/queryKeys';
 import { useThreadMessages, useThreadPins, useThreads } from '@/api/threadQueries';
@@ -12,7 +11,6 @@ import { useHubStore } from '@/stores/hubStore';
 import { createDesktopHubEventBridge, type DesktopHubWSLike } from '@/stores/hubEventBridge';
 import { useDesktopWorkbenchModel } from './useDesktopWorkbenchModel';
 import { useDesktopEdgeEvents } from './useDesktopEdgeEvents';
-import { fetchHealth } from '@/api/edgeClient';
 
 vi.mock('@/api/threadQueries', () => ({
   useThreadPins: vi.fn(),
@@ -60,10 +58,6 @@ vi.mock('./useDesktopEdgeEvents', () => ({
   useDesktopEdgeEvents: vi.fn(() => []),
 }));
 
-vi.mock('@/api/edgeClient', () => ({
-  fetchHealth: vi.fn(() => Promise.reject(new Error('Edge not available'))),
-}));
-
 const mockedUseThreads = vi.mocked(useThreads);
 const mockedUseThreadMessages = vi.mocked(useThreadMessages);
 const mockedUseThreadPins = vi.mocked(useThreadPins);
@@ -71,7 +65,6 @@ const mockedUseHubSessions = vi.mocked(useHubSessions);
 const mockedUseHubMessages = vi.mocked(useHubMessages);
 const mockedUseHubPinnedMessages = vi.mocked(useHubPinnedMessages);
 const mockedUseDesktopEdgeEvents = vi.mocked(useDesktopEdgeEvents);
-const mockedFetchHealth = vi.mocked(fetchHealth);
 const mockedUseHubStore = vi.mocked(useHubStore);
 const mockedGetAccessToken = vi.mocked(getAccessToken);
 
@@ -101,7 +94,6 @@ describe('useDesktopWorkbenchModel', () => {
       data: undefined,
     } as unknown as ReturnType<typeof useHubPinnedMessages>);
     mockedUseDesktopEdgeEvents.mockReturnValue([]);
-    mockedFetchHealth.mockRejectedValue(new Error('Edge not available'));
     mockedUseHubStore.mockReturnValue(false as never);
     mockedGetAccessToken.mockReturnValue(null);
   });
@@ -116,78 +108,33 @@ describe('useDesktopWorkbenchModel', () => {
     });
   }
 
-  it('uses the Desktop demo conversation while live threads are loading', () => {
+  it('keeps the transcript empty while threads are loading', () => {
+    mockedUseThreads.mockReturnValue({ isLoading: true } as ReturnType<typeof useThreads>);
     const { result } = renderWithProvider();
 
-    expect(result.current.activeConversationId).toBe('agent-collab');
-    expect(result.current.isDemo).toBe(true);
-    expect(result.current.conversations.length).toBeGreaterThan(0);
-    expect(result.current.transcript).toEqual(resolveDemoWorkbenchTranscript('agent-collab'));
-    expect(mockedUseThreads).toHaveBeenCalledWith(undefined, { enabled: false });
+    expect(result.current.activeConversationId).toBe('');
+    expect(result.current.conversations).toEqual([]);
+    expect(result.current.transcript).toEqual([]);
+    expect(mockedUseThreads).toHaveBeenCalledWith();
+    expect(result.current.threadsLoading).toBe(true);
+    expect(result.current.hubReady).toBe(false);
     expect(mockedUseThreadMessages).toHaveBeenCalledWith(null);
     expect(mockedUseThreadPins).toHaveBeenCalledWith(null);
   });
 
-  it('keeps the mock workbench usable when Local Edge has no threads', () => {
+  it('shows empty state when Local Edge has no threads', () => {
     mockedUseThreads.mockReturnValue({
       data: { items: [], page: { hasMore: false } },
     } as unknown as ReturnType<typeof useThreads>);
 
     const { result } = renderWithProvider();
 
-    expect(result.current.activeConversationId).toBe('agent-collab');
-    expect(result.current.dataMode).toBe('auto');
-    expect(result.current.conversations.length).toBeGreaterThan(0);
-    expect(result.current.transcript).toEqual(resolveDemoWorkbenchTranscript('agent-collab'));
+    expect(result.current.activeConversationId).toBe('');
+    expect(result.current.conversations).toEqual([]);
+    expect(result.current.transcript).toEqual([]);
   });
 
-  it('keeps auto mode on the mock workbench even when Local Edge has existing threads', () => {
-    mockedUseThreads.mockReturnValue({
-      data: {
-        items: [{
-          threadId: 'live-thread',
-          title: 'Local Thread',
-          status: 'active',
-        }],
-        page: { hasMore: false },
-      },
-    } as ReturnType<typeof useThreads>);
-
-    const { result } = renderWithProvider();
-
-    expect(result.current.activeConversationId).toBe('agent-collab');
-    expect(result.current.dataMode).toBe('auto');
-    expect(result.current.isDemo).toBe(true);
-    expect(result.current.conversations.some((conversation) => conversation.title === 'Local Thread')).toBe(false);
-    expect(result.current.transcript).toEqual(resolveDemoWorkbenchTranscript('agent-collab'));
-  });
-
-  it('keeps explicit mock mode isolated from Local Edge probing and data', async () => {
-    window.localStorage.setItem(WORKBENCH_DATA_MODE_STORAGE_KEY, 'mock');
-    mockedUseThreads.mockReturnValue({
-      data: {
-        items: [{
-          threadId: 'live-thread',
-          title: 'Local Thread',
-          status: 'active',
-        }],
-        page: { hasMore: false },
-      },
-    } as ReturnType<typeof useThreads>);
-
-    const { result } = renderWithProvider();
-
-    await waitFor(() => {
-      expect(mockedUseThreads).toHaveBeenCalledWith(undefined, { enabled: false });
-    });
-    expect(mockedFetchHealth).not.toHaveBeenCalled();
-    expect(result.current.dataMode).toBe('mock');
-    expect(result.current.isDemo).toBe(true);
-    expect(result.current.conversations.some((conversation) => conversation.title === 'Local Thread')).toBe(false);
-  });
-
-  it('uses Local Edge threads only after approved-real is explicitly selected', () => {
-    window.localStorage.setItem(WORKBENCH_DATA_MODE_STORAGE_KEY, 'approved-real');
+  it('uses Local Edge threads by default', () => {
     mockedUseThreads.mockReturnValue({
       data: {
         items: [{
@@ -202,19 +149,16 @@ describe('useDesktopWorkbenchModel', () => {
     const { result } = renderWithProvider();
 
     expect(result.current.activeConversationId).toBe('live-thread');
-    expect(result.current.dataMode).toBe('approved-real');
-    expect(result.current.isDemo).toBe(false);
     expect(result.current.conversations).toEqual([
       expect.objectContaining({
         id: 'live-thread',
         title: 'Local Thread',
       }),
     ]);
-    expect(mockedUseThreads).toHaveBeenCalledWith(undefined, { enabled: true });
+    expect(mockedUseThreads).toHaveBeenCalledWith();
   });
 
   it('merges persisted thread items and live Edge events by transcript time', () => {
-    window.localStorage.setItem(WORKBENCH_DATA_MODE_STORAGE_KEY, 'approved-real');
     mockedUseThreads.mockReturnValue({
       data: {
         items: [{
@@ -255,7 +199,6 @@ describe('useDesktopWorkbenchModel', () => {
   });
 
   it('does not let hubSessions[0] steal an explicit Edge thread selection (#1010)', () => {
-    window.localStorage.setItem(WORKBENCH_DATA_MODE_STORAGE_KEY, 'approved-real');
     mockedUseHubStore.mockReturnValue(true as never);
     mockedGetAccessToken.mockReturnValue('token');
 
@@ -309,7 +252,6 @@ describe('useDesktopWorkbenchModel', () => {
   });
 
   it('activates the Hub transcript for a session that only carries snake_case session_id (#1972)', () => {
-    window.localStorage.setItem(WORKBENCH_DATA_MODE_STORAGE_KEY, 'approved-real');
     mockedUseHubStore.mockReturnValue(true as never);
     mockedGetAccessToken.mockReturnValue('token');
 
@@ -413,7 +355,6 @@ describe('useDesktopWorkbenchModel', () => {
   });
 
   it('keeps legacy id-only Hub sessions queryable on Desktop (#1972)', () => {
-    window.localStorage.setItem(WORKBENCH_DATA_MODE_STORAGE_KEY, 'approved-real');
     mockedUseHubStore.mockReturnValue(true as never);
     mockedGetAccessToken.mockReturnValue('token');
     mockedUseHubSessions.mockReturnValue({
@@ -446,7 +387,6 @@ describe('useDesktopWorkbenchModel', () => {
   });
 
   it('does not enable Hub message queries for a selection that matches no Hub session (#1972)', () => {
-    window.localStorage.setItem(WORKBENCH_DATA_MODE_STORAGE_KEY, 'approved-real');
     mockedUseHubStore.mockReturnValue(true as never);
     mockedGetAccessToken.mockReturnValue('token');
 
@@ -476,7 +416,6 @@ describe('useDesktopWorkbenchModel', () => {
   });
 
   it('exposes the IM transcript unread marker from the Hub session watermark', () => {
-    window.localStorage.setItem(WORKBENCH_DATA_MODE_STORAGE_KEY, 'approved-real');
     mockedUseHubStore.mockReturnValue(true as never);
     mockedGetAccessToken.mockReturnValue('token');
 
@@ -518,7 +457,6 @@ describe('useDesktopWorkbenchModel', () => {
   });
 
   it('omits the IM transcript unread marker when the session is fully read', () => {
-    window.localStorage.setItem(WORKBENCH_DATA_MODE_STORAGE_KEY, 'approved-real');
     mockedUseHubStore.mockReturnValue(true as never);
     mockedGetAccessToken.mockReturnValue('token');
 
@@ -545,27 +483,4 @@ describe('useDesktopWorkbenchModel', () => {
     expect(result.current.transcriptUnread).toBeUndefined();
   });
 
-  describe('production data mode (ADR-043)', () => {
-    afterEach(() => {
-      vi.unstubAllEnvs();
-    });
-
-    it('forces approved-real even with a stale fixture override and mock env', () => {
-      vi.stubEnv('PROD', true);
-      vi.stubEnv('VITE_AGENTHUB_DATA_MODE', 'mock');
-      window.localStorage.setItem(WORKBENCH_DATA_MODE_STORAGE_KEY, 'fixture');
-      mockedUseThreads.mockReturnValue({
-        data: { items: [], page: { hasMore: false } },
-      } as unknown as ReturnType<typeof useThreads>);
-
-      const { result } = renderWithProvider();
-
-      expect(result.current.dataMode).toBe('approved-real');
-      expect(result.current.isDemo).toBe(false);
-      expect(result.current.conversations).toEqual([]);
-      expect(result.current.transcript).toEqual([]);
-      expect(mockedUseThreads).toHaveBeenCalledWith(undefined, { enabled: true });
-      expect(mockedFetchHealth).not.toHaveBeenCalled();
-    });
-  });
 });

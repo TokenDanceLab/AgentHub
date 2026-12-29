@@ -135,9 +135,6 @@ vi.mock('@/api/runEvidenceQueries', () => ({
   })),
 }));
 
-vi.mock('@/demo/demoEvidence', () => ({
-  getDemoRuntimeEvidence: vi.fn(() => undefined),
-}));
 
 vi.mock('@shared/ui/toast', () => ({
   useToastStore: vi.fn((selector?: (s: { showToast: () => void }) => unknown) => (
@@ -176,8 +173,7 @@ function modelFixture(chatActions?: DesktopChatActions): DesktopWorkbenchModel {
     activeConversationId: 'sess-1',
     agents: [],
     conversations: [{ id: 'sess-1', title: 'Hub session', kind: 'direct' }],
-    dataMode: 'live',
-    isDemo: false,
+    hubReady: true,
     transcript: transcriptFixture(),
     ...(chatActions ? { chatActions } : {}),
   } as unknown as DesktopWorkbenchModel;

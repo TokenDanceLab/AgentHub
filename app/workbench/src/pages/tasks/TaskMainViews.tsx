@@ -25,7 +25,6 @@ export type TaskMainProps = Pick<
   | 'groups'
   | 'emptyStateLabel'
   | 'comingSoonEmptyState'
-  | 'demoDataActive'
   | 'platformSurface'
   | 'reviewMergePort'
   | 'profiles'
@@ -73,7 +72,6 @@ export function TaskMain({
   groups,
   emptyStateLabel,
   comingSoonEmptyState = false,
-  demoDataActive = false,
   platformSurface,
   reviewMergePort,
   profiles,
@@ -189,11 +187,6 @@ export function TaskMain({
         <div>
           <div className={styles.headTitleRow}>
             <h1 className={styles.headTitle}>{title}</h1>
-            {demoDataActive && (
-              <span className={styles.demoBadge} data-demo-badge>
-                {t('tasks.demoBadge')}
-              </span>
-            )}
           </div>
           <p className={styles.headSubcopy}>
             {t('tasks.taskCenter')}

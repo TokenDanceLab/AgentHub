@@ -1,12 +1,9 @@
-import type { WorkbenchDataMode } from '@shared/demo';
-import { isWorkbenchRealDataMode } from '@shared/demo';
 import type { TranscriptBlock } from '@shared/transcript';
 import type { ExecutionTargetInventoryItem } from '@/api/executionTargetQueries';
 import { errorMessage } from '@shared/errors';
 import { isSupportedWebTarget } from './webPlatformDispatchHelpers';
 
 export type WebExecutionTargetStatusState =
-  | 'hidden'
   | 'signed-out'
   | 'loading'
   | 'error'
@@ -26,13 +23,10 @@ export interface WebExecutionTargetStatus {
 
 export function resolveWebExecutionTargetStatus(input: {
   hubReady: boolean;
-  dataMode: WorkbenchDataMode;
   isFetching: boolean;
   error: unknown;
   targets: ExecutionTargetInventoryItem[] | undefined;
 }): WebExecutionTargetStatus {
-  const visibleRealMode = input.hubReady || isWorkbenchRealDataMode(input.dataMode);
-  if (!visibleRealMode) return { state: 'hidden' };
   if (!input.hubReady) {
     return targetStatus('signed-out', 'Sign in to Hub before Web can select a Desktop or paired Edge execution target.');
   }
@@ -47,7 +41,7 @@ export function resolveWebExecutionTargetStatus(input: {
   if (targets.length === 0) {
     return targetStatus(
       'no-target',
-      'No Desktop or paired Edge execution target is available. Web will not dispatch agent tasks to mock targets.',
+      'No Desktop or paired Edge execution target is available.',
     );
   }
 
@@ -88,7 +82,7 @@ export function resolveWebExecutionTargetStatus(input: {
     }
     return targetStatus(
       'offline',
-      'Desktop or paired Edge targets are offline or unavailable. Web will not dispatch agent tasks to mock targets.',
+      'Desktop or paired Edge targets are offline or unavailable.',
     );
   }
 
@@ -102,7 +96,7 @@ export function resolveWebExecutionTargetStatus(input: {
   };
 }
 
-function targetStatus(state: Exclude<WebExecutionTargetStatusState, 'hidden' | 'ready'>, text: string): WebExecutionTargetStatus {
+function targetStatus(state: Exclude<WebExecutionTargetStatusState, 'ready'>, text: string): WebExecutionTargetStatus {
   return {
     state,
     selectedTarget: undefined,

@@ -2,7 +2,7 @@ import type {
   AgentConfig,
   MarketTemplate,
   ToolPermission,
-} from './pages/AgentsPage';
+} from '../../pages/AgentsPage';
 import {
   buildAgentHubAgentSpecV1,
   type AgentHubAgentSpecDraftV1,

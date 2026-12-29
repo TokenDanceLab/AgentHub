@@ -1,3 +1,4 @@
+import { enterEdgeWorkbench, installEdgeSession } from './edgeSession';
 import { expect, test, type Page } from '@playwright/test';
 import {
   DESKTOP_WORKSPACE_VIEWPORT,
@@ -7,7 +8,7 @@ import {
 import { assertFontGuardHermetic, blockExternalFonts } from '../../../e2e/fontBlocker';
 
 /**
- * Desktop geometry smoke (#1284) — mock/demo workbench layout contract.
+ * Desktop geometry smoke (#1284) — stubbed Edge workbench layout contract.
  *
  * Desktop declares no `capabilities.localTerminal`, so no terminal dock
  * renders on any surface. This spec pins that capability (dock absent) and
@@ -23,7 +24,8 @@ test.describe('Desktop geometry smoke (#1284)', () => {
     // font CDN requests need the shared guard; record passthrough for the
     // hermetic assertion below.
     const fontGuard = await blockExternalFonts(page, { recordPassthrough: true });
-    await enterDemoWorkbench(page);
+    await installEdgeSession(page);
+    await enterEdgeWorkbench(page);
 
     expect(page.viewportSize()).toEqual(DESKTOP_WORKSPACE_VIEWPORT);
     await expect(page.getByTestId('agenthub-workbench')).toBeVisible();
@@ -71,25 +73,6 @@ async function toGeometryRect(
     width: box.width,
     height: box.height,
   };
-}
-
-async function enterDemoWorkbench(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    try {
-      window.localStorage.removeItem('agenthub.workbench.composerSubmitBehavior');
-      window.localStorage.setItem('agenthub.workbench.dataMode', 'mock');
-    } catch {
-      // Some initial browser documents deny localStorage; app origin still runs this.
-    }
-  });
-  await page.goto('/', { waitUntil: 'domcontentloaded' });
-  const demoButton = page.getByRole('button', { name: /^(使用 Demo 模式继续|Continue in Demo mode)$/ });
-  const workbench = page.getByTestId('agenthub-workbench');
-  if (await demoButton.isVisible().catch(() => false)) {
-    await demoButton.click();
-  }
-  await workbench.waitFor({ state: 'visible', timeout: 20_000 });
-  await page.getByRole('main', { name: 'Workspace' }).waitFor({ state: 'visible', timeout: 15_000 });
 }
 
 async function blockLiveBackends(page: Page): Promise<void> {

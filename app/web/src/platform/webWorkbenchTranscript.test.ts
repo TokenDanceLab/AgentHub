@@ -12,7 +12,7 @@ describe('webWorkbenchTranscript', () => {
       session_id: 'session-1', event_seq: index + 1, event_type: 'run.agent.text_delta', payload: { content },
     }));
     const text = chunks.join('');
-    const live = resolveWebWorkbenchTranscript(true, 'session-1', [], events, 'approved-real');
+    const live = resolveWebWorkbenchTranscript(true, 'session-1', [], events);
     expect(live.filter((block) => block.kind === 'text')).toEqual([
       expect.objectContaining({ text }),
     ]);
@@ -20,12 +20,12 @@ describe('webWorkbenchTranscript', () => {
       id: 'final-1', session_id: 'session-1', sender_type: 'agent', sender_id: 'agent-1',
       content_type: 'text', content: { content: text, agent_task: { task_id: 'task-1', status: 'done' } },
     };
-    const settled = resolveWebWorkbenchTranscript(true, 'session-1', [final], events, 'approved-real');
+    const settled = resolveWebWorkbenchTranscript(true, 'session-1', [final], events);
     expect(settled.filter((block) => block.kind === 'text')).toEqual([
       expect.objectContaining({ text, agentTaskId: 'task-1' }),
     ]);
     const nextEvents = [...events, { ...events[0]!, id: 'next', task_id: 'task-2', edge_run_id: 'run-2', payload: { content: 'next turn' } }];
-    const next = resolveWebWorkbenchTranscript(true, 'session-1', [final], nextEvents, 'approved-real');
+    const next = resolveWebWorkbenchTranscript(true, 'session-1', [final], nextEvents);
     expect(next.filter((block) => block.kind === 'text').map((block) => block.text)).toEqual(expect.arrayContaining([text, 'next turn']));
   });
   it('returns empty status blocks without a task id', () => {
@@ -52,11 +52,6 @@ describe('webWorkbenchTranscript', () => {
     ]);
   });
 
-  it('returns demo transcript when hub is not ready and mode is fixture', () => {
-    const blocks = resolveWebWorkbenchTranscript(false, null, undefined, [], 'fixture');
-    expect(blocks.length).toBeGreaterThan(0);
-  });
-
   it('passes the injected translator through to hub message normalization', () => {
     const blocks = resolveWebWorkbenchTranscript(
       true,
@@ -71,8 +66,6 @@ describe('webWorkbenchTranscript', () => {
         },
       ],
       [],
-      'approved-real',
-      undefined,
       (key: string) => (key === 'message.recalled' ? 'Message recalled' : key),
     );
 

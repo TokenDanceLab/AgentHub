@@ -12,7 +12,7 @@ export type AgentsPaneId =
   | 'models'
   | 'audit';
 
-export type PaneDataSource = 'real' | 'demo' | 'unavailable';
+export type PaneDataSource = 'real' | 'unavailable';
 
 export type AgentState = 'running' | 'ready' | 'idle' | 'waiting';
 
@@ -185,7 +185,7 @@ export interface AgentsPageProps {
   /** Called when user clicks a nav item */
   onPaneChange: (pane: AgentsPaneId) => void;
 
-  /** Data provenance for the page (real | demo | unavailable). */
+  /** Data provenance for the page (real | unavailable). */
   dataSource?: PaneDataSource;
 
   /** Search query in the left nav */

@@ -90,9 +90,8 @@ async function installDispatchFixture(page: Page, baseURL: string, theme: 'light
     localStorage.setItem('agenthub_device_id', device);
     localStorage.setItem('agenthub_onboarding_seen', 'true');
     localStorage.setItem('agenthub-v4-theme', color);
-    // Select the non-demo application path. Evidence remains fixture-only:
+    // Evidence remains fixture-only:
     // every Hub/Edge request is intercepted below, including WebSockets.
-    localStorage.setItem('agenthub.workbench.dataMode', 'observed');
   }, { device: DEVICE, color: theme });
 
   await page.route('**/*', async (route) => {

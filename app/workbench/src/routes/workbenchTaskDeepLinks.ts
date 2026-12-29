@@ -18,7 +18,6 @@ import type { TaskItem, TaskStatus } from '../pages/index';
  */
 
 export type WorkbenchTaskDeepLinkDirection = 'task-to-conversation' | 'conversation-to-task';
-export type WorkbenchTaskQueueSource = 'demo' | 'fixture' | 'runtime' | null;
 
 export interface WorkbenchTaskDeepLink {
   direction: WorkbenchTaskDeepLinkDirection;
@@ -45,7 +44,6 @@ export interface WorkbenchTaskDeepLinkSnapshot {
   applied: WorkbenchTaskDeepLink | null;
   pending: WorkbenchTaskDeepLinkIntent | null;
   taskQueue: TaskItem[];
-  taskQueueSource: WorkbenchTaskQueueSource;
   taskFocus: WorkbenchTaskFocusRequest | null;
 }
 
@@ -56,7 +54,7 @@ export interface WorkbenchTaskDeepLinkStore {
   openTaskDetailForConversation: (task: TaskItem, conversationId: string) => boolean;
   back: () => boolean;
   consume: () => WorkbenchTaskDeepLinkIntent | null;
-  publishTaskQueue: (tasks: TaskItem[], source: WorkbenchTaskQueueSource) => void;
+  publishTaskQueue: (tasks: TaskItem[]) => void;
   reset: () => void;
 }
 
@@ -79,7 +77,6 @@ function createInitialSnapshot(): WorkbenchTaskDeepLinkSnapshot {
     applied: null,
     pending: null,
     taskQueue: [],
-    taskQueueSource: null,
     taskFocus: null,
   };
 }
@@ -179,13 +176,11 @@ function createWorkbenchTaskDeepLinkStore(): WorkbenchTaskDeepLinkStore {
       }
       return intent;
     },
-    publishTaskQueue(tasks, source) {
-      const effectiveSource = tasks.length > 0 ? source : null;
-      if (sameTaskQueue(snapshot.taskQueue, tasks) && snapshot.taskQueueSource === effectiveSource) return;
+    publishTaskQueue(tasks) {
+      if (sameTaskQueue(snapshot.taskQueue, tasks)) return;
       update({
         ...snapshot,
         taskQueue: tasks,
-        taskQueueSource: effectiveSource,
       });
     },
     reset() {
@@ -254,9 +249,8 @@ export function consumeWorkbenchTaskDeepLinkIntent(): WorkbenchTaskDeepLinkInten
 
 export function publishWorkbenchTaskQueue(
   tasks: TaskItem[],
-  source: WorkbenchTaskQueueSource = 'runtime',
 ): void {
-  defaultWorkbenchTaskDeepLinkStore.publishTaskQueue(tasks, source);
+  defaultWorkbenchTaskDeepLinkStore.publishTaskQueue(tasks);
 }
 
 /** Unit-test cleanup for the default store; production isolation uses the provider. */

@@ -136,7 +136,7 @@ describe('AgentHubWorkbenchHelpers', () => {
           previews: [],
           sources: { diff: 'none', artifacts: 'none', previews: 'none' },
         },
-        workbenchStatus: { dataMode: 'approved-real', initialLoading: true },
+        workbenchStatus: { initialLoading: true },
       }),
       activePage: 'agents' as GlobalRailPage,
       isChatPage: false,
@@ -149,7 +149,7 @@ describe('AgentHubWorkbenchHelpers', () => {
     expect(withOptionals.onActiveConversationChange).toBe(onActiveConversationChange);
     expect(withOptionals.composerExecutionTargets).toEqual([{ id: 't1', label: 'Target' }]);
     expect(withOptionals.runtimeEvidence?.runId).toBe('run-1');
-    expect(withOptionals.workbenchStatus?.dataMode).toBe('approved-real');
+    expect(withOptionals.workbenchStatus?.initialLoading).toBe(true);
   });
 
   it('builds transcript chrome options with exactOptionalPropertyTypes-safe optionals', () => {
@@ -288,7 +288,7 @@ describe('AgentHubWorkbenchHelpers', () => {
     const full = buildWorkbenchFrameProps({
       props: baseProps({
         agents: [{ id: 'a1', name: 'A', description: '', status: 'available' }],
-        workbenchStatus: { dataMode: 'approved-real' },
+        workbenchStatus: { initialLoading: true },
         agentProfilesStatus: { loading: false },
         contacts: { members: [], recentShortcuts: [], orgName: 'TD', orgInitials: 'TD' },
         projects: [],
@@ -313,7 +313,7 @@ describe('AgentHubWorkbenchHelpers', () => {
       children: undefined,
     });
     expect(full.agents?.[0]?.id).toBe('a1');
-    expect(full.workbenchStatus?.dataMode).toBe('approved-real');
+    expect(full.workbenchStatus?.initialLoading).toBe(true);
     expect(full.onAgentCreate).toBe(onAgentCreate);
     expect(full.userDisplayName).toBe('User');
     expect(full.connectionStatus).toBe('connected');

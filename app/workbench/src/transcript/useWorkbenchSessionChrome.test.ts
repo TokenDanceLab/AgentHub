@@ -10,7 +10,7 @@ import type {
 } from '@shared/platform';
 import type { TranscriptBlock } from '@shared/transcript';
 import { INSPECTOR_DEFAULT_COLLAPSE_EVENT } from '../workbenchLayoutConstants';
-import { WORKBENCH_MOCK_SETTINGS_DEFAULTS } from '../mockData';
+import { WORKBENCH_SETTINGS_DEFAULTS } from '../settingsTypes';
 import {
   LOCAL_CLI_DISCOVERY_FALLBACK,
   useWorkbenchSessionChrome,
@@ -583,7 +583,6 @@ describe('useWorkbenchSessionChrome', () => {
   it('keeps fixture paths out of real settings while honoring saved preferences', async () => {
     const readSettings = vi.fn().mockResolvedValue({ defaultModel: 'saved-model' });
     const { result } = renderSessionChrome({
-      realDataMode: true,
       platform: makePlatform({ settings: { readSettings, writeSettings: vi.fn() } }),
     });
     const service = result.current.settingsService!;
@@ -592,20 +591,19 @@ describe('useWorkbenchSessionChrome', () => {
     expect(service.readAll()).toMatchObject({ defaultModel: 'saved-model', workspacePath: '' });
   });
 
-  it('creates the settings service from the platform port with mock defaults', () => {
+  it('creates the settings service from the platform port with product defaults', () => {
     const readSettings = vi.fn().mockResolvedValue({});
     const writeSettings = vi.fn().mockResolvedValue(undefined);
     const { result } = renderSessionChrome({
-      realDataMode: false,
       platform: makePlatform({ settings: { readSettings, writeSettings } }),
     });
 
     expect(result.current.settingsService).not.toBeNull();
-    expect(result.current.settingsService?.readAll().workspacePath).toBe('~/projects/design-demo');
+    expect(result.current.settingsService?.readAll().workspacePath).toBe('');
     expect(result.current.settingsService?.initialized).toBe(false);
-    expect(result.current.settingsService?.readAll().theme).toBe(WORKBENCH_MOCK_SETTINGS_DEFAULTS.theme);
+    expect(result.current.settingsService?.readAll().theme).toBe(WORKBENCH_SETTINGS_DEFAULTS.theme);
     expect(result.current.settingsService?.readAll().inspectorVisible).toBe(
-      WORKBENCH_MOCK_SETTINGS_DEFAULTS.inspectorVisible,
+      WORKBENCH_SETTINGS_DEFAULTS.inspectorVisible,
     );
   });
 

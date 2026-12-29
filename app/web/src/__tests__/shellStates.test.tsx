@@ -61,7 +61,6 @@ describe('web shell states (#1821)', () => {
       'hub-session-new',
       resolveWebTranscriptMessages(true, previousSessionRows),
       [],
-      'approved-real',
     );
     expect(blocks).toEqual([]);
   });
@@ -79,7 +78,6 @@ describe('web shell states (#1821)', () => {
         },
       ]),
       [],
-      'approved-real',
     );
     expect(blocks).toEqual([
       expect.objectContaining({

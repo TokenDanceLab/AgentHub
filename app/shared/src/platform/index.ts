@@ -1,4 +1,3 @@
-export { createMockTerminalPort } from './createMockPlatform';
 export { resolveEvidencePreviewTarget } from './previewTargets';
 export {
   getAttachmentImageUrlResolver,

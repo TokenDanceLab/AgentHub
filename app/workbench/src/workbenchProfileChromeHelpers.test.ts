@@ -6,7 +6,6 @@ import {
   buildAgentProfileFromConfig,
   buildGroupProfileFromConversation,
   buildHumanProfileLink,
-  configuredAgentProfiles,
   findConversationForProfile,
   matchesProfileIdentity,
   planConversationAvatarOpen,
@@ -28,21 +27,6 @@ function conversation(partial: Partial<WorkbenchConversation> & Pick<WorkbenchCo
 }
 
 describe('workbenchProfileChromeHelpers', () => {
-  it('projects configured agent profiles without anchors', () => {
-    const profiles = configuredAgentProfiles();
-    expect(profiles.length).toBeGreaterThan(0);
-    expect(profiles[0]).toMatchObject({
-      id: expect.any(String),
-      name: expect.any(String),
-      role: expect.any(String),
-      engine: expect.any(String),
-      model: expect.any(String),
-      state: expect.any(String),
-      skills: expect.any(Array),
-    });
-    expect(profiles[0]).not.toHaveProperty('anchor');
-  });
-
   it('maps agent runtime states to i18n keys with fallbacks', () => {
     expect(agentStateLabel(t, 'running')).toBe('agent.state.running');
     expect(agentStateLabel(t, 'ready')).toBe('agent.state.ready');
@@ -58,27 +42,6 @@ describe('workbenchProfileChromeHelpers', () => {
     expect(matchesProfileIdentity({ id: 'a1', title: 'Builder' }, { id: 'x', name: 'builder' })).toBe(true);
     expect(matchesProfileIdentity({ id: 'A1', name: 'Other' }, { id: 'a1', name: 'builder' })).toBe(true);
     expect(matchesProfileIdentity({ id: 'z', title: 'Other' }, { id: 'a1', name: 'builder' })).toBe(false);
-  });
-
-  it('prefers configured agent profiles over runtime agents', () => {
-    const profiles = configuredAgentProfiles();
-    const first = profiles[0]!;
-    const runtimeAgents: WorkbenchAgent[] = [
-      {
-        id: 'runtime-1',
-        name: first.name,
-        description: 'runtime role',
-        model: 'runtime-model',
-        status: 'configuring',
-      },
-    ];
-
-    const resolved = resolveAgentProfileByName({
-      agentName: first.name.toUpperCase(),
-      agents: runtimeAgents,
-      t,
-    });
-    expect(resolved).toEqual(first);
   });
 
   it('falls back to runtime agent profile when not configured', () => {
@@ -115,12 +78,11 @@ describe('workbenchProfileChromeHelpers', () => {
   });
 
   it('does not consult mock profiles or contacts in real data mode', () => {
-    const configured = configuredAgentProfiles()[0]!;
+    const configured = { id: 'builder-agent', name: 'Builder' };
     const runtime = resolveAgentProfileByName({
       agentName: configured.name,
       agents: [{ id: 'rt-real', name: configured.name, description: 'real role', status: 'available' }],
       t,
-      realDataMode: true,
     });
     expect(runtime).toMatchObject({
       id: 'rt-real',
@@ -134,7 +96,6 @@ describe('workbenchProfileChromeHelpers', () => {
       conversations: [],
       t,
       anchor,
-      realDataMode: true,
     });
     expect(noContacts.org).toBe('label.contact');
     expect(noContacts.tag).toBe('chat.kind.friend');
@@ -144,7 +105,6 @@ describe('workbenchProfileChromeHelpers', () => {
       conversations: [],
       t,
       anchor,
-      realDataMode: true,
       contacts: [{
         id: 'hub-alice',
         name: 'Alice',
@@ -162,9 +122,10 @@ describe('workbenchProfileChromeHelpers', () => {
     });
   });
 
-  it('resolves human profiles from mock contacts and conversation metadata', () => {
+  it('resolves human profiles from supplied contacts and conversation metadata', () => {
     const anchor = {} as HTMLElement;
     const fromContact = resolveHumanProfileByName({
+      contacts: [{ id: 'alice', name: 'Alice', initials: 'A', org: 'AgentHub Desktop', status: '刚刚活跃', tag: '维护者' }],
       name: 'Alice',
       conversations: [],
       t,
@@ -261,7 +222,7 @@ describe('workbenchProfileChromeHelpers', () => {
 
   it('plans conversation avatar opens for group/agent/human', () => {
     const anchor = {} as HTMLElement;
-    const configured = configuredAgentProfiles()[0]!;
+    const configured = { id: 'builder-agent', name: 'Builder' };
 
     const groupConversation = conversation({
       id: 'g1',
@@ -294,12 +255,12 @@ describe('workbenchProfileChromeHelpers', () => {
       conversation: agentConversation,
       conversations: [agentConversation],
       anchor,
-      agents: [],
+      agents: [configured],
       t,
     });
     expect(agentPlan.kind).toBe('agent');
     if (agentPlan.kind === 'agent') {
-      expect(agentPlan.profile).toEqual({ ...configured, anchor });
+      expect(agentPlan.profile).toMatchObject({ ...configured, anchor });
     }
 
     const humanConversation = conversation({

@@ -8,7 +8,7 @@ import {
 } from '../../../shared/src/testing/geometrySmoke';
 
 /**
- * Web geometry smoke (#1284) — stubbed Hub / mock dataMode.
+ * Web geometry smoke (#1284) — stubbed Hub.
  * Asserts Agents installed list signals stay inside the 1440×810 viewport.
  */
 const VIEWPORT_HEIGHT = DESKTOP_WORKSPACE_VIEWPORT.height;
@@ -65,9 +65,6 @@ test.describe('Web geometry smoke (#1284)', () => {
 
 async function enterMockGeometrySession(page: Page): Promise<void> {
   await installBrowserSessionFixture(page);
-  await page.addInitScript(() => {
-    window.localStorage.setItem('agenthub.workbench.dataMode', 'mock');
-  });
   await page.goto('/');
 }
 

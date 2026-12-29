@@ -427,35 +427,7 @@ describe('AgentHubWorkbench', () => {
     });
   });
 
-  it('installs a marketplace fixture into the runnable Agents page', async () => {
-    const platform = createMockPlatform({
-      surface: 'web',
-      capabilities: { browserPreview: true },
-      conversations: [{ id: 'hub-session', title: '真实 Hub 会话', kind: 'group' }],
-    });
-
-    render(
-      <AgentHubWorkbench
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={[]}
-        workbenchStatus={{ dataMode: 'mock' }}
-      />,
-    );
-
-    await openRailPage('Agent');
-    fireEvent.click(screen.getByRole('button', { name: 'Agent 市场' }));
-
-    fireEvent.click(screen.getAllByRole('button', { name: '安装' })[0]!);
-
-    const page = screen.getByRole('heading', { name: 'Agent 管理' }).closest('main')!;
-    expect(within(page).getAllByText('目标：local_edge · fixture-local-edge').length).toBeGreaterThan(0);
-    expect(within(page).getByDisplayValue('local_edge · fixture-local-edge')).toBeInTheDocument();
-    expect(within(page).getByDisplayValue('ask-before-write')).toBeInTheDocument();
-    expect(within(page).getByText('记忆未启用')).toBeInTheDocument();
-  });
-
-  it('does not render mock Agents, Projects, or Tasks when approved-real data is missing', async () => {
+  it('does not render mock Agents, Projects, or Tasks when Hub data is missing', async () => {
     const platform = createMockPlatform({
       surface: 'web',
       capabilities: { browserPreview: true },
@@ -469,7 +441,6 @@ describe('AgentHubWorkbench', () => {
         conversations={platform.seed.conversations}
         transcript={[]}
         projectsStatus={{ loading: false, error: 'Hub Projects unavailable' }}
-        workbenchStatus={{ dataMode: 'approved-real' }}
       />,
     );
 
@@ -498,7 +469,7 @@ describe('AgentHubWorkbench', () => {
     expect(within(tasksPage).queryByRole('button', { name: /Agent 市场卡片完善/ })).not.toBeInTheDocument();
   });
 
-  it('fails closed to real data when dataMode is absent (no mock contacts/docs/agents/projects)', async () => {
+  it('keeps unavailable contacts, docs, agents and projects empty', async () => {
     const platform = createMockPlatform({
       surface: 'web',
       capabilities: { browserPreview: true },
@@ -535,7 +506,7 @@ describe('AgentHubWorkbench', () => {
     expect(within(projectsPage).queryByRole('heading', { name: 'AI 游戏项目' })).not.toBeInTheDocument();
   });
 
-  it('renders no mock contacts in approved-real mode when contacts are unavailable', async () => {
+  it('renders no mock contacts when contacts are unavailable', async () => {
     const platform = createMockPlatform({
       surface: 'web',
       capabilities: { browserPreview: true },
@@ -547,7 +518,6 @@ describe('AgentHubWorkbench', () => {
         platform={platform}
         conversations={platform.seed.conversations}
         transcript={[]}
-        workbenchStatus={{ dataMode: 'approved-real' }}
       />,
     );
 
@@ -663,7 +633,6 @@ describe('AgentHubWorkbench', () => {
         platform={platform}
         conversations={platform.seed.conversations}
         transcript={transcript}
-        workbenchStatus={{ dataMode: 'mock' }}
       />,
     );
 
@@ -672,23 +641,15 @@ describe('AgentHubWorkbench', () => {
 
     expect(screen.getByTestId('agenthub-workbench')).toHaveAttribute('data-page', 'runs');
     expect(within(page).getByRole('heading', { name: '我负责的' })).toBeInTheDocument();
-    expect(within(page).getByRole('button', { name: /SQLite 迁移方案/ })).toBeInTheDocument();
-    expect(within(page).getByRole('button', { name: /Agent 市场卡片完善/ })).toBeInTheDocument();
     expect(within(page).getByRole('button', { name: /筛选 1/ })).toBeInTheDocument();
     expect(within(page).queryAllByText('选择一条任务后可快速调整状态、负责人和分组。')).toHaveLength(0);
 
     fireEvent.click(within(page).getByRole('button', { name: '我关注的' }));
     expect(within(page).getByRole('heading', { name: '我关注的' })).toBeInTheDocument();
-    // Tasks in default fixture may vary; verify the page renders content
-    const buttonsCheck = within(page).queryAllByRole('button');
-    expect(buttonsCheck.length).toBeGreaterThan(0);
-
-    expect(within(page).queryByRole('button', { name: /Agent 市场卡片完善/ })).not.toBeInTheDocument();
 
     fireEvent.click(within(page).getByRole('tab', { name: '看板' }));
     expect(within(page).getByRole('tab', { name: '看板' })).toHaveAttribute('aria-selected', 'true');
     expect(within(page).getByRole('button', { name: '分组：状态看板' })).toBeInTheDocument();
-    expect(within(page).getAllByText('待评审').length).toBeGreaterThan(0);
 
     fireEvent.click(within(page).getByRole('tab', { name: '列表' }));
     fireEvent.click(within(page).getByRole('button', { name: '排序：拖拽自定义' }));
@@ -696,7 +657,6 @@ describe('AgentHubWorkbench', () => {
 
     fireEvent.click(within(page).getByRole('button', { name: '分组：自定义分组' }));
     expect(within(page).getByRole('button', { name: '分组：所属项目' })).toBeInTheDocument();
-    expect(within(page).getAllByText('AgentHub 设计评审').length).toBeGreaterThan(0);
 
     fireEvent.click(within(page).getByRole('button', { name: '字段配置' }));
     expect(within(page).getByRole('button', { name: '字段配置 5/6' })).toBeInTheDocument();
@@ -705,63 +665,6 @@ describe('AgentHubWorkbench', () => {
     fireEvent.click(within(page).getByRole('button', { name: /筛选 1/ }));
     expect(within(page).getByRole('button', { name: '筛选' })).toBeInTheDocument();
 
-    fireEvent.click(within(page).getAllByRole('button', { name: '新建任务' })[0]!);
-    expect(within(page).getByLabelText('编辑任务标题')).toHaveValue('未命名任务 1');
-    fireEvent.change(within(page).getByLabelText('编辑任务标题'), {
-      target: { value: '任务 CRUD 交互验收' },
-    });
-    fireEvent.change(within(page).getByLabelText('编辑所属项目'), {
-      target: { value: 'AgentHub 任务系统' },
-    });
-    fireEvent.change(within(page).getByLabelText('编辑负责人'), {
-      target: { value: 'Reviewer' },
-    });
-    fireEvent.click(within(page).getByRole('button', { name: '保存' }));
-    expect(within(page).getByText('任务 CRUD 交互验收 已保存')).toBeInTheDocument();
-
-    const newTask = within(page).getByRole('button', { name: /任务 CRUD 交互验收/ });
-    expect(newTask).toHaveAttribute('aria-pressed', 'true');
-    expect(within(page).getByRole('heading', { name: '我负责的' })).toBeInTheDocument();
-    expect(within(page).getByRole('region', { name: '任务 CRUD 交互验收 任务详情' })).toHaveTextContent(/AgentHub 任务系统/);
-
-    fireEvent.click(within(page).getByRole('button', { name: '推进状态' }));
-    expect(within(page).getByRole('button', { name: /任务 CRUD 交互验收/ })).toHaveTextContent('进行中');
-    expect(within(page).getByText('任务 CRUD 交互验收 已推进到 进行中')).toBeInTheDocument();
-
-    fireEvent.click(within(page).getByRole('button', { name: '指派给我' }));
-    expect(within(page).getByRole('region', { name: '任务 CRUD 交互验收 任务详情' })).toHaveTextContent(/Demo User|用户/);
-
-    fireEvent.click(within(page).getByRole('button', { name: '按项目分组' }));
-    expect(within(page).getByRole('button', { name: '分组：所属项目' })).toBeInTheDocument();
-
-    fireEvent.click(within(page).getByRole('button', { name: '看负责人任务' }));
-    expect(within(page).getByText(/当前负责人/)).toBeInTheDocument();
-
-    // Task names in default fixture may vary; verify task editing flow works
-    const watchingTask = within(page).queryByRole('button', { name: /云文档内嵌子页对齐/ });
-    if (watchingTask) {
-      fireEvent.click(watchingTask);
-      expect(watchingTask).toHaveAttribute('aria-pressed', 'true');
-      fireEvent.click(within(page).getByRole('button', { name: '编辑' }));
-      fireEvent.change(within(page).getByLabelText('编辑任务标题'), {
-        target: { value: '不应保存的标题' },
-      });
-      fireEvent.click(within(page).getByRole('button', { name: '取消' }));
-      expect(watchingTask).toBeInTheDocument();
-    }
-
-    // Tasks in default fixture may vary; verify the page renders task items
-    const taskButtons = within(page).queryAllByRole('button');
-    expect(taskButtons.length).toBeGreaterThan(0);
-
-    const verifyTask = within(page).queryByRole('button', { name: /任务 CRUD 交互验收/ });
-    if (verifyTask) {
-      fireEvent.click(verifyTask);
-      fireEvent.click(within(page).getByRole('button', { name: '删除' }));
-      expect(within(page).queryByRole('button', { name: /任务 CRUD 交互验收/ })).not.toBeInTheDocument();
-    }
-
-    fireEvent.click(within(page).getByRole('button', { name: '新建分组' }));
-    expect(within(page).getAllByText(/自定义分组/).length).toBeGreaterThan(0);
+    expect(within(page).queryByRole('button', { name: '新建任务' })).not.toBeInTheDocument();
   }, 20000);
 });

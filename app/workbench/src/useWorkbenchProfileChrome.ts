@@ -23,7 +23,6 @@ export {
   buildAgentProfileFromConfig,
   buildGroupProfileFromConversation,
   buildHumanProfileLink,
-  configuredAgentProfiles,
   findConversationForProfile,
   matchesProfileIdentity,
   planConversationAvatarOpen,
@@ -45,7 +44,6 @@ export function useWorkbenchProfileChrome({
   agents,
   conversations,
   contacts,
-  realDataMode,
   t,
   selectConversation,
   setActivePage,
@@ -60,7 +58,7 @@ export function useWorkbenchProfileChrome({
   const [focusedAgentId, setFocusedAgentId] = useState<string | undefined>(undefined);
 
   const openAgentProfile = useCallback((agentName: string, anchor: HTMLElement): void => {
-    const profile = resolveAgentProfileByName({ agentName, agents, t, realDataMode });
+    const profile = resolveAgentProfileByName({ agentName, agents, t });
     if (!profile) {
       setActiveAgentProfile(null);
       setActiveGroupProfile(null);
@@ -70,14 +68,13 @@ export function useWorkbenchProfileChrome({
         t,
         anchor,
         contacts,
-        realDataMode,
       }));
       return;
     }
     setActiveHumanProfile(null);
     setActiveGroupProfile(null);
     setActiveAgentProfile(attachAgentProfileAnchor(profile, anchor));
-  }, [agents, contacts, conversations, realDataMode, t]);
+  }, [agents, contacts, conversations, t]);
 
   const openAgentProfileFromConfig = useCallback((
     agent: {
@@ -107,7 +104,6 @@ export function useWorkbenchProfileChrome({
       anchor,
       agents,
       contacts,
-      realDataMode,
       t,
     });
     if (plan.kind === 'group') {
@@ -119,7 +115,7 @@ export function useWorkbenchProfileChrome({
       return;
     }
     setActiveHumanProfile(plan.profile);
-  }, [agents, contacts, conversations, realDataMode, t]);
+  }, [agents, contacts, conversations, t]);
 
   const openAgentDirectMessage = useCallback((): void => {
     const plan = planDirectMessageOpen({

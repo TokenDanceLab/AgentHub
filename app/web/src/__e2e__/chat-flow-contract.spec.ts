@@ -1,9 +1,9 @@
 import { BROWSER_FIXTURE_ORIGIN, browserSessionFixture, installBrowserSessionFixture, assertBrowserFixtureRequest } from './browserSessionFixture';
 import { expect, test, type Page, type Route } from '@playwright/test';
 import {
-  assertE2EDataModeScenario,
+  assertE2ERequestScenario,
   classifyE2ERequest,
-  createE2EDataModeScenario,
+  createE2ERequestScenario,
   type E2EObservedRequest,
 } from '../../../shared/src/testing/e2eDataModeContract';
 import { fulfillExternalFontIfMatch } from '../../../e2e/fontBlocker';
@@ -16,10 +16,9 @@ const WEB_E2E_APP_ORIGIN = `http://127.0.0.1:${WEB_E2E_PORT}`;
 const SESSION_ID = 'session-chat-flow';
 const TASK_ID = 'task-chat-flow';
 const DESKTOP_WORKSPACE_VIEWPORT = { width: 1440, height: 810 };
-const WEB_CHAT_FLOW_SCENARIO = createE2EDataModeScenario({
+const WEB_CHAT_FLOW_SCENARIO = createE2ERequestScenario({
   name: 'web-chat-flow-contract',
   surface: 'web',
-  dataMode: 'approved-real',
   dataSource: 'stubbed-hub-session',
   appOrigin: WEB_E2E_APP_ORIGIN,
   hubOrigin: HUB_ORIGIN,
@@ -47,7 +46,7 @@ test.describe('Web shared chat flow contract', () => {
       })),
     };
     const backendRequests = await installChatFlowHubStub(page, options);
-    await enterApprovedRealHubSession(page, { activeTaskStatus: 'done' });
+    await enterHubSession(page, { activeTaskStatus: 'done' });
     const replies = page.getByRole('log').locator('[data-slot=aui_assistant-message-root]');
     await expect(replies).toHaveCount(1);
     await expect(replies).toContainText('PAIRED_STREAM_BEGIN');
@@ -69,12 +68,12 @@ test.describe('Web shared chat flow contract', () => {
     await expect(page.getByRole('log').locator('[data-block-id^="edge-event-hub-runtime-paired-delta-"]')).toHaveCount(0);
     await expect.poll(() => horizontalOverflow(page)).toBeLessThanOrEqual(1);
     await page.screenshot({ path: testInfo.outputPath('paired-final-reply.png') });
-    assertE2EDataModeScenario(WEB_CHAT_FLOW_SCENARIO, backendRequests.requests);
+    assertE2ERequestScenario(WEB_CHAT_FLOW_SCENARIO, backendRequests.requests);
   });
 
   test('keeps the assistant-ui composer usable in both themes and compact viewports', async ({ page }, testInfo) => {
     await installChatFlowHubStub(page, { taskStatus: 'done' });
-    await enterApprovedRealHubSession(page, { activeTaskStatus: 'done' });
+    await enterHubSession(page, { activeTaskStatus: 'done' });
     for (const theme of ['light', 'dark']) {
       await page.evaluate((value) => document.documentElement.setAttribute('data-theme', value), theme);
       for (const width of [1440, 1024, 390, 320]) {
@@ -92,14 +91,13 @@ test.describe('Web shared chat flow contract', () => {
   test('renders Hub messages and runtime events as one ordered shared transcript', async ({ page }) => {
     collectPageDiagnostics(page);
     const backendRequests = await installChatFlowHubStub(page);
-    await enterApprovedRealHubSession(page);
+    await enterHubSession(page);
     expect(page.viewportSize()).toEqual(DESKTOP_WORKSPACE_VIEWPORT);
 
     const transcript = page.getByRole('log');
     const inspector = page.getByRole('complementary', { name: 'Right inspector' });
 
     await expect(page.getByRole('heading', { name: 'Chat flow contract' })).toBeVisible();
-    await expect(page.getByTestId('agenthub-workbench')).toHaveAttribute('data-data-mode', 'approved-real');
     await expect(transcript).toContainText('Kick off the chat flow contract.');
     await expect(transcript).toContainText('The replay summary is below.');
     await expect(transcript.locator('table')).toContainText('Status');
@@ -138,7 +136,7 @@ test.describe('Web shared chat flow contract', () => {
     await expect.poll(() => backendRequests.endpoints.has(`GET /web/agent-tasks/${TASK_ID}/events/summary`)).toBe(true);
     await expect(page.getByText('mock (auto fallback)')).toHaveCount(0);
     await expect.poll(() => horizontalOverflow(page)).toBeLessThanOrEqual(1);
-    assertE2EDataModeScenario(WEB_CHAT_FLOW_SCENARIO, backendRequests.requests);
+    assertE2ERequestScenario(WEB_CHAT_FLOW_SCENARIO, backendRequests.requests);
   });
 
   test('keeps a submitted Hub user message visible while the send request is in flight', async ({ page }) => {
@@ -147,7 +145,7 @@ test.describe('Web shared chat flow contract', () => {
     // A finished (not running) task keeps the replay transcript hydrated while
     // leaving the composer on the Send control — a running task switches the
     // composer to the Stop control and blocks plain message sends.
-    await enterApprovedRealHubSession(page, { activeTaskStatus: 'done' });
+    await enterHubSession(page, { activeTaskStatus: 'done' });
     expect(page.viewportSize()).toEqual(DESKTOP_WORKSPACE_VIEWPORT);
 
     const transcript = page.getByRole('log');
@@ -172,7 +170,7 @@ test.describe('Web shared chat flow contract', () => {
     expect(order.submitted).toBeGreaterThan(order.replaySummary);
     await expect.poll(() => transcriptScrollGap(page)).toBeLessThanOrEqual(4);
     await expectTranscriptWithoutModeDebug(transcript);
-    assertE2EDataModeScenario(WEB_CHAT_FLOW_SCENARIO, backendRequests.requests);
+    assertE2ERequestScenario(WEB_CHAT_FLOW_SCENARIO, backendRequests.requests);
   });
 });
 
@@ -218,13 +216,12 @@ async function expectTranscriptWithoutModeDebug(transcript: ReturnType<Page['get
   await expect(transcript).not.toContainText('demo+edge');
 }
 
-async function enterApprovedRealHubSession(
+async function enterHubSession(
   page: Page,
   options: { activeTaskStatus?: string } = {},
 ): Promise<void> {
   await installBrowserSessionFixture(page);
   await page.addInitScript(({ sessionId, taskId, status }) => {
-    window.localStorage.setItem('agenthub.workbench.dataMode', 'approved-real');
     window.localStorage.setItem(`agenthub.web.activeAgentTask.${sessionId}`, JSON.stringify({
       taskId,
       sessionId,

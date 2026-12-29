@@ -15,10 +15,6 @@ import type { ContactMember, ProjectInfo } from './pages/index';
 import type { WorkbenchContactsData } from './WorkbenchRoutes';
 import type { DocRow } from './pages/DocsPage';
 import type { WorkbenchConversation } from '@shared/platform';
-import {
-  isWorkbenchFixtureDataMode,
-  type WorkbenchDataMode,
-} from '@shared/demo';
 
 
 function hubMappingText(
@@ -78,7 +74,6 @@ export function contactInfoToMember(contact: HubContactLike): ContactMember {
 export function resolveHubContacts(
   contacts: HubContactLike[] | undefined,
   hubReady: boolean,
-  dataMode: WorkbenchDataMode,
   loadError?: string | undefined,
 ): WorkbenchContactsData | undefined {
   // #1821: a failed request must not collapse into an empty contact list.
@@ -86,7 +81,7 @@ export function resolveHubContacts(
   // the request error through the optional `loadError` argument.
   if (loadError) return undefined;
   if (!hubReady) {
-    return isWorkbenchFixtureDataMode(dataMode) ? undefined : hubEmptyContacts;
+    return hubEmptyContacts;
   }
   const members = contacts?.map(contactInfoToMember) ?? [];
   return {
@@ -132,7 +127,6 @@ export interface HubWorkspaceProjectLike {
 export function resolveHubProjects<TProject extends HubWorkspaceProjectLike>(
   projects: TProject[] | undefined,
   hubReady: boolean,
-  dataMode: WorkbenchDataMode,
   mapFn: (project: TProject) => ProjectInfo,
   loadError?: string | undefined,
 ): ProjectInfo[] | undefined {
@@ -140,7 +134,7 @@ export function resolveHubProjects<TProject extends HubWorkspaceProjectLike>(
   // lets the page show its error state.
   if (loadError) return undefined;
   if (!hubReady) {
-    return isWorkbenchFixtureDataMode(dataMode) ? undefined : [];
+    return [];
   }
   return (projects ?? []).map(mapFn);
 }
@@ -203,14 +197,13 @@ function formatDocTime(value: string | undefined): string {
 export function resolveHubDocuments(
   documents: HubDocumentLike[] | undefined,
   hubReady: boolean,
-  dataMode: WorkbenchDataMode,
   loadError?: string | undefined,
 ): DocRow[] | undefined {
   // #1821: a failed request must not collapse into an empty list; undefined
   // lets the page show its error state.
   if (loadError) return undefined;
   if (!hubReady) {
-    return isWorkbenchFixtureDataMode(dataMode) ? undefined : [];
+    return [];
   }
   return (documents ?? []).filter((doc) => doc.status !== 'deleted').map(hubDocumentToDocRow);
 }

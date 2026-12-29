@@ -12,7 +12,7 @@ import {
   within,
 } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { projectGroupMessageLoopTranscript } from '@shared/demo';
+import { projectGroupMessageLoopTranscript } from './fixtures/projectGroup';
 import { createMockPlatform } from '@shared/platform/createMockPlatform';
 import type { TranscriptBlock } from '@shared/transcript/types';
 import { AgentHubWorkbench } from '../AgentHubWorkbench';

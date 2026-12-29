@@ -68,23 +68,15 @@ describe('workbenchAgentsPageModel', () => {
     }));
   });
 
-  it('builds recent shortcuts for mock vs real agents', () => {
-    expect(buildAgentRecentShortcuts(false, [agent()])).toEqual([
-      'Builder 权限更新',
-      'Browser QA 已安装',
-      'DeepSeek-V4-Pro 路由',
-    ]);
+  it('builds recent shortcuts only for supplied agents', () => {
     expect(buildAgentRecentShortcuts(true, [agent({ name: 'Reviewer' })])).toEqual([
       'Reviewer 已同步',
     ]);
   });
 
   it('keeps real mode free of mock market and shortcuts (#1872)', () => {
-    expect(buildAgentRecentShortcuts(false, [], true)).toEqual([]);
-    const realMarket = splitAgentMarketTemplates(undefined, true);
-    expect(realMarket.marketFeatured).toEqual([]);
-    expect(realMarket.marketTemplates).toEqual([]);
-    const realModel = buildAgentsPageDerivedModel([], [], false, true);
+    expect(buildAgentRecentShortcuts(false, [])).toEqual([]);
+    const realModel = buildAgentsPageDerivedModel([], [], false);
     expect(realModel.marketFeatured).toEqual([]);
     expect(realModel.marketTemplates).toEqual([]);
     expect(realModel.recentShortcuts).toEqual([]);

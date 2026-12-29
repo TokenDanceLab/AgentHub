@@ -55,7 +55,6 @@ export function countCrossProjectTasks(tasks: TaskItem[]): number {
 /** Pure derived TasksPage toolbar/stat fields assembled from route state. */
 export function buildTasksPageDerivedModel(input: {
   t: TFunction;
-  realDataMode: boolean;
   taskFilterActive: boolean;
   taskGroupMode: TaskGroupMode;
   taskShowCreator: boolean;
@@ -65,7 +64,6 @@ export function buildTasksPageDerivedModel(input: {
 }): TasksPageDerivedModel {
   const {
     t,
-    realDataMode,
     taskFilterActive,
     taskGroupMode,
     taskShowCreator,
@@ -78,7 +76,7 @@ export function buildTasksPageDerivedModel(input: {
     activeFilterCount: taskFilterActive ? 1 : 0,
     crossProjectCount: countCrossProjectTasks(visibleTasks),
     dueTodayCount: countDueTodayTasks(visibleTasks),
-    tasksComingSoon: realDataMode && visibleTasks.length === 0,
+    tasksComingSoon: visibleTasks.length === 0,
     fieldConfigActive: !taskShowCreator,
     fieldConfigLabel: buildTaskFieldConfigLabel(t, taskShowCreator),
     groupActive: taskGroupMode !== 'custom' || taskViewMode !== 'list',

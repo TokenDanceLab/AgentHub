@@ -1,6 +1,5 @@
 import type { WorkbenchAgent } from '@shared/platform';
 import type { AgentConfig, ToolPermission } from './pages/AgentsPage';
-import { WORKBENCH_MOCK_AGENT_TOOL_OPTIONS } from './mockData';
 
 export function createMarketInstalledAgent(
   name: string,
@@ -21,9 +20,9 @@ export function createMarketInstalledAgent(
     mode: category === '测试' ? 'Review' : 'Reasoning medium',
     approval: category === '安全' ? 'on-request' : 'ask-before-write',
     scope: category === '测试' ? 'read-only' : 'workspace-write',
-    targetPreference: 'local_edge · fixture-local-edge',
+    targetPreference: '',
     state: 'ready',
-    skills: [category, 'Agent Market', 'Install Fixture'].filter(Boolean),
+    skills: [category].filter(Boolean),
     tools: {
       'Read File': '允许',
       'Git Diff': '允许',
@@ -48,23 +47,11 @@ export function workbenchAgentStateToAgentState(status: WorkbenchAgent['status']
 
 function toolPermissionFromAgent(
   agent: WorkbenchAgent,
-  realDataMode = false,
 ): Record<string, ToolPermission> {
   const allowedTools = new Set(agent.toolAllowlist ?? []);
   if (allowedTools.size === 0) return {};
-  // Real mode maps only the agent's supplied allowlist — never the mock tool
-  // catalog (ADR-043). Demo/fixture mode keeps the full option matrix so the
-  // permission editor exercises every state.
-  if (realDataMode) {
-    return Object.fromEntries(
-      Array.from(allowedTools, (tool) => [tool, '允许']),
-    ) as Record<string, ToolPermission>;
-  }
   return Object.fromEntries(
-    WORKBENCH_MOCK_AGENT_TOOL_OPTIONS.map((tool) => [
-      tool,
-      allowedTools.has(tool) ? '允许' : '需确认',
-    ]),
+    Array.from(allowedTools, (tool) => [tool, '允许']),
   ) as Record<string, ToolPermission>;
 }
 
@@ -82,7 +69,6 @@ export function formatAgentTargetPreference(value: string[] | Record<string, unk
 
 export function workbenchAgentToAgentConfig(
   agent: WorkbenchAgent,
-  realDataMode = false,
 ): AgentConfig {
   const runtimeLabel = agent.runtimeId?.trim() || 'Hub 配置档案';
   const providerLabel = agent.provider?.trim();
@@ -114,6 +100,6 @@ export function workbenchAgentToAgentConfig(
     targetPreferences: Array.isArray(agent.targetPreferences) ? agent.targetPreferences : [],
     avatarRef: agent.avatarRef,
     avatarColor: agent.avatarColor,
-    tools: toolPermissionFromAgent(agent, realDataMode),
+    tools: toolPermissionFromAgent(agent),
   };
 }

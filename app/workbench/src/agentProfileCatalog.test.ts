@@ -5,7 +5,7 @@ import {
   WORKBENCH_AGENT_PROFILE_FIXTURES,
   agentConfigToAgentSpecFixture,
   agentProfileCatalogToConfig,
-} from './agentProfileCatalog';
+} from './__tests__/fixtures/agentProfileCatalog';
 
 describe('agentProfileCatalog', () => {
   it('declares the AgentProfile configuration fields required by the G2a/G2b fixture contract', () => {

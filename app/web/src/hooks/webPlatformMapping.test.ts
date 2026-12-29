@@ -5,7 +5,6 @@
 import { describe, expect, it } from 'vitest';
 import { resolveWebWorkbenchConversations } from '@/platform/webPlatformMapping';
 import { resolveWebWorkbenchTranscript } from '@/platform/webWorkbenchTranscript';
-import { webHubEmptyConversation, webHubEmptyTranscript } from '@/platform/webPlatformFixtures';
 import type { Session } from '@/api/hubClient';
 
 const hubSession = {
@@ -17,25 +16,22 @@ const hubSession = {
 
 describe('web workbench projection helpers', () => {
   it('projects empty Hub conversation shell in real mode when signed out', () => {
-    expect(resolveWebWorkbenchConversations(undefined, false, 'approved-real')).toEqual([
-      webHubEmptyConversation,
+    expect(resolveWebWorkbenchConversations(undefined, false)).toEqual([
     ]);
-    expect(resolveWebWorkbenchTranscript(false, null, undefined, [], 'approved-real')).toEqual(
-      webHubEmptyTranscript,
+    expect(resolveWebWorkbenchTranscript(false, null, undefined, [])).toEqual(
+      [],
     );
   });
 
   it('projects empty Hub conversation shell when authenticated but sessions are empty', () => {
-    expect(resolveWebWorkbenchConversations([], true, 'approved-real')).toEqual([
-      webHubEmptyConversation,
+    expect(resolveWebWorkbenchConversations([], true)).toEqual([
     ]);
-    expect(resolveWebWorkbenchConversations(undefined, true, 'approved-real')).toEqual([
-      webHubEmptyConversation,
+    expect(resolveWebWorkbenchConversations(undefined, true)).toEqual([
     ]);
   });
 
   it('maps Hub sessions into workbench conversations when Hub is ready', () => {
-    const conversations = resolveWebWorkbenchConversations([hubSession], true, 'approved-real');
+    const conversations = resolveWebWorkbenchConversations([hubSession], true);
     expect(conversations).toEqual([
       expect.objectContaining({
         id: 'hub-session-1',
@@ -46,8 +42,8 @@ describe('web workbench projection helpers', () => {
 
   it('keeps empty transcript for real mode without an active Hub session (no demo fallback)', () => {
     expect(
-      resolveWebWorkbenchTranscript(true, null, undefined, [], 'approved-real', 'hub-session-1'),
-    ).toEqual(webHubEmptyTranscript);
+      resolveWebWorkbenchTranscript(true, null, undefined, []),
+    ).toEqual([]);
   });
 
   it('projects Hub messages into transcript when an active session is present', () => {
@@ -67,15 +63,9 @@ describe('web workbench projection helpers', () => {
         },
       ],
       [],
-      'approved-real',
     );
 
     expect(transcript.some((block) => block.kind === 'text' && 'text' in block && block.text.includes('hello from hub'))).toBe(true);
   });
 
-  it('does not invent Hub conversations from fixture mode when Hub auth is missing', () => {
-    // fixture/demo may show local demo conversations, but never pretends they are Hub sessions.
-    const conversations = resolveWebWorkbenchConversations(undefined, false, 'fixture');
-    expect(conversations.every((item) => item.id !== 'hub-session-1')).toBe(true);
-  });
 });

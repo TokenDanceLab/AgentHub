@@ -1,6 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { WORKBENCH_DATA_MODE_STORAGE_KEY } from '@shared/demo';
 import type { EventEnvelope } from '@shared/events';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App, { DesktopWorkbenchApp } from '@/App';
@@ -186,9 +185,6 @@ vi.mock('@shared/ui/toast', () => {
   };
 });
 
-vi.mock('@/demo/demoEvidence', () => ({
-  getDemoRuntimeEvidence: vi.fn(),
-}));
 
 const eventHandlers: EventHandler[] = [];
 const createRunMutateAsync = vi.fn();
@@ -438,30 +434,14 @@ describe('Desktop App v4 root', () => {
     expect(screen.getByRole('button', { name: '切换主题' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '使用 TokenDance Account 继续' })).toBeInTheDocument();
     expect(screen.getByTestId('account-logo')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '使用 Demo 模式继续' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '使用 Demo 模式继续' })).not.toBeInTheDocument();
     expect(screen.queryByRole('navigation', { name: globalRailLabel })).not.toBeInTheDocument();
   });
 
-  it('keeps production on approved-real despite a stale fixture override and mock env', () => {
-    vi.stubEnv('PROD', true);
-    vi.stubEnv('VITE_AGENTHUB_DATA_MODE', 'mock');
-    try {
-      window.localStorage.setItem(WORKBENCH_DATA_MODE_STORAGE_KEY, 'fixture');
-      renderWithProviders(<App />);
-      expect(screen.queryByRole('button', { name: '使用 Demo 模式继续' })).not.toBeInTheDocument();
-      fireEvent.click(screen.getByRole('button', { name: '连接 Local Edge' }));
-      expect(screen.getByRole('navigation', { name: globalRailLabel }).closest('[data-data-mode]'))
-        .toHaveAttribute('data-data-mode', 'approved-real');
-      expect(mockedUseThreads).toHaveBeenCalledWith(undefined, { enabled: true });
-    } finally {
-      vi.unstubAllEnvs();
-    }
-  });
-
-  it('enters a clean Desktop demo workbench from the login card', () => {
+  it('enters a Desktop workbench from the login card', () => {
     renderWithProviders(<App />);
 
-    fireEvent.click(screen.getByRole('button', { name: '使用 Demo 模式继续' }));
+    fireEvent.click(screen.getByRole('button', { name: '连接 Local Edge' }));
 
     const desktopNavigation = screen.getByRole('group', { name: navControlsLabel });
     expect(desktopNavigation).toBeInTheDocument();
@@ -481,20 +461,18 @@ describe('Desktop App v4 root', () => {
     expect(screen.queryByRole('button', { name: '添加本机附件' })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Approval mode')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Work directory')).not.toBeInTheDocument();
-    /* #1318: themed blank demo previews must not auto-open browser tab. */
+    /* #1318: themed blank previews must not auto-open browser tab. */
     expect(screen.getByRole('tab', { name: overviewInspectorTabLabel })).toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: browserInspectorTabLabel })).not.toBeInTheDocument();
     expect(screen.getByRole('heading')).toBeInTheDocument();
     expect(getComposerInput()).toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: '数据模式' })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('@Agent')).not.toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: mainChainStatusLabel })).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: mainChainStatusLabel }).querySelector('[data-status]')).toHaveAttribute('data-status', 'connected');
 
-    // Demo mode writes 'mock' to localStorage
-    expect(window.localStorage.getItem(WORKBENCH_DATA_MODE_STORAGE_KEY)).toBe('mock');
   });
 
-  it('enters observed mode workbench when clicking Connect Local Edge', () => {
+  it('enters the workbench when clicking Connect Local Edge', () => {
     renderWithProviders(<App />);
 
     // The "连接 Local Edge" button should be enabled since edgeOnline is true in mock
@@ -503,12 +481,9 @@ describe('Desktop App v4 root', () => {
 
     fireEvent.click(edgeButton);
 
-    // Should enter workbench (same shell as demo)
     expect(screen.getByRole('group', { name: navControlsLabel })).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: globalRailLabel })).toBeInTheDocument();
 
-    // Should write 'observed' to localStorage (not 'mock')
-    expect(window.localStorage.getItem(WORKBENCH_DATA_MODE_STORAGE_KEY)).toBe('observed');
   });
 
   it('disables Connect Local Edge when Edge is offline', () => {
@@ -550,7 +525,6 @@ describe('Desktop App v4 root', () => {
         avatarUrl: '',
       },
     } as ReturnType<typeof useCurrentUser>);
-    window.localStorage.setItem(WORKBENCH_DATA_MODE_STORAGE_KEY, 'approved-real');
     testQueryClient.setQueryData(['private-session'], { secret: true });
 
     renderWithProviders(<App />);
@@ -563,13 +537,11 @@ describe('Desktop App v4 root', () => {
       expect(screen.getByRole('heading', { name: '登录 AgentHub' })).toBeInTheDocument();
     });
     expect(testQueryClient.getQueryData(['private-session'])).toBeUndefined();
-    expect(window.localStorage.getItem(WORKBENCH_DATA_MODE_STORAGE_KEY)).toBeNull();
     expect(screen.queryByRole('navigation', { name: globalRailLabel })).not.toBeInTheDocument();
   });
 
   it('mounts the Hub task bridge on the Desktop active path when Hub auth and Local Edge are available', async () => {
     mockAuthSession({ id: 'user-demo', username: 'demo-user' } as ReturnType<typeof useAuth>['user']);
-    window.localStorage.setItem(WORKBENCH_DATA_MODE_STORAGE_KEY, 'approved-real');
     renderWithProviders(<DesktopWorkbenchApp />);
 
     await waitFor(() => {
@@ -591,7 +563,6 @@ describe('Desktop App v4 root', () => {
 
   it('waits for Desktop device registration before accepting Hub dispatch frames', async () => {
     mockAuthSession({ id: 'user-demo', username: 'demo-user' } as ReturnType<typeof useAuth>['user']);
-    window.localStorage.setItem(WORKBENCH_DATA_MODE_STORAGE_KEY, 'approved-real');
     mockedUseDeviceRegistration.mockReturnValue({
       deviceId: '00000000-0000-4000-8000-00000000d001',
       status: 'registering',
@@ -612,7 +583,6 @@ describe('Desktop App v4 root', () => {
   });
 
   it('uses Edge thread data when Desktop queries return conversations and items', () => {
-    window.localStorage.setItem(WORKBENCH_DATA_MODE_STORAGE_KEY, 'approved-real');
     mockedUseThreads.mockReturnValue({
       data: {
         items: [
@@ -668,7 +638,6 @@ describe('Desktop App v4 root', () => {
   });
 
   it('starts a real Edge thread from the sidebar new-conversation button (#1819)', async () => {
-    window.localStorage.setItem(WORKBENCH_DATA_MODE_STORAGE_KEY, 'approved-real');
     const createThreadMutateAsync = vi.fn(async () => ({
       threadId: 'thread-new',
       projectId: 'project-1',
@@ -693,7 +662,6 @@ describe('Desktop App v4 root', () => {
   });
 
   it('surfaces a visible error toast when the new Edge thread cannot be created (#1819)', async () => {
-    window.localStorage.setItem(WORKBENCH_DATA_MODE_STORAGE_KEY, 'approved-real');
     mockedUseCreateThread.mockReturnValue({
       mutateAsync: vi.fn(async () => { throw new Error('edge offline'); }),
     } as ReturnType<typeof useCreateThread>);
@@ -714,7 +682,6 @@ describe('Desktop App v4 root', () => {
   });
 
   it('merges live Edge events into the shared v4 transcript and evidence', async () => {
-    window.localStorage.setItem(WORKBENCH_DATA_MODE_STORAGE_KEY, 'approved-real');
     mockedUseThreads.mockReturnValue({
       data: {
         items: [
@@ -817,7 +784,6 @@ describe('Desktop App v4 root', () => {
   });
 
   it('submits composer text to the active Edge thread through the v4 platform adapter', async () => {
-    window.localStorage.setItem(WORKBENCH_DATA_MODE_STORAGE_KEY, 'approved-real');
     mockedUseThreads.mockReturnValue({
       data: {
         items: [
@@ -879,7 +845,6 @@ describe('Desktop App v4 root', () => {
   });
 
   it('cancels the active Edge run through the composer stop button (#1816)', async () => {
-    window.localStorage.setItem(WORKBENCH_DATA_MODE_STORAGE_KEY, 'approved-real');
     mockedUseThreads.mockReturnValue({
       data: {
         items: [
@@ -927,7 +892,6 @@ describe('Desktop App v4 root', () => {
   });
 
   it('routes local permission approvals to the Edge permission decide mutation (#1816)', async () => {
-    window.localStorage.setItem(WORKBENCH_DATA_MODE_STORAGE_KEY, 'approved-real');
     mockedUseThreads.mockReturnValue({
       data: {
         items: [

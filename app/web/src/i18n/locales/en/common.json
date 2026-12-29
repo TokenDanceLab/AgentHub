@@ -46,8 +46,6 @@
   "surface.status.interfaceGap.description": "The entry is visible, but the client/API wiring is not complete.",
   "surface.status.error.label": "Hub unavailable/error",
   "surface.status.error.description": "Hub workbench unavailable/error: no verified Hub workbench source is connected in this Web shell.",
-  "surface.status.demoFallback.label": "Demo fallback",
-  "surface.status.demoFallback.description": "Group/Project demo fallback: the shell labels collaboration and project preview data as demo content when real sources are unavailable.",
   "surface.status.catalogFallback.label": "Catalog fallback",
   "surface.status.catalogFallback.description": "Agent Square catalog fallback: Hub custom-agent data is unavailable, so the catalog state is explicitly labeled as fallback.",
   "surface.desktop.commandCenter.label": "Command Center",

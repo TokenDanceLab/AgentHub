@@ -173,7 +173,7 @@ describe('workbenchFramePartsHelpers', () => {
         connectionStatus: 'connected' as any,
         inspectorCollapsed: false,
         toggleInspector: vi.fn(),
-        workbenchStatus: { dataMode: 'live' },
+        workbenchStatus: { targetLabel: 'Edge' },
         composerExecutionTargets: targets,
         showComposerAgentPicker: false,
         showComposerStatus: true,
@@ -182,7 +182,7 @@ describe('workbenchFramePartsHelpers', () => {
       });
 
       expect(props.connectionStatus).toBe('connected');
-      expect(props.workbenchStatus).toEqual({ dataMode: 'live' });
+      expect(props.workbenchStatus).toEqual({ targetLabel: 'Edge' });
       expect(props.composerExecutionTargets).toBe(targets);
       expect(props.highlightedBlockId).toBe('hb-1');
       expect(props.onHighlightEnd).toBe(onHighlightEnd);
@@ -249,7 +249,6 @@ describe('workbenchFramePartsHelpers', () => {
       expect(props.onAgentProfileOpen).toBe(onAgentProfileOpen);
       expect(props.onNavigatePage).toBe(onNavigatePage);
       expect('agents' in props).toBe(false);
-      expect('dataMode' in props).toBe(false);
       expect('skillMarketItems' in props).toBe(false);
     });
 
@@ -259,7 +258,6 @@ describe('workbenchFramePartsHelpers', () => {
         activePage: 'projects' as any,
         agents: [{ id: 'a1' } as any],
         agentProfilesStatus: { loading: true },
-        dataMode: 'live',
         contacts: { members: [] } as any,
         documents: [{ id: 'd1' } as any],
         focusedAgentId: 'a1',
@@ -286,7 +284,6 @@ describe('workbenchFramePartsHelpers', () => {
 
       expect(props.agents).toHaveLength(1);
       expect(props.agentProfilesStatus).toEqual({ loading: true });
-      expect(props.dataMode).toBe('live');
       expect(props.focusedAgentId).toBe('a1');
       expect(props.activeProjectId).toBe('p1');
       expect(props.onAgentCreate).toBe(onAgentCreate);

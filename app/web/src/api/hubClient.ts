@@ -2,7 +2,6 @@
 // - Method/DTO SSOT: @shared/hub/hubClient
 // - Web-only glue: default HUB_URL
 // Do NOT add new Hub REST methods here; add them to app/shared/src/hub/hubClient.ts first.
-// demo/fixture success paths belong in platform dataMode gates, not this client.
 
 import { HUB_URL } from '@/config';
 import {

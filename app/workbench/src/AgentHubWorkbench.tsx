@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { isWorkbenchRouteRealDataMode } from '@shared/demo';
 import { CHATVIEW_I18N_NAMESPACE } from '@shared/chatview/i18n/resources';
 import Modal from '@shared/ui/Modal';
 import { getResolvedShortcutGroups } from '@shared/utils/keyboardShortcuts';
@@ -48,19 +47,17 @@ export type {
  * Owns page state + chrome hooks; frame/overlay props come from pure helpers.
  */
 export function AgentHubWorkbench(props: AgentHubWorkbenchProps): React.ReactElement {
-  const realDataMode = isWorkbenchRouteRealDataMode(props.workbenchStatus?.dataMode);
-  // Discard fixture drafts, profiles and task links when switching data sources.
   return (
-    <WorkbenchTaskDeepLinkProvider key={realDataMode ? 'real' : 'fixture'}>
-      <AgentHubWorkbenchContent {...props} realDataMode={realDataMode} />
+    <WorkbenchTaskDeepLinkProvider>
+      <AgentHubWorkbenchContent {...props} />
     </WorkbenchTaskDeepLinkProvider>
   );
 }
 
 function AgentHubWorkbenchContent(
-  props: AgentHubWorkbenchProps & { realDataMode: boolean },
+  props: AgentHubWorkbenchProps,
 ): React.ReactElement {
-  const { platform, transcript, realDataMode } = props;
+  const { platform, transcript } = props;
   const { t } = useTranslation(CHATVIEW_I18N_NAMESPACE);
   const translate = t as (key: string, options?: Record<string, unknown>) => string;
   const composerFlags = resolveWorkbenchComposerFlags(props);
@@ -77,7 +74,6 @@ function AgentHubWorkbenchContent(
   useWorkbenchTaskDeepLinks({
     setActivePage,
     onActiveConversationChange: props.onActiveConversationChange,
-    dataMode: props.workbenchStatus?.dataMode,
   });
 
   // Global '?' opens/closes the keyboard-shortcuts help overlay (#8).
@@ -116,7 +112,6 @@ function AgentHubWorkbenchContent(
 
   const session = useWorkbenchSessionChrome(buildSessionChromeOptions({
     props,
-    realDataMode,
     activePage,
     isChatPage,
     openInspector: layout.openInspector,
@@ -175,14 +170,12 @@ function AgentHubWorkbenchContent(
     setActivePage,
     showWorkbenchToast: transcriptChrome.showWorkbenchToast,
     copyText: transcriptChrome.copyText,
-    realDataMode,
   }));
 
   const frameProps = buildWorkbenchFrameProps({
     props,
     activePage,
     isChatPage,
-    realDataMode,
     layout: managedLayout,
     session,
     transcriptChrome,

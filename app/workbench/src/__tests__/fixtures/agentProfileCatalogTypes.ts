@@ -1,4 +1,4 @@
-import type { AgentState } from './pages/AgentsPage';
+import type { AgentState } from '../../pages/AgentsPage';
 
 /* ═══════════════════════════════════════════════════════════════════════
    agentProfileCatalogTypes — AgentProfile catalog types.

@@ -1,3 +1,4 @@
+import { projects } from './fixtures/projects';
 // AgentHubWorkbench global rail pages: rail routing/roving, profile popovers
 // and the local data-mode setting (#1763 split of AgentHubWorkbench.test.tsx).
 // Shared vi.mock registration + suite hooks for the #1763 AgentHubWorkbench
@@ -38,7 +39,7 @@ describe('AgentHubWorkbench', () => {
         platform={platform}
         conversations={platform.seed.conversations}
         transcript={transcript}
-        workbenchStatus={{ dataMode: 'mock' }}
+        projects={projects}
       />,
     );
 
@@ -124,7 +125,7 @@ describe('AgentHubWorkbench', () => {
         platform={platform}
         conversations={platform.seed.conversations}
         transcript={aliceTranscript}
-        workbenchStatus={{ dataMode: 'mock' }}
+        contacts={{ members: [{ id: 'alice', name: 'Alice', initials: 'A', org: 'AgentHub Desktop', status: '在线', tag: '维护者' }], orgName: 'Team', orgInitials: 'T' }}
       />,
     );
 

@@ -34,7 +34,7 @@ export interface ConversationHostProps {
   activeConversation?: WorkbenchConversation | undefined;
   connectionStatus?: ConnectionStatusKind | undefined;
   inspectorCollapsed: boolean; onToggleInspector: () => void;
-  workbenchStatus?: { dataMode?: string; replayLabel?: string; targetLabel?: string; initialLoading?: boolean; loadError?: string } | undefined;
+  workbenchStatus?: { replayLabel?: string; targetLabel?: string; initialLoading?: boolean; loadError?: string } | undefined;
   onAgentClick: (agentName: string, anchor: HTMLElement) => void;
   onConversationAvatar?: ((conversation: WorkbenchConversation, anchor: HTMLElement) => void) | undefined;
   onBlockContextMenu: (blockId: string, event: React.MouseEvent) => void;
@@ -312,7 +312,7 @@ export const ConversationHost = React.memo(function ConversationHost(props: Conv
         }}
         selectedIds={props.selectedBlockIds} selectionMode={props.selectionMode}
         hasEarlier={props.hasEarlierMessages} onLoadEarlier={props.loadEarlierMessages}
-        isLoading={props.transcriptLoading} isDisabled={!props.activeConversation || props.currentConversationId === 'hub-empty-workspace'}
+        isLoading={props.transcriptLoading} isDisabled={!props.activeConversation}
         isSendDisabled={Boolean(selectedAgent && props.composerExecutionTargets && !props.selectedExecutionTargetId)}
         isRunning={props.isAgentRunning} onCancel={props.onCancelRun}
         onEvidenceAction={props.onBlockAction}

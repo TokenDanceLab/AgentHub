@@ -4,19 +4,13 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { useTestI18nLanguage } from '@shared/testing/i18n';
 import type { WorkbenchAgent } from '@shared/platform';
 import {
-  WORKBENCH_MOCK_AGENT_CONFIGS,
-  WORKBENCH_MOCK_AGENT_MODELS,
-  WORKBENCH_MOCK_AGENT_SKILL_OPTIONS,
-  WORKBENCH_MOCK_AGENT_TOOL_OPTIONS,
-} from '../mockData';
-import {
   useWorkbenchAgentsRoute,
   type UseWorkbenchAgentsRouteOptions,
   type WorkbenchAgentsModelCatalogItem,
 } from './useWorkbenchAgentsRoute';
 
 /* ═══════════════════════════════════════════════════════════════════════
-   useWorkbenchAgentsRoute — demo-mode mock fallback, draft lifecycle,
+   useWorkbenchAgentsRoute — draft lifecycle,
    selection sync, save-state labels and parent-driven real-data mapping.
 
    The route has no pagination/loadMore surface; its reentry guards are
@@ -27,6 +21,13 @@ import {
 beforeAll(async () => {
   await useTestI18nLanguage('zh');
 });
+
+const agents = [
+  hubAgent('builder-agent', 'Builder', { model: 'DeepSeek-V4-Pro', skills: ['Shell'] }),
+  hubAgent('reviewer-agent', 'Reviewer', { model: 'DeepSeek-V4-Pro' }),
+  hubAgent('researcher-agent', 'Researcher', { model: 'gpt-5-codex' }),
+  hubAgent('deployer-agent', 'Deployer', { model: 'DeepSeek-V4-Pro' }),
+];
 
 function renderAgentsRoute(options: UseWorkbenchAgentsRouteOptions) {
   return renderHook((props: UseWorkbenchAgentsRouteOptions) => useWorkbenchAgentsRoute(props), {
@@ -42,42 +43,33 @@ function hubAgent(id: string, name: string, overrides: Partial<WorkbenchAgent> =
   };
 }
 
-describe('useWorkbenchAgentsRoute — demo mode mock fallback', () => {
-  it('loads mock agent configs, selects the first agent and exposes mock catalogs', () => {
-    const { result } = renderAgentsRoute({ realDataMode: false });
+describe('useWorkbenchAgentsRoute — provided profiles', () => {
+  it('loads supplied agents and selects the first agent', () => {
+    const { result } = renderAgentsRoute({ agents });
 
-    expect(result.current.agentConfigs).toHaveLength(WORKBENCH_MOCK_AGENT_CONFIGS.length);
+    expect(result.current.agentConfigs).toHaveLength(agents.length);
     expect(result.current.agentConfigs[0]?.id).toBe('builder-agent');
     expect(result.current.agentConfigs[0]?.name).toBe('Builder');
     expect(result.current.effectiveSelectedAgentId).toBe('builder-agent');
     expect(result.current.agentsPane).toBe('installed');
     expect(result.current.selectedAgentIsDirty).toBe(false);
-    expect(result.current.resolvedModels).toEqual(WORKBENCH_MOCK_AGENT_MODELS);
-    // resolveAgentSkills/resolveAgentTools return uniqueSorted output — the
-    // SAME collation that builds the option fixtures — so direct fixture
-    // equality is locale-independent. Comparing against a code-unit
-    // `[...fixture].sort()` instead is locale-DEPENDENT: uniqueSorted uses
-    // localeCompare and only coincides with code-unit order under en-like
-    // collations (zh-CN hosts put Han before ASCII) (#1856 coverage gate).
-    expect(result.current.resolvedSkills).toEqual(WORKBENCH_MOCK_AGENT_SKILL_OPTIONS);
-    expect(result.current.resolvedTools).toEqual(WORKBENCH_MOCK_AGENT_TOOL_OPTIONS);
     expect(result.current.agentSaveStateLabel()).toBe('已同步');
   });
 
   it('steers the initial selection from focusedAgentId and re-syncs on rerender', () => {
     const { result, rerender } = renderAgentsRoute({
-      realDataMode: false,
+      agents,
       focusedAgentId: 'reviewer-agent',
     });
 
     expect(result.current.effectiveSelectedAgentId).toBe('reviewer-agent');
 
-    rerender({ realDataMode: false, focusedAgentId: 'researcher-agent' });
+    rerender({ agents, focusedAgentId: 'researcher-agent' });
     expect(result.current.effectiveSelectedAgentId).toBe('researcher-agent');
   });
 
-  it('uses parent-supplied agents even in demo mode (mock fallback only when agents is undefined)', () => {
-    const { result } = renderAgentsRoute({ realDataMode: false, agents: [] });
+  it('accepts an empty agent list', () => {
+    const { result } = renderAgentsRoute({ agents: [] });
 
     expect(result.current.agentConfigs).toEqual([]);
     expect(result.current.effectiveSelectedAgentId).toBe('');
@@ -87,7 +79,7 @@ describe('useWorkbenchAgentsRoute — demo mode mock fallback', () => {
 describe('useWorkbenchAgentsRoute — real data mode', () => {
   it('saves a new SDK text profile with the selected runtime and arbitrary provider model', async () => {
     const onAgentCreate = vi.fn();
-    const { result } = renderAgentsRoute({ realDataMode: true, agents: [], onAgentCreate });
+    const { result } = renderAgentsRoute({ agents: [], onAgentCreate });
     act(() => result.current.handleAgentAdd());
     act(() => result.current.handleAgentFieldChange('engine', 'openai-sdk'));
     expect(result.current.agentConfigs.find((agent) => agent.id === result.current.effectiveSelectedAgentId)?.model).toBe('');
@@ -101,7 +93,6 @@ describe('useWorkbenchAgentsRoute — real data mode', () => {
     const onAgentUpdate = vi.fn();
     const onAgentDelete = vi.fn();
     const { result } = renderAgentsRoute({
-      realDataMode: true,
       onAgentCreate,
       onAgentUpdate,
       onAgentDelete,
@@ -127,7 +118,6 @@ describe('useWorkbenchAgentsRoute — real data mode', () => {
 
   it('maps parent WorkbenchAgent[] to configs and derives skill/tool catalogs from them', () => {
     const { result } = renderAgentsRoute({
-      realDataMode: true,
       agents: [
         hubAgent('hub-1', 'Hub Alpha', {
           description: 'alpha agent',
@@ -173,7 +163,7 @@ describe('useWorkbenchAgentsRoute — real data mode', () => {
       { id: 'm3', label: 'glm-5.1', value: 'glm-5.1', status: 'down' },
       { id: 'm4', label: 'Default X', value: 'x-default', status: 'down', default: true },
     ];
-    const { result } = renderAgentsRoute({ realDataMode: false, modelCatalog });
+    const { result } = renderAgentsRoute({ agents, modelCatalog });
 
     expect(result.current.resolvedModels).toHaveLength(4);
     expect(result.current.resolvedModels[0]).toEqual({
@@ -193,7 +183,7 @@ describe('useWorkbenchAgentsRoute — real data mode', () => {
 
 describe('useWorkbenchAgentsRoute — draft lifecycle', () => {
   it('handleAgentAdd creates a draft at the top, selects it and marks it dirty', () => {
-    const { result } = renderAgentsRoute({ realDataMode: false });
+    const { result } = renderAgentsRoute({ agents });
 
     act(() => {
       result.current.handleAgentAdd();
@@ -207,7 +197,7 @@ describe('useWorkbenchAgentsRoute — draft lifecycle', () => {
   });
 
   it('handleAgentFieldChange patches the selected agent and marks it dirty', () => {
-    const { result } = renderAgentsRoute({ realDataMode: false });
+    const { result } = renderAgentsRoute({ agents });
 
     act(() => {
       result.current.handleAgentFieldChange('name', 'Builder Prime');
@@ -221,7 +211,7 @@ describe('useWorkbenchAgentsRoute — draft lifecycle', () => {
 
   it('handleAgentSave saves an existing agent through onAgentUpdate and clears dirty', async () => {
     const onAgentUpdate = vi.fn();
-    const { result } = renderAgentsRoute({ realDataMode: false, onAgentUpdate });
+    const { result } = renderAgentsRoute({ agents, onAgentUpdate });
 
     act(() => {
       result.current.handleAgentFieldChange('name', 'Builder Prime');
@@ -242,7 +232,7 @@ describe('useWorkbenchAgentsRoute — draft lifecycle', () => {
 
   it('handleAgentSave creates a draft through onAgentCreate, removes the draft and repairs selection', async () => {
     const onAgentCreate = vi.fn();
-    const { result } = renderAgentsRoute({ realDataMode: false, onAgentCreate });
+    const { result } = renderAgentsRoute({ agents, onAgentCreate });
 
     act(() => {
       result.current.handleAgentAdd();
@@ -259,7 +249,7 @@ describe('useWorkbenchAgentsRoute — draft lifecycle', () => {
       expect.objectContaining({ id: 'draft-agent-1', role: '自动化' }),
     );
     expect(result.current.agentConfigs.some((agent) => agent.id === 'draft-agent-1')).toBe(false);
-    expect(result.current.agentConfigs).toHaveLength(WORKBENCH_MOCK_AGENT_CONFIGS.length);
+    expect(result.current.agentConfigs).toHaveLength(agents.length);
     expect(result.current.effectiveSelectedAgentId).toBe('builder-agent');
     expect(result.current.selectedAgentIsDirty).toBe(false);
   });
@@ -268,7 +258,7 @@ describe('useWorkbenchAgentsRoute — draft lifecycle', () => {
     const onAgentCreate = vi.fn(() => {
       throw new Error('create exploded');
     });
-    const { result } = renderAgentsRoute({ realDataMode: false, onAgentCreate });
+    const { result } = renderAgentsRoute({ agents, onAgentCreate });
 
     act(() => {
       result.current.handleAgentAdd();
@@ -288,7 +278,7 @@ describe('useWorkbenchAgentsRoute — draft lifecycle', () => {
 
   it('handleAgentDelete removes a draft without calling onAgentDelete and moves selection to the first live agent', async () => {
     const onAgentDelete = vi.fn();
-    const { result } = renderAgentsRoute({ realDataMode: false, onAgentDelete });
+    const { result } = renderAgentsRoute({ agents, onAgentDelete });
 
     act(() => {
       result.current.handleAgentAdd();
@@ -305,7 +295,7 @@ describe('useWorkbenchAgentsRoute — draft lifecycle', () => {
 
   it('handleAgentDelete deletes a live agent through onAgentDelete and selects the adjacent agent', async () => {
     const onAgentDelete = vi.fn();
-    const { result } = renderAgentsRoute({ realDataMode: false, onAgentDelete });
+    const { result } = renderAgentsRoute({ agents, onAgentDelete });
 
     await act(async () => {
       await result.current.handleAgentDelete();
@@ -321,7 +311,7 @@ describe('useWorkbenchAgentsRoute — draft lifecycle', () => {
     const onAgentDelete = vi.fn(() => {
       throw new Error('delete exploded');
     });
-    const { result } = renderAgentsRoute({ realDataMode: false, onAgentDelete });
+    const { result } = renderAgentsRoute({ agents, onAgentDelete });
 
     await act(async () => {
       await result.current.handleAgentDelete();
@@ -334,7 +324,7 @@ describe('useWorkbenchAgentsRoute — draft lifecycle', () => {
 
 describe('useWorkbenchAgentsRoute — edits, installs and save-state labels', () => {
   it('handleAgentSkillToggle toggles a skill on the selected agent', () => {
-    const { result } = renderAgentsRoute({ realDataMode: false });
+    const { result } = renderAgentsRoute({ agents });
 
     act(() => {
       result.current.handleAgentSkillToggle('Shell');
@@ -351,7 +341,7 @@ describe('useWorkbenchAgentsRoute — edits, installs and save-state labels', ()
   });
 
   it('handleToolPermissionSet sets a tool permission on the selected agent', () => {
-    const { result } = renderAgentsRoute({ realDataMode: false });
+    const { result } = renderAgentsRoute({ agents });
 
     act(() => {
       result.current.handleToolPermissionSet('Shell', '禁止');
@@ -363,7 +353,7 @@ describe('useWorkbenchAgentsRoute — edits, installs and save-state labels', ()
   });
 
   it('handleMarketInstall installs a market agent, switches pane and selects it', () => {
-    const { result } = renderAgentsRoute({ realDataMode: false });
+    const { result } = renderAgentsRoute({ agents });
 
     act(() => {
       result.current.handleMarketInstall('Browser Copilot', 'does browser stuff', '研发');
@@ -384,33 +374,33 @@ describe('useWorkbenchAgentsRoute — edits, installs and save-state labels', ()
 
   it('reflects saving/deleting/actionError statuses in the save-state label', () => {
     const { result, rerender } = renderAgentsRoute({
-      realDataMode: false,
+      agents,
       agentProfilesStatus: { savingAgentId: 'builder-agent' },
     });
     expect(result.current.agentSaveStateLabel()).toBe('保存中');
 
     rerender({
-      realDataMode: false,
+      agents,
       agentProfilesStatus: { deletingAgentId: 'builder-agent' },
     });
     expect(result.current.agentSaveStateLabel()).toBe('删除中');
 
     rerender({
-      realDataMode: false,
+      agents,
       agentProfilesStatus: { actionError: 'boom' },
     });
     expect(result.current.agentSaveStateLabel()).toBe('保存失败');
   });
 
   it('labels a saving draft as 创建中', () => {
-    const { result, rerender } = renderAgentsRoute({ realDataMode: false });
+    const { result, rerender } = renderAgentsRoute({ agents });
 
     act(() => {
       result.current.handleAgentAdd();
     });
 
     rerender({
-      realDataMode: false,
+      agents,
       agentProfilesStatus: { savingAgentId: 'draft-agent-1' },
     });
     expect(result.current.agentSaveStateLabel()).toBe('创建中');

@@ -1,11 +1,5 @@
 import type { RuntimeEvidenceSnapshot } from '@agenthub/workbench';
 import {
-  WORKBENCH_DEMO_FALLBACK_CONVERSATION_ID,
-  isWorkbenchRealDataMode,
-  resolveRuntimeWorkbenchDataMode,
-  resolveDemoWorkbenchTranscript,
-} from '@shared/demo';
-import {
   normalizeHubMessagesToTranscript,
   normalizeHubRuntimeEventsToTranscript,
   orderTranscriptBlocks,
@@ -16,7 +10,6 @@ import {
   type TranscriptBlock,
 } from '@shared/transcript';
 import type { FileDiff } from '@shared/types/chat';
-import { webHubEmptyTranscript } from './webPlatform';
 import { errorMessage } from '@shared/errors';
 
 export function resolveWebRuntimeEvidence(transcript: TranscriptBlock[]): RuntimeEvidenceSnapshot {
@@ -155,16 +148,9 @@ export function resolveWebWorkbenchTranscript(
   activeHubSessionId: string | null,
   messages: HubMessageTranscriptInput[] | undefined,
   liveRuntimeEvents: HubRuntimeEventTranscriptInput[],
-  dataMode = resolveRuntimeWorkbenchDataMode(),
-  conversationId?: string,
   t?: (key: string) => string,
 ): TranscriptBlock[] {
-  if (!hubReady) {
-    return isWorkbenchRealDataMode(dataMode)
-      ? webHubEmptyTranscript
-      : resolveDemoWorkbenchTranscript(conversationId || WORKBENCH_DEMO_FALLBACK_CONVERSATION_ID);
-  }
-  if (activeHubSessionId) {
+  if (hubReady && activeHubSessionId) {
     const hubBlocks = normalizeHubMessagesToTranscript(messages, t);
     const completedTasks = new Set(hubBlocks.flatMap((block) =>
       block.kind === 'text' && block.author.role === 'agent' && block.agentTaskStatus === 'done' && block.agentTaskId
@@ -180,9 +166,7 @@ export function resolveWebWorkbenchTranscript(
       ...normalizeHubRuntimeEventsToTranscript(runtimeEvents),
     ]);
   }
-  return isWorkbenchRealDataMode(dataMode)
-    ? webHubEmptyTranscript
-    : resolveDemoWorkbenchTranscript(conversationId || WORKBENCH_DEMO_FALLBACK_CONVERSATION_ID);
+  return [];
 }
 
 /**

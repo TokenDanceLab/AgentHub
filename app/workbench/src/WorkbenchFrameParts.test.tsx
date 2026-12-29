@@ -572,7 +572,6 @@ describe('WorkbenchFrameParts', () => {
           activePage={'projects' as any}
           agents={undefined}
           agentProfilesStatus={undefined}
-          dataMode={undefined}
           contacts={undefined}
           documents={undefined}
           focusedAgentId={undefined}

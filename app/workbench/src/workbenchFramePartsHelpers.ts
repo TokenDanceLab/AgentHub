@@ -211,8 +211,6 @@ export function buildWorkbenchRoutesProps(
 
   assignIfDefined(routesProps, 'agents', props.agents);
   assignIfDefined(routesProps, 'agentProfilesStatus', props.agentProfilesStatus);
-  assignIfDefined(routesProps, 'dataMode', props.dataMode);
-  assignIfDefined(routesProps, 'realDataMode', props.realDataMode);
   assignIfDefined(routesProps, 'contacts', props.contacts);
   assignIfDefined(routesProps, 'contactsError', props.contactsError);
   assignIfDefined(routesProps, 'documents', props.documents);

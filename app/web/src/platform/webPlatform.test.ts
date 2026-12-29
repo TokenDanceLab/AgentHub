@@ -1,6 +1,5 @@
 import { QueryClient } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
-import { createWorkbenchDemoRuntimeStore } from '@shared/demo';
 import { AppError } from '@shared/errors';
 import type { AgentInfo } from '@shared/types';
 import {
@@ -10,9 +9,6 @@ import {
   resolveWebWorkbenchAgents,
   resolveWebWorkbenchConversations,
   webConversationWithPinnedMessages,
-  webAgents,
-  webConversations,
-  webHubEmptyConversation,
 } from './webPlatform';
 import type { HubClient, MessageResponse, SendMessageResponse } from '@/api/hubClient';
 
@@ -89,14 +85,9 @@ describe('webPlatform workbench agent mapping', () => {
     });
   });
 
-  it('keeps preview fallback agents until Hub profiles are available in demo-capable modes', () => {
-    expect(resolveWebWorkbenchAgents(undefined)).toBe(webAgents);
-    expect(resolveWebWorkbenchAgents([])).toBe(webAgents);
-  });
-
   it('does not fall back to demo agents in real mode', () => {
-    expect(resolveWebWorkbenchAgents(undefined, 'approved-real')).toEqual([]);
-    expect(resolveWebWorkbenchAgents([], 'approved-real')).toEqual([]);
+    expect(resolveWebWorkbenchAgents(undefined)).toEqual([]);
+    expect(resolveWebWorkbenchAgents([])).toEqual([]);
   });
 
   it('maps Hub sessions into shared workbench conversations', () => {
@@ -115,9 +106,8 @@ describe('webPlatform workbench agent mapping', () => {
       unreadCount: 2,
     });
 
-    expect(resolveWebWorkbenchConversations(undefined, false)).toBe(webConversations);
-    expect(resolveWebWorkbenchConversations(undefined, false, 'approved-real')).toEqual([webHubEmptyConversation]);
-    expect(resolveWebWorkbenchConversations([], true)).toEqual(webConversations);
+    expect(resolveWebWorkbenchConversations(undefined, false)).toEqual([]);
+    expect(resolveWebWorkbenchConversations([], true)).toEqual([]);
   });
 
   it('maps Hub pinned messages into the active workbench conversation', () => {
@@ -155,131 +145,23 @@ describe('webPlatform workbench agent mapping', () => {
     expect(webConversationWithPinnedMessages(conversation, [])).not.toHaveProperty('pinnedAnnouncement');
   });
 
-  it('does not route unauthenticated auto submits into the demo runtime store by default', async () => {
-    const demoRuntimeStore = createWorkbenchDemoRuntimeStore();
-    const platform = createWebPlatform({
-      demoRuntimeStore,
-      dataMode: 'auto',
-    });
-
-    await expect(platform.runs.submitComposerIntent({
+  it('rejects both submit and retry without a Hub session', async () => {
+    const platform = createWebPlatform();
+    const intent = {
       conversationId: 'builder',
-      text: '不能静默写入 demo runtime',
+      text: '未登录消息',
       mode: 'ask',
       mentions: [],
       attachments: [],
       approvalMode: 'suggest',
-    })).rejects.toThrow('Hub authentication is required');
-
-    expect(demoRuntimeStore.resolveTranscript('builder')).not.toEqual(expect.arrayContaining([
-      expect.objectContaining({
-        author: expect.objectContaining({ role: 'human' }),
-        text: '不能静默写入 demo runtime',
-      }),
-    ]));
+    } satisfies Parameters<typeof platform.runs.submitComposerIntent>[0];
+    await expect(platform.runs.submitComposerIntent(intent)).rejects.toThrow('Hub authentication is required');
+    await expect(platform.runs.redispatchTask!(intent, 'message-1')).rejects.toThrow('Hub authentication is required');
   });
 
-  it('rejects auto-mode demoRuntimeFallback instead of silent fake success', async () => {
-    const demoRuntimeStore = createWorkbenchDemoRuntimeStore();
-    const platform = createWebPlatform({
-      demoRuntimeFallback: true,
-      dataMode: 'auto',
-      demoRuntimeStore,
-    });
-
-    await expect(platform.runs.submitComposerIntent({
-      conversationId: 'builder',
-      text: 'auto 不能假成功',
-      mode: 'ask',
-      mentions: [],
-      attachments: [],
-      approvalMode: 'suggest',
-    })).rejects.toThrow('Hub authentication is required');
-
-    expect(demoRuntimeStore.resolveTranscript('builder')).not.toEqual(expect.arrayContaining([
-      expect.objectContaining({
-        text: 'auto 不能假成功',
-      }),
-    ]));
-  });
-
-  it('never lists or writes demo conversations in production, even with a stale opt-in', async () => {
-    vi.stubEnv('PROD', true);
-    vi.stubEnv('VITE_AGENTHUB_DATA_MODE', 'fixture');
-    try {
-      const platform = createWebPlatform({ dataMode: 'mock', demoRuntimeFallback: true });
-      expect(resolveWebWorkbenchAgents(undefined)).toEqual([]);
-      expect(resolveWebWorkbenchConversations(undefined, false)).toEqual([webHubEmptyConversation]);
-      await expect(platform.conversations.list()).resolves.toEqual([]);
-      await expect(platform.runs.submitComposerIntent({
-        conversationId: 'builder', text: 'real only', mode: 'ask',
-        mentions: [], attachments: [], approvalMode: 'suggest',
-      })).rejects.toThrow('Hub authentication is required');
-    } finally {
-      vi.unstubAllEnvs();
-    }
-  });
-
-  it('routes mock/fixture submits into the demo runtime when explicitly allowed', async () => {
-    const demoRuntimeStore = createWorkbenchDemoRuntimeStore();
-    const platform = createWebPlatform({
-      demoRuntimeFallback: true,
-      dataMode: 'fixture',
-      demoRuntimeStore,
-    });
-
-    await expect(platform.runs.submitComposerIntent({
-      conversationId: 'builder',
-      text: '验证 demo runtime 写入',
-      mode: 'ask',
-      mentions: [],
-      attachments: [],
-      approvalMode: 'suggest',
-    })).resolves.toEqual({ intentId: expect.stringMatching(/^demo-agent-/) });
-
-    expect(demoRuntimeStore.resolveTranscript('builder')).toEqual(expect.arrayContaining([
-      expect.objectContaining({
-        author: expect.objectContaining({ role: 'human' }),
-        text: '验证 demo runtime 写入',
-      }),
-      expect.objectContaining({
-        author: expect.objectContaining({ name: 'AgentHub Demo' }),
-        text: expect.stringContaining('收到，我会继续跟进'),
-      }),
-    ]));
-  });
-
-  it('allows intentional fixture demo mutations even when ensureAuth is mounted', async () => {
-    const demoRuntimeStore = createWorkbenchDemoRuntimeStore();
-    const ensureAuth = vi.fn(() => false);
-    const platform = createWebPlatform({
-      demoRuntimeFallback: true,
-      dataMode: 'mock',
-      demoRuntimeStore,
-      ensureAuth,
-    });
-
-    await expect(platform.runs.submitComposerIntent({
-      conversationId: 'builder',
-      text: 'fixture 模式可本地演示',
-      mode: 'ask',
-      mentions: [],
-      attachments: [],
-      approvalMode: 'suggest',
-    })).resolves.toEqual({ intentId: expect.stringMatching(/^demo-agent-/) });
-
-    expect(ensureAuth).not.toHaveBeenCalled();
-    expect(demoRuntimeStore.resolveTranscript('builder')).toEqual(expect.arrayContaining([
-      expect.objectContaining({
-        text: 'fixture 模式可本地演示',
-      }),
-    ]));
-  });
-
-  it('opens the auth guard instead of silently using demo fallback when the Web root mounts auth', async () => {
+  it('checks auth before invoking even an injected Hub client', async () => {
     localStorage.clear();
     sessionStorage.clear();
-    const demoRuntimeStore = createWorkbenchDemoRuntimeStore();
     const ensureAuth = vi.fn(() => false);
     const hubClient = {
       addAgentToSession: vi.fn(),
@@ -287,8 +169,6 @@ describe('webPlatform workbench agent mapping', () => {
       triggerAgentTask: vi.fn(),
     };
     const platform = createWebPlatform({
-      demoRuntimeStore,
-      dataMode: 'auto',
       ensureAuth,
       hubClient,
     });
@@ -304,47 +184,6 @@ describe('webPlatform workbench agent mapping', () => {
 
     expect(ensureAuth).toHaveBeenCalledTimes(1);
     expect(hubClient.sendMessage).not.toHaveBeenCalled();
-    expect(demoRuntimeStore.resolveTranscript('builder')).not.toEqual(expect.arrayContaining([
-      expect.objectContaining({
-        author: expect.objectContaining({ role: 'human' }),
-        text: '需要登录后才能进入真实 Hub 路径',
-      }),
-    ]));
-  });
-
-  it('does not use demo fallback when a Hub client is injected even in fixture mode', async () => {
-    localStorage.clear();
-    sessionStorage.clear();
-    const demoRuntimeStore = createWorkbenchDemoRuntimeStore();
-    const ensureAuth = vi.fn(() => false);
-    const hubClient = {
-      addAgentToSession: vi.fn(),
-      sendMessage: vi.fn(),
-      triggerAgentTask: vi.fn(),
-    };
-    const platform = createWebPlatform({
-      demoRuntimeFallback: true,
-      dataMode: 'fixture',
-      demoRuntimeStore,
-      ensureAuth,
-      hubClient,
-    });
-
-    await expect(platform.runs.submitComposerIntent({
-      conversationId: 'builder',
-      text: '注入 Hub client 必须走真实路径',
-      mode: 'ask',
-      mentions: [],
-      attachments: [],
-      approvalMode: 'suggest',
-    })).rejects.toThrow('Hub authentication is required');
-
-    expect(hubClient.sendMessage).not.toHaveBeenCalled();
-    expect(demoRuntimeStore.resolveTranscript('builder')).not.toEqual(expect.arrayContaining([
-      expect.objectContaining({
-        text: '注入 Hub client 必须走真实路径',
-      }),
-    ]));
   });
 
   it('submits Hub session messages and triggers the mentioned runtime agent', async () => {

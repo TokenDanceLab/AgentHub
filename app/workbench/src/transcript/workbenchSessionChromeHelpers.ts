@@ -69,7 +69,6 @@ export interface ComposerExecutionTargetOption {
 }
 
 export interface UseWorkbenchSessionChromeOptions {
-  realDataMode?: boolean;
   platform: AgentHubPlatform;
   conversations: WorkbenchConversation[];
   activeConversationId?: string | undefined;
@@ -79,7 +78,6 @@ export interface UseWorkbenchSessionChromeOptions {
   transcript: TranscriptBlock[];
   runtimeEvidence?: RuntimeEvidenceSnapshot | undefined;
   workbenchStatus?: {
-    dataMode?: string;
     replayLabel?: string;
     targetLabel?: string;
     targetState?: string;

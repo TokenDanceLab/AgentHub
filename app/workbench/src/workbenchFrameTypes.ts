@@ -92,8 +92,6 @@ export interface WorkbenchFrameProps
   // ── Frame-unique fields (not part of AgentHubWorkbenchProps) ──
   activePage: GlobalRailPage;
   isChatPage: boolean;
-  /** Root-resolved route data gate (ADR-043): only explicit mock/fixture modes are false. */
-  realDataMode: boolean;
   layout: WorkbenchPanelLayout;
   session: WorkbenchSessionChrome;
   transcriptChrome: WorkbenchTranscriptChrome;
@@ -184,9 +182,6 @@ export interface WorkbenchRoutesFrameProps {
   platformSurface?: import('@shared/platform').AgentHubSurface | undefined;
   agents?: WorkbenchAgent[] | undefined;
   agentProfilesStatus?: WorkbenchAgentProfilesStatus | undefined;
-  dataMode?: string | undefined;
-  /** Root-resolved real-data gate; when omitted the routes fail closed to real. */
-  realDataMode?: boolean | undefined;
   contacts?: WorkbenchContactsData | undefined;
   /** Hub contacts request failure — the contacts page must render an
    *  explicit error state instead of collapsing into an empty list. */

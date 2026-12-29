@@ -64,7 +64,6 @@ export const PolicyApprovalSection: React.FC<{
   <section className={`${styles['agent-section']} ${styles['policy-side']}`}>
     <div className={styles['section-title-row']}>
       <h2>{t('agents.ops.policy.approvalTitle')}</h2>
-      <span>demo</span>
     </div>
     {checks.map((item, i) => (
       <PolicyApprovalCheck
@@ -187,7 +186,6 @@ export const ModelHealthSection: React.FC<{
   <section className={`${styles['agent-section']} ${styles['model-health']}`}>
     <div className={styles['section-title-row']}>
       <h2>{t('agents.ops.models.healthTitle')}</h2>
-      <span>mock</span>
     </div>
     {modelHealthRows.map((row) => (
       <ModelHealthRow key={row.name} row={row} />

@@ -7,10 +7,6 @@ import { CHATVIEW_I18N_NAMESPACE } from '@shared/chatview/i18n/resources';
 import type { DocRow, ProjectDraft } from '@agenthub/workbench';
 import { resolveFailedToastKey } from '@shared/chatview/failedToastKey';
 import {
-  getWorkbenchDataModeContract,
-  type WorkbenchDataMode,
-} from '@shared/demo';
-import {
   resolveHubContacts,
   resolveHubDocuments,
   type HubContactLike,
@@ -112,7 +108,6 @@ const hubClient = createHubClient();
 export function resolveWebDocumentsProps(params: {
   items: HubDocumentLike[] | undefined;
   hubReady: boolean;
-  dataMode: WorkbenchDataMode;
   isError: boolean;
   error: unknown;
 }): { documents: DocRow[] | undefined; documentsError: string | undefined } {
@@ -120,7 +115,7 @@ export function resolveWebDocumentsProps(params: {
     ? (params.error instanceof Error ? params.error.message : String(params.error))
     : undefined;
   return {
-    documents: resolveHubDocuments(params.items, params.hubReady, params.dataMode, documentsError),
+    documents: resolveHubDocuments(params.items, params.hubReady, documentsError),
     documentsError,
   };
 }
@@ -137,13 +132,10 @@ export function resolveWebActiveHubSessionId(
   return matched ? activeConversationId : null;
 }
 
-export function useWebWorkbenchModel(dataMode: WorkbenchDataMode, selectedConversationId?: string, selectedProjectId?: string) {
+export function useWebWorkbenchModel(selectedConversationId?: string, selectedProjectId?: string) {
   const { t } = useTranslation(CHATVIEW_I18N_NAMESPACE);
   const { t: tCommon } = useTranslation();
-  const dataModeContract = getWorkbenchDataModeContract(dataMode);
-  const authenticated = useHubStore((state) => state.authenticated);
-  const realMode = dataModeContract.isRealDataMode;
-  const hubReady = dataModeContract.allowsHubData && authenticated;
+  const hubReady = useHubStore((state) => state.authenticated);
   const queryClient = useQueryClient();
   const [liveRuntimeEvents, setLiveRuntimeEvents] = useState<HubRuntimeEventTranscriptInput[]>([]);
 
@@ -172,14 +164,14 @@ export function useWebWorkbenchModel(dataMode: WorkbenchDataMode, selectedConver
   });
 
   const conversations = useMemo(
-    () => resolveWebWorkbenchConversations(sessions.data, hubReady, dataMode, tCommon),
-    [sessions.data, hubReady, dataMode, tCommon],
+    () => resolveWebWorkbenchConversations(sessions.data, hubReady, tCommon),
+    [sessions.data, hubReady, tCommon],
   );
   // Prefer explicit selection. Fall back to first conversation only when none selected.
   // Keep a parent-provided id even if it is temporarily absent from the list (#1010).
   const activeConversationId = selectedConversationId
     ?? conversations[0]?.id
-    ?? 'agent-collab';
+    ?? '';
   // Only treat as Hub session when the resolved id is actually a Hub session
   // (id derivation aligned with webPlatformMapping; see resolveWebActiveHubSessionId, #1972).
   const activeHubSessionId = resolveWebActiveHubSessionId(hubReady, sessions.data, activeConversationId);
@@ -518,42 +510,37 @@ export function useWebWorkbenchModel(dataMode: WorkbenchDataMode, selectedConver
     [executionTargets.data],
   );
   const composerExecutionTargets = useMemo(
-    () => hubReady || realMode
-      ? onlineLocalEdgeTargets.map((target) => {
-          const id = String(target.id ?? '');
-          const name = target.name ? String(target.name) : '';
-          return {
-            id,
-            label: isPairedEdgeTarget(target)
-              ? t('edgePairing.targetLabel', { ns: 'common', name: name || id })
-              : name ? `${name} (${id})` : id,
-            // Already filtered to online + healthy above; the explicit marker
-            // lets session-chrome default selection trust the entry (#1819).
-            healthy: true,
-          };
-        })
-      : undefined,
-    [hubReady, realMode, onlineLocalEdgeTargets, t],
+    () => onlineLocalEdgeTargets.map((target) => {
+      const id = String(target.id ?? '');
+      const name = target.name ? String(target.name) : '';
+      return {
+        id,
+        label: isPairedEdgeTarget(target)
+          ? t('edgePairing.targetLabel', { ns: 'common', name: name || id })
+          : name ? `${name} (${id})` : id,
+        // Already filtered to online + healthy above; the explicit marker
+        // lets session-chrome default selection trust the entry (#1819).
+        healthy: true,
+      };
+    }),
+    [onlineLocalEdgeTargets, t],
   );
   const executionTargetStatus = useMemo(
     () => resolveWebExecutionTargetStatus({
       hubReady,
-      dataMode,
       isFetching: executionTargets.isFetching,
       error: executionTargets.error,
       targets: executionTargets.data?.items,
     }),
-    [hubReady, dataMode, executionTargets.isFetching, executionTargets.error, executionTargets.data],
+    [hubReady, executionTargets.isFetching, executionTargets.error, executionTargets.data],
   );
 
   // ── Devices / execution-target management page (#1819) ─────────────
   // Full registered inventory (not the healthy-only composer filter) with
   // health detail; ping reuses the existing Hub mutation.
   const devicesTargets = useMemo(
-    () => hubReady || realMode
-      ? (executionTargets.data?.items ?? []).map(mapWebExecutionTargetToDeviceEntry)
-      : undefined,
-    [hubReady, realMode, executionTargets.data],
+    () => (executionTargets.data?.items ?? []).map(mapWebExecutionTargetToDeviceEntry),
+    [executionTargets.data],
   );
   const pingExecutionTarget = usePingHubExecutionTarget();
   const handleDevicePing = useCallback((targetId: string) => {
@@ -578,8 +565,8 @@ export function useWebWorkbenchModel(dataMode: WorkbenchDataMode, selectedConver
   // ── Token usage board (#1819) ──────────────────────────────────────
   const usageBoard = useTokenUsageBoard(hubReady);
   const usageTeams = useMemo(
-    () => (hubReady || realMode ? usageBoard.data ?? [] : undefined),
-    [hubReady, realMode, usageBoard.data],
+    () => usageBoard.data ?? [],
+    [usageBoard.data],
   );
 
   // Transcript normalization pipeline (#1352): every step below is pure and
@@ -620,11 +607,9 @@ export function useWebWorkbenchModel(dataMode: WorkbenchDataMode, selectedConver
         pinnedSnapshot.pinnedIds,
       ),
       mergedRuntimeEvents,
-      dataMode,
-      selectedConversationId,
       t,
     ),
-    [hubReady, activeHubSessionId, messages.data, messages.isPlaceholderData, pinnedSnapshot, mergedRuntimeEvents, dataMode, selectedConversationId, t],
+    [hubReady, activeHubSessionId, messages.data, messages.isPlaceholderData, pinnedSnapshot, mergedRuntimeEvents, t],
   );
   const taskContractStatusBlocks = useMemo(
     () => resolveWebTaskContractStatusBlocks(
@@ -683,7 +668,6 @@ export function useWebWorkbenchModel(dataMode: WorkbenchDataMode, selectedConver
 
   const workbenchStatus = useMemo(
     () => ({
-      dataMode: dataModeContract.mode,
       targetState: executionTargetStatus.state,
       targetLabel: executionTargetStatus.selectedTarget
         ? executionTargetLabel(executionTargetStatus.selectedTarget)
@@ -705,15 +689,11 @@ export function useWebWorkbenchModel(dataMode: WorkbenchDataMode, selectedConver
         ? activeAgentTaskId
           ? `Hub replay: task ${activeAgentTaskId} · ${activeAgentTaskSummary.data?.total_events ?? mergedRuntimeEvents.length} runtime event${(activeAgentTaskSummary.data?.total_events ?? mergedRuntimeEvents.length) === 1 ? '' : 's'} observed`
           : `Hub replay: ${liveRuntimeEvents.length} runtime event${liveRuntimeEvents.length === 1 ? '' : 's'} observed`
-        : realMode
-          ? 'Hub replay: no active Hub session'
-          : 'Fixture replay: shared demo transcript',
+        : 'Hub replay: no active Hub session',
     }),
     [
-      dataModeContract,
       executionTargetStatus,
       hubReady,
-      realMode,
       sessions.isLoading,
       sessions.error,
       messages.isLoading,
@@ -731,11 +711,10 @@ export function useWebWorkbenchModel(dataMode: WorkbenchDataMode, selectedConver
     () => resolveWebDocumentsProps({
       items: documentsQuery.data?.items as HubDocumentLike[] | undefined,
       hubReady,
-      dataMode,
       isError: documentsQuery.isError,
       error: documentsQuery.error,
     }),
-    [documentsQuery.data, documentsQuery.isError, documentsQuery.error, hubReady, dataMode],
+    [documentsQuery.data, documentsQuery.isError, documentsQuery.error, hubReady],
   );
   const documentsActions = useMemo(
     () => (hubReady
@@ -759,7 +738,6 @@ export function useWebWorkbenchModel(dataMode: WorkbenchDataMode, selectedConver
     contacts: resolveHubContacts(
       contacts.data as HubContactLike[] | undefined,
       hubReady,
-      dataMode,
       contacts.isError
         ? (contacts.error instanceof Error ? contacts.error.message : String(contacts.error))
         : undefined,
@@ -814,7 +792,6 @@ export function useWebWorkbenchModel(dataMode: WorkbenchDataMode, selectedConver
     projects: resolveWebWorkbenchProjects(
       mergeWorkspaceProjectDetail(projects.data?.items, selectedProject.data),
       hubReady,
-      dataMode,
       selectedProjectDetailId
         ? {
             [selectedProjectDetailId]: {
@@ -829,7 +806,6 @@ export function useWebWorkbenchModel(dataMode: WorkbenchDataMode, selectedConver
       createProject.error,
       updateProject.error,
       hubReady,
-      dataMode,
       createProject.isPending || updateProject.isPending,
       { isFetching: selectedProject.isFetching, error: selectedProject.error },
       {

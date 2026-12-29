@@ -1,10 +1,5 @@
-/**
- * Workbench demo message fixtures (hub loop, pins, legacy builder transcript).
- */
-
-import type { TranscriptBlock } from '../transcript';
-import { normalizeHubMessagesToTranscript, type HubMessageTranscriptInput } from '../transcript/normalizeHubMessages';
-import type { WorkbenchDemoMessagePin } from './workbenchDemoTypes';
+import type { TranscriptBlock } from '@shared/transcript';
+import { normalizeHubMessagesToTranscript, type HubMessageTranscriptInput } from '@shared/transcript/normalizeHubMessages';
 
 export const projectGroupMessageLoopHubMessages: HubMessageTranscriptInput[] = [
   {
@@ -137,12 +132,3 @@ export const projectGroupMessageLoopHubMessages: HubMessageTranscriptInput[] = [
 
 export const projectGroupMessageLoopTranscript: TranscriptBlock[] =
   normalizeHubMessagesToTranscript(projectGroupMessageLoopHubMessages);
-
-export const demoWorkbenchPins: WorkbenchDemoMessagePin[] = [
-  {
-    conversationId: 'builder',
-    messageId: 'builder-msg-1',
-    pinnedBy: 'Demo User',
-    pinnedAt: '2026-06-06T14:49:00+08:00',
-  },
-];

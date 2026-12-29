@@ -48,7 +48,6 @@ export function WorkbenchFrame({
   platform,
   activePage,
   isChatPage,
-  realDataMode,
   layout,
   session,
   transcriptChrome,
@@ -327,7 +326,6 @@ export function WorkbenchFrame({
     selectionMode,
     sidebarCollapsed,
     sidebarResizing,
-    dataMode: workbenchStatus?.dataMode,
   });
   const workspaceDataAttrs = buildWorkspaceMainDataAttrs({
     isChatPage,
@@ -420,8 +418,6 @@ export function WorkbenchFrame({
             platformSurface={platform.surface}
             agents={agents}
             agentProfilesStatus={agentProfilesStatus}
-            dataMode={workbenchStatus?.dataMode}
-            realDataMode={realDataMode}
             contacts={contacts}
             contactsError={contactsError}
             documents={documents}

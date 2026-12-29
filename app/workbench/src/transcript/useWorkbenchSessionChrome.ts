@@ -13,7 +13,6 @@ import { collectTranscriptEvidence } from '@shared/transcript';
 import { buildMainchainSummary } from '../mainchain/index';
 import type { FileItem } from '../inspector/index';
 import { WORKBENCH_SETTINGS_DEFAULTS } from '../settingsTypes';
-import { WORKBENCH_MOCK_SETTINGS_DEFAULTS } from '../mockData';
 import { createSettingsService, type SettingsService } from '../settingsService';
 import {
   INSPECTOR_DEFAULT_COLLAPSE_EVENT,
@@ -69,7 +68,6 @@ export function useWorkbenchSessionChrome({
   transcript,
   runtimeEvidence,
   workbenchStatus,
-  realDataMode = true,
   activePage,
   isChatPage,
   openInspector,
@@ -89,9 +87,9 @@ export function useWorkbenchSessionChrome({
   const settingsService = useMemo<SettingsService | null>(
     () => platform.settings ? createSettingsService(
       platform.settings,
-      realDataMode ? WORKBENCH_SETTINGS_DEFAULTS : WORKBENCH_MOCK_SETTINGS_DEFAULTS,
+      WORKBENCH_SETTINGS_DEFAULTS,
     ) : null,
-    [platform.settings, realDataMode],
+    [platform.settings],
   );
 
   // Settings gate: inspectorVisible=false means the inspector starts collapsed

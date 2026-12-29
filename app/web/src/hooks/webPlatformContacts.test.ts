@@ -5,12 +5,11 @@
 import { describe, expect, it } from 'vitest';
 import { resolveWebWorkbenchContacts } from '@/platform/useWebWorkbenchModel';
 import { resolveWebWorkbenchConversations } from '@/platform/webPlatformMapping';
-import { webHubEmptyConversation } from '@/platform/webPlatformFixtures';
 import { resolveWebSessionLastReadSeq } from '@/platform/useWebWorkbenchModel';
 
 describe('web workbench contacts helpers', () => {
   it('returns empty contact snapshot in real mode when Hub is not ready (fail-closed)', () => {
-    expect(resolveWebWorkbenchContacts(undefined, false, 'approved-real')).toMatchObject({
+    expect(resolveWebWorkbenchContacts(undefined, false)).toMatchObject({
       members: [],
       recentShortcuts: [],
     });
@@ -25,7 +24,7 @@ describe('web workbench contacts helpers', () => {
         online: true,
         type: 'internal',
       },
-    ], false, 'approved-real')).toMatchObject({
+    ], false)).toMatchObject({
       members: [],
       recentShortcuts: [],
     });
@@ -48,7 +47,7 @@ describe('web workbench contacts helpers', () => {
         online: false,
         type: 'external',
       },
-    ], true, 'approved-real')).toMatchObject({
+    ], true)).toMatchObject({
       members: [
         expect.objectContaining({ id: 'user-1', name: '产品' }),
         expect.objectContaining({ id: 'user-2', name: 'Bob' }),
@@ -58,8 +57,7 @@ describe('web workbench contacts helpers', () => {
   });
 
   it('projects empty session list into Hub empty conversation shell (no fake IM threads)', () => {
-    expect(resolveWebWorkbenchConversations([], true, 'approved-real')).toEqual([
-      webHubEmptyConversation,
+    expect(resolveWebWorkbenchConversations([], true)).toEqual([
     ]);
   });
 

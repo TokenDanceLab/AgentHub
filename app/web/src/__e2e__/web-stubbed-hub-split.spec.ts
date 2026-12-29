@@ -12,9 +12,9 @@ import { BROWSER_FIXTURE_ORIGIN, browserSessionFixture, installBrowserSessionFix
  */
 import { expect, test, type Page, type Route } from '@playwright/test';
 import {
-  assertE2EDataModeScenario,
+  assertE2ERequestScenario,
   classifyE2ERequest,
-  createE2EDataModeScenario,
+  createE2ERequestScenario,
   type E2EObservedRequest,
 } from '../../../shared/src/testing/e2eDataModeContract';
 import { fulfillExternalFontIfMatch } from '../../../e2e/fontBlocker';
@@ -29,10 +29,9 @@ const SESSION_B = 'session-split-b';
 const TASK_A = 'task-split-a';
 const DESKTOP_WORKSPACE_VIEWPORT = { width: 1440, height: 810 };
 
-const WEB_SPLIT_SCENARIO = createE2EDataModeScenario({
+const WEB_SPLIT_SCENARIO = createE2ERequestScenario({
   name: 'web-split-view',
   surface: 'web',
-  dataMode: 'approved-real',
   dataSource: 'stubbed-hub-session',
   appOrigin: WEB_E2E_APP_ORIGIN,
   hubOrigin: HUB_ORIGIN,
@@ -43,7 +42,7 @@ test.describe('Web split view (stubbed hub)', () => {
   test('split, parallel review and unsplit keep the active host mounted', async ({ page }) => {
     collectPageDiagnostics(page);
     const backendRequests = await installSplitHubStub(page);
-    await enterApprovedRealSplitSession(page);
+    await enterSplitSession(page);
     expect(page.viewportSize()).toEqual(DESKTOP_WORKSPACE_VIEWPORT);
 
     // ── Baseline: single group, session A active ──────────────────────────
@@ -105,7 +104,7 @@ test.describe('Web split view (stubbed hub)', () => {
     await expect.poll(() => horizontalOverflow(page)).toBeLessThanOrEqual(1);
     await expect(page.getByText('mock (auto fallback)')).toHaveCount(0);
     await expect.poll(() => backendRequests.endpoints.has(`GET /client/sessions/${SESSION_B}/messages`)).toBe(true);
-    assertE2EDataModeScenario(WEB_SPLIT_SCENARIO, backendRequests.requests);
+    assertE2ERequestScenario(WEB_SPLIT_SCENARIO, backendRequests.requests);
   });
 });
 
@@ -136,10 +135,9 @@ function collectPageDiagnostics(page: Page): void {
   });
 }
 
-async function enterApprovedRealSplitSession(page: Page): Promise<void> {
+async function enterSplitSession(page: Page): Promise<void> {
   await installBrowserSessionFixture(page);
   await page.addInitScript(({ sessionId, taskId }) => {
-    window.localStorage.setItem('agenthub.workbench.dataMode', 'approved-real');
     // Fresh split state — a leftover layout blob must not change this flow.
     window.localStorage.removeItem('agenthub.workbench.splitLayout');
     window.localStorage.setItem(`agenthub.web.activeAgentTask.${sessionId}`, JSON.stringify({

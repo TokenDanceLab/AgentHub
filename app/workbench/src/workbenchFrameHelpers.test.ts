@@ -54,7 +54,6 @@ describe('workbenchFrameHelpers', () => {
       'data-sidebar-resizing': 'false',
       'data-testid': 'agenthub-workbench',
     });
-    expect('data-data-mode' in withoutMode).toBe(false);
 
     const withMode = buildWorkbenchShellDataAttrs({
       inspectorCollapsed: false,
@@ -63,9 +62,7 @@ describe('workbenchFrameHelpers', () => {
       selectionMode: true,
       sidebarCollapsed: false,
       sidebarResizing: true,
-      dataMode: 'live',
     });
-    expect(withMode['data-data-mode']).toBe('live');
     expect(withMode['data-page']).toBe('agents');
   });
 
