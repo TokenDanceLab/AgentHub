@@ -15,9 +15,7 @@
 
 <br />
 
-[![AgentHub 产品演示](https://github.com/TokenDanceLab/AgentHub/releases/download/promo-v1/agenthub-promo-cover.png)](https://github.com/TokenDanceLab/AgentHub/releases/tag/promo-v1)
-
-> 42 秒产品演示：[带 BGM 版（1080p）](https://github.com/TokenDanceLab/AgentHub/releases/download/promo-v1/agenthub-promo.mp4) · [无 BGM 版（1080p）](https://github.com/TokenDanceLab/AgentHub/releases/download/promo-v1/agenthub-promo-nobgm.mp4)
+[![AgentHub](https://github.com/TokenDanceLab/AgentHub/releases/download/promo-v1/agenthub-promo-cover.png)](https://github.com/TokenDanceLab/AgentHub/releases/download/promo-v1/agenthub-promo.mp4)
 
 ## 为什么做 AgentHub
 
