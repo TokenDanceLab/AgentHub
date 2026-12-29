@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"log/slog"
-	"os"
 
 	"github.com/TokenDanceLab/AgentHub/daemon/internal/events"
 	"github.com/TokenDanceLab/AgentHub/daemon/internal/store"
@@ -91,8 +90,7 @@ func emitSurfacedArtifact(bus *events.Bus, writer store.Writer, scope map[string
 	// Read content if not already available (for text files).
 	content := sf.Content
 	if content == "" && isTextFilePath(sf.RelPath) && sf.Size <= maxSurfacedArtifactSize {
-		data, err := os.ReadFile(sf.AbsPath)
-		if err == nil {
+		if data, err := readFileBounded(sf.AbsPath, maxSurfacedArtifactSize); err == nil {
 			content = string(data)
 		}
 	}
@@ -123,15 +121,20 @@ func emitSurfacedArtifact(bus *events.Bus, writer store.Writer, scope map[string
 
 func emitSurfacedDiff(bus *events.Bus, writer store.Writer, scope map[string]any, run store.Run, sf SurfacedFile, snapshot *WorkdirSnapshot) {
 	before, existed := snapshot.Files[sf.RelPath]
-	if !existed || before.Content == "" {
+	if !existed || !before.contentKnown() {
 		return
 	}
 
 	// Generate unified diff.
 	oldContent := before.Content
 	newContent := sf.Content
-	if newContent == "" {
-		data, err := os.ReadFile(sf.AbsPath)
+	if newContent == "" && sf.Size > 0 {
+		// A non-empty new file without captured content was either too large
+		// or unreadable; never diff it as if it were empty.
+		if sf.Size > maxSurfacedFileBytes {
+			return
+		}
+		data, err := readFileBounded(sf.AbsPath, maxSurfacedFileBytes)
 		if err != nil {
 			return
 		}

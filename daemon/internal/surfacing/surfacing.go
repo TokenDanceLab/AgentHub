@@ -6,10 +6,6 @@
 package surfacing
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
-	"io"
-	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -30,11 +26,19 @@ const (
 
 // Size limits for surfacing.
 const (
-	maxSurfacedFileBytes    = 256 * 1024 // 256 KB cap per surfaced file content
-	maxSnapshotFileBytes    = 128 * 1024 // 128 KB max per file content stored in snapshot
+	// maxSurfacedFileBytes is the shared per-file digest budget for pre- and
+	// post-run scans and the cap on current content captured for a changed
+	// file. Files up to this size are hashed in full; larger files hash the
+	// first and last halves of the budget.
+	maxSurfacedFileBytes = 256 * 1024
+	// maxSnapshotFileBytes caps the complete text content retained per file in
+	// the pre-run snapshot used by run checkpoints and diffs.
+	maxSnapshotFileBytes = 128 * 1024
+	// maxSnapshotTotalFiles caps the checkpoint inventory and its retained
+	// content independently from the wider change-detection scan.
 	maxSnapshotTotalFiles   = 500
 	maxSurfacedArtifactSize = 512 * 1024 // 512 KB max artifact content emitted
-	maxWalkFiles            = 2000       // max files to scan per walk (prevents memory blowup on large repos)
+	maxWalkFiles            = 2000       // shared pre/post scan budget (prevents memory/IO blowup on large repos)
 	maxWalkDepth            = 24         // max directory depth to descend
 )
 
@@ -42,16 +46,30 @@ const (
 
 // fileRecord captures pre-run file state for change detection.
 type fileRecord struct {
-	Size    int64
-	ModTime time.Time
-	Hash    string // SHA-256 hex digest
-	Content string // pre-run content (text files, capped at maxSnapshotFileBytes)
+	Size            int64
+	ModTime         time.Time
+	Hash            string // SHA-256 hex digest within the maxSurfacedFileBytes budget
+	Content         string // captured text content when ContentCaptured is true
+	ContentCaptured bool   // Content holds the complete file text (may legitimately be empty)
+}
+
+// contentKnown reports whether Content is a complete baseline rather than an
+// unreadable or only-partially-captured large file.
+func (r fileRecord) contentKnown() bool {
+	return r.ContentCaptured || r.Content != ""
 }
 
 // WorkdirSnapshot holds the pre-run file state for a workdir.
 type WorkdirSnapshot struct {
 	Dir   string
 	Files map[string]fileRecord // relative path → record
+
+	// walk records the pre-run scan boundary and any entries it could not read.
+	walk walkOutcome
+	// checkpointPaths selects the bounded checkpoint inventory. A nil set
+	// (snapshots assembled directly by callers) includes every file. Records
+	// outside the set still carry digest metadata for change detection.
+	checkpointPaths map[string]struct{}
 }
 
 // CheckpointFiles projects the pre-run snapshot into store checkpoint
@@ -64,6 +82,11 @@ func (s *WorkdirSnapshot) CheckpointFiles() ([]store.CheckpointFile, int64) {
 	files := make([]store.CheckpointFile, 0, len(s.Files))
 	var totalBytes int64
 	for path, rec := range s.Files {
+		if s.checkpointPaths != nil {
+			if _, ok := s.checkpointPaths[path]; !ok {
+				continue
+			}
+		}
 		totalBytes += rec.Size
 		files = append(files, store.CheckpointFile{
 			Path:    path,
@@ -88,80 +111,30 @@ func TakeWorkdirSnapshot(workDir string) *WorkdirSnapshot {
 	}
 
 	s := &WorkdirSnapshot{
-		Dir:   workDir,
-		Files: make(map[string]fileRecord),
+		Dir:             workDir,
+		Files:           make(map[string]fileRecord),
+		checkpointPaths: make(map[string]struct{}),
 	}
 
-	_ = filepath.WalkDir(workDir, func(path string, d fs.DirEntry, err error) error {
+	outcome := scanWorkdir(workDir, func(relPath, absPath string, fi os.FileInfo) error {
+		inCheckpoint := len(s.checkpointPaths) < maxSnapshotTotalFiles
+		contentLimit := int64(0)
+		if inCheckpoint {
+			contentLimit = maxSnapshotFileBytes
+		}
+		rec, err := captureFileRecord(absPath, relPath, fi, contentLimit)
 		if err != nil {
-			// Skip inaccessible entries; do not abort the walk.
-			if d != nil && d.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
+			return err
 		}
-		if d.IsDir() {
-			if skipDirs[d.Name()] {
-				return filepath.SkipDir
-			}
-			return nil
+		if inCheckpoint {
+			s.checkpointPaths[relPath] = struct{}{}
 		}
-		if len(s.Files) >= maxSnapshotTotalFiles {
-			return filepath.SkipAll
-		}
-		captureSnapshotEntry(s, workDir, path, d)
+		s.Files[relPath] = rec
 		return nil
 	})
+	s.walk = outcome
 
 	return s
-}
-
-// captureSnapshotEntry records a single file's state (hash + content) into
-// the snapshot. Errors are non-fatal: the entry is skipped and the walk
-// continues, matching the "best-effort snapshot" contract of
-// TakeWorkdirSnapshot.
-func captureSnapshotEntry(s *WorkdirSnapshot, workDir, path string, d fs.DirEntry) {
-	fi, err := d.Info()
-	if err != nil {
-		return
-	}
-
-	relPath, err := filepath.Rel(workDir, path)
-	if err != nil || relPath == "" || relPath == "." {
-		return
-	}
-	relPath = filepath.ToSlash(relPath)
-
-	// Skip binary artifacts (executables, DBs, archives, backups).
-	if isBinaryArtifact(relPath) {
-		return
-	}
-
-	rec := fileRecord{
-		Size:    fi.Size(),
-		ModTime: fi.ModTime(),
-	}
-
-	// #nosec G304 -- path comes from walking the user's own run workdir
-	f, err := os.Open(path)
-	if err != nil {
-		return
-	}
-	h := sha256.New()
-	_, _ = io.Copy(h, io.LimitReader(f, maxSnapshotFileBytes))
-	_ = f.Close()
-	rec.Hash = hex.EncodeToString(h.Sum(nil))
-
-	// Store content for text files (enables diff generation).
-	if isTextFilePath(relPath) && fi.Size() <= maxSnapshotFileBytes {
-		// #nosec G304 -- path comes from walking the user's own run workdir
-		data, err := os.ReadFile(path)
-		if err == nil {
-			rec.Content = string(data)
-		}
-	}
-
-	s.Files[relPath] = rec
 }
 
 // ── Surface detection ───────────────────────────────────────────────────
@@ -195,16 +168,28 @@ func DetectSurfacedFiles(snapshot *WorkdirSnapshot) []SurfacedFile {
 		var action string
 		switch {
 		case !existed:
+			if snapshot.walk.unknownBaseline(relPath) {
+				continue
+			}
 			action = "created"
-		case before.Hash != afterRec.Hash:
+		case before.Size != afterRec.Size || before.Hash != afterRec.Hash:
 			action = "modified"
 		default:
 			continue // unchanged
 		}
 
+		absPath := filepath.Join(snapshot.Dir, filepath.FromSlash(relPath))
+		// Load content only for files that actually surface.
+		if isTextFilePath(relPath) && afterRec.Size <= maxSurfacedFileBytes {
+			if content, err := readFileBounded(absPath, maxSurfacedFileBytes); err == nil {
+				afterRec.Content = string(content)
+				afterRec.ContentCaptured = true
+			}
+		}
+
 		results = append(results, SurfacedFile{
 			RelPath: relPath,
-			AbsPath: filepath.Join(snapshot.Dir, filepath.FromSlash(relPath)),
+			AbsPath: absPath,
 			Action:  action,
 			Kind:    classifySurfacedFile(relPath),
 			Size:    afterRec.Size,
