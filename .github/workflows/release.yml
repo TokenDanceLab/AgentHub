@@ -29,21 +29,27 @@ jobs:
       - name: Assert tag matches release convention
         shell: bash
         run: |
-          if ! [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]; then
-            echo "::error::tag '$GITHUB_REF_NAME' 不符合发布规范 ^vX.Y.Z[-rc.N]$，发布规则见 docs/architecture/deployment-and-ci.md"
+          if ! [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.(0|[1-9][0-9]*))?$ ]]; then
+            echo "::error::tag '$GITHUB_REF_NAME' 不符合发布规范 ^vX.Y.Z[-rc.N]$（禁止前导零），发布规则见 docs/architecture/deployment-and-ci.md"
             exit 1
           fi
           echo "tag format ok: $GITHUB_REF_NAME"
 
-      - name: Assert tag matches desktop version
+      - name: Assert tag is an annotated git tag
         shell: bash
         run: |
-          version=$(python3 -c "import json; print(json.load(open('app/desktop-ui/package.json'))['version'])")
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::tag '$GITHUB_REF_NAME' does not match desktop version 'v$version'"
+          tag_type="$(git cat-file -t "refs/tags/$GITHUB_REF_NAME")"
+          if [ "$tag_type" != "tag" ]; then
+            echo "::error::tag '$GITHUB_REF_NAME' 必须是 annotated tag（当前类型: $tag_type）；请使用 git tag -a $GITHUB_REF_NAME -m \"Release $GITHUB_REF_NAME\""
             exit 1
           fi
-          echo "tag matches desktop version: $GITHUB_REF_NAME"
+          echo "tag object type ok: annotated tag"
+
+      - name: Assert tag matches all app workspace versions
+        shell: bash
+        run: |
+          expected="${GITHUB_REF_NAME#v}"
+          python3 scripts/release/bump-version.py --check --expected "$expected"
 
       - name: Assert tag is on master ancestry
         shell: bash

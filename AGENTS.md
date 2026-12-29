@@ -58,7 +58,8 @@ AgentHub 是 IM 优先的多 Agent 协作工作台：真人与 AI Agent 在共�
 - 从最新 origin/master 起分支；worktree 固定在 `.worktrees/`，一个 worktree 同时只允许一个写 agent。
 - 并行任务写集不重叠；共享写集先集成到短 integration 分支，最终只开一个 PR。
 - master 禁直接 push；所有变更走 PR，只允许 Squash and merge；一个 PR 一个主题。
-- 提交与 PR 标题用 Conventional Commits：type(scope): 摘要。
+- 提交与 PR 标题用 Conventional Commits：`type(scope): 摘要`（破坏性变更用 `type(scope)!:` 或 `BREAKING CHANGE:`）。
+- 架构代际统一沿用 `v2`，发布版本号严格走 SemVer `v0.x.y[-rc.N]`（annotated tag，用 `scripts/release/bump-version.py` 同步前端 5 个包版本）；`0.x` 阶段仅从 origin/master 祖先链发版与向前热修，不建常驻 `develop` 或旁路旧版发布分支。
 - 不在共享分支 force-push；个人分支因 rebase/amend 需要更新时只用 `--force-with-lease`。
 - PR 写清验收证据与未跑项；合并后清理分支/worktree。
 - 不依据历史推断分支/CI 状态；以 GitHub + git 为准。
