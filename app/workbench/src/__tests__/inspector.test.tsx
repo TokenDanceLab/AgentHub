@@ -385,13 +385,14 @@ describe('AgentHubWorkbench', () => {
     restoreInspectorTab('browser');
     fireEvent.click(screen.getByRole('tab', { name: /浏览器/ }));
     expect(screen.getByRole('region', { name: '内置浏览器预览' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '后退' })).toBeInTheDocument();
-    const backIcon = screen.getByRole('button', { name: '后退' }).querySelector('svg');
-    expect(backIcon).toHaveAttribute('width', '15');
-    expect(backIcon).toHaveAttribute('height', '15');
-    expect(backIcon).toHaveAttribute('stroke-width', String(DESIGN_NAV_GLYPH_STROKE_WIDTH));
-    expect(screen.getByRole('button', { name: '前进' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '刷新' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '后退' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '前进' })).not.toBeInTheDocument();
+    const refreshBtn = screen.getByRole('button', { name: '刷新' });
+    expect(refreshBtn).toBeInTheDocument();
+    const refreshIcon = refreshBtn.querySelector('svg');
+    expect(refreshIcon).toHaveAttribute('width', '15');
+    expect(refreshIcon).toHaveAttribute('height', '15');
+    expect(refreshIcon).toHaveAttribute('stroke-width', String(DESIGN_NAV_GLYPH_STROKE_WIDTH));
     expect(screen.getByText('about:blank')).toBeInTheDocument();
     expect(screen.getByText('只读预览')).toBeInTheDocument();
     expect(openEvidence).not.toHaveBeenCalledWith(

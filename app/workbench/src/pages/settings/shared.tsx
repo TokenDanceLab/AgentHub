@@ -13,7 +13,6 @@ import { Switch } from '@shared/ui';
 import styles from '../SettingsPage.module.css';
 import { useTranslation } from 'react-i18next';
 import { CHATVIEW_I18N_NAMESPACE } from '@shared/chatview/i18n/resources';
-import { SHARED_WORKBENCH_I18N_NAMESPACE } from '@shared/i18n';
 
 /* ── Design icons ── */
 
@@ -73,28 +72,16 @@ interface SettingsRowProps {
   label: string;
   description: string;
   children: React.ReactNode;
-  /** Use a wider control area (for permission segments). */
+  /** Use a wider control area (for wide controls). */
   wide?: boolean;
-  /**
-   * Marks a row whose control is not wired to a real capability yet
-   * (#1818): renders an explicit "coming soon" note so a disabled control
-   * is never read as a working one.
-   */
-  comingSoon?: boolean;
 }
 
-export function SettingsRow({ label, description, children, wide = false, comingSoon = false }: SettingsRowProps): React.ReactElement {
-  const { t: tw } = useTranslation(SHARED_WORKBENCH_I18N_NAMESPACE);
+export function SettingsRow({ label, description, children, wide = false }: SettingsRowProps): React.ReactElement {
   return (
     <div className={`${styles.row} settings-row`} data-card-surface>
       <div>
         <strong className={styles.rowLabel}>{label}</strong>
-        <span className={styles.rowDesc}>
-          {description}
-          {comingSoon && (
-            <em className={styles.comingSoonNote}>{tw('settings.comingSoon')}</em>
-          )}
-        </span>
+        <span className={styles.rowDesc}>{description}</span>
       </div>
       <div className={`${styles.control}${wide ? ` ${styles.controlWide}` : ''}`}>
         {children}

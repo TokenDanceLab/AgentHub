@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import { SHARED_WORKBENCH_I18N_NAMESPACE } from '@shared/i18n';
 import styles from './ContactsPage.module.css';
 import {
-  AddContactModal,
   ContactMain,
   ContactNav,
 } from './contacts/index';
@@ -36,13 +35,7 @@ export type {
 
 export function ContactsPage(props: ContactsPageProps): React.ReactElement {
   const { t } = useTranslation(SHARED_WORKBENCH_I18N_NAMESPACE);
-  const {
-    modalOpen = false,
-    onModalClose,
-    onCopyInvite,
-    onSendPhoneInvite,
-    error,
-  } = props;
+  const { error } = props;
 
   // #1821: a failed contacts request must render an explicit error state
   // instead of collapsing into the empty list.
@@ -61,14 +54,6 @@ export function ContactsPage(props: ContactsPageProps): React.ReactElement {
     <section className={`${styles.page} workbench contacts-page`}>
       <ContactNav {...props} />
       <ContactMain {...props} />
-
-      {modalOpen && (
-        <AddContactModal
-          onClose={onModalClose}
-          onCopyInvite={onCopyInvite}
-          onSendPhoneInvite={onSendPhoneInvite}
-        />
-      )}
     </section>
   );
 }

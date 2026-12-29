@@ -23,8 +23,6 @@
     "lint:fix": "eslint src --fix",
     "typecheck": "tsc --noEmit -p tsconfig.app.json",
     "typecheck:tests": "tsc --noEmit -p tsconfig.json",
-    "storybook": "storybook dev -p 6006",
-    "storybook:build": "storybook build",
     "test:e2e:geometry-smoke": "playwright test --config playwright.config.ts --project=chromium geometry-smoke.spec.ts"
   },
   "dependencies": {
@@ -40,17 +38,12 @@
     "react-markdown": "^10.1.0",
     "react-syntax-highlighter": "^16.1.1",
     "remark-gfm": "^4.0.1",
-    "virtua": "^0.50.1",
     "zod": "^4.6.6",
     "zustand": "^5.0.14"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.60.0",
-    "@storybook/addon-essentials": "^8.6.19",
-    "@storybook/addon-interactions": "^8.6.19",
-    "@storybook/react": "^8.6.19",
-    "@storybook/react-vite": "^8.6.19",
     "@tailwindcss/vite": "^4.3.3",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.2",
@@ -63,7 +56,6 @@
     "jsdom": "^29.1.1",
     "playwright": "^1.60.0",
     "rollup-plugin-visualizer": "^7.0.1",
-    "storybook": "^8.6.19",
     "tailwindcss": "^4.3.3",
     "typescript": "~5.8.0",
     "typescript-eslint": "^8.59.4",

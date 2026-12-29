@@ -143,30 +143,6 @@ export const BrowserPreview: React.FC<BrowserPreviewProps> = ({
     >
       {/* ── Toolbar ── */}
       <div className={styles.toolbar}>
-        {/* Back */}
-        <Tooltip label={t('aria.goBack')}>
-          <button
-            className={styles.navBtn}
-            type="button"
-            aria-label={t('aria.goBack')}
-            disabled
-          >
-            <DesignNavIcon name="back" size={15} strokeWidth={DESIGN_NAV_GLYPH_STROKE_WIDTH} />
-          </button>
-        </Tooltip>
-
-        {/* Forward */}
-        <Tooltip label={t('aria.goForward')}>
-          <button
-            className={styles.navBtn}
-            type="button"
-            aria-label={t('aria.goForward')}
-            disabled
-          >
-            <DesignNavIcon name="forward" size={15} strokeWidth={DESIGN_NAV_GLYPH_STROKE_WIDTH} />
-          </button>
-        </Tooltip>
-
         {/* Refresh */}
         <Tooltip label={t('aria.refresh')}>
           <button
