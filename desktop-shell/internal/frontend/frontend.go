@@ -9,8 +9,16 @@ package frontend
 
 import (
 	"embed"
+	"errors"
+	"fmt"
 	"io/fs"
+	"strings"
 )
+
+// PlaceholderMarker identifies the tracked development placeholder index.html.
+// Release builds MUST replace dist/ with the built Vite bundle before compiling
+// desktop-shell so this marker is absent from the embedded filesystem.
+const PlaceholderMarker = "AgentHub Desktop frontend bundle is not embedded in this build."
 
 //go:embed all:dist
 var embedded embed.FS
@@ -22,4 +30,32 @@ func FS() fs.FS {
 		return embedded
 	}
 	return sub
+}
+
+// ValidateBundle checks that fsys contains a real built Vite desktop bundle
+// (non-placeholder index.html plus at least one compiled script/style asset).
+func ValidateBundle(fsys fs.FS) error {
+	raw, err := fs.ReadFile(fsys, "index.html")
+	if err != nil {
+		return fmt.Errorf("embedded frontend missing index.html: %w", err)
+	}
+	html := string(raw)
+	if strings.Contains(html, PlaceholderMarker) {
+		return errors.New("embedded frontend still contains the placeholder index.html; sync app/desktop/dist into desktop-shell/internal/frontend/dist before building")
+	}
+	entries, err := fs.ReadDir(fsys, "assets")
+	if err != nil {
+		return fmt.Errorf("embedded frontend missing assets/ directory: %w", err)
+	}
+	hasScript := false
+	for _, entry := range entries {
+		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".js") {
+			hasScript = true
+			break
+		}
+	}
+	if !hasScript {
+		return errors.New("embedded frontend assets/ contains no compiled .js bundle")
+	}
+	return nil
 }
