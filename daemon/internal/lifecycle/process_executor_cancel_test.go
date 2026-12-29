@@ -79,6 +79,7 @@ func TestProcessExecutorCancelGraceNotImmediateKill(t *testing.T) {
 		t.Fatalf("NewProcessExecutor: %v", err)
 	}
 	executor.faultEscalationCfg = FaultEscalationConfig{Enabled: false}
+	cleanupTestExecutor(t, executor)
 
 	if err := executor.Start(run, RunProcessContext{}); err != nil {
 		t.Fatalf("Start: %v", err)

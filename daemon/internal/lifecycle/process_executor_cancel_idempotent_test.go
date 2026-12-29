@@ -35,6 +35,7 @@ func newCancelGraceTestExecutor(t *testing.T, bus *events.Bus, s store.RunLifecy
 		t.Fatalf("NewProcessExecutor: %v", err)
 	}
 	executor.faultEscalationCfg = FaultEscalationConfig{Enabled: false}
+	cleanupTestExecutor(t, executor)
 	return executor
 }
 

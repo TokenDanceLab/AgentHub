@@ -374,6 +374,7 @@ func TestProcessExecutorContextCancellationMidRun(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewProcessExecutor: %v", err)
 	}
+	cleanupTestExecutor(t, executor)
 
 	if err := executor.Start(run, RunProcessContext{}); err != nil {
 		t.Fatalf("Start: %v", err)
@@ -414,6 +415,7 @@ func TestProcessExecutorCommandNotFoundPublishesFailedEarly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewProcessExecutor: %v", err)
 	}
+	cleanupTestExecutor(t, executor)
 
 	if err := executor.Start(run, RunProcessContext{}); err != nil {
 		t.Fatalf("Start: %v", err)

@@ -13,6 +13,7 @@ import (
 	"github.com/TokenDanceLab/AgentHub/daemon/internal/adapters"
 	"github.com/TokenDanceLab/AgentHub/daemon/internal/events"
 	"github.com/TokenDanceLab/AgentHub/daemon/internal/store"
+	"github.com/TokenDanceLab/AgentHub/pkg/testkit"
 )
 
 // newExecutorTestRun creates a project, thread, and run in the given store.
@@ -182,7 +183,29 @@ func newTestProcessExecutor(t *testing.T, bus *events.Bus, s store.RunLifecycleS
 	// Disable fault-escalation by default so existing unit tests observe a single
 	// terminal attempt. Escalation-specific tests re-enable it explicitly.
 	executor.faultEscalationCfg = FaultEscalationConfig{Enabled: false}
+	cleanupTestExecutor(t, executor)
 	return executor
+}
+
+// cleanupTestExecutor ensures no spawned helper subprocess (`os.Args[0]`)
+// outlives the test; on Windows a lingering child locks `lifecycle.test.exe`
+// and fails `go test` temp cleanup with Access is denied.
+func cleanupTestExecutor(t *testing.T, executor *ProcessExecutor) {
+	t.Helper()
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		testkit.Eventually(t, 5*time.Second, func() bool {
+			executor.CancelAll(ctx)
+			executor.mu.Lock()
+			defer executor.mu.Unlock()
+			return len(executor.running) == 0 && len(executor.processes) == 0
+		}, "test executor child processes should exit before test cleanup", func() string {
+			executor.mu.Lock()
+			defer executor.mu.Unlock()
+			return fmt.Sprintf("running=%d processes=%d", len(executor.running), len(executor.processes))
+		})
+	})
 }
 
 func (a *needsStdinTestAdapter) Metadata() adapters.AdapterMetadata {
