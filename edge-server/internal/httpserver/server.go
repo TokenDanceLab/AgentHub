@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -85,21 +86,76 @@ func validateListenAddress(cfg Config) error {
 	return security.ValidateLocalListenAddr(cfg.Addr)
 }
 
-// Run starts the HTTP server and blocks until a shutdown signal is received.
-func Run(cfg Config) error {
+// Server is a listening Edge HTTP server whose listener is already bound.
+// It is the in-process seam used by the embedded package (and by Run for the
+// standalone binary). The zero value is not usable; construct via Start.
+type Server struct {
+	addr       string
+	baseURL    string
+	authToken  string
+	httpServer *http.Server
+	handler    *api.Handler
+	cfg        Config
+	stopDevice func()
+
+	done chan struct{}
+	quit chan struct{}
+
+	mu          sync.Mutex
+	termErr     error
+	closeOne    sync.Once
+	closeErr    error
+	teardownOne sync.Once
+}
+
+// Addr returns the actual bound listen address (host:port). With "127.0.0.1:0"
+// this is the OS-assigned ephemeral port.
+func (s *Server) Addr() string { return s.addr }
+
+// BaseURL returns the HTTP base URL of the bound listener.
+func (s *Server) BaseURL() string { return s.baseURL }
+
+// AuthToken returns the local bearer token enforced on non-health Edge APIs
+// (empty in dev mode, or when only a Hub JWT secret is configured).
+func (s *Server) AuthToken() string { return s.authToken }
+
+// ShutdownTimeout returns the configured graceful-shutdown budget.
+func (s *Server) ShutdownTimeout() time.Duration { return s.cfg.ShutdownTimeout }
+
+// Done returns a channel closed when the HTTP serving loop has stopped.
+func (s *Server) Done() <-chan struct{} { return s.done }
+
+// Wait blocks until the server's HTTP loop has terminated and returns the
+// terminal error (nil for a graceful Close, http.ErrServerClosed is folded
+// into nil).
+func (s *Server) Wait() error {
+	<-s.done
+	return s.waitErr()
+}
+
+// Close gracefully shuts down the HTTP server and runs the shutdown hooks
+// (store flush/close, event log, process cancellation) within the configured
+// shutdown timeout. It is idempotent and safe to call concurrently.
+func (s *Server) Close(ctx context.Context) error {
+	s.closeOne.Do(func() {
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		s.closeErr = s.shutdown(ctx)
+	})
+	return s.closeErr
+}
+
+// prepareConfig validates and normalizes cfg before handler construction.
+// It binds the auto-generated local auth token into the returned config so
+// the caller can expose the exact token clients must present.
+func prepareConfig(cfg Config) (Config, error) {
 	if cfg.Addr == "" {
 		cfg.Addr = "127.0.0.1:3210"
 	}
 	if err := validateListenAddress(cfg); err != nil {
-		slog.Error("invalid listen address", "error", err)
-		return err
+		return cfg, err
 	}
-	handler, err := newHandlerFromConfig(cfg)
-	if err != nil {
-		slog.Error("failed to create handler from config", "error", err)
-		return err
-	}
-
 	// Auto-generate a random local auth token when running in non-dev mode
 	// without an explicitly configured auth token. This is the primary
 	// defense layer between browsers and the local agent runtime: a malicious
@@ -111,17 +167,169 @@ func Run(cfg Config) error {
 	if !cfg.Dev && cfg.LocalAuthToken == "" && cfg.HubJWTSecret == "" {
 		tokenBytes := make([]byte, 32)
 		if _, err := rand.Read(tokenBytes); err != nil {
-			slog.Error("failed to generate local auth token", "error", err)
-			return fmt.Errorf("failed to generate local auth token: %w", err)
+			return cfg, fmt.Errorf("failed to generate local auth token: %w", err)
 		}
 		cfg.LocalAuthToken = "aght_" + hex.EncodeToString(tokenBytes)
 		slog.Debug("auto-generated local auth token for Edge Server API protection; " +
 			"pass this token via Authorization: Bearer <token>, X-AgentHub-Edge-Token, or Sec-WebSocket-Protocol (agenthub.edge.bearer.v1, <token>) for WebSocket connections")
 	}
+	return cfg, nil
+}
+
+// Start binds the configured listener synchronously, builds the full request
+// handler chain, and starts serving in the background. The returned server's
+// Addr/BaseURL are valid immediately; HTTP requests are accepted as soon as
+// Start returns.
+func Start(cfg Config) (*Server, error) {
+	cfg, err := prepareConfig(cfg)
+	if err != nil {
+		slog.Error("invalid listen address", "error", err)
+		return nil, err
+	}
+	handler, err := newHandlerFromConfig(cfg)
+	if err != nil {
+		slog.Error("failed to create handler from config", "error", err)
+		return nil, err
+	}
 
 	mux := http.NewServeMux()
 	handler.RegisterRoutes(mux)
+	registerDebugAndMCP(mux, cfg, handler)
 
+	// Wrap the whole middleware chain with panic recovery as the OUTERMOST
+	// layer so a panic in any handler or middleware is recovered instead of
+	// crashing the Edge process. net/http does not install a default recover
+	// for connected-request handlers. The counter feeds
+	// edge_http_panic_recoveries_total.
+	var panicCounter prometheus.Counter
+	if handler.Metrics != nil {
+		panicCounter = handler.Metrics.EdgeHTTPPanicRecoveries
+	}
+	chain := reqlog.AccessLog(corsMiddleware(restTimeoutMiddleware(localAuthMiddleware(mux, cfg.LocalAuthToken, cfg.HubJWTSecret, cfg.EdgeDeviceID), defaultRESTRequestTimeout), cfg.RemoteMode, cfg.AllowedOrigins))
+
+	ln, err := net.Listen("tcp", cfg.Addr)
+	if err != nil {
+		runShutdownHooks(handler.ShutdownHooks)
+		_ = closeBusWithTimeout(handler.Bus.Close, shutdownBusCloseBudget)
+		slog.Error("failed to bind edge server listener", "addr", cfg.Addr, "error", err)
+		return nil, fmt.Errorf("listen %s: %w", cfg.Addr, err)
+	}
+
+	// Resolve the enrolled device worker BEFORE returning so a failed worker
+	// start closes the listener and never leaks resources.
+	stopDevice, err := startEnrolledWorker(cfg, handler)
+	if err != nil {
+		_ = ln.Close()
+		runShutdownHooks(handler.ShutdownHooks)
+		_ = closeBusWithTimeout(handler.Bus.Close, shutdownBusCloseBudget)
+		return nil, err
+	}
+
+	srv := &http.Server{
+		Addr:    cfg.Addr,
+		Handler: recoveryHTTPHandler(chain, panicCounter),
+		// WriteTimeout=0: WebSocket connections are long-lived and manage their
+		// own deadlines. REST requests are guarded by restTimeoutMiddleware.
+		ReadTimeout:  15 * time.Second,
+		WriteTimeout: 0,
+		IdleTimeout:  60 * time.Second,
+	}
+
+	bound := ln.Addr().String()
+	s := &Server{
+		addr:       bound,
+		baseURL:    "http://" + bound,
+		authToken:  cfg.LocalAuthToken,
+		httpServer: srv,
+		handler:    handler,
+		cfg:        cfg,
+		stopDevice: stopDevice,
+		done:       make(chan struct{}),
+		quit:       make(chan struct{}),
+	}
+	go s.serve(ln)
+	slog.Info("edge server listening", "addr", bound)
+	return s, nil
+}
+
+func (s *Server) serve(ln net.Listener) {
+	err := s.httpServer.Serve(ln)
+	if err != nil && err != http.ErrServerClosed {
+		slog.Error("server error", "error", err)
+		s.fireQuit()
+	}
+	s.waitErrSet(err)
+	close(s.done)
+}
+
+// waitErr returns the terminal serve error, folding the normal
+// http.ErrServerClosed sentinel into nil.
+func (s *Server) waitErr() error {
+	s.mu.Lock()
+	err := s.termErr
+	s.mu.Unlock()
+	if err == http.ErrServerClosed {
+		return nil
+	}
+	return err
+}
+
+func (s *Server) waitErrSet(err error) {
+	s.mu.Lock()
+	s.termErr = err
+	s.mu.Unlock()
+}
+
+func (s *Server) fireQuit() {
+	select {
+	case <-s.quit:
+	default:
+		close(s.quit)
+	}
+}
+
+// shutdown performs the graceful shutdown sequence: cancel agent runs, stop
+// HTTP serving (bounded by ctx), run hooks, and close the event bus.
+func (s *Server) shutdown(ctx context.Context) error {
+	s.stopDevice()
+	slog.Info("shutting down...")
+
+	// Cancel in-flight agent runs BEFORE srv.Shutdown so child processes are
+	// terminated while we still have time budget. Without this, a Hub stop /
+	// SIGINT leaves spawned agent processes orphaned (notably on Windows,
+	// where CREATE_NEW_PROCESS_GROUP children are not killed by parent exit).
+	if pe, ok := s.handler.Executor.(*lifecycle.ProcessExecutor); ok && pe != nil {
+		pe.CancelAll(ctx)
+	}
+
+	if err := s.httpServer.Shutdown(ctx); err != nil {
+		s.runTeardown()
+		return err
+	}
+	// The Serve goroutine normally exits as soon as Shutdown returns; wait
+	// for it so Wait() never observes a stale state after Close() returns.
+	<-s.done
+	s.runTeardown()
+	return nil
+}
+
+// runTeardown flushes the event log and runs shutdown hooks (including store
+// close). Safe to call more than once.
+func (s *Server) runTeardown() {
+	s.teardownOne.Do(func() {
+		// Flush and close the event log so no events are lost on shutdown.
+		// newHandlerFromConfig appends internal stops (result aggregator, token
+		// provider) to the same slice header that main.go pre-populated with
+		// mcpSyncer.Stop, so handler.ShutdownHooks is the single source of truth.
+		runShutdownHooks(s.handler.ShutdownHooks)
+		if err := closeBusWithTimeout(s.handler.Bus.Close, shutdownBusCloseBudget); err != nil {
+			slog.Error("failed to close event bus event log", "error", err)
+		}
+	})
+}
+
+// registerDebugAndMCP wires debug endpoints and the MCP endpoint onto mux.
+func registerDebugAndMCP(mux *http.ServeMux, cfg Config, handler *api.Handler) {
 	// Register debug endpoints (health, pprof, metrics, config, state).
 	debugAuth := debugAuthFunc(cfg)
 	debugpkg.RegisterEndpoints(mux, debugpkg.MuxConfig{
@@ -156,76 +364,45 @@ func Run(cfg Config) error {
 	mcpServer.SetAuthToken(cfg.LocalAuthToken)
 	mux.Handle("/mcp", mcpServer)
 	slog.Info("mcp server endpoint registered at /mcp")
+}
 
-	// Wrap the whole middleware chain with panic recovery as the OUTERMOST
-	// layer so a panic in any handler or middleware is recovered instead of
-	// crashing the Edge process. net/http does not install a default recover
-	// for connected-request handlers. The counter feeds
-	// edge_http_panic_recoveries_total.
-	var panicCounter prometheus.Counter
-	if handler.Metrics != nil {
-		panicCounter = handler.Metrics.EdgeHTTPPanicRecoveries
-	}
-	chain := reqlog.AccessLog(corsMiddleware(restTimeoutMiddleware(localAuthMiddleware(mux, cfg.LocalAuthToken, cfg.HubJWTSecret, cfg.EdgeDeviceID), defaultRESTRequestTimeout), cfg.RemoteMode, cfg.AllowedOrigins))
-
-	srv := &http.Server{
-		Addr:    cfg.Addr,
-		Handler: recoveryHTTPHandler(chain, panicCounter),
-		// WriteTimeout=0: WebSocket connections are long-lived and manage their
-		// own deadlines. REST requests are guarded by restTimeoutMiddleware.
-		ReadTimeout:  15 * time.Second,
-		WriteTimeout: 0,
-		IdleTimeout:  60 * time.Second,
+// Run starts the HTTP server and blocks until a shutdown signal is received.
+func Run(cfg Config) error {
+	srv, err := Start(cfg)
+	if err != nil {
+		return err
 	}
 
 	// Graceful shutdown on SIGINT/SIGTERM.
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
 	defer signal.Stop(stop)
-	stopDevice, err := startEnrolledWorker(cfg, handler)
-	if err != nil {
-		return err
+
+	var closeErr error
+	select {
+	case <-stop:
+	case <-srv.quit:
+		// Server failed to serve (not ErrServerClosed); mirror the historical
+		// self-signal so the shutdown sequence still runs.
 	}
-	defer stopDevice()
-
-	go func() {
-		slog.Info("edge server listening", "addr", cfg.Addr)
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			slog.Error("server error", "error", err)
-			stop <- syscall.SIGTERM
-		}
-	}()
-
-	<-stop
-	stopDevice()
-	slog.Info("shutting down...")
 
 	budget := shutdownTotalBudget
-	if cfg.ShutdownTimeout > 0 {
-		budget = cfg.ShutdownTimeout
+	if srv.cfg.ShutdownTimeout > 0 {
+		budget = srv.cfg.ShutdownTimeout
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), budget)
 	defer cancel()
+	closeErr = srv.Close(ctx)
 
-	// Cancel in-flight agent runs BEFORE srv.Shutdown so child processes are
-	// terminated while we still have time budget. Without this, a Hub stop /
-	// SIGINT leaves spawned agent processes orphaned (notably on Windows,
-	// where CREATE_NEW_PROCESS_GROUP children are not killed by parent exit).
-	if pe, ok := handler.Executor.(*lifecycle.ProcessExecutor); ok && pe != nil {
-		pe.CancelAll(ctx)
+	// Wait for the serve loop to finish so the returned error reflects it.
+	waitErr := srv.Wait()
+	if closeErr != nil {
+		return closeErr
 	}
-
-	if err := srv.Shutdown(ctx); err != nil {
-		return err
-	}
-
-	// Flush and close the event log so no events are lost on shutdown.
-	// newHandlerFromConfig appends internal stops (result aggregator, token
-	// provider) to the same slice header that main.go pre-populated with
-	// mcpSyncer.Stop, so handler.ShutdownHooks is the single source of truth.
-	runShutdownHooks(handler.ShutdownHooks)
-	if err := closeBusWithTimeout(handler.Bus.Close, shutdownBusCloseBudget); err != nil {
-		slog.Error("failed to close event bus event log", "error", err)
+	if waitErr != nil && waitErr != http.ErrServerClosed {
+		// Historical Run returned nil after signaling itself on serve error,
+		// so preserve the graceful nil result here; the error is logged.
+		slog.Error("server serve terminated", "error", waitErr)
 	}
 	return nil
 }
