@@ -21,6 +21,7 @@ import (
 	"github.com/TokenDanceLab/AgentHub/daemon/internal/store"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/gorilla/websocket"
 )
 
 func TestCORSMiddlewareAllowsTrustedLocalOrigin(t *testing.T) {
@@ -627,6 +628,131 @@ func TestLocalAuthMiddlewareAllowsWebSocketEdgeHeaderToken(t *testing.T) {
 	}
 	if !called {
 		t.Fatal("websocket handler was not called with X-AgentHub-Edge-Token")
+	}
+}
+
+func TestEventsWebSocketSubprotocolNegotiationLoopback(t *testing.T) {
+	const token = "edge-secret-token"
+
+	bus := events.NewBus(100)
+	repo := store.New()
+	t.Cleanup(func() {
+		if err := bus.Close(); err != nil {
+			t.Errorf("close event bus: %v", err)
+		}
+		repo.Close()
+	})
+	h := &api.Handler{
+		Bus:   bus,
+		Store: repo,
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/events", h.GetEvents)
+	handler := corsMiddleware(
+		restTimeoutMiddleware(
+			localAuthMiddleware(mux, token, "", ""),
+			defaultRESTRequestTimeout,
+		),
+		false,
+		nil,
+	)
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/v1/events"
+	tests := []struct {
+		name          string
+		protocols     []string
+		origin        string
+		authorization string
+		wantStatus    int
+		wantProtocol  string
+	}{
+		{
+			name:         "marker and token negotiate marker only",
+			protocols:    []string{WSEdgeBearerSubprotocol, token},
+			origin:       "http://127.0.0.1:5173",
+			wantStatus:   http.StatusSwitchingProtocols,
+			wantProtocol: WSEdgeBearerSubprotocol,
+		},
+		{
+			name:         "invalid token remains unauthorized",
+			protocols:    []string{WSEdgeBearerSubprotocol, "wrong-token"},
+			origin:       "http://127.0.0.1:5173",
+			wantStatus:   http.StatusUnauthorized,
+			wantProtocol: "",
+		},
+		{
+			name:         "marker alone is not a credential",
+			protocols:    []string{WSEdgeBearerSubprotocol},
+			origin:       "http://127.0.0.1:5173",
+			wantStatus:   http.StatusUnauthorized,
+			wantProtocol: "",
+		},
+		{
+			name:         "untrusted origin remains rejected",
+			protocols:    []string{WSEdgeBearerSubprotocol, token},
+			origin:       "https://example.com",
+			wantStatus:   http.StatusForbidden,
+			wantProtocol: "",
+		},
+		{
+			name:          "legacy bearer client without marker negotiates nothing",
+			authorization: "Bearer " + token,
+			wantStatus:    http.StatusSwitchingProtocols,
+			wantProtocol:  "",
+		},
+		{
+			name:         "unmarked subprotocol credential is not echoed",
+			protocols:    []string{token},
+			wantStatus:   http.StatusSwitchingProtocols,
+			wantProtocol: "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			headers := make(http.Header)
+			if tt.origin != "" {
+				headers.Set("Origin", tt.origin)
+			}
+			if tt.authorization != "" {
+				headers.Set("Authorization", tt.authorization)
+			}
+			dialer := websocket.Dialer{
+				Subprotocols:     tt.protocols,
+				HandshakeTimeout: 2 * time.Second,
+			}
+			conn, resp, err := dialer.Dial(wsURL, headers)
+			if conn != nil {
+				defer conn.Close()
+			}
+
+			if tt.wantStatus == http.StatusSwitchingProtocols {
+				if err != nil || conn == nil {
+					t.Fatalf("dial did not upgrade: conn=%v err=%v", conn, err)
+				}
+			} else if err == nil || conn != nil {
+				t.Fatalf("dial unexpectedly upgraded: conn=%v err=%v", conn, err)
+			}
+			if resp == nil {
+				t.Fatalf("handshake response is nil (err=%v)", err)
+			}
+			if resp.StatusCode != tt.wantStatus {
+				t.Fatalf("status = %d, want %d", resp.StatusCode, tt.wantStatus)
+			}
+
+			if conn != nil && conn.Subprotocol() != tt.wantProtocol {
+				t.Fatalf("negotiated subprotocol = %q, want %q", conn.Subprotocol(), tt.wantProtocol)
+			}
+			gotProtocol := strings.Join(resp.Header.Values("Sec-WebSocket-Protocol"), ",")
+			if gotProtocol != tt.wantProtocol {
+				t.Fatalf("Sec-WebSocket-Protocol response = %q, want %q", gotProtocol, tt.wantProtocol)
+			}
+			if strings.Contains(gotProtocol, token) {
+				t.Fatalf("Sec-WebSocket-Protocol response echoed the credential: %q", gotProtocol)
+			}
+		})
 	}
 }
 

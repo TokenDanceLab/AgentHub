@@ -111,6 +111,10 @@ type Handler struct {
 }
 
 var upgrader = websocket.Upgrader{
+	// Gorilla negotiates the first matching server subprotocol. Keeping only
+	// this fixed marker prevents a client-supplied credential from ever being
+	// echoed while preserving upgrades for clients that do not offer it.
+	Subprotocols: []string{events.WSEdgeBearerSubprotocol},
 	CheckOrigin: func(r *http.Request) bool {
 		origin := r.Header.Get("Origin")
 		if security.IsTrustedLocalOrigin(origin) {
