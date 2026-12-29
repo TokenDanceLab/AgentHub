@@ -967,7 +967,7 @@ paths:
           application/json:
             schema:
               type: object
-              required: [repoRoot]
+              required: [repoRoot, threadId]
               properties:
                 repoRoot:
                   type: string
@@ -1013,6 +1013,8 @@ paths:
         "400":
           $ref: "#/components/responses/Error"
         "403":
+          $ref: "#/components/responses/Error"
+        "404":
           $ref: "#/components/responses/Error"
         "409":
           $ref: "#/components/responses/Error"

@@ -99,18 +99,20 @@ corepack pnpm dev        # Desktop UI renderer at http://127.0.0.1:5173
 make fe-build && make build-desktop
 ```
 
-`make build-desktop` copies the built desktop UI bundle into `desktop/internal/frontend/dist`, enforces the `-tags release_bundle` embed check (failing closed on placeholder pages), and compiles `bin/agenthub-desktop`. Packaged builds default to the safe placeholder server URL (`hub.example.invalid`) for local-only embedded `daemon` use; to connect a packaged build to a self-hosted Server, supply `VITE_SERVER_URL`, `VITE_SERVER_WS_URL`, and matching server OIDC/CORS settings before building.
+`make build-desktop` copies the built desktop UI bundle into `desktop/internal/frontend/dist`, enforces the `-tags release_bundle` embed check (failing closed on placeholder pages), and compiles `bin/agenthub-desktop`. Packaged builds default to the safe placeholder server URL (`hub.example.invalid`) for local-only embedded `daemon` use; to connect a packaged build to a self-hosted Server, supply `VITE_SERVER_URL` and `VITE_SERVER_WS_URL`, add the target `https://` and `wss://` origins to `app/desktop-ui/index.html` (`connect-src` CSP, not rewritten by the build), launch the packaged binary with `AGENTHUB_DESKTOP_HUB_ORIGIN=<target https origin>` so the host proxy allows it, and configure matching server OIDC/CORS settings.
 
 ## Authentication (OIDC)
 
 Server sign-in uses standard OIDC (Authorization Code + PKCE): `server/` exchanges the authorization code, validates the RS256 ID token and UserInfo, and issues an AgentHub session. **Upstream OIDC tokens are never accepted as REST/WS bearers.** Leave all `AGENTHUB_ACCOUNT_OIDC_*` variables unset to boot the server locally without login routes; setting any single OIDC field activates strict validation requiring the full client set.
+
+Add these variables to `.env` (then re-run `set -a; . ./.env; set +a`) or `export` them in your shell before starting `server` / Compose:
 
 ```bash
 AGENTHUB_ACCOUNT_OIDC_ISSUER_URL=https://account.example
 AGENTHUB_ACCOUNT_OIDC_CLIENT_ID=<client-id>
 AGENTHUB_ACCOUNT_OIDC_CLIENT_SECRET=<client-secret>
 AGENTHUB_ACCOUNT_OIDC_REDIRECT_URI=http://127.0.0.1:53682/callback
-# Optional additional exact callbacks
+# Required for Web cookie login when the primary redirect above is the Desktop callback:
 AGENTHUB_ACCOUNT_OIDC_ALLOWED_REDIRECT_URIS=http://localhost:5174/workbench/auth/account/callback,http://127.0.0.1:5174/workbench/auth/account/callback
 # Required alongside OIDC to register Web cookie login routes (forwarded by Compose):
 AGENTHUB_BROWSER_SESSION_ORIGIN=http://localhost:5174
