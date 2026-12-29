@@ -5,7 +5,7 @@
 
   把 AI Agent 当队友一样拉进群聊。和真人好友、AI Builder、AI Reviewer 在同一个 IM 里聊天协作——消息就是任务流，聊天就是工作台。
 
-  [English](README_EN.md) · [架构](docs/architecture.md) · [API](api/)
+  [English](README_EN.md) · [官网](https://hub.tokendancelab.com) · [安装文档](https://hub.tokendancelab.com/zh/docs/installation) · [产品宣传片](#产品宣传片) · [架构](docs/architecture.md) · [API](api/)
 
   [![CI](https://img.shields.io/github/actions/workflow/status/TokenDanceLab/AgentHub/checks.yml?branch=master&style=flat-square&label=CI)](https://github.com/TokenDanceLab/AgentHub/actions/workflows/checks.yml)
   [![release](https://img.shields.io/github/v/release/TokenDanceLab/AgentHub?style=flat-square)](https://github.com/TokenDanceLab/AgentHub/releases)
@@ -18,6 +18,17 @@
 ## 产品定位
 
 AgentHub 让你像在 IM 群聊里协作一样，把真人好友、Builder、Reviewer、Researcher、Deployer 等 AI Agent 放进同一个项目会话，围绕代码、文档、Diff、Preview、Approval 和产物协同工作。
+
+## 产品宣传片
+
+[![AgentHub 产品宣传片](https://github.com/TokenDanceLab/AgentHub/releases/download/promo-v1/agenthub-promo-cover.png)](https://github.com/TokenDanceLab/AgentHub/releases/tag/promo-v1)
+
+42 秒产品宣传片：从群聊 `@Agent`、多 Agent 协作，到统一 Runtime、批量审批与产物 Preview。
+
+- [观看 / 下载带 BGM 版（1080p）](https://github.com/TokenDanceLab/AgentHub/releases/download/promo-v1/agenthub-promo.mp4)
+- [观看 / 下载无 BGM 版（保留 SFX，1080p）](https://github.com/TokenDanceLab/AgentHub/releases/download/promo-v1/agenthub-promo-nobgm.mp4)
+
+> 画面来自 AgentHub Demo 模式，使用仓库内置虚构 fixture 数据。
 
 ## 核心特性
 
@@ -63,7 +74,7 @@ cp .env.example .env
 secret="$(openssl rand -hex 32)"
 sed -i.bak "s/^AGENTHUB_JWT_SECRET=.*/AGENTHUB_JWT_SECRET=$secret/" .env && rm -f .env.bak
 set -a; . ./.env; set +a                   # 1. 复制配置、生成开发 secret 并导出给 Hub 进程
-docker compose up -d postgres redis         # 2. 起基础设施（PG16 + Redis7，仅绑 127.0.0.1）
+docker compose up -d postgres redis         # 2. 起基础设施（PostgreSQL 18.6 + Redis 7，仅绑 127.0.0.1）
 cd hub-server && go run ./cmd/server-hub    # 3. 起 Hub Server（自动跑迁移，API 在 :8080）
 ```
 

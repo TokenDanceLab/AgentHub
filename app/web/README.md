@@ -14,9 +14,9 @@ Web UI -> Hub Server -> Edge relay / sync -> Edge Server -> Agent Runtime adapte
 - Web 生产路径只通过 Hub session、Hub REST/WS、Edge target routing 访问执行能力。
 - 生产构建默认使用真实 Hub 数据，自动登录检查完成后，无会话时直接展示 Account 登录页。开发默认保留 auto；显式 mock/fixture 仅用于演示，不表示真实 Runtime 在线。
 - Account 头像通过 `https://img.tokendancelab.com` 展示；Web CSP 仅增加该精确图片来源。
-- Web 当前把 Hub access/refresh token 放在 tab-scoped `sessionStorage`，并保留内存 fallback。它不是 HttpOnly cookie session，也不是 BFF-owned server session。
+- Web 使用 Hub 的同源 HttpOnly browser session（`__Host-agenthub_session`）与 `X-Hub-CSRF`，不把 Hub token 存进 `sessionStorage`；旧 token 存储只做清理。
 - TokenDance Account 只作为 Hub 的公共 OIDC provider。Web 不直接调用 Account 管理 API，不持有 Account access/ID token；登录成功后只使用 Hub session。
-- Hub 认证状态机（OIDC PKCE、token 生命周期、refresh fallback、logout 清理）共享自 `../shared/src/api/auth/`；`src/api/hubAuth.ts` 只注入 Web Port（sessionStorage token、`/auth/account/callback` 浏览器 callback 路由、当前窗口跳转）。
+- Hub 认证状态机（browser-session authorize/callback/session、CSRF、logout 清理）共享自 `../shared/src/api/auth/`；`src/api/hubAuth.ts` 只注入 Web Port（`/auth/account/callback` 浏览器 callback 路由、当前窗口跳转）。
 
 ## Source Map
 

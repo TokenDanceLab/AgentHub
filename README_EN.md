@@ -5,7 +5,7 @@
 
   Invite AI agents as teammates into your group chat. Real people, AI Builder, AI Reviewer — all in the same IM conversation. Messages are your task stream. Chat is your workbench.
 
-  [中文](README.md) · [Architecture](docs/architecture.md) · [API](api/)
+  [中文](README.md) · [Website](https://hub.tokendancelab.com) · [Install docs](https://hub.tokendancelab.com/docs/installation) · [Promo video](#promo-video) · [Architecture](docs/architecture.md) · [API](api/)
 
   [![CI](https://img.shields.io/github/actions/workflow/status/TokenDanceLab/AgentHub/checks.yml?branch=master&style=flat-square&label=CI)](https://github.com/TokenDanceLab/AgentHub/actions/workflows/checks.yml)
   [![release](https://img.shields.io/github/v/release/TokenDanceLab/AgentHub?style=flat-square)](https://github.com/TokenDanceLab/AgentHub/releases)
@@ -18,6 +18,17 @@
 ## What is AgentHub?
 
 AgentHub lets you collaborate with human teammates and AI agents in the same group chat. Drop real people, Builder, Reviewer, Researcher, and Deployer agents into a shared project session — they work together on code, documents, diffs, previews, approvals, and artifacts.
+
+## Promo video
+
+[![AgentHub promo video](https://github.com/TokenDanceLab/AgentHub/releases/download/promo-v1/agenthub-promo-cover.png)](https://github.com/TokenDanceLab/AgentHub/releases/tag/promo-v1)
+
+42-second product film: from `@Agent` group chat and multi-agent collaboration to unified runtimes, batch approval, and artifact preview.
+
+- [Watch / download with BGM (1080p)](https://github.com/TokenDanceLab/AgentHub/releases/download/promo-v1/agenthub-promo.mp4)
+- [Watch / download without BGM (SFX kept, 1080p)](https://github.com/TokenDanceLab/AgentHub/releases/download/promo-v1/agenthub-promo-nobgm.mp4)
+
+> Footage uses AgentHub Demo mode with the repository's fictional fixture data.
 
 ## Key Features
 
@@ -62,7 +73,7 @@ cp .env.example .env
 secret="$(openssl rand -hex 32)"
 sed -i.bak "s/^AGENTHUB_JWT_SECRET=.*/AGENTHUB_JWT_SECRET=$secret/" .env && rm -f .env.bak
 set -a; . ./.env; set +a                   # 1. Copy config, generate a dev secret, export it to Hub
-docker compose up -d postgres redis         # 2. Start infra (PG16 + Redis7, 127.0.0.1 only)
+docker compose up -d postgres redis         # 2. Start infra (PostgreSQL 18.6 + Redis 7, 127.0.0.1 only)
 cd hub-server && go run ./cmd/server-hub    # 3. Start Hub Server (auto-migrates; API on :8080)
 ```
 
