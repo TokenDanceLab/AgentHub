@@ -3,14 +3,14 @@
  * Viewport 1440x810 · themes light+dark · authenticated mock hub
  *
  * CURRENT GATE MATRIX (Web half). Pair with:
- *   app/desktop/scripts/visual-qa-shell.mjs
+ *   app/desktop-ui/scripts/visual-qa-shell.mjs
  *
  * Captures the frosted Agents page surface (glass chrome from #1226/#1235),
  * not only bare chat workbench.
  *
  * Usage (from app/web):
  *   node scripts/visual-qa-shell.mjs
- *   pnpm --filter agenthub-web visual:qa:shell
+ *   pnpm --filter @agenthub/web visual:qa:shell
  * Env:
  *   VISUAL_QA_DPR (default 1; set 2 for Retina capture #1308)
  *   AGENTHUB_WEB_E2E_PORT (default 5174)

@@ -8,8 +8,8 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "pnpm --filter agenthub-desktop dev",
-    "dev:web": "pnpm --filter agenthub-web dev",
+    "dev": "pnpm --filter @agenthub/desktop dev",
+    "dev:web": "pnpm --filter @agenthub/web dev",
     "build": "pnpm -r build",
     "lint": "pnpm -r lint",
     "lint:boundaries": "eslint --config eslint.boundaries.config.mjs shared/src/ui shared/src/chatview workbench/src web/src",
@@ -18,14 +18,14 @@
     "test": "vitest run --config vitest.config.ts",
     "test:watch": "vitest --config vitest.config.ts",
     "test:coverage": "vitest run --config vitest.config.ts --coverage",
-    "test:e2e": "pnpm --filter agenthub-web test:e2e",
-    "test:e2e:web": "pnpm --filter agenthub-web test:e2e",
-    "test:e2e:desktop": "pnpm --filter agenthub-desktop test:e2e",
-    "test:e2e:real": "pnpm --filter agenthub-web test:e2e:real",
+    "test:e2e": "pnpm --filter @agenthub/web test:e2e",
+    "test:e2e:web": "pnpm --filter @agenthub/web test:e2e",
+    "test:e2e:desktop": "pnpm --filter @agenthub/desktop test:e2e",
+    "test:e2e:real": "pnpm --filter @agenthub/web test:e2e:real",
     "test:smoke:matrix": "python ../scripts/smoke/verify-e2e-smoke-matrix.py -RepoRoot ..",
     "lint:css": "stylelint \"**/*.css\" --ignore-path .stylelintignore",
     "test:css-syntax": "stylelint \"**/{tokens,themes,presets}*.css\" --config stylelint.syntax.json --ignore-path .stylelintignore-syntax --allow-empty-input=false",
-    "test:e2e:geometry-smoke": "pnpm --filter agenthub-web test:e2e:geometry-smoke && pnpm --filter agenthub-desktop test:e2e:geometry-smoke"
+    "test:e2e:geometry-smoke": "pnpm --filter @agenthub/web test:e2e:geometry-smoke && pnpm --filter @agenthub/desktop test:e2e:geometry-smoke"
   },
   "pnpm": {
     "hoistedDependencies": [

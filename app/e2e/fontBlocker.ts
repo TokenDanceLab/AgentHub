@@ -2,7 +2,7 @@
  * Shared E2E hermeticity helper (#2014): intercept external font CDN requests
  * so no Playwright spec ever reaches fonts.googleapis.com / fonts.gstatic.com.
  *
- * Both app/web/index.html and app/desktop/index.html self-host their fonts via
+ * Both app/web/index.html and app/desktop-ui/index.html self-host their fonts via
  * /fonts/fonts.css; this guard is a fail-closed backstop in case an external
  * font <link> is reintroduced. Without it such requests would hit the real
  * network, which makes specs flaky on restricted networks and breaks the "zero

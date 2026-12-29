@@ -8,9 +8,9 @@
 #   ./scripts/dev/dev-up.sh               # 一键启动全部服务
 #   ./scripts/dev/dev-down.sh             # 停止并清理
 #
-# 仅启动基础设施（自己用 go run 启动 Hub Server）：
+# 仅启动基础设施（自己用 go run 启动 Server）：
 #   docker compose up -d postgres redis
-#   cd hub-server && go run ./cmd/server-hub
+#   cd server && go run ./cmd/agenthub-server
 #
 # 服务端口：
 #   Hub Server API:  http://localhost:8080
@@ -89,18 +89,18 @@ services:
         max-size: "10m"
         max-file: "3"
 
-  # ── Hub Server ─────────────────────────────
-  hub-server:
+  # ── AgentHub Server ────────────────────────
+  server:
     build:
-      # Dockerfile 要求 build context 为仓库根（COPY go.work/pkg/edge-server），
-      # 不能用 ./hub-server，否则 docker compose up --build 必然失败。
+      # Dockerfile 要求 build context 为仓库根（COPY go.work/pkg/daemon/desktop），
+      # 不能用 ./server，否则 docker compose up --build 必然失败。
       context: .
-      dockerfile: hub-server/deployments/Dockerfile
-    container_name: agenthub-hub
+      dockerfile: server/deployments/Dockerfile
+    container_name: agenthub-server
     restart: unless-stopped
-    mem_limit: ${AGENTHUB_HUB_MEM_LIMIT:-512m}
-    cpus: ${AGENTHUB_HUB_CPUS:-2.0}
-    pids_limit: ${AGENTHUB_HUB_PIDS_LIMIT:-512}
+    mem_limit: ${AGENTHUB_SERVER_MEM_LIMIT:-512m}
+    cpus: ${AGENTHUB_SERVER_CPUS:-2.0}
+    pids_limit: ${AGENTHUB_SERVER_PIDS_LIMIT:-512}
     depends_on:
       postgres:
         condition: service_healthy

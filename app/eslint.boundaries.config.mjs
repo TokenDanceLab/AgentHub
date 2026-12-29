@@ -82,11 +82,11 @@ export default tseslint.config(
             ...presentationImports,
             {
               group: [
-                "agenthub-desktop",
-                "agenthub-desktop/*",
-                "agenthub-web",
-                "agenthub-web/*",
-                "**/desktop/**",
+                "@agenthub/desktop",
+                "@agenthub/desktop/*",
+                "@agenthub/web",
+                "@agenthub/web/*",
+                "**/desktop-ui/**",
                 "**/web/**",
               ],
               message: "workbench must not import a platform package.",
@@ -105,11 +105,7 @@ export default tseslint.config(
           patterns: [
             {
               group: ["**/eventClient*", "**/edgeClient*"],
-              message: "Web and Mobile are Hub-only; they must not import a Local Edge client.",
-            },
-            {
-              group: ["@tauri-apps/*", "**/src-tauri/*"],
-              message: "Tauri is Desktop-only.",
+              message: "Web is Hub-only; it must not import a Local Daemon client.",
             },
           ],
         },

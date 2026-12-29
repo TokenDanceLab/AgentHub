@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """verify-shared-rest-contract — Hub 前端 hubClient 模块 REST 契约门禁。
 
-Hub server 声明的 REST 面静态注册于 hub-server/internal/router/router.go；Hub 前端客户端在
+Hub server 声明的 REST 面静态注册于 server/internal/router/router.go；Hub 前端客户端在
 app/shared/src（hubClient*.ts，尤其 hubClientPayloadPaths.ts）用纯路径构造器拼调用路径。
 每个客户端调用路径必须能解析到 Hub server 实际提供的路由——否则客户端在调不存在的端点
 （契约漂移 / 运行时 404）。本门禁捕获这类漂移。
@@ -23,7 +23,7 @@ app/shared/src（hubClient*.ts，尤其 hubClientPayloadPaths.ts）用纯路径�
 
 用法：
   python scripts/verify/verify-shared-rest-contract.py
-  python scripts/verify/verify-shared-rest-contract.py --client-src-dir app/shared/src --router-path hub-server/internal/router/router.go
+  python scripts/verify/verify-shared-rest-contract.py --client-src-dir app/shared/src --router-path server/internal/router/router.go
 """
 
 import argparse
@@ -76,7 +76,7 @@ def normalize_client_path(raw: str):
 def main() -> int:
     parser = argparse.ArgumentParser(description="Hub client <-> Hub router REST contract verifier (#1467)")
     parser.add_argument("--client-src-dir", default="app/shared/src/hub", help="client source directory (default: app/shared/src/hub)")
-    parser.add_argument("--router-path", default="hub-server/internal/router/router.go", help="router source path (default: hub-server/internal/router/router.go)")
+    parser.add_argument("--router-path", default="server/internal/router/router.go", help="router source path (default: server/internal/router/router.go)")
     args = parser.parse_args()
 
     # ── 声明的 Hub REST 面（router.go）──

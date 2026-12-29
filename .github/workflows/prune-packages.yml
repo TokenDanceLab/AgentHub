@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [agenthub-web, agenthub-hub-server]
+        package: [agenthub-web, agenthub-server]
     steps:
       - name: Delete old untagged versions
         env:

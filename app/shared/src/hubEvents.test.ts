@@ -18,7 +18,7 @@ describe('HUB_EVENTS', () => {
 
   it('matches every Go Hub frame constant exactly', () => {
     const frameSource = readFileSync(
-      resolve(repoRoot, 'hub-server/internal/ws/frame.go'),
+      resolve(repoRoot, 'server/internal/ws/frame.go'),
       'utf8',
     );
     const goFrameTypes = [...frameSource.matchAll(/^\s*Type\w+\s*=\s*"([^"]+)"/gm)]

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """dev-start — 一键启动 Edge、Hub 与 Desktop 开发服务。
 
-后台启动 edge-server（go run）、hub-server（go run）与 Desktop dev server
+后台启动 daemon（go run）、server（go run）与 Desktop UI dev server
 （pnpm dev），等待端口就绪后常驻；Ctrl+C 停止全部。
 URLs: Edge=http://127.0.0.1:3210, Hub=http://127.0.0.1:8080, Desktop=http://localhost:5173
 
@@ -85,9 +85,9 @@ def main() -> int:
     pnpm_exe = shutil.which("pnpm")
 
     # --- Install desktop dependencies if needed ---
-    if not os.path.isdir(os.path.join(repo_root, "app", "desktop", "node_modules")):
+    if not os.path.isdir(os.path.join(repo_root, "app", "desktop-ui", "node_modules")):
         print("  [Desktop] Installing dependencies (pnpm install)...")
-        run = subprocess.run([pnpm_exe, "install", "--frozen-lockfile"], cwd=os.path.join(repo_root, "app", "desktop"))
+        run = subprocess.run([pnpm_exe, "install", "--frozen-lockfile"], cwd=os.path.join(repo_root, "app"))
         if run.returncode != 0:
             print("ERROR: pnpm install failed")
             return 1
@@ -97,9 +97,9 @@ def main() -> int:
 
     try:
         # Start all services
-        start_service_process("edge-server", os.path.join(repo_root, "edge-server"), go_exe, ["run", "./cmd/agenthub-edge", "--addr", "127.0.0.1:3210"])
-        start_service_process("hub-server", os.path.join(repo_root, "hub-server"), go_exe, ["run", "./cmd/server-hub"])
-        start_service_process("desktop", os.path.join(repo_root, "app", "desktop"), pnpm_exe, ["dev"])
+        start_service_process("daemon", os.path.join(repo_root, "daemon"), go_exe, ["run", "./cmd/agenthub-daemon", "--addr", "127.0.0.1:3210"])
+        start_service_process("server", os.path.join(repo_root, "server"), go_exe, ["run", "./cmd/agenthub-server"])
+        start_service_process("desktop-ui", os.path.join(repo_root, "app", "desktop-ui"), pnpm_exe, ["dev"])
 
         # Wait for health checks
         print("\nWaiting for services to be ready...\n")

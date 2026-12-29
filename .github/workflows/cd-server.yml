@@ -1,0 +1,33 @@
+name: CD - AgentHub Server
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "server/**"
+      - ".dockerignore"
+      - "daemon/go.mod"
+      - "daemon/go.sum"
+      - "desktop/go.mod"
+      - "desktop/go.sum"
+      - "pkg/**"
+      - "go.*"
+      - ".github/workflows/cd-server.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # `latest` stays owned by cd-production.yml (after a release); this workflow
+  # deliberately passes push-latest: false.
+  image:
+    uses: ./.github/workflows/cd-image.yml
+    with:
+      image: ghcr.io/tokendancelab/agenthub-server
+      context: .
+      dockerfile: server/deployments/Dockerfile
+      cache-scope: server
+      build-args: VERSION=${{ github.sha }}
+      push-latest: false

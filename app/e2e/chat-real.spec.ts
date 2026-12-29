@@ -539,7 +539,7 @@ test.describe('AgentHub real E2E', () => {
         const check = await page.request.get('http://127.0.0.1:5174/', { timeout: 3000 });
         // If we get here, the server is running
       } catch {
-        test.skip(true, 'Web dev server not running on http://127.0.0.1:5174 -- start with: pnpm --filter agenthub-web dev');
+        test.skip(true, 'Web dev server not running on http://127.0.0.1:5174 -- start with: pnpm --filter @agenthub/web dev');
         return;
       }
 
@@ -700,7 +700,7 @@ function hubJwtSecret(): string {
 
 /**
  * Mint a Hub-compatible HS256 JWT using the Web Crypto API.
- * Equivalent to hub-server/internal/jwtutil.GenerateAccessToken.
+ * Equivalent to server/internal/jwtutil.GenerateAccessToken.
  * Uses the running Hub's AGENTHUB_JWT_SECRET; there is no built-in key.
  */
 async function mintTestJWT(userId: string = '3ecadf58-012a-4fc5-9170-61976cdac5a7'): Promise<string> {

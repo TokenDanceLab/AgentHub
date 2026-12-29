@@ -17,7 +17,7 @@
  *
  * Usage (from app/web):
  *   node scripts/visual-qa-chat.mjs
- *   pnpm --filter agenthub-web visual:qa:chat
+ *   pnpm --filter @agenthub/web visual:qa:chat
  * Env: VISUAL_QA_DPR · AGENTHUB_WEB_E2E_PORT · WEB_QA_URL / AGENTHUB_WEB_QA_URL
  */
 import { chromium } from '@playwright/test';

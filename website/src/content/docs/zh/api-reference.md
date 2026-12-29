@@ -344,6 +344,6 @@ Web、Desktop、Hub 或 Integration Gateway 可能重试的写接口，应接受
 | `api/openapi.yaml` | REST resource 和 schema contract | [GitHub](https://github.com/TokenDanceLab/AgentHub/tree/master/api) |
 | `api/events.md` | WebSocket 与 runtime event 词表 | [GitHub](https://github.com/TokenDanceLab/AgentHub/tree/master/api) |
 | `api/conventions.md` | 命名、分页、错误和兼容约定 | [GitHub](https://github.com/TokenDanceLab/AgentHub/tree/master/api) |
-| `edge-server/README.md` | Local Edge runtime 和 loopback API 边界 | [GitHub](https://github.com/TokenDanceLab/AgentHub/tree/master/edge-server) |
-| `app/desktop/README.md` | Desktop-to-Edge 预期 | [GitHub](https://github.com/TokenDanceLab/AgentHub/tree/master/app/desktop) |
+| `daemon/README.md` | Local Edge runtime 和 loopback API 边界 | [GitHub](https://github.com/TokenDanceLab/AgentHub/tree/master/daemon) |
+| `app/desktop-ui/README.md` | Desktop-to-Edge 预期 | [GitHub](https://github.com/TokenDanceLab/AgentHub/tree/master/app/desktop-ui) |
 | `app/web/README.md` | Web-to-Hub 预期 | [GitHub](https://github.com/TokenDanceLab/AgentHub/tree/master/app/web) |

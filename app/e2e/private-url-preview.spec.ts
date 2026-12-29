@@ -31,7 +31,7 @@ import { fileURLToPath } from 'node:url';
  * ── 诚实边界：注入部分 ──
  *   预览 URL 本身（javascript: / data: / protocol-relative / https 各形状）
  *   是注入的，不是真实 run 产出的。原因：
- *   1. 真实 surfacing（edge-server/internal/adapters/surfacing_emit.go）
+ *   1. 真实 surfacing（daemon/internal/adapters/surfacing_emit.go）
  *      只产出 Edge 相对 URL（api/runs/<runId>/artifacts/<artifactId>/preview
  *      形状，无 scheme），且需要真实 agent runtime 在 workspace 非确定地
  *      产出 .html 才可触发——lane 内不可可靠复现；

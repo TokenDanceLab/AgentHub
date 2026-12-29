@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="app/desktop/src/assets/agenthub-product-icon-rounded.svg" width="96" alt="AgentHub" />
+  <img src="app/desktop-ui/src/assets/agenthub-product-icon-rounded.svg" width="96" alt="AgentHub" />
 
   # AgentHub
 
@@ -36,8 +36,8 @@ AgentHub 是 **IM 优先的多 Agent 协作工作台 + ADE（Agent Development E
 - **IM 形态多 Agent 协作** — 单聊、群聊、`@Agent`，围绕 Diff、Preview、审批与产物在同一条任务流里推进工作
 - **ADE 数据面与 Git Worktree 隔离** — 一等公民 Git Worktree 管理器与 Run 级工作树隔离，并发多 Agent 互不踩踏；支持 `Thread → Turn → Item` 事件归一化投影
 - **双接缝 Runtime 引擎** — **ACP** 统一驱动 Claude Code、Codex、OpenCode + **Direct SDK**（OpenAI / Anthropic），无脆弱 CLI stdout 解析器
-- **零 Sidecar 纯 Go 桌面端 + Web** — MyGo（`CGO_ENABLED=0`）同进程内嵌 `edge-server/embedded`，单二进制交付，零外部 sidecar 监管；Web 提供同源 HttpOnly 会话工作台
-- **可自托管的 Hub 控制面** — `hub-server` 负责 Account OIDC 身份、多人 IM、多端同步、设备路由、确定性审批状态机与审计，永不执行模型 Turn；本地执行不依赖 Hub
+- **零 Sidecar 纯 Go 桌面端 + Web** — MyGo（`CGO_ENABLED=0`）同进程内嵌 `daemon/embedded`，单二进制交付，零外部 sidecar 监管；Web 提供同源 HttpOnly 会话工作台
+- **可自托管的 Hub 控制面** — `server` 负责 Account OIDC 身份、多人 IM、多端同步、设备路由、确定性审批状态机与审计，永不执行模型 Turn；本地执行不依赖 Hub
 - **清晰的身份与权限边界** — Account 身份与产品会话严格隔离，ACP 无审批方默认 fail-closed 拒绝。详见 [身份契约](docs/architecture/auth-identity.md)
 
 ## 架构总览
@@ -52,7 +52,7 @@ AgentHub 是 **IM 优先的多 Agent 协作工作台 + ADE（Agent Development E
                            ▼                          ▼
 ┌────────────────────────────────────┐  ┌────────────────────────────────────┐
 │  Edge Server（ADE 数据面，Go）       │◄─┤  Hub Server（协作控制面，Go）       │
-│  • 同进程嵌入 desktop-shell 或独立跑 │  │  • Account OIDC / 多人 IM / 群聊   │
+│  • 同进程嵌入 desktop 或独立运行    │  │  • Account OIDC / 多人 IM / 群聊   │
 │  • Git Worktree 并发隔离            │  │  • 设备配对中继与路由 Outbox       │
 │  • 双接缝 Runtime：ACP + Direct SDK │  │  • 确定性审批状态机（意图/回执分离） │
 │  • SQLite 事件日志与 Item 归一化     │  │  • 审计与配额（永不执行模型 Turn）   │
@@ -63,7 +63,7 @@ AgentHub 是 **IM 优先的多 Agent 协作工作台 + ADE（Agent Development E
 
 | 层 | 技术 |
 |---|---|
-| Desktop | MyGo（Pure Go, `CGO_ENABLED=0`）· 内嵌 `edge-server/embedded` · React 19 · TypeScript · Vite |
+| Desktop | MyGo（Pure Go, `CGO_ENABLED=0`）· 内嵌 `daemon/embedded` · React 19 · TypeScript · Vite |
 | Web | React 19 · TypeScript · Vite · `assistant-ui` · TanStack Query |
 | 后端 | Go 1.27.3 · PostgreSQL 18.6 · Redis 7 · SQLite |
 
@@ -71,10 +71,10 @@ AgentHub 是 **IM 优先的多 Agent 协作工作台 + ADE（Agent Development E
 
 | 目录 | 说明 |
 |---|---|
-| `desktop-shell` | MyGo 纯 Go 桌面宿主：WebView + typed IPC、同进程内嵌 Edge、OIDC loopback、OS keyring |
-| `edge-server` | ADE 本地执行引擎：`embedded` 公开入口、Git Worktree 隔离、ACP/SDK 双接缝、SQLite 事件日志与 `Item` 归一化 |
-| `hub-server` | Hub 控制面 API：OIDC、会话、IM、项目、任务、路由 Outbox、确定性审批状态机与审计 |
-| `app/desktop` | MyGo Desktop 前端渲染器（经单一桥接 `desktopHost.ts` 对接宿主） |
+| `desktop` | MyGo 纯 Go 桌面宿主：WebView + typed IPC、同进程内嵌 Edge、OIDC loopback、OS keyring |
+| `daemon` | ADE 本地执行引擎：`embedded` 公开入口、Git Worktree 隔离、ACP/SDK 双接缝、SQLite 事件日志与 `Item` 归一化 |
+| `server` | Hub 控制面 API：OIDC、会话、IM、项目、任务、路由 Outbox、确定性审批状态机与审计 |
+| `app/desktop-ui` | MyGo Desktop 前端渲染器（经单一桥接 `desktopHost.ts` 对接宿主） |
 | `app/web` | Hub-only 浏览器工作台 |
 | `app/workbench` | 领域化工作台壳（`@agenthub/workbench`，单向依赖 `shared`） |
 | `app/shared` | 共享 UI、类型、Hub REST 客户端与共享 Hub 事件响应器 |
@@ -94,7 +94,7 @@ secret="$(openssl rand -hex 32)"
 sed -i.bak "s/^AGENTHUB_JWT_SECRET=.*/AGENTHUB_JWT_SECRET=$secret/" .env && rm -f .env.bak
 set -a; . ./.env; set +a                   # 1. 复制配置、生成开发 secret 并导出给 Hub 进程
 docker compose up -d postgres redis         # 2. 起基础设施（PostgreSQL 18.6 + Redis 7，仅绑 127.0.0.1）
-cd hub-server && go run ./cmd/server-hub    # 3. 起 Hub Server（自动跑迁移，API 在 :8080）
+cd server && go run ./cmd/agenthub-server   # 3. 起 Hub Server（自动跑迁移，API 在 :8080）
 ```
 
 终端 B（前端与桌面构建）：

@@ -14,17 +14,17 @@ title = "AgentHub"
 useDefault = true
 
 [[allowlists]]
-description = "Fixture literals registered for edge-server/internal/adapters/claude/claude_adapter_integration_test.go"
+description = "Fixture literals registered for daemon/internal/adapters/claude/claude_adapter_integration_test.go"
 condition = "AND"
-paths = ['''^edge\-server/internal/adapters/claude/claude_adapter_integration_test\.go$''']
+paths = ['''^daemon/internal/adapters/claude/claude_adapter_integration_test\.go$''']
 regexes = [
   '''sk\-claude\-key\-456''',
 ]
 
 [[allowlists]]
-description = "Fixture literals registered for edge-server/internal/adapters/sdk/sdk_fixture_mapper_test.go"
+description = "Fixture literals registered for daemon/internal/adapters/sdk/sdk_fixture_mapper_test.go"
 condition = "AND"
-paths = ['''^edge\-server/internal/adapters/sdk/sdk_fixture_mapper_test\.go$''']
+paths = ['''^daemon/internal/adapters/sdk/sdk_fixture_mapper_test\.go$''']
 regexes = [
   '''attachment\-secret\-123456''',
   '''sk\-direct\-secret\-123456''',
@@ -33,49 +33,49 @@ regexes = [
 ]
 
 [[allowlists]]
-description = "Fixture literals registered for edge-server/internal/api/delivery_admission_test.go"
+description = "Fixture literals registered for daemon/internal/api/delivery_admission_test.go"
 condition = "AND"
-paths = ['''^edge\-server/internal/api/delivery_admission_test\.go$''']
+paths = ['''^daemon/internal/api/delivery_admission_test\.go$''']
 regexes = [
   '''0123456789abcdef0123456789abcdef01234567''',
 ]
 
 [[allowlists]]
-description = "Fixture literals registered for edge-server/internal/api/handlers_events_test.go"
+description = "Fixture literals registered for daemon/internal/api/handlers_events_test.go"
 condition = "AND"
-paths = ['''^edge\-server/internal/api/handlers_events_test\.go$''']
+paths = ['''^daemon/internal/api/handlers_events_test\.go$''']
 regexes = [
   '''dGhlIHNhbXBsZSBub25jZQ==''',
 ]
 
 [[allowlists]]
-description = "Fixture literals registered for edge-server/internal/api/handlers_runs_test.go"
+description = "Fixture literals registered for daemon/internal/api/handlers_runs_test.go"
 condition = "AND"
-paths = ['''^edge\-server/internal/api/handlers_runs_test\.go$''']
+paths = ['''^daemon/internal/api/handlers_runs_test\.go$''']
 regexes = [
   '''my\-secret\-key\-for\-capability\-test\-32''',
 ]
 
 [[allowlists]]
-description = "Fixture literals registered for edge-server/internal/api/hub_task_replay_test.go"
+description = "Fixture literals registered for daemon/internal/api/hub_task_replay_test.go"
 condition = "AND"
-paths = ['''^edge\-server/internal/api/hub_task_replay_test\.go$''']
+paths = ['''^daemon/internal/api/hub_task_replay_test\.go$''']
 regexes = [
   '''fixture\-capability\-signing\-key\-32\-bytes''',
 ]
 
 [[allowlists]]
-description = "Fixture literals registered for edge-server/internal/httpserver/server_test.go"
+description = "Fixture literals registered for daemon/internal/httpserver/server_test.go"
 condition = "AND"
-paths = ['''^edge\-server/internal/httpserver/server_test\.go$''']
+paths = ['''^daemon/internal/httpserver/server_test\.go$''']
 regexes = [
   '''eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.''',
 ]
 
 [[allowlists]]
-description = "Fixture literals registered for edge-server/internal/lifecycle/subagent_result_sanitize_test.go"
+description = "Fixture literals registered for daemon/internal/lifecycle/subagent_result_sanitize_test.go"
 condition = "AND"
-paths = ['''^edge\-server/internal/lifecycle/subagent_result_sanitize_test\.go$''']
+paths = ['''^daemon/internal/lifecycle/subagent_result_sanitize_test\.go$''']
 regexes = [
   '''AIzaSyDabc123def456ghi789jkl012mno345pqr''',  # leak-guard-allow:LG-6EF0381E
   '''AKIA1234567890ABCDEF''',  # leak-guard-allow:LG-D9119477
@@ -87,41 +87,41 @@ regexes = [
 ]
 
 [[allowlists]]
-description = "Fixture literals registered for hub-server/internal/config/config_test.go"
+description = "Fixture literals registered for server/internal/config/config_test.go"
 condition = "AND"
-paths = ['''^hub\-server/internal/config/config_test\.go$''']
+paths = ['''^server/internal/config/config_test\.go$''']
 regexes = [
   '''test\-jwt\-secret\-42\-padded\-to\-32\-chars''',
 ]
 
 [[allowlists]]
-description = "Fixture literals registered for hub-server/internal/handler/ws_test.go"
+description = "Fixture literals registered for server/internal/handler/ws_test.go"
 condition = "AND"
-paths = ['''^hub\-server/internal/handler/ws_test\.go$''']
+paths = ['''^server/internal/handler/ws_test\.go$''']
 regexes = [
   '''test\-ws\-secret\-32\-characters\-long''',
 ]
 
 [[allowlists]]
-description = "Fixture literals registered for hub-server/internal/middleware/timeout_test.go"
+description = "Fixture literals registered for server/internal/middleware/timeout_test.go"
 condition = "AND"
-paths = ['''^hub\-server/internal/middleware/timeout_test\.go$''']
+paths = ['''^server/internal/middleware/timeout_test\.go$''']
 regexes = [
   '''dGhlIHNhbXBsZSBub25jZQ==''',
 ]
 
 [[allowlists]]
-description = "Fixture literals registered for hub-server/tests/integration/extra_test.go"
+description = "Fixture literals registered for server/tests/integration/extra_test.go"
 condition = "AND"
-paths = ['''^hub\-server/tests/integration/extra_test\.go$''']
+paths = ['''^server/tests/integration/extra_test\.go$''']
 regexes = [
   '''dGhlIHNhbXBsZSBub25jZQ==''',
 ]
 
 [[allowlists]]
-description = "Fixture literals registered for hub-server/tests/integration/handlers_integration_test.go"
+description = "Fixture literals registered for server/tests/integration/handlers_integration_test.go"
 condition = "AND"
-paths = ['''^hub\-server/tests/integration/handlers_integration_test\.go$''']
+paths = ['''^server/tests/integration/handlers_integration_test\.go$''']
 regexes = [
   '''sk\-very\-secret\-key\-12345''',
 ]

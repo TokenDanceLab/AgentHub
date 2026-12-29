@@ -2,7 +2,7 @@
 """verify-openapi-contract - OpenAPI and Hub router route contract gate.
 
 Compares every Hub-implemented operation in api/openapi.yaml with the routes
-statically registered in hub-server/internal/router/router.go, and checks:
+statically registered in server/internal/router/router.go, and checks:
 
 - implemented Edge operations declare a valid security requirement;
 - path parameters are declared, required, schema'd, and match the template;
@@ -144,7 +144,7 @@ def load_baseline() -> list:
 def main() -> int:
     parser = argparse.ArgumentParser(description="OpenAPI <-> hub router route contract gate")
     parser.add_argument("--openapi-path", default="api/openapi.yaml", help="OpenAPI spec path")
-    parser.add_argument("--router-path", default="hub-server/internal/router/router.go", help="hub router source path")
+    parser.add_argument("--router-path", default="server/internal/router/router.go", help="server router source path")
     args = parser.parse_args()
 
     for required in (args.openapi_path, args.router_path):

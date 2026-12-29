@@ -2,7 +2,7 @@
  * Platform port contracts for the shared Hub auth state machine (issue #1537).
  *
  * The core (authStateMachine.ts) is pure TypeScript and depends only on these
- * interfaces. Web/Desktop adapters implement the ports with browser/Tauri
+ * interfaces. Web/Desktop adapters implement the ports with browser/Desktop host
  * behavior: token storage location, OIDC callback capture (URL vs local
  * callback server), authorization URL opening, and device identity.
  */
@@ -40,7 +40,7 @@ export interface OidcPendingPort {
  *   lands on the current page URL; `start()` returns a never-settling promise
  *   (the page unloads during the redirect) and `readBrowserCallback()` picks
  *   up code/state after the redirect returns.
- * - Local-callback-server mode (Desktop Tauri): the Rust backend listens on a
+ * - Local-callback-server mode (Desktop Desktop host): the Rust backend listens on a
  *   loopback port and emits `oidc-callback` / `oidc-callback-error` events;
  *   `start()` returns a promise that resolves with the callback.
  */

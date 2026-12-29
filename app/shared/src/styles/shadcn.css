@@ -23,7 +23,7 @@
 @source "../";
 @source "../../../workbench/src";
 @source "../../../web/src";
-@source "../../../desktop/src";
+@source "../../../desktop-ui/src";
 
 /* The app switches themes with data-theme on the root element, not a class. */
 @custom-variant dark (&:is([data-theme="dark"] *));

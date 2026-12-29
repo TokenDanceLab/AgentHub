@@ -2,11 +2,10 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended", ":dependencyDashboard"],
   "timezone": "Asia/Shanghai",
-  "description": "TokenDance AgentHub Renovate config: npm patch + gomod managers first. Patch auto-merges only after the checks workflow is green; minor is a weekly review PR; major is a standalone review PR. Expo and Storybook majors are excluded.",
+  "description": "TokenDance AgentHub Renovate config: npm patch + gomod managers first. Patch auto-merges only after the checks workflow is green; minor is a weekly review PR; major is a standalone review PR. Storybook majors are excluded.",
   "enabledManagers": [
     "npm",
     "gomod",
-    "cargo",
     "dockerfile",
     "github-actions",
     "docker-compose"
@@ -39,12 +38,6 @@
       "matchUpdateTypes": ["major"],
       "groupName": null,
       "automerge": false
-    },
-    {
-      "description": "Exclude Expo major bumps — mobile ecosystem majors are managed manually.",
-      "matchPackagePatterns": ["^expo", "^expo-"],
-      "matchUpdateTypes": ["major"],
-      "enabled": false
     },
     {
       "description": "Exclude Storybook major bumps — 8.x to 10.x migration is deferred.",

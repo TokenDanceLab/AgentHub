@@ -143,16 +143,16 @@ stop_by_pidfile() { # $1=name $2=pidfile
   fi
   rm -f "$2"
 }
-stop_by_pidfile hub /tmp/agenthub-hub.pid
-stop_by_pidfile edge /tmp/agenthub-edge.pid
+stop_by_pidfile hub /tmp/agenthub-server.pid
+stop_by_pidfile edge /tmp/agenthub-daemon.pid
 
 # 后端：go build 产物直跑（go run 会 spawn /tmp/go-build 子进程，
 # pidfile 记不住真实服务进程，停不干净；build+exec 让 pidfile 精确）。
 mkdir -p /tmp/agenthub-bin
-go build -o /tmp/agenthub-bin/server-hub ./hub-server/cmd/server-hub
-go build -o /tmp/agenthub-bin/agenthub-edge ./edge-server/cmd/agenthub-edge
-nohup /tmp/agenthub-bin/server-hub >/tmp/hub.log 2>&1 & echo $! >/tmp/agenthub-hub.pid
-nohup /tmp/agenthub-bin/agenthub-edge >/tmp/edge.log 2>&1 & echo $! >/tmp/agenthub-edge.pid
+go build -o /tmp/agenthub-bin/agenthub-server ./server/cmd/agenthub-server
+go build -o /tmp/agenthub-bin/agenthub-daemon ./daemon/cmd/agenthub-daemon
+nohup /tmp/agenthub-bin/agenthub-server >/tmp/hub.log 2>&1 & echo $! >/tmp/agenthub-server.pid
+nohup /tmp/agenthub-bin/agenthub-daemon >/tmp/edge.log 2>&1 & echo $! >/tmp/agenthub-daemon.pid
 
 wait_http http://127.0.0.1:8080/health hub 90
 wait_http http://127.0.0.1:3210/v1/health edge 60
@@ -164,7 +164,7 @@ cmd_stop() {
   remote_check
   remote_bash <<'REMOTE_SCRIPT'
 set -euo pipefail
-for entry in hub:/tmp/agenthub-hub.pid edge:/tmp/agenthub-edge.pid; do
+for entry in hub:/tmp/agenthub-server.pid edge:/tmp/agenthub-daemon.pid; do
   name="${entry%%:*}"; pidfile="${entry##*:}"
   if [ -f "$pidfile" ] && kill -0 "$(cat "$pidfile")" 2>/dev/null; then
     kill "$(cat "$pidfile")" && echo "[devserver] $name stopped"
@@ -221,7 +221,7 @@ cd "$REPO_ROOT"
 commit="$(git rev-parse --short HEAD)"
 branch="$(git rev-parse --abbrev-ref HEAD)"
 start_ts="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-if go test -short -count=1 ./hub-server/internal/... ./edge-server/internal/... >/tmp/devserver-test.log 2>&1; then
+if go test -short -count=1 ./server/internal/... ./daemon/internal/... >/tmp/devserver-test.log 2>&1; then
   result="pass"
 else
   result="fail"
@@ -296,7 +296,7 @@ docker exec -e PGPASSWORD="$AGENTHUB_DB_PASSWORD" agenthub-postgres \
 commit="$(git rev-parse --short HEAD)"
 branch="$(git rev-parse --abbrev-ref HEAD)"
 start_ts="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-if (cd hub-server && go test -tags integration ./tests/integration/ -count=1 -timeout=20m >/tmp/devserver-integration.log 2>&1); then
+if (cd server && go test -tags integration ./tests/integration/ -count=1 -timeout=20m >/tmp/devserver-integration.log 2>&1); then
   result="pass"
 else
   result="fail"

@@ -24,12 +24,12 @@
 | `docker-compose.yml` | 本地开发：PostgreSQL、Redis、Hub Server |
 | `deployments/production/docker-compose.yml` | 生产形状 compose 模板（唯一 in-repo 模板） |
 | `deployments/production/.env.example` | 生产 env 占位模板 |
-| `hub-server/deployments/` | Hub 镜像 Dockerfile、entrypoint、README |
+| `server/deployments/` | Hub 镜像 Dockerfile、entrypoint、README |
 | `scripts/verify/verify-deployment-shape.py` | 部署形状 SSOT（fail-closed） |
 
-`verify-deployment-shape.py` 拒绝：`hub-server/deployments/` 下的 compose 文件，或 `deployments/production/` 的第二份手维护 compose。
+`verify-deployment-shape.py` 拒绝：`server/deployments/` 下的 compose 文件，或 `deployments/production/` 的第二份手维护 compose。
 
-本地启动顺序：`redis` healthcheck → `hub-server` → entrypoint 校验 `AGENTHUB_DB_PASSWORD` 与 `AGENTHUB_JWT_SECRET` 非空 → `config.Load`/`Validate` → `InitDB` → `RunMigrations`（自动执行 `hub-server/migrations/*.up.sql`）→ `InitRedis` → `app.Run`。
+本地启动顺序：`redis` healthcheck → `server` → entrypoint 校验 `AGENTHUB_DB_PASSWORD` 与 `AGENTHUB_JWT_SECRET` 非空 → `config.Load`/`Validate` → `InitDB` → `RunMigrations`（自动执行 `server/migrations/*.up.sql`）→ `InitRedis` → `app.Run`。
 
 ## 必填与安全环境变量
 
@@ -45,11 +45,11 @@
 | `AGENTHUB_AUTH_FAIL_CLOSED` | 生产必填（显式） | Redis 故障时 access jti 黑名单检查拒绝（401），防止已吊销 JWT 复活 |
 | `AGENTHUB_RATE_LIMIT_FAIL_OPEN` | 否（生产建议 `false`） | 非认证限流 Redis 故障时：`true` 放行并写警告头；`false` 返回 503 `rate_limit_unavailable` |
 
-行为补充：`/client/auth/*` 认证路径在 Redis 故障时始终 fail-closed；正常限流命中返回 429 `rate_limited` + `Retry-After`；WS 限流返回 429 `ws_rate_limited`。错误码全集见 `api/conventions.md`，开关常量见 `hub-server/internal/config/constants.go`。
+行为补充：`/client/auth/*` 认证路径在 Redis 故障时始终 fail-closed；正常限流命中返回 429 `rate_limited` + `Retry-After`；WS 限流返回 429 `ws_rate_limited`。错误码全集见 `api/conventions.md`，开关常量见 `server/internal/config/constants.go`。
 
-其他有行为影响的配置：`AGENTHUB_PPROF_USER/PASS`（未配=404）、`AGENTHUB_CORS_ORIGINS`（精确 HTTP(S) origin，禁止 `*`/凭据/路径/query/fragment）、`AGENTHUB_ADMIN_USERS`、`AGENTHUB_ACCOUNT_OIDC_HTTP_TIMEOUT`（10s）/`_MAX_RESPONSE_BODY_BYTES`（64 KiB）、`AGENTHUB_MAX_CLOUD_EDGE_DEVICES`（50）。Edge 关键项：`AGENTHUB_EVENT_WORKERS`（4）、`AGENTHUB_DELIVERY_JOURNAL_DB`、`AGENTHUB_EDGE_SHUTDOWN_TIMEOUT`（10s）。
+其他有行为影响的配置：`AGENTHUB_PPROF_USER/PASS`（未配=404）、`AGENTHUB_CORS_ORIGINS`（精确 HTTP(S) origin，禁止 `*`/凭据/路径/query/fragment）、`AGENTHUB_ADMIN_USERS`、`AGENTHUB_ACCOUNT_OIDC_HTTP_TIMEOUT`（10s）/`_MAX_RESPONSE_BODY_BYTES`（64 KiB）、`AGENTHUB_MAX_CLOUD_EDGE_DEVICES`（50）。Edge 关键项：`AGENTHUB_EVENT_WORKERS`（4）、`AGENTHUB_DELIVERY_JOURNAL_DB`、`AGENTHUB_DAEMON_SHUTDOWN_TIMEOUT`（10s）。
 
-出站 HTTP 合同：在 composition root 构造、显式 timeout、拒 redirect、默认 TLS 校验、非流式正文 64 KiB 上限、用户可控地址走 `hub-server/internal/egress` 默认拒绝。扫描门禁：`scripts/verify/verify-outbound-client-hygiene.py`。
+出站 HTTP 合同：在 composition root 构造、显式 timeout、拒 redirect、默认 TLS 校验、非流式正文 64 KiB 上限、用户可控地址走 `server/internal/egress` 默认拒绝。扫描门禁：`scripts/verify/verify-outbound-client-hygiene.py`。
 
 ## 迁移与回滚
 
@@ -65,11 +65,11 @@
 | required check | 作用 |
 |---|---|
 | `validate` | whitespace、actionlint、提交消息（PR）、ruff、secret 门禁、doc SSOT、OpenAPI/shared REST/outbound HTTP/OIDC 契约、安全/合同门禁自测 |
-| `go-edge` | 路径过滤的 Edge gosec+vet、race 单元测试、govulncheck、desktop-shell 纯 Go 测试 |
-| `go-hub` | 路径过滤的 Hub golangci-lint、gosec+vet、race 单元测试、govulncheck |
-| `windows-go` | Windows 原生 Go 单元（edge/hub + desktop-shell） |
+| `go-daemon` | 路径过滤的 Edge gosec+vet、race 单元测试、govulncheck、desktop 纯 Go 测试 |
+| `go-server` | 路径过滤的 Hub golangci-lint、gosec+vet、race 单元测试、govulncheck |
+| `windows-go` | Windows 原生 Go 单元（edge/hub + desktop） |
 | `windows-frontend` | Windows 原生前端（Desktop typecheck/test/build） |
-| `backend-required` | 聚合 `go-edge`、`go-hub`、`backend-integration`（PostgreSQL+Redis 集成 + e2e-local） |
+| `backend-required` | 聚合 `go-daemon`、`go-server`、`backend-integration`（PostgreSQL+Redis 集成 + e2e-local） |
 | `frontend-required` | 聚合 `frontend-check`（lint/boundaries/CSS、web+desktop typecheck、单元测试、build） |
 
 规则：
@@ -82,7 +82,7 @@
 
 ## 镜像与发布边界
 
-- `cd-hub-server.yml` 与 `cd-web.yml` 按路径过滤各自输入，构建并推送多架构 GHCR 镜像；不部署运行环境。
+- `cd-server.yml` 与 `cd-web.yml` 按路径过滤各自输入，构建并推送多架构 GHCR 镜像；不部署运行环境。
 - 生产发布需：镜像 digest、部署命令、rollback 方案与备份状态；secret 通过 secret store 注入；Account OIDC 配置完整；`/health`、CORS、OIDC callback、WebSocket upgrade 与 admin 暴露 smoke。
 - 密钥、数据库密码、Account client secret 只经运维 secret store 注入，不写入仓库或镜像。
 - 生产发布与真实 Account 登录验收由运维/发布 lane 单独取证，CI 绿不等于生产已激活。

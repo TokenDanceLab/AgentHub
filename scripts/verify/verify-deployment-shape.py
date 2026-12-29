@@ -2,9 +2,9 @@
 """Deployment shape SSOT verifier.
 
 `deployments/production/docker-compose.yml` is the single production compose
-shape. It must declare hub-server + redis, and hub-server must use the product
-image (`ghcr.io/tokendancelab/agenthub-hub-server`). No other compose file may
-exist under `deployments/production/` or `hub-server/deployments/`.
+shape. It must declare server + redis, and server must use the product
+image (`ghcr.io/tokendancelab/agenthub-server`). No other compose file may
+exist under `deployments/production/` or `server/deployments/`.
 """
 
 import argparse
@@ -17,8 +17,8 @@ import yaml
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 AUTHORITATIVE = "deployments/production/docker-compose.yml"
 COMPOSE_NAME = re.compile(r"(?:docker-)?compose(?:\.[\w-]+)*\.ya?ml$", re.IGNORECASE)
-EXPECTED_SERVICES = ("hub-server", "redis")
-IMAGE_SSOT_PREFIX = "ghcr.io/tokendancelab/agenthub-hub-server"
+EXPECTED_SERVICES = ("server", "redis")
+IMAGE_SSOT_PREFIX = "ghcr.io/tokendancelab/agenthub-server"
 
 
 def compose_files(directory: str) -> list:
@@ -59,13 +59,13 @@ def main() -> int:
     if not errors:
         print(f"  PASS  authoritative template declares {', '.join(EXPECTED_SERVICES)}")
 
-    image = str((services.get("hub-server") or {}).get("image") or "").strip()
+    image = str((services.get("server") or {}).get("image") or "").strip()
     if not image:
-        errors.append("hub-server service must declare an image from the product SSOT")
+        errors.append("server service must declare an image from the product SSOT")
     elif not image.startswith(IMAGE_SSOT_PREFIX):
-        errors.append(f"hub-server image is off SSOT: '{image}' (want prefix '{IMAGE_SSOT_PREFIX}')")
+        errors.append(f"server image is off SSOT: '{image}' (want prefix '{IMAGE_SSOT_PREFIX}')")
     else:
-        print(f"  PASS  hub-server image on SSOT: {image}")
+        print(f"  PASS  server image on SSOT: {image}")
 
     production_dir = os.path.dirname(os.path.join(repo_root, AUTHORITATIVE.replace("/", os.sep)))
     authoritative = os.path.join(production_dir, "docker-compose.yml")
@@ -80,12 +80,12 @@ def main() -> int:
     else:
         print("  PASS  no second production compose under deployments/production/")
 
-    legacy = compose_files(os.path.join(repo_root, "hub-server", "deployments"))
+    legacy = compose_files(os.path.join(repo_root, "server", "deployments"))
     if legacy:
         found = ", ".join(os.path.relpath(path, repo_root).replace("\\", "/") for path in legacy)
-        errors.append(f"legacy compose inventory closed: compose files must not appear under hub-server/deployments/ (found: {found})")
+        errors.append(f"legacy compose inventory closed: compose files must not appear under server/deployments/ (found: {found})")
     else:
-        print("  PASS  legacy compose inventory closed (no compose files under hub-server/deployments/)")
+        print("  PASS  legacy compose inventory closed (no compose files under server/deployments/)")
 
     if errors:
         for error in errors:

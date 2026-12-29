@@ -82,7 +82,7 @@ def main() -> int:
     )
     parser.add_argument(
         "--scopes",
-        default="hub-server/internal/service,hub-server/internal/jwtutil,edge-server/internal/hub",
+        default="server/internal/service,server/internal/jwtutil,daemon/internal/hub",
         help="comma-separated scope roots relative to the repo root",
     )
     parser.add_argument(
