@@ -85,6 +85,10 @@ func (e *ProcessExecutor) buildAndStartProcess(
 
 	e.snapshotWorkdir(run, workDir)
 
+	if inProcess, ok := adapter.(adapters.InProcessAdapter); ok && inProcess.RunsInProcess() {
+		return e.startInProcessAdapter(ctx, run, workDir, adapterLabel, recordStart, runStartTime)
+	}
+
 	_, extraEnv, err := e.profile.ExtraEnvTemplate.Expand(runCtx)
 	if err != nil {
 		e.publishFailed(run, err)
@@ -134,26 +138,7 @@ func (e *ProcessExecutor) buildAndStartProcess(
 	e.mu.Unlock()
 	safego.SafeGo("watchRunProcess", func() { e.watchRunProcess(ctx, run.ID, cmd.Process, watchStop) })
 
-	// Record metrics: run has started successfully
-	if recordStart {
-		e.metrics.RecordRunStart(adapterLabel)
-		*runStartTime = time.Now()
-	}
-
-	// Record the executor-resolved workDir as run evidence before the started
-	// transition so run.started carries it (#1967). Empty workDir is honest:
-	// it means no workspace was resolved and run review stays read-only.
-	if workDir != "" {
-		if _, ok := e.store.SetRunWorkDir(run.ID, workDir); !ok {
-			slog.Warn("executor.run.workdir_record_failed", "runId", run.ID, "workDir", workDir)
-		}
-	}
-	started, ok := e.store.SetRunStatusIf(run.ID, "started", "queued")
-	if ok {
-		e.bus.Publish("run.started", runScope(started), RunResponse(started))
-		e.fireHubAck(run.ID)
-	}
-	e.checkPersistError(run.ID)
+	e.recordRunStarted(run, workDir, adapterLabel, recordStart, runStartTime)
 
 	return &startedProcess{
 		cmd:             cmd,
@@ -217,6 +202,11 @@ func (e *ProcessExecutor) collectAndWaitOutput(
 		e.mu.Lock()
 		e.runOutputs[run.ID] = outStore
 		e.mu.Unlock()
+	}
+
+	if proc.cmd == nil {
+		parseErr = e.collectInProcessOutput(ctx, run, runCtx, adapter)
+		return
 	}
 
 	var wg sync.WaitGroup
