@@ -46,7 +46,7 @@
 - **W2-2 一等公民 Git Worktree 管理器与 Run 隔离（ADR-042，已完成）**：落地 `edge-server/internal/worktree`、Edge `/v1/worktrees` REST API 与 `POST /v1/runs` 的 opt-in `worktreeIsolation`。
 - **W2-3 直连 SDK 组装统一与无审批方必拒（已完成）**：统一 `edge-server/cmd/agenthub-edge/adapter_registry.go` 与 `edge-server/embedded/embedded.go` 至 `httpserver.BuildAdapterRegistry`；修复 ACP 无 permission broker 默认放行缺口为 fail-closed 拒绝；以受控上游验证流式首段、取消释放后同会话重入、终态与防重（在尚无真实工具循环前不作工具循环承诺）。
 - **W2-4 清除旧版聊天死轨（ADR-043，已完成）**：已删除零生产渲染的 `UnifiedComposer`、旧 composer 子树、`ConversationSidebar` 与 `ChatViewBridge`，并将 `SplitConversationPane` 迁至只读 `AssistantConversation`。
-- **W2-5 彻底清空五态 `dataMode` 与生产 mock/demo 污染（收口中）**：在封堵生产 mock 泄漏的基础上进一步连根拔除 `auto/mock/fixture/observed/approved-real` 五态体系与生产 demo 代码，使生产端只留唯一真实数据流。
+- **W2-5 彻底清空五态 `dataMode` 与生产 mock/demo 污染（已完成）**：已彻底删除 `auto/mock/fixture/observed/approved-real` 五态体系、`shared/src/demo`、`desktop/src/demo`、`webPlatformFixtures.ts` 与全部 `WORKBENCH_MOCK_*` 回退，Web 与 Desktop 生产源码及构建产物零残留。
 - **W2-6（Milestone 2）深化 Workbench Shell、前端平台接缝与 `knip`**：收敛 `AgentHubWorkbench` / `WorkbenchFrame` 标量 prop 透传为域视图模型并收缩 barrel；合并双端 Hub 事件响应器；删除零真实实现的假想 Port 并接入 `knip` 死代码门禁。
 - **W2-7 后端消融与自愈守卫（ADR-045，已完成）**：已删除 Edge `FileStore`、log-only 路由与 demo seed；已统一 Hub `PrivilegedActionAuditor` 端口与 `NewDispatchService` 构造；已补齐 Edge 自愈 `architecture_test.go` 与 `make gc-check`。
 
