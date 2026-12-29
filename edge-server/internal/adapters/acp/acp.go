@@ -121,8 +121,7 @@ type AcpAdapter struct {
 	installHint   string
 
 	// permissionBroker bridges session/request_permission to the Edge
-	// approval chain. nil = auto-approve fallback (see
-	// acpClientHandler.RequestPermission).
+	// approval chain. Without a broker, requests are denied.
 	permissionBroker *adapters.PermissionDecisionBroker
 }
 

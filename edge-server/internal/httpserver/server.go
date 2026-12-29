@@ -613,7 +613,6 @@ func newHandlerFromConfig(cfg Config) (*api.Handler, error) {
 	}
 
 	bus, edgeMetrics := buildEventBusAndMetrics(cfg)
-	adapters.SetArtifactSurfacedRecorder(adapters.NewArtifactSurfacedRecorder(edgeMetrics))
 	reg := runners.NewRegistry()
 
 	agentReg := agents.NewRegistry()

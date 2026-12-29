@@ -62,8 +62,7 @@ type acpClientHandler struct {
 
 	// broker bridges session/request_permission to the Edge approval chain
 	// (adapters.PermissionDecisionBroker → POST /v1/permissions/decide, see
-	// control_protocol.go). nil = auto-approve fallback, mirroring
-	// DefaultPermissionHandler when no decider/broker is configured.
+	// control_protocol.go). A missing broker cannot authorize tool use.
 	broker *adapters.PermissionDecisionBroker
 
 	// runCtx is the ParseStream context for this turn; it is cancelled when
@@ -120,9 +119,8 @@ func (h *acpClientHandler) SessionUpdate(ctx context.Context, params acp.Session
 //   - the wait context is cancelled (agent process exit / $/cancel_request /
 //     run teardown), which recycles the parked entry and answers 'cancelled'.
 //
-// When no broker is configured the request is auto-approved (mirrors
-// DefaultPermissionHandler's no-decider fallback); the permission_requested /
-// permission_decided events are still emitted for observability.
+// Without a broker the request is denied. Both permission events are
+// still emitted so the decision is visible to the client.
 func (h *acpClientHandler) RequestPermission(ctx context.Context, params acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
 	if expected := h.sessionID.Load(); params.SessionId != "" && expected != nil && params.SessionId != *expected {
 		slog.Warn("acp: request_permission for unexpected session",
@@ -141,22 +139,17 @@ func (h *acpClientHandler) RequestPermission(ctx context.Context, params acp.Req
 
 	// 1. Register with the broker before emitting, so /v1/permissions/decide
 	// can resolve the request as soon as Desktop sees the event.
-	var waitForBrokerDecision func(context.Context) adapters.PermissionDecision
-	registerFailed := false
-	if h.broker != nil {
-		var ok bool
-		waitForBrokerDecision, ok = h.broker.Begin(adapters.PermissionScope{
-			ProjectID: h.run.ProjectID,
-			ThreadID:  h.run.ThreadID,
-			RunID:     h.run.ID,
-		}, adapters.PermissionRequest{
-			RequestID: requestID,
-			ToolName:  toolName,
-			ToolUseID: toolUseID,
-			Input:     params.ToolCall.RawInput,
-		})
-		registerFailed = !ok
-	}
+	// Begin returns (nil, false) for a missing broker or duplicate request.
+	waitForBrokerDecision, registered := h.broker.Begin(adapters.PermissionScope{
+		ProjectID: h.run.ProjectID,
+		ThreadID:  h.run.ThreadID,
+		RunID:     h.run.ID,
+	}, adapters.PermissionRequest{
+		RequestID: requestID,
+		ToolName:  toolName,
+		ToolUseID: toolUseID,
+		Input:     params.ToolCall.RawInput,
+	})
 
 	// 2. Emit permission_requested so Desktop can display the approval UI.
 	scope := acpRunScope(h.run)
@@ -168,22 +161,16 @@ func (h *acpClientHandler) RequestPermission(ctx context.Context, params acp.Req
 		"riskLevel": string(adapters.ClassifyToolRisk(toolName)),
 	})
 
-	// 3. Wait for the decision: broker blocks until Desktop responds (the
-	// broker waiter returns a safe deny on cancellation and recycles the
-	// parked entry); without a broker, fall back to auto-approve.
-	var decision adapters.PermissionDecision
-	switch {
-	case waitForBrokerDecision != nil:
+	// 3. Only a registered broker waiter can grant permission. Missing
+	// brokers and failed registrations both leave the request denied.
+	decision := adapters.PermissionDecision{
+		Behavior: "deny",
+		Message:  "permission request could not be registered for approval",
+	}
+	if registered {
 		waitCtx, stop := h.permissionWaitCtx(ctx)
 		decision = waitForBrokerDecision(waitCtx)
-		stop() // unregister the runCtx hook once the wait completes
-	case registerFailed:
-		decision = adapters.PermissionDecision{
-			Behavior: "deny",
-			Message:  "permission request could not be registered for approval",
-		}
-	default:
-		decision = adapters.PermissionDecision{Behavior: "allow"}
+		stop()
 	}
 	decision = adapters.NormalizePermissionDecision(decision)
 
@@ -397,7 +384,7 @@ func terminalEndpointError(method string) error {
 //
 // broker, when non-nil, is the shared adapters.PermissionDecisionBroker that
 // session/request_permission is bridged to (see RequestPermission); nil
-// falls back to auto-approve.
+// denies the request.
 //
 // Prompt and workdir come from the RunProcessContext attached to ctx via
 // SDKAdapterContext (same pattern as the anthropic/openai SDK adapters).

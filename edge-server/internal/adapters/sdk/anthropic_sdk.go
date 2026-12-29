@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"strings"
 	"time"
 
@@ -46,16 +45,18 @@ type AnthropicSDKAdapter struct {
 }
 
 // NewAnthropicSDKAdapter creates a new Anthropic SDK adapter.
-// apiKey is read from the environment or passed explicitly.
+// An empty apiKey or "env" reads ANTHROPIC_API_KEY.
+// An empty baseURL reads ANTHROPIC_BASE_URL before using the provider default.
 // model defaults to claude-sonnet-4-6 if empty.
 // httpClient is the shared outbound client built at the composition root
 // (edgehttp.NewClient); a nil client is a wiring bug and fails fast (#1592).
-func NewAnthropicSDKAdapter(apiKey, model string, httpClient *http.Client) *AnthropicSDKAdapter {
+func NewAnthropicSDKAdapter(apiKey, model, baseURL string, httpClient *http.Client) *AnthropicSDKAdapter {
 	if httpClient == nil {
 		panic("adapters: NewAnthropicSDKAdapter requires a non-nil *http.Client (construct it at the composition root, e.g. edgehttp.NewClient)")
 	}
 	a := &AnthropicSDKAdapter{
-		baseURL:    anthropicDefaultBaseURL,
+		apiKey:     resolveSDKAPIKey(apiKey, "ANTHROPIC_API_KEY"),
+		baseURL:    resolveSDKBaseURL(baseURL, "ANTHROPIC_BASE_URL", anthropicDefaultBaseURL),
 		model:      model,
 		maxTokens:  16384,
 		httpClient: httpClient,
@@ -63,25 +64,11 @@ func NewAnthropicSDKAdapter(apiKey, model string, httpClient *http.Client) *Anth
 	if a.model == "" {
 		a.model = anthropicDefaultModel
 	}
-	// Resolve API key: explicit param, then ANTHROPIC_API_KEY env
-	if apiKey == "" {
-		apiKey = os.Getenv("ANTHROPIC_API_KEY")
-	}
-	a.apiKey = apiKey
 	if a.apiKey == "" {
 		a.unavailMsg = "ANTHROPIC_API_KEY not set; set the environment variable or pass --anthropic-sdk-path with the key"
 		a.available = false
 	} else {
 		a.available = true
-	}
-	// Allow base URL override for proxies / compatible endpoints.
-	// Normalize: strip trailing "/v1" so the adapter can consistently
-	// append "/v1/messages" without creating a doubled path like
-	// "/v1/v1/messages" when the proxy URL already includes "/v1".
-	if customURL := os.Getenv("ANTHROPIC_BASE_URL"); customURL != "" {
-		customURL = strings.TrimRight(customURL, "/")
-		customURL = strings.TrimSuffix(customURL, "/v1")
-		a.baseURL = strings.TrimRight(customURL, "/")
 	}
 	return a
 }
@@ -273,8 +260,8 @@ func (a *AnthropicSDKAdapter) ParseStream(ctx context.Context, stdout io.Reader,
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		errMsg := fmt.Sprintf("anthropic-sdk: API returned status %d: %s", resp.StatusCode, string(body))
+		// The provider may echo credentials or prompt data in an error body.
+		errMsg := fmt.Sprintf("anthropic-sdk: API returned status %d", resp.StatusCode)
 		emitter.Emit(BusEventResult, scope, map[string]any{
 			"success":        false,
 			"error":          errMsg,

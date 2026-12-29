@@ -228,7 +228,7 @@ func DetectSurfacedFiles(snapshot *WorkdirSnapshot) []SurfacedFile {
 // SurfaceAndEmit detects file changes and emits surfaced events through the
 // bus and persists artifacts/previews to the store. It is called from the
 // ProcessExecutor's finish() after a successful run.
-func SurfaceAndEmit(bus *events.Bus, writer store.Writer, snapshot *WorkdirSnapshot, run store.Run) {
+func SurfaceAndEmit(bus *events.Bus, writer store.Writer, snapshot *WorkdirSnapshot, run store.Run, recorder ArtifactSurfacedRecorder) {
 	if snapshot == nil || bus == nil {
 		return
 	}
@@ -264,8 +264,8 @@ func SurfaceAndEmit(bus *events.Bus, writer store.Writer, snapshot *WorkdirSnaps
 		// Observability: log + counter per surfaced artifact.
 		slog.Info("surfacing: artifact surfaced",
 			"run_id", run.ID, "artifact_kind", string(sf.Kind), "path", sf.RelPath)
-		if artifactSurfacedRecorder != nil {
-			artifactSurfacedRecorder.RecordArtifactSurfaced(string(sf.Kind))
+		if recorder != nil {
+			recorder.RecordArtifactSurfaced(string(sf.Kind))
 		}
 	}
 }

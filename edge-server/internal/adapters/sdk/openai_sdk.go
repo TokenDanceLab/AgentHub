@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"strings"
 	"time"
 
@@ -45,41 +44,29 @@ type OpenAISDKAdapter struct {
 }
 
 // NewOpenAISDKAdapter creates a new OpenAI SDK adapter.
-// apiKey is read from the environment or passed explicitly.
+// An empty apiKey or "env" reads OPENAI_API_KEY.
+// An empty baseURL reads OPENAI_BASE_URL before using the provider default.
 // model defaults to gpt-5.5 if empty.
 // httpClient is the shared outbound client built at the composition root
 // (edgehttp.NewClient); a nil client is a wiring bug and fails fast (#1592).
-func NewOpenAISDKAdapter(apiKey, model string, httpClient *http.Client) *OpenAISDKAdapter {
+func NewOpenAISDKAdapter(apiKey, model, baseURL string, httpClient *http.Client) *OpenAISDKAdapter {
 	if httpClient == nil {
 		panic("adapters: NewOpenAISDKAdapter requires a non-nil *http.Client (construct it at the composition root, e.g. edgehttp.NewClient)")
 	}
 	a := &OpenAISDKAdapter{
-		baseURL:    openaiDefaultBaseURL,
+		apiKey:     resolveSDKAPIKey(apiKey, "OPENAI_API_KEY"),
+		baseURL:    resolveSDKBaseURL(baseURL, "OPENAI_BASE_URL", openaiDefaultBaseURL),
 		model:      model,
 		httpClient: httpClient,
 	}
 	if a.model == "" {
 		a.model = openaiDefaultModel
 	}
-	// Resolve API key: explicit param, then OPENAI_API_KEY env
-	if apiKey == "" {
-		apiKey = os.Getenv("OPENAI_API_KEY")
-	}
-	a.apiKey = apiKey
 	if a.apiKey == "" {
 		a.unavailMsg = "OPENAI_API_KEY not set; set the environment variable or pass --openai-sdk-path with the key"
 		a.available = false
 	} else {
 		a.available = true
-	}
-	// Allow base URL override for proxies / compatible endpoints.
-	// Normalize: strip trailing "/v1" so the adapter can consistently
-	// append "/v1/chat/completions" without creating a doubled path like
-	// "/v1/v1/chat/completions" when the proxy URL already includes "/v1".
-	if customURL := os.Getenv("OPENAI_BASE_URL"); customURL != "" {
-		customURL = strings.TrimRight(customURL, "/")
-		customURL = strings.TrimSuffix(customURL, "/v1")
-		a.baseURL = strings.TrimRight(customURL, "/")
 	}
 	return a
 }

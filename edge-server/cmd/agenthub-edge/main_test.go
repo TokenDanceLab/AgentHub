@@ -734,6 +734,24 @@ func TestBuildAdapterRegistryAllAdapters(t *testing.T) {
 	}
 }
 
+func TestBuildAdapterRegistrySDKOptIn(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "fixture-openai")
+	t.Setenv("ANTHROPIC_API_KEY", "")
+	disabled := buildAdapterRegistry(config{})
+	enabled := buildAdapterRegistry(config{OpenAISDKPath: "env", AnthropicSDKPath: "fixture-anthropic", AgentDefault: "anthropic-sdk"})
+	for _, id := range []string{"openai-sdk", "anthropic-sdk"} {
+		if _, ok := disabled.Get(id); ok {
+			t.Errorf("%s enabled without opt-in", id)
+		}
+		if a, ok := enabled.Get(id); !ok || !a.Available() {
+			t.Errorf("configured %s unavailable", id)
+		}
+	}
+	if a, ok := enabled.Default("default"); !ok || a.Metadata().ID != "anthropic-sdk" {
+		t.Fatal("configured SDK default was not selected")
+	}
+}
+
 // --- applyRunnerProfile additional profile tests ---
 
 func TestBuildConfigRunnerProfileAppliesCodexPreset(t *testing.T) {
@@ -1163,62 +1181,6 @@ func TestParseDurationOrDefault(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestResolveSDKAPIKey(t *testing.T) {
-	t.Run("ANTHROPIC_API_KEY set, value=env", func(t *testing.T) {
-		t.Setenv("ANTHROPIC_API_KEY", "sk-ant-test-key")
-		got := resolveSDKAPIKey("env", "ANTHROPIC_API_KEY")
-		if got != "sk-ant-test-key" {
-			t.Fatalf("resolveSDKAPIKey(env, ANTHROPIC_API_KEY) = %q, want sk-ant-test-key", got)
-		}
-	})
-
-	t.Run("ANTHROPIC_API_KEY set, value=ENV (case-insensitive)", func(t *testing.T) {
-		t.Setenv("ANTHROPIC_API_KEY", "sk-ant-test-key")
-		got := resolveSDKAPIKey("ENV", "ANTHROPIC_API_KEY")
-		if got != "sk-ant-test-key" {
-			t.Fatalf("resolveSDKAPIKey(ENV, ANTHROPIC_API_KEY) = %q, want sk-ant-test-key", got)
-		}
-	})
-
-	t.Run("ANTHROPIC_API_KEY set, value empty → reads env", func(t *testing.T) {
-		t.Setenv("ANTHROPIC_API_KEY", "sk-ant-test-key")
-		got := resolveSDKAPIKey("", "ANTHROPIC_API_KEY")
-		if got != "sk-ant-test-key" {
-			t.Fatalf("resolveSDKAPIKey(\"\", ANTHROPIC_API_KEY) = %q, want sk-ant-test-key", got)
-		}
-	})
-
-	t.Run("OPENAI_API_KEY set, value=env", func(t *testing.T) {
-		t.Setenv("OPENAI_API_KEY", "sk-openai-test-key")
-		got := resolveSDKAPIKey("env", "OPENAI_API_KEY")
-		if got != "sk-openai-test-key" {
-			t.Fatalf("resolveSDKAPIKey(env, OPENAI_API_KEY) = %q, want sk-openai-test-key", got)
-		}
-	})
-
-	t.Run("neither env var set, value=env → returns empty", func(t *testing.T) {
-		got := resolveSDKAPIKey("env", "ANTHROPIC_API_KEY")
-		if got != "" {
-			t.Fatalf("resolveSDKAPIKey(env, ANTHROPIC_API_KEY) with no env = %q, want empty", got)
-		}
-	})
-
-	t.Run("neither env var set, value empty → returns empty", func(t *testing.T) {
-		got := resolveSDKAPIKey("", "OPENAI_API_KEY")
-		if got != "" {
-			t.Fatalf("resolveSDKAPIKey(\"\", OPENAI_API_KEY) with no env = %q, want empty", got)
-		}
-	})
-
-	t.Run("literal value returned directly", func(t *testing.T) {
-		t.Setenv("ANTHROPIC_API_KEY", "sk-should-not-read")
-		got := resolveSDKAPIKey("direct-key-value", "ANTHROPIC_API_KEY")
-		if got != "direct-key-value" {
-			t.Fatalf("resolveSDKAPIKey(direct-key-value, ...) = %q, want direct-key-value", got)
-		}
-	})
 }
 
 func TestSplitPathList(t *testing.T) {

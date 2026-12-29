@@ -42,6 +42,3 @@ func newStoreFromConfig(cfg config) (store.Repository, error) {
 		return nil, fmt.Errorf("unknown store backend %q", cfg.StoreBackend)
 	}
 }
-
-// resolveSDKAPIKey resolves the API key for an SDK adapter. If the value is
-// "env" or empty, it reads from the specified environment variable. Otherwise

@@ -319,13 +319,6 @@ func (cfg *config) validateRunnerAndArgs(fs *flag.FlagSet) error {
 	return nil
 }
 
-func resolveSDKAPIKey(value, envName string) string {
-	if value == "" || strings.EqualFold(value, "env") {
-		return os.Getenv(envName)
-	}
-	return value
-}
-
 // parseDurationOrDefault parses a duration string (e.g. "5m", "30s") and
 // returns the parsed value. If parsing fails, it returns the default.
 func parseDurationOrDefault(s string, defaultVal time.Duration) time.Duration {

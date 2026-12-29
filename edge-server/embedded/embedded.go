@@ -17,11 +17,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/agenthub/edge-server/internal/adapters"
-	"github.com/agenthub/edge-server/internal/adapters/claude"
-	"github.com/agenthub/edge-server/internal/adapters/codex"
-	"github.com/agenthub/edge-server/internal/adapters/opencode"
-	"github.com/agenthub/edge-server/internal/adapters/orchestrator"
 	"github.com/agenthub/edge-server/internal/httpserver"
 	"github.com/agenthub/edge-server/internal/store"
 )
@@ -61,6 +56,16 @@ type Options struct {
 	// Empty keeps the built-in mock executor so the Edge is usable without any
 	// external agent CLI.
 	DefaultAgent string
+	// AgentModel overrides the adapter's default model.
+	AgentModel string
+	// An API key enables the corresponding SDK. Use "env" to read OPENAI_API_KEY
+	// or ANTHROPIC_API_KEY. Empty keys leave the providers disabled.
+	OpenAIAPIKey    string
+	AnthropicAPIKey string
+	// Explicit base URLs take precedence over OPENAI_BASE_URL and ANTHROPIC_BASE_URL.
+	// A trailing /v1 is optional. Only set these to trusted provider endpoints.
+	OpenAIBaseURL    string
+	AnthropicBaseURL string
 	// Dev disables the auto-generated local auth token. Local development only.
 	Dev bool
 	// AllowedOrigins lists browser origins allowed by CORS in remote mode.
@@ -199,11 +204,21 @@ func buildConfig(opts Options) (httpserver.Config, store.Repository, error) {
 		shutdownTimeout = DefaultShutdownTimeout
 	}
 
+	defaultAgent := strings.TrimSpace(opts.DefaultAgent)
+	registry := httpserver.BuildAdapterRegistry(httpserver.AdapterConfig{
+		ClaudeCodePath:   "claude",
+		AgentDefault:     defaultAgent,
+		AgentModel:       opts.AgentModel,
+		OpenAIAPIKey:     opts.OpenAIAPIKey,
+		OpenAIBaseURL:    opts.OpenAIBaseURL,
+		AnthropicAPIKey:  opts.AnthropicAPIKey,
+		AnthropicBaseURL: opts.AnthropicBaseURL,
+	})
 	cfg := httpserver.Config{
 		Addr:               addr,
 		Store:              repository,
-		AdapterRegistry:    buildAdapterRegistry(),
-		AgentDefault:       strings.TrimSpace(opts.DefaultAgent),
+		AdapterRegistry:    registry,
+		AgentDefault:       defaultAgent,
 		LocalAuthToken:     strings.TrimSpace(opts.LocalAuthToken),
 		Dev:                opts.Dev,
 		WorkspaceAllowlist: append([]string(nil), opts.WorkspaceAllowlist...),
@@ -214,56 +229,4 @@ func buildConfig(opts Options) (httpserver.Config, store.Repository, error) {
 		ShutdownHooks: []func(){repository.Close},
 	}
 	return cfg, repository, nil
-}
-
-// buildAdapterRegistry mirrors the standalone CLI defaults (adapter_registry.go
-// with an empty config): the legacy claude-code adapter, the three ACP
-// adapters, and the orchestrator wired to claude-code. Availability is
-// resolved lazily at run time, so missing binaries do not fail startup.
-func buildAdapterRegistry() *adapters.Registry {
-	reg := adapters.NewRegistry()
-
-	if a := claude.NewClaudeCodeAdapter("claude", "", ""); a != nil {
-		if err := reg.Register(a); err != nil {
-			slog.Warn("embedded edge: failed to register claude-code adapter", "err", err)
-		}
-	}
-	if a := codex.NewCodexACPadapter(""); a != nil {
-		if err := reg.Register(a); err != nil {
-			slog.Warn("embedded edge: failed to register codex-acp adapter", "err", err)
-		}
-	}
-	if a := opencode.NewOpenCodeACPAdapter(""); a != nil {
-		if err := reg.Register(a); err != nil {
-			slog.Warn("embedded edge: failed to register opencode-acp adapter", "err", err)
-		}
-	}
-	if a := claude.NewClaudeACPAdapter("", ""); a != nil {
-		if err := reg.Register(a); err != nil {
-			slog.Warn("embedded edge: failed to register claude-acp adapter", "err", err)
-		}
-	}
-
-	inner := claude.NewClaudeCodeAdapter("claude", "", "")
-	if inner != nil {
-		children := registeredChildAgentIDs(reg)
-		if a := orchestrator.NewOrchestratorAdapter(inner, orchestrator.DefaultOrchestratorPrompt(children)); a != nil {
-			if err := reg.Register(a); err != nil {
-				slog.Warn("embedded edge: failed to register orchestrator adapter", "err", err)
-			} else {
-				reg.SetDefault("orchestrator", a.Metadata().ID)
-			}
-		}
-	}
-	return reg
-}
-
-func registeredChildAgentIDs(reg *adapters.Registry) []string {
-	ids := make([]string, 0, 5)
-	for _, id := range []string{"claude-code", "codex-acp", "opencode-acp", "anthropic-sdk", "openai-sdk"} {
-		if _, ok := reg.Get(id); ok {
-			ids = append(ids, id)
-		}
-	}
-	return ids
 }

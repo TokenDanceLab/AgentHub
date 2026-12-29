@@ -153,7 +153,7 @@ func (e *ProcessExecutor) surfaceRunArtifacts(runID string) {
 		slog.Debug("surfacing: store does not implement Writer, skipping", "runId", runID)
 		return
 	}
-	adapters.SurfaceAndEmit(e.bus, writer, snapshot, current)
+	adapters.SurfaceAndEmit(e.bus, writer, snapshot, current, adapters.NewArtifactSurfacedRecorder(e.metrics))
 }
 
 // sendSubAgentResult delivers a result message from a completed sub-agent run

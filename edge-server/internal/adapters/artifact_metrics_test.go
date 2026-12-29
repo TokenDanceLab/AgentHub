@@ -1,6 +1,14 @@
 package adapters
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/agenthub/edge-server/internal/events"
+	"github.com/agenthub/edge-server/internal/store"
+	"github.com/stretchr/testify/require"
+)
 
 type stubArtifactRecorder struct {
 	kinds []string
@@ -10,19 +18,27 @@ func (s *stubArtifactRecorder) RecordArtifactSurfaced(k string) {
 	s.kinds = append(s.kinds, k)
 }
 
-func TestSetArtifactSurfacedRecorderWires(t *testing.T) {
+func TestSurfaceAndEmitRecordsWithRunRecorder(t *testing.T) {
+	dir := t.TempDir()
+	snap := TakeWorkdirSnapshot(dir)
+	for _, name := range []string{"index.html", "notes.txt"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("fixture"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bus := events.NewBus(16)
+	defer bus.Close()
+	repo := store.New()
+	defer repo.Close()
+	_, err := repo.CreateProject("proj-1", "test", "")
+	require.NoError(t, err)
+	_, err = repo.CreateThread("thread-1", "proj-1", "test", "", "", "")
+	require.NoError(t, err)
+	run, err := repo.CreateRun("run-1", "proj-1", "thread-1")
+	require.NoError(t, err)
 	stub := &stubArtifactRecorder{}
-	SetArtifactSurfacedRecorder(stub)
-	defer SetArtifactSurfacedRecorder(nil)
-
-	if artifactSurfacedRecorder == nil {
-		t.Fatal("recorder not set")
-	}
-	artifactSurfacedRecorder.RecordArtifactSurfaced("preview")
-	artifactSurfacedRecorder.RecordArtifactSurfaced("artifact")
-	if len(stub.kinds) != 2 || stub.kinds[0] != "preview" || stub.kinds[1] != "artifact" {
-		t.Fatalf("unexpected kinds: %v", stub.kinds)
-	}
+	SurfaceAndEmit(bus, repo, snap, run, stub)
+	require.ElementsMatch(t, []string{"preview", "artifact"}, stub.kinds)
 }
 
 func TestNewArtifactSurfacedRecorderNilSafe(t *testing.T) {

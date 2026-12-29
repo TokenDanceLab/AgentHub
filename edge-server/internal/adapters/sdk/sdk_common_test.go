@@ -53,3 +53,37 @@ func TestSDKNoopCommandIdempotent(t *testing.T) {
 		}
 	}
 }
+
+func TestResolveSDKAPIKey(t *testing.T) {
+	for _, key := range []string{"OPENAI_API_KEY", "ANTHROPIC_API_KEY"} {
+		t.Run(key, func(t *testing.T) {
+			for _, value := range []string{"", "env", "ENV", "explicit"} {
+				for _, env := range []string{"", "from-env"} {
+					t.Setenv(key, env)
+					want := env
+					if value == "explicit" {
+						want = value
+					}
+					if got := resolveSDKAPIKey(value, key); got != want {
+						t.Errorf("resolveSDKAPIKey(%q, %q) = %q, want %q", value, key, got, want)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestResolveSDKBaseURL(t *testing.T) {
+	const key = "OPENAI_BASE_URL"
+	t.Setenv(key, "http://127.0.0.1:1234/provider/v1/")
+	if got := resolveSDKBaseURL("", key, "fallback"); got != "http://127.0.0.1:1234/provider" {
+		t.Fatalf("env endpoint = %q", got)
+	}
+	if got := resolveSDKBaseURL("http://127.0.0.1:5678/", key, "fallback"); got != "http://127.0.0.1:5678" {
+		t.Fatalf("explicit endpoint = %q", got)
+	}
+	t.Setenv(key, "")
+	if got := resolveSDKBaseURL("", key, "fallback"); got != "fallback" {
+		t.Fatalf("default endpoint = %q", got)
+	}
+}
