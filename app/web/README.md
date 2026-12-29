@@ -43,7 +43,7 @@ corepack pnpm --dir app/web install --ignore-scripts
 corepack pnpm --dir app/web dev --host 127.0.0.1
 ```
 
-`vite.config.ts` owns strict port `5174`. Desktop/Tauri Vite uses `5173`; Mobile RN Expo Web preview uses `5177`.
+`vite.config.ts` owns strict port `5174`. Desktop/Tauri Vite uses `5173`.
 
 ## Verification
 

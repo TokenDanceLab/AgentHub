@@ -33,7 +33,6 @@ registry、preferences/layout、以及 `pages/`、`auxPanel/`、`terminal/`、
 - 消费者：web / desktop 从 `@agenthub/workbench`（及显式子路径
   `./hubDataMapping`、`./pages`、`./designIcons`、`./desktopChromeEvents`、
   `./WorkbenchRoutes`）导入。
-- mobile-rn 不依赖本包（Hub-only，boundary verifier 禁止 workbench 导入）。
 
 ## 常用命令
 

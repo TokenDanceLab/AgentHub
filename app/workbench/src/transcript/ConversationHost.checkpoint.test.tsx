@@ -34,11 +34,6 @@ vi.mock('../WorkspaceHeader', () => ({
   WorkspaceHeader: () => <div data-testid="workspace-header" />,
 }));
 
-
-vi.mock('../composer/ComposerDispatchQueue', () => ({
-  ComposerDispatchQueue: () => null,
-}));
-
 vi.mock('../MessageSearchPanel', () => ({
   default: () => null,
 }));

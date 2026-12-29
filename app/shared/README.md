@@ -1,6 +1,6 @@
 # @agenthub/shared
 
-`app/shared/` 是 Desktop、Web 和 Mobile 共用的前端包，负责 Hub 客户端合同、类型、事件、错误解析、树/Diff 工具、上下文统计、ChatView 消息卡片渲染系统和通用 UI 组件。它不是运行时控制面，不直连 Local Edge 或 Agent CLI；Hub REST/WS 方法和 DTO 由 shared SSOT 统一，平台层只注入 base URL、认证存储、Tauri proxy 等胶水。
+`app/shared/` 是 Desktop 和 Web 共用的前端包，负责 Hub 客户端合同、类型、事件、错误解析、Diff 工具、上下文统计、ChatView 消息卡片渲染系统和通用 UI 组件。它不是运行时控制面，不直连 Local Edge 或 Agent CLI；Hub REST/WS 方法和 DTO 由 shared SSOT 统一，平台层只注入 base URL、认证存储、Tauri proxy 等胶水。
 
 ## 职责
 
@@ -12,7 +12,6 @@
 | `@shared/hub/hubClient` | `src/hub/hubClient.ts` 及 `src/hub/hubClient*` 模块 | Hub REST/WS 方法、DTO、payload 和 transport SSOT；平台 API 文件只能是 thin shell |
 | `@shared/api/auth` | `src/api/auth/` | Hub 认证状态机 SSOT（OIDC PKCE、token 生命周期、refresh fallback、logout 清理）；平台只注入 Port 实现 |
 | `@shared/errors` | `src/errors.ts` | `api/conventions.md` 错误格式解析 |
-| `@shared/tree` | `src/tree.ts` | 消息树和线程树工具 |
 | `@shared/diff` | `src/diff.ts` | Diff 解析和展示辅助 |
 | `@shared/context/*` | `src/context/` | 上下文用量和 token breakdown 工具 |
 | `@shared/ui` | `src/ui/` | Desktop/Web 共用 UI 组件、测试和 Storybook story |
@@ -34,7 +33,7 @@ import { ChatViewTranscript } from '@shared/chatview';
 
 新增通用类型、组件或工具先放这里，再由 Desktop/Web 消费。不要在 `app/desktop/` 或 `app/web/` 内复制一套本地共享组件。
 
-`@agenthub/shared` 没有根 barrel：所有消费方从具体子路径导入（Desktop/Web/Workbench 用 `@shared/*` 路径别名，Mobile 用 package `exports`），新增公开子路径时同步 `package.json` 的 `exports`。
+`@agenthub/shared` 没有根 barrel：所有消费方从具体子路径导入（Desktop/Web/Workbench 用 `@shared/*` 路径别名），新增公开子路径时同步 `package.json` 的 `exports`。
 
 ## AgentHub 术语
 

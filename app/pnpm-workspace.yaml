@@ -3,7 +3,6 @@ packages:
   - "workbench"
   - "desktop"
   - "web"
-  - "mobile-rn"
 overrides:
   decode-uri-component: ">=0.5.1 <0.6"
   undici: ">=7.29.1 <8"
@@ -32,7 +31,6 @@ overrides:
   vitest: ">=4.1.11 <5"
   "@vitest/mocker": ">=4.1.11 <5"
   "zod@4": ">=4.6.6 <5"
-  "@expo/cli>zod": ">=4.6.6 <5"
 allowBuilds:
   esbuild: true
 onlyBuiltDependencies:
