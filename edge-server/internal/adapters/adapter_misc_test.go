@@ -183,7 +183,7 @@ func TestParseStreamErrorRecoverable(t *testing.T) {
 
 // --- hooks.go: ClassifyToolRisk unknown tool ---
 
-// --- control_protocol.go: NormalizePermissionDecision ---
+// --- permission_broker.go: NormalizePermissionDecision ---
 
 func TestNormalizePermissionDecision(t *testing.T) {
 	cases := []struct {

@@ -10,7 +10,6 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/agenthub/edge-server/internal/adapters"
-	"github.com/agenthub/edge-server/internal/adapters/orchestrator"
 	"github.com/agenthub/edge-server/internal/agents"
 	"github.com/agenthub/edge-server/internal/ccswitch"
 	"github.com/agenthub/edge-server/internal/deliverydedup"
@@ -19,6 +18,7 @@ import (
 	"github.com/agenthub/edge-server/internal/hub"
 	"github.com/agenthub/edge-server/internal/lifecycle"
 	"github.com/agenthub/edge-server/internal/metrics"
+	"github.com/agenthub/edge-server/internal/orchestration"
 	"github.com/agenthub/edge-server/internal/permission"
 	"github.com/agenthub/edge-server/internal/runners"
 	"github.com/agenthub/edge-server/internal/security"
@@ -78,7 +78,7 @@ type Handler struct {
 
 	// PlanApprovalBroker manages pending orchestrator plans and connects
 	// them to user approval/rejection decisions (plan confirmation gate).
-	PlanApprovalBroker *orchestrator.PlanApprovalBroker
+	PlanApprovalBroker *orchestration.PlanApprovalBroker
 
 	// MCPConfigStore holds Hub-synced MCP server configs for injection into runs.
 	// When non-nil, run creation merges Hub-synced configs into the run's MCPConfig.

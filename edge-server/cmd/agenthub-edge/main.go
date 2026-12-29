@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"github.com/agenthub/edge-server/internal/adapters/sdk"
 	"log/slog"
 	"os"
 	"runtime/debug"
@@ -17,10 +16,6 @@ import (
 )
 
 func main() {
-	if runtimeManifestFixtureReplayRequested(os.Args[1:]) {
-		return
-	}
-
 	setupLogging()
 	applyMemoryLimit()
 
@@ -131,10 +126,6 @@ func main() {
 		slog.Error("server exited with error", "err", err)
 		os.Exit(1)
 	}
-}
-
-func runtimeManifestFixtureReplayRequested(args []string) bool {
-	return len(args) == 1 && args[0] == sdk.RuntimeManifestFixtureReplayFlag
 }
 
 // setupLogging configures the default slog logger from AGENTHUB_LOG_LEVEL

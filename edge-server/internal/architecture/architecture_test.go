@@ -298,6 +298,8 @@ func productionGoFiles(root string) []string {
 
 func scanDeletedPrototypeBloat(root string) []string {
 	routerImport := modulePath + "/internal/router"
+	const retired = "internal/adapters/orchestrator"
+	const fix = "\n  FIX: use internal/adapters/acp profiles or the direct HTTP SDK adapters."
 	prodFiles := productionGoFiles(root)
 	if len(prodFiles) == 0 {
 		return []string{"no production Go files found under " + root + "\n  FIX: run this guard from edge-server/internal/architecture/architecture_test.go so the module root is discovered correctly"}
@@ -306,6 +308,10 @@ func scanDeletedPrototypeBloat(root string) []string {
 	var violations []string
 	for _, file := range prodFiles {
 		rel := relFile(root, file)
+		base := filepath.Base(file)
+		if importMatches(rel, retired) || strings.HasPrefix(base, "claude_code") || strings.HasPrefix(base, "parser_ndjson") {
+			violations = append(violations, rel+" restores a deleted adapter"+fix)
+		}
 		parsed, err := parseGoFile(file)
 		if err != nil {
 			violations = append(violations, rel+": parse failed: "+err.Error()+"\n  FIX: repair the Go syntax in this file before running the architecture guard")
@@ -313,6 +319,9 @@ func scanDeletedPrototypeBloat(root string) []string {
 		}
 
 		for _, imported := range importsOf(parsed) {
+			if importMatches(localImport(imported), retired) {
+				violations = append(violations, rel+" imports "+imported+fix)
+			}
 			if importMatches(imported, routerImport) {
 				violations = append(violations, rel+" imports deleted package \""+routerImport+"\"\n  FIX: internal/router was removed together with the prototype runtime (commit ecb4e56e0). "+
 					"Do not recreate it. Put request/event classification in the owning domain package (internal/edgehttp for HTTP route helpers, internal/lifecycle for run control, internal/events for event families) "+
@@ -324,6 +333,8 @@ func scanDeletedPrototypeBloat(root string) []string {
 			switch n := node.(type) {
 			case *ast.Ident:
 				switch n.Name {
+				case "ClaudeCodeAdapter", "NewClaudeCodeAdapter", "NDJSONStreamParser", "NewNDJSONStreamParser", "NewOrchestratorAdapter":
+					violations = append(violations, rel+" references deleted adapter symbol "+n.Name+fix)
 				case "FileStore":
 					violations = append(violations, rel+" references or defines removed prototype symbol FileStore\n  FIX: the file-backed FileStore was deleted in commit ecb4e56e0. Persist through internal/store.Repository instead: "+
 						"store.New() for the in-memory repository or store.NewSQLite(path) for durable storage. Keep test doubles in *_test.go files or github.com/agenthub/pkg/testkit; do not reintroduce FileStore in production code.")
@@ -502,4 +513,14 @@ func TestGuardFiresOnPublicPackageLeak(t *testing.T) {
 	writeFixture(t, root, "publicleak/leak.go", "package publicleak\n")
 	v := scanEmbeddedFacade(root)
 	assertViolationMentions(t, "facade", v, "publicleak/leak.go", "embedded", "FIX:")
+}
+
+func TestGuardFiresOnRetiredAdapters(t *testing.T) {
+	root := cleanFixture(t)
+	writeFixture(t, root, "internal/adapters/claude/claude_code.go", "package claude")
+	writeFixture(t, root, "internal/adapters/parser_ndjson_emit.go", "package adapters")
+	writeFixture(t, root, "internal/adapters/orchestrator/dispatch.go", "package orchestrator")
+	writeFixture(t, root, "internal/adapters/renamed.go", "package adapters\ntype NDJSONStreamParser struct{}\n")
+	writeFixture(t, root, "cmd/edge/import.go", "package main\nimport _ \"github.com/agenthub/edge-server/internal/adapters/orchestrator\"\n")
+	assertViolationMentions(t, "retired adapters", scanDeletedPrototypeBloat(root), "claude_code.go", "parser_ndjson_emit.go", "orchestrator/dispatch.go", "NDJSONStreamParser", "cmd/edge/import.go imports", "FIX:")
 }

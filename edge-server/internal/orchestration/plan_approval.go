@@ -1,4 +1,4 @@
-package orchestrator
+package orchestration
 
 import (
 	"context"
@@ -7,10 +7,6 @@ import (
 	"sync"
 	"time"
 )
-
-// PlanApprovalConfig / PendingPlan / PlanDecision 的唯一权威定义在
-// internal/orchestration；本文件通过 contract_aliases.go
-// 的 type alias 使用它们，broker 行为实现仍在本包。
 
 // DefaultPlanApprovalConfig returns the default plan approval configuration.
 func DefaultPlanApprovalConfig() PlanApprovalConfig {

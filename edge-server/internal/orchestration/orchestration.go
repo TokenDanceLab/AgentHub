@@ -1,13 +1,4 @@
-// Package orchestration holds the neutral, side-effect-free contract types
-// shared between the adapters root package and the orchestrator sub-domain.
-//
-// Dependency direction: orchestration imports nothing from adapters;
-// adapters (and the future adapters/orchestrator leaf package) import this
-// package. This keeps the orchestrator extraction import-cycle-free:
-//
-//	adapters/orchestrator → adapters → orchestration
-//
-// (never orchestration → adapters).
+// Package orchestration defines Edge adapter contracts and plan approvals.
 package orchestration
 
 import "time"
@@ -25,13 +16,6 @@ type PlanTask struct {
 	DependsOn      []string   `json:"dependsOn,omitempty"`
 	ExpectedOutput string     `json:"expectedOutput,omitempty"`
 	Status         TaskStatus `json:"status"`
-}
-
-// ExecutionPlan represents a structured plan output by the orchestrator.
-type ExecutionPlan struct {
-	Summary string     `json:"summary,omitempty"` // one-line description of the overall plan
-	Mode    string     `json:"mode"`              // "parallel", "sequential", "pipeline"
-	Tasks   []PlanTask `json:"tasks"`
 }
 
 // PlanApprovalConfig controls the plan approval gate behavior.

@@ -498,6 +498,9 @@ func TestRunACPSession_MockAgentStreamsTypedUpdates(t *testing.T) {
 			`{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"reasoning..."}}`),
 		sessionUpdateLine("sess-mock-1",
 			`{"sessionUpdate":"tool_call","toolCallId":"tc_mock","title":"read file","kind":"read","status":"completed","rawOutput":{"ok":true}}`),
+		sessionUpdateLine("sess-mock-1", `{"sessionUpdate":"plan","entries":[{"content":"run tests","status":"pending","priority":"high"}]}`),
+		sessionUpdateLine("sess-mock-1", `{"sessionUpdate":"session_info_update","title":"Testing"}`),
+		sessionUpdateLine("sess-mock-1", `{"sessionUpdate":"tool_call_update","toolCallId":"tc_update","status":"failed","rawOutput":{"ok":false}}`),
 		sessionUpdateLine("sess-mock-1",
 			`{"sessionUpdate":"usage_update","size":100000,"used":42}`),
 	}
@@ -524,6 +527,9 @@ func TestRunACPSession_MockAgentStreamsTypedUpdates(t *testing.T) {
 		{BusEventThinking, map[string]any{"content": "reasoning...", "status": "delta"}},
 		{BusEventToolCall, map[string]any{"tool_call_id": "tc_mock", "title": "read file", "kind": "read", "status": "completed"}},
 		{BusEventToolResult, map[string]any{"tool_call_id": "tc_mock", "status": "completed", "raw_output": `{"ok":true}`}},
+		{BusEventSessionStateChanged, nil},
+		{BusEventSessionStateChanged, map[string]any{"title": "Testing"}},
+		{BusEventToolResult, map[string]any{"tool_call_id": "tc_update", "status": "failed", "raw_output": `{"ok":false}`}},
 		{BusEventContextUsage, map[string]any{"tokens_used": 42, "context_size": 100000}},
 		{BusEventResult, map[string]any{"stop_reason": "end_turn"}},
 	}

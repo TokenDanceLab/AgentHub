@@ -1,10 +1,10 @@
 package api
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/agenthub/edge-server/internal/adapters"
-	"github.com/agenthub/edge-server/internal/adapters/claude"
+	"github.com/agenthub/edge-server/internal/adapters/acp"
 	"github.com/agenthub/edge-server/internal/errcode"
 	"github.com/agenthub/edge-server/internal/permission"
 	"github.com/agenthub/edge-server/internal/store"
@@ -197,58 +197,90 @@ func TestPostPermissionDecideUnblocksWaitingPermissionRequest(t *testing.T) {
 	}
 }
 
-func TestRegisterRoutesInstallsPermissionBrokerOnClaudeAdapter(t *testing.T) {
+func TestRegisterRoutesInstallsPermissionBrokerOnACP(t *testing.T) {
 	h := newTestHandler()
-	adapterRegistry := adapters.NewRegistry()
-	claudeAdapter := claude.NewClaudeCodeAdapter("claude", "", "")
-	if err := adapterRegistry.Register(claudeAdapter); err != nil {
-		t.Fatalf("register adapter: %v", err)
+	h.AdapterRegistry = adapters.NewRegistry()
+	for _, profile := range acp.Profiles("", "", "", "") {
+		if err := h.AdapterRegistry.Register(acp.NewAcpAdapterConfig(profile)); err != nil {
+			t.Fatal(err)
+		}
 	}
-	h.AdapterRegistry = adapterRegistry
 	mux := http.NewServeMux()
 	h.RegisterRoutes(mux)
-
-	inner, _ := json.Marshal(adapters.ControlRequestInner{
-		Subtype:   "can_use_tool",
-		ToolName:  "Bash",
-		ToolUseID: "tool_1",
-	})
-	msg, _ := json.Marshal(adapters.ControlMessage{
-		Type:      "control_request",
-		RequestID: "req_1",
-		Request:   inner,
-	})
-	var stdin bytes.Buffer
-	done := make(chan error, 1)
+	agent, ok := h.AdapterRegistry.Get("claude-acp")
+	if !ok {
+		t.Fatal("missing Claude ACP")
+	}
+	_, events, _ := h.Bus.Subscribe(0)
+	client, peer := net.Pipe()
+	defer client.Close()
+	defer peer.Close()
+	if err := peer.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
 	run := store.Run{ID: "run_1", ProjectID: "proj_1", ThreadID: "thread_1", Status: "started"}
-
-	go func() {
-		done <- claudeAdapter.ParseStream(context.Background(), strings.NewReader(string(msg)+"\n"), &stdin, adapters.NewBusEventEmitter(h.Bus), run)
-	}()
-
+	done := make(chan error, 1)
+	ctx := adapters.SDKAdapterContext(t.Context(), adapters.RunProcessContext{Prompt: "test", WorkDir: t.TempDir()})
+	go func() { done <- agent.ParseStream(ctx, client, client, adapters.NewBusEventEmitter(h.Bus), run) }()
+	decoder := json.NewDecoder(peer)
+	encoder := json.NewEncoder(peer)
+	readRequest := func(method string) any {
+		t.Helper()
+		var req struct {
+			ID     any
+			Method string
+		}
+		if err := decoder.Decode(&req); err != nil || req.Method != method {
+			t.Fatalf("want %s, got %+v, %v", method, req, err)
+		}
+		return req.ID
+	}
+	reply := func(id any, result map[string]any) {
+		t.Helper()
+		if err := encoder.Encode(map[string]any{"jsonrpc": "2.0", "id": id, "result": result}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reply(readRequest("initialize"), map[string]any{"protocolVersion": 1, "agentCapabilities": map[string]any{}, "authMethods": []any{}})
+	reply(readRequest("session/new"), map[string]any{"sessionId": "s"})
+	promptID := readRequest("session/prompt")
+	if err := encoder.Encode(json.RawMessage(`{"jsonrpc":"2.0","id":900,"method":"session/request_permission","params":{"sessionId":"s","toolCall":{"toolCallId":"tc","title":"Bash"},"options":[{"kind":"allow_once","name":"Allow","optionId":"yes"}]}}`)); err != nil {
+		t.Fatal(err)
+	}
 	select {
+	case ev := <-events:
+		if ev.Type != adapters.BusEventPermissionRequested {
+			t.Fatalf("unexpected event: %v", ev)
+		}
+		requestID := ev.Payload.(map[string]any)["requestId"].(string)
+		body := fmt.Sprintf(`{"runId":"run_1","requestId":%q,"decision":"allow"}`, requestID)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/permissions/decide", strings.NewReader(body)))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("permission decision: %d %s", rec.Code, rec.Body.String())
+		}
 	case err := <-done:
-		t.Fatalf("ParseStream returned before /permissions/decide: %v", err)
-	case <-time.After(50 * time.Millisecond):
+		t.Fatalf("returned before approval: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("permission event missing")
 	}
-
-	req := httptest.NewRequest(http.MethodPost, "/v1/permissions/decide", strings.NewReader(`{"runId":"run_1","requestId":"req_1","decision":"allow"}`))
-	rec := httptest.NewRecorder()
-	h.PostPermissionDecide(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	var response struct {
+		ID     int
+		Result struct {
+			Outcome struct{ Outcome, OptionID string }
+		}
 	}
-
+	if err := decoder.Decode(&response); err != nil || response.ID != 900 || response.Result.Outcome.Outcome != "selected" || response.Result.Outcome.OptionID != "yes" {
+		t.Fatalf("ACP permission response: %+v %v", response, err)
+	}
+	reply(promptID, map[string]any{"stopReason": "end_turn"})
 	select {
 	case err := <-done:
 		if err != nil {
-			t.Fatalf("ParseStream: %v", err)
+			t.Fatal(err)
 		}
-	case <-time.After(time.Second):
-		t.Fatal("ParseStream did not resume after /permissions/decide")
-	}
-	if !strings.Contains(stdin.String(), `"behavior":"allow"`) {
-		t.Fatalf("stdin response = %s, want allow control response", stdin.String())
+	case <-time.After(5 * time.Second):
+		t.Fatal("prompt did not finish")
 	}
 }
 

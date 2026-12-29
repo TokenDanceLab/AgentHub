@@ -15,7 +15,7 @@ import (
 // deadline elapses but lets any in-flight kill syscalls finish.
 //
 // Unlike the per-run Cancel path (which arms an async grace goroutine with
-// stdin interrupt → SIGTERM → SIGKILL timers), CancelAll takes the direct
+// context cancellation → SIGTERM → SIGKILL timers), CancelAll takes the direct
 // route: cancel each run context (stops parsers/timeouts), then immediately
 // force-kill the process tree. This is appropriate at shutdown because there
 // is no HTTP response to return quickly and no benefit in waiting for a child

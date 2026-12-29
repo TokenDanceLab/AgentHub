@@ -465,7 +465,7 @@ func eventTypeList(events []events.EventEnvelope) []string {
 }
 
 // needsStdinTestAdapter is a stub adapter that reports NeedsStdin=true and
-// uses the test helper binary. Its ParseStream drains stdout and then writes
+// uses the test helper binary. Its ParseStream writes
 // a control response via stdin to verify the pipe is still open.
 type needsStdinTestAdapter struct {
 	cmdPath string
@@ -496,33 +496,6 @@ func TestProcessExecutorKeepsStdinOpenForNeedsStdinAdapter(t *testing.T) {
 
 	if err := executor.Start(run, RunProcessContext{}); err != nil {
 		t.Fatalf("Start returned error: %v", err)
-	}
-
-	// Wait for run.started so we know the close-or-keep section has run.
-	for {
-		evt := nextEventWithin(t, ch, 10*time.Second)
-		switch evt.Type {
-		case "run.started":
-			goto started
-		case "run.failed":
-			t.Fatalf("run failed before started: %#v", evt.Payload)
-		}
-	}
-started:
-
-	// After run.started, stdin should still be open (not closed prematurely).
-	executor.mu.Lock()
-	stdin := executor.stdins[run.ID]
-	executor.mu.Unlock()
-
-	if stdin == nil {
-		t.Fatal("stdin was nil after run.started — closed prematurely despite NeedsStdin()==true")
-	}
-
-	// Write a control response to stdin — the test helper is blocked reading stdin.
-	_, err = stdin.Write([]byte("test-control-response\n"))
-	if err != nil {
-		t.Fatalf("stdin.Write failed: %v — pipe was closed prematurely", err)
 	}
 
 	// Wait for the run to finish (the helper should exit after reading stdin).

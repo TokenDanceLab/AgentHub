@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/agenthub/edge-server/internal/adapters"
+	"github.com/agenthub/edge-server/internal/adapters/acp"
 )
 
 const agentHubAgentSpecV1Schema = "agenthub.agent_spec.v1"
@@ -232,75 +233,22 @@ func runtimeInvocationFixtureStrategy(runtimeID string) string {
 	}
 }
 
-// runtimeInvocationFixtureAdapter returns the concrete CLI adapter used for a
-// redacted invocation-plan projection, or nil when the runtime has no
-// cli-json fixture adapter. The claude-code branch is injected by package
-// claude via RegisterClaudeCodeAdapterProvider；codex/opencode branches are
-// injected by packages codex and opencode via RegisterCodexACPadapterProvider /
-// RegisterOpencodeACPadapterProvider：根包不得反向 import 子包
-// （子包 → adapters 单向依赖），故经此钩子反向注入。
-func runtimeInvocationFixtureAdapter(runtimeID string, model string) AgentAdapter {
-	switch strings.ToLower(strings.TrimSpace(runtimeID)) {
-	case "codex":
-		if codexACPadapterProvider != nil {
-			return codexACPadapterProvider()
-		}
-		return nil
+// Use the live profiles for the redacted invocation projection.
+func runtimeInvocationFixtureAdapter(runtimeID, model string) AgentAdapter {
+	id := strings.ToLower(strings.TrimSpace(runtimeID))
+	switch id {
 	case "claude-code":
-		if claudeCodeAdapterProvider != nil {
-			return claudeCodeAdapterProvider(model)
-		}
-		return nil
-	case "opencode":
-		if opencodeACPadapterProvider != nil {
-			return opencodeACPadapterProvider()
-		}
-		return nil
+		id = "claude"
+	case "codex", "opencode":
 	default:
 		return nil
 	}
-}
-
-// claudeCodeAdapterProvider is registered by package claude at init time
-// (fixture_provider.go). Non-nil only in binaries/tests that link the claude
-// subpackage; root-package unit tests do not link it, and no root test
-// exercises the "claude-code" fixture branch.
-var claudeCodeAdapterProvider func(model string) AgentAdapter
-
-// RegisterClaudeCodeAdapterProvider installs the claude-code constructor for
-// AgentHubAgentSpec fixture projection. Called once from package claude's
-// init; exported so the claude subpackage can inject without the root
-// package importing it (import cycle avoidance).
-func RegisterClaudeCodeAdapterProvider(provider func(model string) AgentAdapter) {
-	claudeCodeAdapterProvider = provider
-}
-
-// codexACPadapterProvider is registered by package codex at init time
-// (fixture_provider.go). Non-nil only in binaries/tests that link the codex
-// subpackage; root-package unit tests link it via
-// fixture_provider_link_test.go（blank import 触发 init 注入）.
-var codexACPadapterProvider func() AgentAdapter
-
-// RegisterCodexACPadapterProvider installs the codex-acp constructor for
-// AgentHubAgentSpec fixture projection. Called once from package codex's
-// init; exported so the codex subpackage can inject without the root package
-// importing it (import cycle avoidance).
-func RegisterCodexACPadapterProvider(provider func() AgentAdapter) {
-	codexACPadapterProvider = provider
-}
-
-// opencodeACPadapterProvider is registered by package opencode at init time
-// (fixture_provider.go). Non-nil only in binaries/tests that link the
-// opencode subpackage; root-package unit tests link it via
-// fixture_provider_link_test.go（blank import 触发 init 注入）.
-var opencodeACPadapterProvider func() AgentAdapter
-
-// RegisterOpencodeACPadapterProvider installs the opencode-acp constructor
-// for AgentHubAgentSpec fixture projection. Called once from package
-// opencode's init; exported so the opencode subpackage can inject without
-// the root package importing it (import cycle avoidance).
-func RegisterOpencodeACPadapterProvider(provider func() AgentAdapter) {
-	opencodeACPadapterProvider = provider
+	for _, profile := range acp.Profiles("", "", "", model) {
+		if profile.ID == id+"-acp" {
+			return acp.NewAcpAdapterConfig(profile)
+		}
+	}
+	return nil
 }
 
 func runtimeInvocationFixtureParserContract(strategy string) []string {

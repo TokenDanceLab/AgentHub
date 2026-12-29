@@ -202,7 +202,10 @@ func (a *needsStdinTestAdapter) BuildCommand(ctx adapters.RunProcessContext) (st
 }
 
 func (a *needsStdinTestAdapter) ParseStream(ctx context.Context, stdout io.Reader, stdin io.Writer, emitter adapters.EventEmitter, run store.Run) error {
-	// Drain stdout (test helper prints "stdin-ok" after reading from stdin)
+	if _, err := io.WriteString(stdin, "test-control-response\n"); err != nil {
+		return err
+	}
+	// The helper only responds after reading stdin.
 	data, err := io.ReadAll(stdout)
 	if err != nil {
 		return err

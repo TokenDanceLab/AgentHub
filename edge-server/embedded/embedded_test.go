@@ -299,3 +299,18 @@ func TestBuildConfigDefaultsAndTimeout(t *testing.T) {
 	}
 	repo.Close()
 }
+
+func TestDesktopDefaultResolvesToClaudeACP(t *testing.T) {
+	cfg, repo, err := buildConfig(Options{DefaultAgent: "claude-code"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repo.Close()
+	agent, err := cfg.AdapterRegistry.Resolve("")
+	if err != nil || cfg.AgentDefault != "claude-acp" || agent.Metadata().ID != cfg.AgentDefault {
+		t.Fatalf("default %q resolved to %v: %v", cfg.AgentDefault, agent, err)
+	}
+	if _, err := cfg.AdapterRegistry.Resolve("claude-code"); err == nil {
+		t.Fatal("retired adapter registered")
+	}
+}

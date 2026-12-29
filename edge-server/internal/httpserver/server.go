@@ -16,8 +16,6 @@ import (
 	"time"
 
 	"github.com/agenthub/edge-server/internal/adapters"
-	"github.com/agenthub/edge-server/internal/adapters/claude"
-	"github.com/agenthub/edge-server/internal/adapters/orchestrator"
 	"github.com/agenthub/edge-server/internal/agents"
 	"github.com/agenthub/edge-server/internal/api"
 	"github.com/agenthub/edge-server/internal/ccswitch"
@@ -30,6 +28,7 @@ import (
 	"github.com/agenthub/edge-server/internal/lifecycle"
 	"github.com/agenthub/edge-server/internal/mcp"
 	"github.com/agenthub/edge-server/internal/metrics"
+	"github.com/agenthub/edge-server/internal/orchestration"
 	"github.com/agenthub/edge-server/internal/runners"
 	"github.com/agenthub/edge-server/internal/security"
 	"github.com/agenthub/edge-server/internal/skills"
@@ -566,7 +565,7 @@ func buildProcessExecutor(cfg Config, bus *events.Bus, agentReg *agents.Registry
 // wireCCSwitch detects cc-switch and wires it into the handler for API
 // endpoints and model catalog enrichment. Non-fatal: missing cc-switch is
 // normal.
-func wireCCSwitch(cfg Config, h *api.Handler) {
+func wireCCSwitch(h *api.Handler) {
 	ccStatus := ccswitch.Detect()
 	if !ccStatus.Installed {
 		slog.Debug("cc-switch not detected")
@@ -582,19 +581,6 @@ func wireCCSwitch(cfg Config, h *api.Handler) {
 	// only — never crash because cc-switch is unavailable.
 	if _, err := adapters.ConsumeCCSwitchModels(ccStatus.DBPath); err != nil {
 		slog.Warn("cc-switch model alias consumption failed, using static config only", "error", err)
-	}
-
-	// Wire cc-switch dynamic model resolver into Claude Code adapter
-	// so model aliases are resolved through the transparent proxy mapping.
-	if cfg.AdapterRegistry != nil && ccReader != nil {
-		if a, ok := cfg.AdapterRegistry.Get("claude-code"); ok {
-			if claudeAdapter, ok := a.(interface {
-				SetCCSwitchResolver(claude.SwitchModelResolver)
-			}); ok {
-				claudeAdapter.SetCCSwitchResolver(ccReader)
-				slog.Debug("cc-switch model resolver wired into claude-code adapter")
-			}
-		}
 	}
 
 	if ccStatus.RoutingActive {
@@ -618,7 +604,7 @@ func newHandlerFromConfig(cfg Config) (*api.Handler, error) {
 	agentReg := agents.NewRegistry()
 	msgQueue := agents.NewQueue()
 
-	// Result aggregator collects sub-agent output and routes it back to the parent orchestrator.
+	// Result aggregator collects sub-agent output and routes it back to the parent orchestration.
 	// Attach the timeout-based result collector so a parent orchestrator is
 	// finalized (with partial results) if a sub-agent never reports terminal
 	// state instead of hanging forever on a lossy subscriber drop.
@@ -657,10 +643,7 @@ func newHandlerFromConfig(cfg Config) (*api.Handler, error) {
 	}
 	configureLocalRunner(reg, cfg.ProcessExecutor, agentAdapterForRegistry(cfg.AdapterRegistry, cfg.AgentDefault), executor)
 
-	// Wire orchestrator adapter with runtime dependencies so it can spawn sub-agents.
-	// Plan approval gate: create broker and wire into both orchestrator and handler.
-	planBroker := orchestrator.NewPlanApprovalBroker(orchestrator.DefaultPlanApprovalConfig())
-	wireOrchestrator(cfg.AdapterRegistry, executor, agentReg, msgQueue, planBroker)
+	planBroker := orchestration.NewPlanApprovalBroker(orchestration.DefaultPlanApprovalConfig())
 
 	// Build SkillRegistry from configured directories. Discovery failure is
 	// non-fatal — skills injection is purely optional.
@@ -702,7 +685,7 @@ func newHandlerFromConfig(cfg Config) (*api.Handler, error) {
 	// Detect cc-switch and wire into handler for API endpoints and model
 	// catalog enrichment. Non-fatal: missing cc-switch is normal.
 	if cfg.DeviceCredential == nil {
-		wireCCSwitch(cfg, h)
+		wireCCSwitch(h)
 	}
 
 	// Validate security-critical configuration at startup.

@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/agenthub/edge-server/internal/adapters"
 	"github.com/agenthub/edge-server/internal/store"
 )
 
@@ -225,8 +227,8 @@ func TestBuildConfigRunnerProfileAppliesClaudeCodePreset(t *testing.T) {
 		t.Fatalf("buildConfig returned error: %v", err)
 	}
 
-	if cfg.RunnerCommand != "claude" {
-		t.Fatalf("RunnerCommand = %q, want claude", cfg.RunnerCommand)
+	if cfg.RunnerCommand != "" {
+		t.Fatalf("RunnerCommand = %q, want empty for ACP", cfg.RunnerCommand)
 	}
 	if cfg.AgentDefault != "claude-acp" {
 		t.Fatalf("AgentDefault = %q, want claude-acp", cfg.AgentDefault)
@@ -321,42 +323,23 @@ func TestBuildConfigRejectsRunnerWorkDirWithoutCommand(t *testing.T) {
 	}
 }
 
-func TestBuildAdapterRegistryRegistersOrchestrator(t *testing.T) {
-	reg := buildAdapterRegistry(config{
-		AgentDefault:   "claude-code",
-		ClaudeCodePath: "claude",
-		AgentModel:     "sonnet",
-	})
-
-	if _, ok := reg.Get("claude-code"); !ok {
-		t.Fatal("claude-code adapter was not registered")
+func TestBuildAdapterRegistryProfiles(t *testing.T) {
+	reg := buildAdapterRegistry(config{AgentDefault: "claude-acp", ClaudeACPPath: "custom-launcher", AgentModel: "sonnet"})
+	if len(reg.List()) != 3 {
+		t.Fatalf("unexpected builtins: %v", reg.ListIDs())
 	}
-	if _, ok := reg.Get("codex-acp"); !ok {
-		t.Fatal("codex-acp adapter was not registered")
+	for _, id := range []string{"claude-acp", "codex-acp", "opencode-acp"} {
+		if _, ok := reg.Get(id); !ok {
+			t.Errorf("missing profile %s", id)
+		}
 	}
-	if _, ok := reg.Get("opencode-acp"); !ok {
-		t.Fatal("opencode-acp adapter was not registered")
+	agent, ok := reg.Default("default")
+	if !ok || agent.Metadata().ID != "claude-acp" {
+		t.Fatalf("default = %v", agent)
 	}
-	orchestrator, ok := reg.Get("orchestrator")
-	if !ok {
-		t.Fatal("orchestrator adapter was not registered")
-	}
-	if !orchestrator.Capabilities().SubAgentSpawn {
-		t.Fatal("orchestrator SubAgentSpawn = false, want true")
-	}
-	if got, ok := reg.Default("orchestrator"); !ok || got.Metadata().ID != "orchestrator" {
-		t.Fatalf("orchestrator default = %#v, ok=%v", got, ok)
-	}
-	if got, ok := reg.Default("default"); !ok || got.Metadata().ID != "claude-code" {
-		t.Fatalf("default adapter = %#v, ok=%v", got, ok)
-	}
-}
-
-func TestBuildAdapterRegistrySkipsOrchestratorWithoutClaude(t *testing.T) {
-	reg := buildAdapterRegistry(config{})
-
-	if _, ok := reg.Get("orchestrator"); ok {
-		t.Fatal("orchestrator adapter registered without Claude Code path")
+	path, _, env, _ := agent.BuildCommand(adapters.RunProcessContext{})
+	if path != "custom-launcher" || !slices.Contains(env, "ANTHROPIC_MODEL=sonnet") {
+		t.Fatal("launcher or model did not reach Claude ACP")
 	}
 }
 
@@ -679,61 +662,6 @@ func TestBuildAdapterRegistryEmpty(t *testing.T) {
 	}
 }
 
-func TestBuildAdapterRegistryWithClaudeCode(t *testing.T) {
-	reg := buildAdapterRegistry(config{
-		ClaudeCodePath: "claude",
-		AgentModel:     "sonnet",
-	})
-	if reg == nil {
-		t.Fatal("buildAdapterRegistry should not return nil")
-	}
-	a, ok := reg.Get("claude-code")
-	if !ok {
-		t.Fatal("claude-code adapter should be registered")
-	}
-	if a.Metadata().ID != "claude-code" {
-		t.Fatalf("adapter ID = %q, want claude-code", a.Metadata().ID)
-	}
-}
-
-func TestBuildAdapterRegistryWithCodexACP(t *testing.T) {
-	reg := buildAdapterRegistry(config{})
-	if reg == nil {
-		t.Fatal("buildAdapterRegistry should not return nil")
-	}
-	a, ok := reg.Get("codex-acp")
-	if !ok {
-		t.Fatal("codex-acp adapter should be registered")
-	}
-	if a.Metadata().ID != "codex-acp" {
-		t.Fatalf("adapter ID = %q, want codex-acp", a.Metadata().ID)
-	}
-}
-
-func TestBuildAdapterRegistryWithOpenCodeACP(t *testing.T) {
-	reg := buildAdapterRegistry(config{})
-	if reg == nil {
-		t.Fatal("buildAdapterRegistry should not return nil")
-	}
-	a, ok := reg.Get("opencode-acp")
-	if !ok {
-		t.Fatal("opencode-acp adapter should be registered")
-	}
-	if a.Metadata().ID != "opencode-acp" {
-		t.Fatalf("adapter ID = %q, want opencode-acp", a.Metadata().ID)
-	}
-}
-
-func TestBuildAdapterRegistryAllAdapters(t *testing.T) {
-	reg := buildAdapterRegistry(config{
-		ClaudeCodePath: "claude",
-	})
-	adapters := reg.List()
-	if len(adapters) != 5 {
-		t.Fatalf("expected 5 adapters, got %d", len(adapters))
-	}
-}
-
 func TestBuildAdapterRegistrySDKOptIn(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "fixture-openai")
 	t.Setenv("ANTHROPIC_API_KEY", "")
@@ -845,7 +773,7 @@ func TestRepeatedString(t *testing.T) {
 
 func TestBuildConfigAgentFlags(t *testing.T) {
 	cfg, err := buildConfig([]string{
-		"--claude-code-path", "/usr/local/bin/claude",
+		"--claude-acp-path", "/usr/local/bin/claude",
 		"--codex-acp-path", "/usr/local/bin/npx",
 		"--opencode-acp-path", "/usr/local/bin/opencode",
 		"--agent-model", "claude-sonnet-4-6",
@@ -855,8 +783,8 @@ func TestBuildConfigAgentFlags(t *testing.T) {
 		t.Fatalf("buildConfig returned error: %v", err)
 	}
 
-	if cfg.ClaudeCodePath != "/usr/local/bin/claude" {
-		t.Fatalf("ClaudeCodePath = %q", cfg.ClaudeCodePath)
+	if cfg.ClaudeACPPath != "/usr/local/bin/claude" {
+		t.Fatalf("ClaudeACPPath = %q", cfg.ClaudeACPPath)
 	}
 	if cfg.CodexACPPath != "/usr/local/bin/npx" {
 		t.Fatalf("CodexACPPath = %q", cfg.CodexACPPath)
@@ -955,8 +883,8 @@ func TestBuildConfigEnvVarRunnerProfile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("buildConfig returned error: %v", err)
 	}
-	if cfg.RunnerCommand != "claude" {
-		t.Fatalf("RunnerCommand = %q, want claude from claude-code profile via env", cfg.RunnerCommand)
+	if cfg.RunnerCommand != "" {
+		t.Fatalf("RunnerCommand = %q, want empty for ACP", cfg.RunnerCommand)
 	}
 	if cfg.AgentDefault != "claude-acp" {
 		t.Fatalf("AgentDefault = %q, want claude-acp from env profile", cfg.AgentDefault)
@@ -979,7 +907,7 @@ func TestBuildConfigEnvVarRunnerCommand(t *testing.T) {
 }
 
 func TestBuildConfigEnvVarAgentFlags(t *testing.T) {
-	t.Setenv("AGENTHUB_CLAUDE_CODE_PATH", "/env/claude")
+	t.Setenv("AGENTHUB_CLAUDE_ACP_PATH", "/env/claude")
 	t.Setenv("AGENTHUB_CODEX_ACP_PATH", "/env/npx")
 	t.Setenv("AGENTHUB_OPENCODE_ACP_PATH", "/env/opencode")
 	t.Setenv("AGENTHUB_AGENT_MODEL", "env-model")
@@ -988,8 +916,8 @@ func TestBuildConfigEnvVarAgentFlags(t *testing.T) {
 	if err != nil {
 		t.Fatalf("buildConfig returned error: %v", err)
 	}
-	if cfg.ClaudeCodePath != "/env/claude" {
-		t.Fatalf("ClaudeCodePath = %q, want /env/claude", cfg.ClaudeCodePath)
+	if cfg.ClaudeACPPath != "/env/claude" {
+		t.Fatalf("ClaudeACPPath = %q, want /env/claude", cfg.ClaudeACPPath)
 	}
 	if cfg.CodexACPPath != "/env/npx" {
 		t.Fatalf("CodexACPPath = %q, want /env/npx", cfg.CodexACPPath)
@@ -1123,8 +1051,8 @@ func TestBuildConfigEnvVarDefaultWhenNotSet(t *testing.T) {
 	if cfg.Addr != "127.0.0.1:3210" {
 		t.Fatalf("Addr = %q, want 127.0.0.1:3210", cfg.Addr)
 	}
-	if cfg.ClaudeCodePath != "claude" {
-		t.Fatalf("ClaudeCodePath = %q, want claude", cfg.ClaudeCodePath)
+	if cfg.ClaudeACPPath != "" {
+		t.Fatalf("ClaudeACPPath = %q, want empty", cfg.ClaudeACPPath)
 	}
 	if cfg.CodexACPPath != "" {
 		t.Fatalf("CodexACPPath = %q, want empty (platform-native npx fallback)", cfg.CodexACPPath)

@@ -11,25 +11,6 @@ import (
 	"github.com/agenthub/edge-server/internal/store"
 )
 
-// --- NDJSON parser option tests ---
-
-func TestNDJSONParserWithControlHandler(t *testing.T) {
-	parser := NewNDJSONStreamParser(&stubEmitter{}, store.Run{})
-	h := &DefaultPermissionHandler{}
-	updated := parser.WithControlHandler(h, nil)
-	if updated == nil {
-		t.Fatal("WithControlHandler should return non-nil")
-	}
-}
-
-func TestNDJSONParserWithHooks(t *testing.T) {
-	parser := NewNDJSONStreamParser(&stubEmitter{}, store.Run{})
-	updated := parser.WithHooks(HookChain{NewSecurityHook()})
-	if updated == nil {
-		t.Fatal("WithHooks should return non-nil")
-	}
-}
-
 // --- Event emitter stub ---
 
 type stubEmitter struct{}

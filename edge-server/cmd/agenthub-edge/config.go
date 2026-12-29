@@ -54,13 +54,11 @@ type config struct {
 	TailscaleIP string // tailscale IP for Hub registration identity
 
 	// Agent adapter configuration
-	AgentDefault     string         // default agent adapter ID
-	ClaudeCodePath   string         // path to claude binary (orchestrator inner + legacy fallback)
-	CodexACPPath     string         // npx launcher for the official codex-acp ACP adapter; empty = platform-native npx
-	OpencodeACPPath  string         // path to opencode binary for native `opencode acp` ACP mode; empty = "opencode"
-	ClaudeACPPath    string         // npx launcher for the official claude-agent-acp ACP adapter; empty = platform-native npx
-	AgentModel       string         // model override for the default agent
-	RuntimeManifests repeatedString // fixture-only custom runtime manifests
+	AgentDefault    string // default agent adapter ID
+	CodexACPPath    string // npx launcher for the official codex-acp ACP adapter; empty = platform-native npx
+	OpencodeACPPath string // path to opencode binary for native `opencode acp` ACP mode; empty = "opencode"
+	ClaudeACPPath   string // npx launcher for the official claude-agent-acp ACP adapter; empty = platform-native npx
+	AgentModel      string // model override for the default agent
 
 	// SDK adapter configuration (direct HTTP API calls, no CLI subprocess)
 	AnthropicSDKPath string // enables anthropic-sdk adapter; value is API key or "env" for ANTHROPIC_API_KEY
@@ -192,14 +190,11 @@ func buildConfig(args []string) (config, error) {
 	fs.Var(&cfg.RunnerArgs, "runner-arg", "argument passed to --runner-command; may be repeated")
 	fs.Var(&cfg.RunnerEnv, "runner-env", "environment variable passed to --runner-command as KEY=VALUE; may be repeated")
 
-	fs.StringVar(&cfg.AgentDefault, "agent-default", getEnv("AGENTHUB_AGENT_DEFAULT", ""), "default agent adapter ID (claude-acp, codex-acp, opencode-acp, claude-code)")
-	fs.StringVar(&cfg.ClaudeCodePath, "claude-code-path", getEnv("AGENTHUB_CLAUDE_CODE_PATH", "claude"), "path to claude binary (orchestrator inner + legacy fallback)")
+	fs.StringVar(&cfg.AgentDefault, "agent-default", getEnv("AGENTHUB_AGENT_DEFAULT", ""), "default agent adapter ID (claude-acp, codex-acp, opencode-acp, openai-sdk, anthropic-sdk)")
 	fs.StringVar(&cfg.CodexACPPath, "codex-acp-path", getEnv("AGENTHUB_CODEX_ACP_PATH", ""), "npx launcher for the official codex-acp ACP adapter (e.g. \"npx.cmd\"); empty = platform-native npx")
 	fs.StringVar(&cfg.OpencodeACPPath, "opencode-acp-path", getEnv("AGENTHUB_OPENCODE_ACP_PATH", ""), "path to opencode binary for the native opencode-acp ACP adapter (e.g. \"opencode\"); empty = \"opencode\"")
 	fs.StringVar(&cfg.ClaudeACPPath, "claude-acp-path", getEnv("AGENTHUB_CLAUDE_ACP_PATH", ""), "npx launcher for the official claude-agent-acp ACP adapter (e.g. \"npx.cmd\"); empty = platform-native npx")
 	fs.StringVar(&cfg.AgentModel, "agent-model", getEnv("AGENTHUB_AGENT_MODEL", ""), "model override for the default agent")
-	cfg.RuntimeManifests = append(cfg.RuntimeManifests, splitPathList(getEnv("AGENTHUB_RUNTIME_MANIFESTS", ""))...)
-	fs.Var(&cfg.RuntimeManifests, "runtime-manifest", "fixture-only custom runtime manifest JSON path; may be repeated; env AGENTHUB_RUNTIME_MANIFESTS uses OS path-list separators")
 
 	fs.StringVar(&cfg.AnthropicSDKPath, "anthropic-sdk-path", getEnv("AGENTHUB_ANTHROPIC_SDK_PATH", ""), "enable anthropic-sdk adapter; API key or env-var for ANTHROPIC_API_KEY")
 	fs.StringVar(&cfg.OpenAISDKPath, "openai-sdk-path", getEnv("AGENTHUB_OPENAI_SDK_PATH", ""), "enable openai-sdk adapter; API key or env-var for OPENAI_API_KEY")
@@ -300,7 +295,6 @@ func (cfg *config) validateRunnerAndArgs(fs *flag.FlagSet) error {
 	cfg.RunnerCommand = strings.TrimSpace(cfg.RunnerCommand)
 	cfg.AgentDefault = strings.TrimSpace(cfg.AgentDefault)
 	cfg.AllowedOrigins = trimRepeatedStrings(cfg.AllowedOrigins)
-	cfg.RuntimeManifests = trimRepeatedStrings(cfg.RuntimeManifests)
 	if cfg.RunnerCommand == "" && len(cfg.RunnerArgs) > 0 {
 		return fmt.Errorf("--runner-arg requires --runner-command")
 	}

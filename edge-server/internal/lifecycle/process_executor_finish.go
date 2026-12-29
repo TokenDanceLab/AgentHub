@@ -38,7 +38,6 @@ func (e *ProcessExecutor) finish(runID string) {
 
 	e.mu.Lock()
 	delete(e.running, runID)
-	delete(e.stdins, runID)
 	delete(e.processes, runID)
 	delete(e.runToAgent, runID)
 	delete(e.hubTasks, runID)

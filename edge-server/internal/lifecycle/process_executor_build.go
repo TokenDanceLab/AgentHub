@@ -133,14 +133,6 @@ func (e *ProcessExecutor) buildAndStartProcess(
 	e.mu.Unlock()
 	safego.SafeGo("watchRunProcess", func() { e.watchRunProcess(ctx, run.ID, cmd.Process, watchStop) })
 
-	// Eager-close stdin when the adapter does not need the pipe.
-	if stdin != nil && (adapter == nil || !adapter.NeedsStdin()) {
-		_ = stdin.Close()
-		e.mu.Lock()
-		delete(e.stdins, run.ID)
-		e.mu.Unlock()
-	}
-
 	// Record metrics: run has started successfully
 	if recordStart {
 		e.metrics.RecordRunStart(adapterLabel)
@@ -175,7 +167,7 @@ func (e *ProcessExecutor) buildAndStartProcess(
 }
 
 // openProcessPipes opens the stdout/stderr pipes and, when the adapter needs a
-// stdin pipe, opens it and tracks it for eager-close or interrupt signalling.
+// stdin pipe, passes the writable end directly to ParseStream.
 // On failure it publishes the pipe error and returns it — the caller must
 // return from buildAndStartProcess immediately.
 func (e *ProcessExecutor) openProcessPipes(cmd *exec.Cmd, run store.Run, adapter adapters.AgentAdapter) (stdout, stderr io.ReadCloser, stdin io.WriteCloser, err error) {
@@ -195,9 +187,6 @@ func (e *ProcessExecutor) openProcessPipes(cmd *exec.Cmd, run store.Run, adapter
 			e.publishFailed(run, (pipeOpenError("stdin", err)))
 			return nil, nil, nil, err
 		}
-		e.mu.Lock()
-		e.stdins[run.ID] = stdin
-		e.mu.Unlock()
 	}
 	return stdout, stderr, stdin, nil
 }

@@ -1,18 +1,3 @@
-// Package orchestration holds the neutral, side-effect-free contract types
-// shared between the adapters root package and the orchestrator sub-domain.
-//
-// Dependency direction: orchestration imports nothing from adapters;
-// adapters (and the adapters/orchestrator leaf package) import this package.
-// This keeps the orchestrator extraction import-cycle-free:
-//
-//	adapters/orchestrator → orchestration
-//
-// (never orchestration → adapters).
-//
-// The types below are the adapter-domain contract surface: the unified
-// AgentAdapter interface, the emitter/spawner ports, and the event-type
-// vocabulary. The adapters root package keeps type aliases for backward
-// compatibility; the leaf package imports them directly.
 package orchestration
 
 import (
@@ -67,7 +52,7 @@ type EventEmitter interface {
 
 // AdapterMetadata holds static adapter identification.
 type AdapterMetadata struct {
-	ID          string // "claude-code", "codex", "opencode", "orchestrator"
+	ID          string // e.g. "claude-acp" or "openai-sdk"
 	Name        string // Display name
 	Version     string // CLI version if detected
 	Description string // Human-readable
@@ -117,9 +102,7 @@ type SiblingInfo struct {
 }
 
 // SubAgentSpawner is implemented by the lifecycle layer to create new runs for
-// sub-agents dispatched by the orchestrator. The orchestrator adapter calls this
-// when it detects a task_dispatched event in the NDJSON stream.
-// This enables the AgentTree pattern from Codex CLI.
+// sub-agents on behalf of a parent run.
 type SubAgentSpawner interface {
 	SpawnSubAgent(run store.Run, task SubAgentTask) (agentInstanceID string, runID string, err error)
 }
@@ -182,15 +165,7 @@ const (
 	BusEventSubAgentsComplete = "run.agent.sub_agents_complete"
 )
 
-// CtxBudgetKey is the context key for passing a *runnerctx.ContextBudget
-// through ParseStream call chains. The orchestrator and the NDJSON/stream
-// parsers read the budget from the context when provided.
 type ctxKey string
 
 // CtxBudgetKey is the context key for a *runnerctx.ContextBudget.
 const CtxBudgetKey ctxKey = "agenthub-budget"
-
-// CtxModelKey is the context key for the per-run model override (string).
-// The lifecycle executor injects it into the parser context so adapters
-// (orchestrator) read the model of their own run instead of shared state.
-const CtxModelKey ctxKey = "agenthub-model"

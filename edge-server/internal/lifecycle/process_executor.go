@@ -2,7 +2,6 @@ package lifecycle
 
 import (
 	"context"
-	"io"
 	"os"
 	"sync"
 	"time"
@@ -49,7 +48,6 @@ type ProcessExecutor struct {
 
 	mu          sync.Mutex
 	running     map[string]context.CancelFunc
-	stdins      map[string]io.Writer                 // runID to stdin (for adapter-aware interrupt)
 	processes   map[string]*os.Process               // runID to os.Process (for graceful shutdown)
 	runOutputs  map[string]*runnerctx.RunOutputStore // runID to temp log for output persistence and replay
 	runToAgent  map[string]string                    // runID to agentInstanceID for result aggregation

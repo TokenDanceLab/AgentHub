@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"time"
 
@@ -37,7 +36,7 @@ type ProcessExecutorConfig struct {
 	// use defaultRunTimeout (30 minutes).
 	RunTimeout time.Duration
 
-	// ShutdownGracePeriod is how long to wait after sending a stdin interrupt
+	// ShutdownGracePeriod is how long to wait after cancelling the run context
 	// before escalating to process termination. On Unix, SIGTERM is sent first
 	// and the process is given ShutdownForceTimeout before a final SIGKILL.
 	// Zero means use defaultShutdownGracePeriod (10 seconds).
@@ -111,7 +110,6 @@ func buildProcessExecutor(
 		evidenceGateCfg:           evidenceGateCfg,
 		faultEscalationCfg:        faultEscalationCfg,
 		running:                   make(map[string]context.CancelFunc),
-		stdins:                    make(map[string]io.Writer),
 		processes:                 make(map[string]*os.Process),
 		runOutputs:                make(map[string]*runnerctx.RunOutputStore),
 		runToAgent:                make(map[string]string),

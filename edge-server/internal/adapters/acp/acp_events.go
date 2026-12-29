@@ -29,17 +29,6 @@ type mappedEvent struct {
 // effects, no errors — unrecognized update variants yield no events (the
 // caller may log them).
 //
-// Mapping table:
-//
-//	AgentMessageChunk → run.agent.text_delta   (single content block)
-//	AgentThoughtChunk → run.agent.thinking     (content block, status "delta")
-//	ToolCall          → run.agent.tool_call    (+ run.agent.tool_result when completed)
-//	UsageUpdate       → run.agent.context_usage
-//
-// Plan / PlanUpdate / SessionInfoUpdate / ToolCallUpdate / UserMessageChunk
-// and the other variants are intentionally unmapped — they need an agreed
-// Edge-side frame model.
-//
 // NOTE on UsageUpdate semantics: the official schema reports session context
 // window usage (Used / Size), not a per-turn input/output split; payloads
 // carry "tokens_used" and "context_size".
@@ -54,8 +43,45 @@ func mapACPSessionUpdate(u acp.SessionUpdate) []mappedEvent {
 		return mapContentBlock(u.AgentThoughtChunk.Content, BusEventThinking, "delta")
 
 	case u.ToolCall != nil:
-		return mapToolCall(*u.ToolCall)
+		return mapToolCall(*u.ToolCall, false)
 
+	case u.Plan != nil:
+		// ACP plans are progress snapshots, not requests for approval. An empty
+		// plan replaces the previous one. Never forward untrusted extension metadata.
+		entries := make([]map[string]string, len(u.Plan.Entries))
+		for i, e := range u.Plan.Entries {
+			entries[i] = map[string]string{"content": e.Content, "priority": string(e.Priority), "status": string(e.Status)}
+		}
+		return []mappedEvent{{BusEventSessionStateChanged, map[string]any{"plan": entries}}}
+	case u.SessionInfoUpdate != nil:
+		info := u.SessionInfoUpdate
+		payload := map[string]any{}
+		if info.Title != nil {
+			payload["title"] = *info.Title
+		}
+		if info.UpdatedAt != nil {
+			payload["updatedAt"] = *info.UpdatedAt
+		}
+		if len(payload) == 0 {
+			return nil
+		}
+		return []mappedEvent{{BusEventSessionStateChanged, payload}}
+	case u.ToolCallUpdate != nil:
+		update := u.ToolCallUpdate
+		call := acp.SessionUpdateToolCall{ToolCallId: update.ToolCallId, RawInput: update.RawInput, RawOutput: update.RawOutput}
+		if update.Title != nil {
+			call.Title = *update.Title
+		}
+		if update.Kind != nil {
+			call.Kind = *update.Kind
+		}
+		if update.Status != nil {
+			call.Status = *update.Status
+		}
+		if call.Status == "" && call.Title == "" && call.Kind == "" && call.RawInput == nil && call.RawOutput == nil {
+			return nil
+		}
+		return mapToolCall(call, true)
 	case u.UsageUpdate != nil:
 		return []mappedEvent{{
 			EventType: BusEventContextUsage,
@@ -66,9 +92,6 @@ func mapACPSessionUpdate(u acp.SessionUpdate) []mappedEvent {
 		}}
 
 	default:
-		// Unmapped ACP update variants (Plan, PlanUpdate, SessionInfoUpdate,
-		// ToolCallUpdate, UserMessageChunk, ...). They will map once an Edge
-		// frame model is agreed.
 		return nil
 	}
 }
@@ -92,7 +115,7 @@ func mapContentBlock(block acp.ContentBlock, eventType, status string) []mappedE
 // mapToolCall translates a typed ToolCall update. A completed tool call
 // carries its result: emit tool_result alongside so downstream consumers
 // see the full tool lifecycle from one update.
-func mapToolCall(t acp.SessionUpdateToolCall) []mappedEvent {
+func mapToolCall(t acp.SessionUpdateToolCall, update bool) []mappedEvent {
 	toolName := acpSessionToolName(t.Title, t.Kind)
 	ev := mappedEvent{EventType: BusEventToolCall, Payload: map[string]any{
 		"tool_call_id": string(t.ToolCallId),
@@ -106,7 +129,7 @@ func mapToolCall(t acp.SessionUpdateToolCall) []mappedEvent {
 	}
 	out := []mappedEvent{ev}
 
-	if t.Status == acp.ToolCallStatusCompleted {
+	if t.Status == acp.ToolCallStatusCompleted || t.Status == acp.ToolCallStatusFailed {
 		result := mappedEvent{EventType: BusEventToolResult, Payload: map[string]any{
 			"tool_call_id": string(t.ToolCallId),
 			"toolName":     toolName,
@@ -114,6 +137,10 @@ func mapToolCall(t acp.SessionUpdateToolCall) []mappedEvent {
 		}}
 		if raw := rawOutputString(t.RawOutput); raw != "" {
 			result.Payload["raw_output"] = raw
+		}
+		// A terminal patch completes an existing call, without starting it again.
+		if update {
+			return []mappedEvent{result}
 		}
 		out = append(out, result)
 	}

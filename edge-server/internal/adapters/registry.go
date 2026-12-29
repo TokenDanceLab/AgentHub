@@ -66,7 +66,6 @@ func (r *Registry) ListIDs() []string {
 }
 
 // SetDefault sets the default adapter for a role.
-// Common roles: "default" (1v1 chat), "orchestrator" (group chat coordinator).
 func (r *Registry) SetDefault(role, adapterID string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

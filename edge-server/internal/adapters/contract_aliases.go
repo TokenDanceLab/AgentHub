@@ -11,11 +11,6 @@ type PlanDecision = orchestration.PlanDecision
 
 // ── Adapter-domain contract aliases ─────────────────────────────────────────
 
-// AgentAdapter / EventEmitter / AdapterMetadata / AgentCapabilities /
-// SubAgentTask / SiblingInfo / SubAgentSpawner / RunProcessContext /
-// CtxBudgetKey / BusEvent* 的唯一权威定义在 internal/orchestration；
-// 本包保留 alias 供既有调用点零改动使用。叶子包 internal/adapters/orchestrator
-// 直接依赖 orchestration，不再经过本包。
 type AgentAdapter = orchestration.AgentAdapter
 type EventEmitter = orchestration.EventEmitter
 type AdapterMetadata = orchestration.AdapterMetadata

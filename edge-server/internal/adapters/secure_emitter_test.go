@@ -263,10 +263,11 @@ func TestSecureEmitter_PostToolUseOutputKeyModify(t *testing.T) {
 	inner := &recordingEmitter{}
 	se := NewSecureEmitter(context.Background(), inner, HookChain{&appendToOutputHook{suffix: " [OK]"}})
 
-	// Test with "output" key (Codex/OpenCode style)
+	// Direct output and ACP raw output both pass through the hook.
 	payload := map[string]any{
-		"toolName": "Read",
-		"output":   "codex output",
+		"toolName":   "Read",
+		"output":     "codex output",
+		"raw_output": "acp output",
 	}
 	se.Emit(BusEventToolResult, nil, payload)
 
@@ -275,6 +276,9 @@ func TestSecureEmitter_PostToolUseOutputKeyModify(t *testing.T) {
 		t.Fatalf("expected 1 tool_result event, got %d", len(events))
 	}
 	p := events[0].payload.(map[string]any)
+	if p["raw_output"] != "acp output [OK]" {
+		t.Errorf("raw_output = %v", p["raw_output"])
+	}
 	if p["output"] != "codex output [OK]" {
 		t.Errorf("output = %q, want 'codex output [OK]'", p["output"])
 	}

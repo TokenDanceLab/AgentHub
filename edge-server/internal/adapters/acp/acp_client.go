@@ -62,7 +62,7 @@ type acpClientHandler struct {
 
 	// broker bridges session/request_permission to the Edge approval chain
 	// (adapters.PermissionDecisionBroker → POST /v1/permissions/decide, see
-	// control_protocol.go). A missing broker cannot authorize tool use.
+	// permission_broker.go). A missing broker cannot authorize tool use.
 	broker *adapters.PermissionDecisionBroker
 
 	// runCtx is the ParseStream context for this turn; it is cancelled when
@@ -174,8 +174,7 @@ func (h *acpClientHandler) RequestPermission(ctx context.Context, params acp.Req
 	}
 	decision = adapters.NormalizePermissionDecision(decision)
 
-	// 4. Emit permission_decided for observability (mirrors
-	// DefaultPermissionHandler.handleCanUseTool).
+	// 4. Publish the decision even on a fail-closed path.
 	h.emitter.Emit(BusEventPermissionDecided, scope, map[string]any{
 		"requestId": requestID,
 		"toolName":  toolName,

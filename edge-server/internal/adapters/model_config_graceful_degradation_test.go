@@ -113,10 +113,10 @@ func TestConsumeCCSwitchModels_MergesAliases(t *testing.T) {
 		t.Error("expected at least one adapter entry in merged aliases")
 	}
 
-	// cc-switch "claude" app_type maps to "claude-code" adapter ID.
-	ccAliases, ok := merged["claude-code"]
+	// cc-switch "claude" app_type maps to "claude-acp" adapter ID.
+	ccAliases, ok := merged["claude-acp"]
 	if !ok {
-		t.Fatal("expected claude-code in merged cc-switch aliases")
+		t.Fatal("expected claude-acp in merged cc-switch aliases")
 	}
 	if ccAliases["sonnet"] != "glm-5.1" {
 		t.Errorf("cc-switch sonnet alias = %q, want glm-5.1", ccAliases["sonnet"])
@@ -126,13 +126,13 @@ func TestConsumeCCSwitchModels_MergesAliases(t *testing.T) {
 	}
 
 	// Static ModelAliases must be updated (cc-switch overrides static on conflict).
-	if ModelAliases["claude-code"]["sonnet"] != "glm-5.1" {
-		t.Errorf("ModelAliases[claude-code][sonnet] = %q, want glm-5.1 (cc-switch should override static)", ModelAliases["claude-code"]["sonnet"])
+	if ModelAliases["claude-acp"]["sonnet"] != "glm-5.1" {
+		t.Errorf("ModelAliases[claude-acp][sonnet] = %q, want glm-5.1 (cc-switch should override static)", ModelAliases["claude-acp"]["sonnet"])
 	}
 
 	// Static-only alias keys (not in cc-switch) must be preserved.
-	if ModelAliases["claude-code"]["4.7"] != "claude-opus-4-7" {
-		t.Errorf("ModelAliases[claude-code][4.7] = %q, want claude-opus-4-7 (static-only alias must be preserved)", ModelAliases["claude-code"]["4.7"])
+	if ModelAliases["claude-acp"]["4.7"] != "claude-opus-4-7" {
+		t.Errorf("ModelAliases[claude-acp][4.7] = %q, want claude-opus-4-7 (static-only alias must be preserved)", ModelAliases["claude-acp"]["4.7"])
 	}
 }
 
@@ -212,21 +212,21 @@ func TestConsumeCCSwitchModels_RegistryIntegration(t *testing.T) {
 
 	// Step 2: Build the adapter registry after graceful degradation.
 	reg := NewRegistry()
-	a := &stubAdapter{id: "claude-code"}
+	a := &stubAdapter{id: "claude-acp"}
 	if err := reg.Register(a); err != nil {
 		t.Fatalf("register adapter after degradation: %v", err)
 	}
 
 	// Step 3: Verify registry operations work.
-	got, ok := reg.Get("claude-code")
+	got, ok := reg.Get("claude-acp")
 	if !ok {
 		t.Fatal("adapter not found in registry after cc-switch degradation")
 	}
-	if got.Metadata().ID != "claude-code" {
-		t.Errorf("got adapter ID %q, want claude-code", got.Metadata().ID)
+	if got.Metadata().ID != "claude-acp" {
+		t.Errorf("got adapter ID %q, want claude-acp", got.Metadata().ID)
 	}
 
-	resolved, err := reg.Resolve("claude-code")
+	resolved, err := reg.Resolve("claude-acp")
 	if err != nil {
 		t.Fatalf("Resolve after degradation: %v", err)
 	}
@@ -235,11 +235,11 @@ func TestConsumeCCSwitchModels_RegistryIntegration(t *testing.T) {
 	}
 
 	// Step 4: Verify static model resolution still works after degradation.
-	if got := ResolveModel("claude-code", "sonnet"); got != "claude-sonnet-4-6" {
-		t.Errorf("ResolveModel(claude-code, sonnet) = %q, want claude-sonnet-4-6", got)
+	if got := ResolveModel("claude-acp", "sonnet"); got != "claude-sonnet-4-6" {
+		t.Errorf("ResolveModel(claude-acp, sonnet) = %q, want claude-sonnet-4-6", got)
 	}
-	if got := ResolveModelWithDefault("claude-code", ""); got != "claude-sonnet-4-6" {
-		t.Errorf("ResolveModelWithDefault(claude-code, \"\") = %q, want claude-sonnet-4-6", got)
+	if got := ResolveModelWithDefault("claude-acp", ""); got != "claude-sonnet-4-6" {
+		t.Errorf("ResolveModelWithDefault(claude-acp, \"\") = %q, want claude-sonnet-4-6", got)
 	}
 	if got := ResolveModelWithDefault("openai-sdk", ""); got != "gpt-5.5" {
 		t.Errorf("ResolveModelWithDefault(openai-sdk, \"\") = %q, want gpt-5.5", got)
@@ -249,8 +249,8 @@ func TestConsumeCCSwitchModels_RegistryIntegration(t *testing.T) {
 	}
 
 	// Step 5: Verify reasoning effort resolution.
-	if got := ResolveReasoningEffort("claude-code", "high"); got != "high" {
-		t.Errorf("ResolveReasoningEffort(claude-code, high) = %q, want high", got)
+	if got := ResolveReasoningEffort("claude-acp", "high"); got != "high" {
+		t.Errorf("ResolveReasoningEffort(claude-acp, high) = %q, want high", got)
 	}
 
 	// Step 6: Registry list must include the registered adapter.
@@ -259,8 +259,8 @@ func TestConsumeCCSwitchModels_RegistryIntegration(t *testing.T) {
 		t.Errorf("expected 1 adapter in registry list, got %d", len(list))
 	}
 	ids := reg.ListIDs()
-	if len(ids) != 1 || ids[0] != "claude-code" {
-		t.Errorf("ListIDs = %v, want [claude-code]", ids)
+	if len(ids) != 1 || ids[0] != "claude-acp" {
+		t.Errorf("ListIDs = %v, want [claude-acp]", ids)
 	}
 }
 

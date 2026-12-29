@@ -232,6 +232,7 @@ func TestAgentHubAgentSpecV1CompilesSDKAndCLIInvocationFixtures(t *testing.T) {
 	}{
 		{"openai agents sdk", "openai-agents-sdk", SDKFixtureProviderOpenAI, "sdk-json-fixture", false},
 		{"claude agent sdk", "claude-agent-sdk", SDKFixtureProviderClaude, "sdk-json-fixture", false},
+		{"claude cli json", "claude-code", SDKFixtureProviderClaude, "cli-json-fixture", true},
 		{"codex cli json", "codex", SDKFixtureProviderOpenAI, "cli-json-fixture", true},
 		{"opencode cli json", "opencode", SDKFixtureProviderOpenCode, "cli-json-fixture", true},
 	}
@@ -782,10 +783,6 @@ func TestSDKFixtureMapperRedactsTopLevelRefsAndPreservesSanitizedTerminalReason(
 		t.Fatalf("expected redacted token marker for refs/reason:\n%s", replay)
 	}
 }
-
-// TestCLIInvocationPlanRedactsPromptEnvAndPaths 已随 claude 家族迁往
-// adapters/claude：它以 claude-code 适配器为投影主体，
-// 根包测试不得 import adapters/claude（claude → adapters 单向依赖）。
 
 func assertSDKFixtureGolden(t *testing.T, name string) {
 	t.Helper()

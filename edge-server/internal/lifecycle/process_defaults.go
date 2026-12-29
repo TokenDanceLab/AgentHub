@@ -6,7 +6,7 @@ import "time"
 // should not block the executor goroutine forever.
 const defaultRunTimeout = 30 * time.Minute
 
-// defaultShutdownGracePeriod is the time between sending a stdin interrupt and
+// defaultShutdownGracePeriod is the time between cancelling the run context and
 // escalating to SIGTERM (Unix) or Kill (Windows).
 const defaultShutdownGracePeriod = 10 * time.Second
 

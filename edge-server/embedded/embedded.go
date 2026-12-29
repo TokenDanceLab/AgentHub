@@ -205,8 +205,11 @@ func buildConfig(opts Options) (httpserver.Config, store.Repository, error) {
 	}
 
 	defaultAgent := strings.TrimSpace(opts.DefaultAgent)
+	// Desktop passes its CLI discovery ID as the embedded default.
+	if defaultAgent == "claude-code" {
+		defaultAgent = "claude-acp"
+	}
 	registry := httpserver.BuildAdapterRegistry(httpserver.AdapterConfig{
-		ClaudeCodePath:   "claude",
 		AgentDefault:     defaultAgent,
 		AgentModel:       opts.AgentModel,
 		OpenAIAPIKey:     opts.OpenAIAPIKey,

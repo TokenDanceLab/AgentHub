@@ -1,4 +1,4 @@
-// Package codex — live ACP real-run harness.
+// Package acp — live ACP real-run harness.
 //
 // This file is the opt-in end-to-end verification for the codex-acp adapter:
 // it spawns the REAL `npx -y @agentclientprotocol/codex-acp@1.1.7` process
@@ -7,7 +7,7 @@
 // full ACP turn through adapter.ParseStream → runACPSession →
 // coder/acp-go-sdk client, capturing every emitted Edge event.
 //
-// The mock-peer tests in codex_acp_test.go cover the same path with a fake
+// The mock-peer tests in profiles_test.go cover the same path with a fake
 // agent; this file proves the real binary negotiates the protocol and that
 // session/update streams surface as run.agent.* bus events.
 //
@@ -19,14 +19,14 @@
 //
 // Run:
 //
-//	cd edge-server && ACP_LIVE=1 go test ./internal/adapters/codex/ \
+//	cd edge-server && ACP_LIVE=1 go test ./internal/adapters/acp/ \
 //	  -run TestCodexACPadapterLiveRealRun -v -count=1
 //
 // Evidence record (first live run):
 //   - npm mirror serves the pinned 1.1.7 (`npx -y
 //     @agentclientprotocol/codex-acp@1.1.7 --version` exit 0), so the
 //     launcher+network preconditions hold.
-package codex
+package acp
 
 import (
 	"bytes"
@@ -73,7 +73,7 @@ func tailLines(s string, n int) string {
 }
 
 // TestCodexACPadapterLiveRealRun is the live ACP real-run verification
-// (real-run verification, TODO at codex_acp.go). It asserts nothing about model
+// (real-run verification, see profiles.go). It asserts nothing about model
 // availability — it records evidence: the emitted event sequence, SDK wire
 // log, agent stderr, and ParseStream outcome. The caller classifies the
 // chain against the recorded events.
@@ -88,7 +88,7 @@ func TestCodexACPadapterLiveRealRun(t *testing.T) {
 		t.Skipf("npx not found on PATH: %v", err)
 	}
 
-	adapter := NewCodexACPadapter("")
+	adapter := testProfile(t, "codex-acp")
 	emitter := &recordingEmitter{}
 	run := store.Run{ID: "run-live-acp", ProjectID: "proj-live-acp", ThreadID: "thread-live-acp"}
 
@@ -96,7 +96,7 @@ func TestCodexACPadapterLiveRealRun(t *testing.T) {
 	prompt := "Reply with exactly the word ACK and nothing else."
 	adapterCtx := orchestration.RunProcessContext{Run: run, Prompt: prompt, WorkDir: workDir}
 	cmdPath, args, buildEnv, planWorkDir := adapter.BuildCommand(adapterCtx)
-	t.Logf("build: cmd=%s args=%q env=%v workdir=%s", cmdPath, args, buildEnv, planWorkDir)
+	t.Logf("build: cmd=%s args=%q env=%v workdir=%s", cmdPath, args, adapters.EnvNamesOnly(buildEnv), planWorkDir)
 
 	// Same spawn shape as process_executor_build.go: exec.Command + cmd.Dir.
 	// Env: os.Environ() merged with adapter re-injected entries; exec.Cmd

@@ -8,16 +8,16 @@ func TestResolveModelAlias(t *testing.T) {
 		model   string
 		want    string
 	}{
-		{"claude-code", "sonnet", "claude-sonnet-4-6"},
-		{"claude-code", "opus", "claude-opus-4-7"},
+		{"claude-acp", "sonnet", "claude-sonnet-4-6"},
+		{"claude-acp", "opus", "claude-opus-4-7"},
 		{"anthropic-sdk", "sonnet", "claude-sonnet-4-6"},
 		{"openai-sdk", "gpt-5", "gpt-5.5"},
 		// Passthrough for unknown model
-		{"claude-code", "custom-model", "custom-model"},
+		{"claude-acp", "custom-model", "custom-model"},
 		// Passthrough for unknown agent
 		{"unknown-agent", "sonnet", "sonnet"},
 		// Empty model returns empty
-		{"claude-code", "", ""},
+		{"claude-acp", "", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.agentID+"/"+tt.model, func(t *testing.T) {
@@ -35,15 +35,15 @@ func TestResolveReasoningEffort(t *testing.T) {
 		effort  string
 		want    string
 	}{
-		{"claude-code", "high", "high"},
+		{"claude-acp", "high", "high"},
 		{"anthropic-sdk", "max", "max"},
 		{"openai-sdk", "low", "low"},
 		// Passthrough for unknown effort
-		{"claude-code", "custom", "custom"},
+		{"claude-acp", "custom", "custom"},
 		// Unknown agent passthrough
 		{"unknown", "low", "low"},
 		// Empty returns empty
-		{"claude-code", "", ""},
+		{"claude-acp", "", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.agentID+"/"+tt.effort, func(t *testing.T) {
@@ -57,13 +57,13 @@ func TestResolveReasoningEffort(t *testing.T) {
 
 func TestResolveModelWithDefault(t *testing.T) {
 	// Explicit model takes priority
-	got := ResolveModelWithDefault("claude-code", "sonnet")
+	got := ResolveModelWithDefault("claude-acp", "sonnet")
 	if got != "claude-sonnet-4-6" {
 		t.Errorf("got %q, want claude-sonnet-4-6", got)
 	}
 
 	// Falls back to default
-	got = ResolveModelWithDefault("claude-code", "")
+	got = ResolveModelWithDefault("claude-acp", "")
 	if got != "claude-sonnet-4-6" {
 		t.Errorf("got %q, want claude-sonnet-4-6 (default)", got)
 	}
