@@ -4,25 +4,25 @@
 
 ## 产品定位
 
-AgentHub 是 **IM 优先的多 Agent 协作工作台 + ADE（Agent Development Environment）数据面**：上层让真人与 AI Agent 在共享会话/群聊中围绕 Diff、Preview、Approval、Artifact 协作（消息即任务流，聊天即工作台）；底层数据面（`daemon`）对标 Orca / T3 Code 的 ADE 范式，独占运行环境、并发 Git Worktree 隔离、多 Runtime 适配与持久化事件日志。
+AgentHub 是 **IM 优先的多 Agent 协作工作台 + ADE（Agent Development Environment）数据面**：上层让真人与 AI Agent 在共享会话/群聊中围绕 Diff、Preview、Approval、Artifact 协作（消息即任务流，聊天即工作台）；底层数据面（`daemon/`）负责本地运行环境、并发 Git Worktree 隔离、多 Runtime 适配与持久化事件日志。
 
 ## 3-Stack 结构
 
 ```text
 ┌─ Desktop（MyGo 纯 Go 宿主 + React 19 前端）─────────────────────────┐
-│  app/desktop-ui renderer → typed Go↔TS IPC → desktop            │
-│    → Local Edge Server（daemon，数据面）→ Runtime adapter → CLI/SDK │
-│                                  ↓ 出站 HTTPS（可选配对）              │
+│  app/desktop-ui renderer → typed Go↔TS IPC → desktop/            │
+│    → Embedded Daemon（daemon/embedded，数据面）→ Runtime → CLI/SDK │
+│                                  ↓ 出站 HTTPS（可选配对）            │
 └──────────────────────────────────┼──────────────────────────────────┘
                                    ↓
-┌─ Web（React 19，Hub-only）────────┼──────────────────────────────────┐
-│  app/web → Hub Server（server，控制面）→ relay/设备路由 → Remote Edge │
+┌─ Web（React 19，Server-only）────┼──────────────────────────────────┐
+│  app/web → Server（server/，控制面）→ relay/设备路由 → Remote Daemon │
 └──────────────────────────────────┼──────────────────────────────────┘
                                    ↓
-┌─ Hub Server（Go 1.27.3）────────────────────────────────────────────┐
-│  TokenDance Account OIDC RP · Hub session · IM · AgentTeam · 路由 outbox │
-│  · 审批 · 审计 · 设备管理（不执行模型 Turn）                             │
-└──────────────────────────────────────────────────────────────────────┘
+┌─ AgentHub Server（Go 1.27+）────────────────────────────────────────┐
+│  OIDC RP · Session · IM · AgentTeam · 路由 outbox                  │
+│  · 审批 · 审计 · 设备管理（不执行模型 Turn）                          │
+└─────────────────────────────────────────────────────────────────────┘
 ```
 
 | 层 | 目录 | 职责 |
@@ -35,8 +35,6 @@ AgentHub 是 **IM 优先的多 Agent 协作工作台 + ADE（Agent Development E
 | 客户端 | `app/web/`, `app/desktop-ui/` | Hub-only 浏览器工作台；MyGo Desktop 前端 |
 | 契约 | `api/` | OpenAPI、WS 事件、dispatch、conventions（SSOT） |
 
-无 Mobile 端；Expo/RN 移动端已退役。Desktop 不再使用 Tauri/Rust。
-
 ## 双平面模型
 
 - **Hub 是控制面**：身份、会话、IM、多端同步、设备路由、审批、审计。**不执行模型 Turn**。
@@ -45,15 +43,14 @@ AgentHub 是 **IM 优先的多 Agent 协作工作台 + ADE（Agent Development E
 - **远程执行线**：`Web → Hub → relay/设备路由 → Edge → Runtime adapter`。Web 不直连 Local Edge。
 - **确定性状态机**：路由、重试、审批、超时、dead-letter 不由 LLM 决定；LLM 只提供建议。
 - **交付语义**：Hub→Edge dispatch 走 outbox（record / ack / retry / dead-letter），至少一次、幂等、可审计。
-- **证据与执行同侧**：`runtimeEvidence` / `artifact` / `real_tested` 由数据面产生，Hub 校验与审计，UI 不改写证据。
+- **证据与执行同侧**：`runtimeEvidence` 与 `artifact` 由数据面产生，Server 负责校验与审计，UI 只读展示。
 
 ## MyGo Desktop Host 接缝
 
-- MyGo 以纯 Go（`CGO_ENABLED=0`）承载桌面原生壳，替换 Tauri 2/Rust。
+- `desktop/` 以纯 Go（`CGO_ENABLED=0`）提供原生桌面壳，并同进程内嵌 `daemon/embedded`，零外部 sidecar。
 - renderer 不获得 raw process 权限；native 能力只在 typed Go↔TS IPC 接口后面。
-- 宿主职责：Edge 生命周期、OIDC loopback callback（`127.0.0.1:53682`）、OS keyring 存储、allowlist 文件访问、托盘与窗口。
-- 前端通过 `app/shared/src/platform/types.ts` 的 `AgentHubPlatform` 消费宿主能力；Web 实现 Hub-only 能力集，不伪造本地能力。
-- Vite renderer 证据不等于 packaged Desktop；打包结论必须走 packaged-release/approved-real 证据。
+- 宿主职责：内嵌 Daemon 生命周期、OIDC loopback callback（`127.0.0.1:53682`）、OS keyring 存储、allowlist 文件访问、托盘与窗口。
+- 前端通过 `app/shared/src/platform/types.ts` 的 `AgentHubPlatform` 消费宿主能力；Web 仅暴露服务端协作能力集。
 
 ## 核心产品概念
 
@@ -83,6 +80,7 @@ AgentHub 是 **IM 优先的多 Agent 协作工作台 + ADE（Agent Development E
 
 ## Runtime adapter
 
+- 完整适配边界、Worktree 隔离、Item 归一化与审批状态机见 [runtime-adapters.md](runtime-adapters.md)。
 - Edge adapter registry 将各 Runtime 事件 normalize 为统一 `RunEvent` → EventStore → WebSocket → Transcript。
 - ACP 家族（`claude-acp`、`codex-acp`、`opencode-acp`）共享 ACP 运行时；SDK adapter（`anthropic-sdk`、`openai-sdk`）走 HTTP；新增 runtime 只经 adapter 接口接入。
 - 前端不感知 CLI 差异，只消费规范化后的 transcript blocks。
@@ -90,8 +88,6 @@ AgentHub 是 **IM 优先的多 Agent 协作工作台 + ADE（Agent Development E
 ## 反目标（Anti-goals）
 
 - 不让 LLM 充当控制面、路由或审批状态机。
-- 不让 Web 直连 Local Edge 或 raw runtime。
-- 不把 Account token、Edge API JWT 或 Edge 设备凭据混作 Hub 产品会话。
-- 不引入 MCP + A2A + AG-UI 三套并行内部协议。
-- 不以 stub/fixture/readiness-only 证据宣称真实登录、真实模型执行或生产发布。
-- 不保留已退役的 Tauri/Rust 或 Mobile/RN 代码路径作为第二套执行面。
+- 不让 Web 直连本地 Daemon 或 raw runtime。
+- 不把上游 OIDC token、Daemon API JWT 或设备凭据混作 Server 产品会话。
+- 不引入多套并行内部控制面协议。

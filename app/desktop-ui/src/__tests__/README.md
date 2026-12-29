@@ -1,6 +1,6 @@
 # 前端测试放置约定
 
-适用于 `app/{shared,web,desktop,workbench}`。
+适用于 `app/{shared,web,desktop-ui,workbench}`。
 
 | 位置 | 约定 |
 |---|---|

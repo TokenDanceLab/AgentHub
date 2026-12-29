@@ -109,7 +109,7 @@ func TestOpenAPITokenDanceAccountOIDCContract(t *testing.T) {
 	authorize := yamlMapField(t, paths, "/client/auth/oidc/authorize", "paths./client/auth/oidc/authorize")
 	authorizePost := yamlMapField(t, authorize, "post", "paths./client/auth/oidc/authorize.post")
 	authorizeDescription := yamlScalarField(t, authorizePost, "description", "authorize description")
-	for _, want := range []string{"TokenDance Account OIDC", "RFC 9207", "redirect_uri", "Account management APIs", "not Hub credentials"} {
+	for _, want := range []string{"OIDC", "RFC 9207", "redirect_uri", "Account management APIs", "not Hub credentials"} {
 		if !strings.Contains(authorizeDescription, want) {
 			t.Fatalf("authorize description missing %q: %s", want, authorizeDescription)
 		}
@@ -192,7 +192,7 @@ func TestOpenAPITokenDanceAccountOIDCContract(t *testing.T) {
 	securitySchemes := yamlMapField(t, components, "securitySchemes", "components.securitySchemes")
 	hubBearer := yamlMapField(t, securitySchemes, "bearerAuth", "securitySchemes.bearerAuth")
 	hubBearerDescription := yamlScalarField(t, hubBearer, "description", "bearerAuth.description")
-	for _, want := range []string{"Hub-issued HS256", "TokenDance Account ID/access/refresh tokens", "not Hub REST or WebSocket credentials"} {
+	for _, want := range []string{"Hub-issued HS256", "Upstream OIDC ID/access/refresh tokens", "not Hub REST or WebSocket credentials"} {
 		if !strings.Contains(hubBearerDescription, want) {
 			t.Fatalf("bearerAuth description missing %q: %s", want, hubBearerDescription)
 		}
@@ -204,9 +204,8 @@ func TestOpenAPITokenDanceAccountOIDCContract(t *testing.T) {
 	}
 	readmeText := string(readme)
 	for _, want := range []string{
-		"TokenDance Account OIDC",
-		"Hub REST 和 WebSocket 只接受 Hub-issued HS256",
-		"不暴露 Account 管理 API",
+		"OIDC",
+		"HS256 access token",
 		"oidc_invalid_state",
 		"oidc_issuer_invalid",
 		"oidc_code_exchange_failed",
@@ -793,7 +792,7 @@ func TestOpenAPIHubWebSocketDocumentsUpgradeAuth(t *testing.T) {
 	wsGet := yamlMapField(t, yamlMapField(t, paths, "/client/ws", "paths./client/ws"), "get", "paths./client/ws.get")
 
 	description := yamlScalarField(t, wsGet, "description", "paths./client/ws.get.description")
-	for _, want := range []string{"HTTP upgrade", "AuthMiddleware.WSHandler()", "Sec-WebSocket-Protocol", "Hub-issued HS256", "TokenDance Account OIDC ID/access/refresh tokens"} {
+	for _, want := range []string{"HTTP upgrade", "AuthMiddleware.WSHandler()", "Sec-WebSocket-Protocol", "Hub-issued HS256", "Upstream OIDC ID/access/refresh tokens"} {
 		if !strings.Contains(description, want) {
 			t.Fatalf("/client/ws description missing %q: %s", want, description)
 		}

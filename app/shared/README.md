@@ -1,6 +1,6 @@
 # @agenthub/shared
 
-`app/shared/` 是 Desktop 和 Web 共用的前端包，负责 Hub 客户端合同、类型、事件、错误解析、Diff 工具、上下文统计、assistant-ui 对话面（`src/ui/assistant-ui`）与通用 UI 组件。它不是运行时控制面，不直连 Local Edge 或 Agent CLI；Hub REST/WS 方法和 DTO 由 shared SSOT 统一，平台层只注入 base URL、认证存储、Tauri proxy 等胶水。
+`app/shared/` 是 Desktop 和 Web 共用的前端包，负责服务端客户端合同、类型、事件、错误解析、Diff 工具、上下文统计、assistant-ui 对话面（`src/ui/assistant-ui`）与通用 UI 组件。它不直连本地 Daemon 或 Agent CLI；REST/WS 方法和 DTO 由 shared 统一，平台层只注入 base URL、认证存储与 Desktop host IPC 胶水。
 
 ## 职责
 
@@ -17,7 +17,7 @@
 | `@shared/context/*` | `src/context/` | 上下文用量和 token breakdown 工具 |
 | `@shared/ui` | `src/ui/` | Desktop/Web 共用 UI 组件、测试和 Storybook story |
 | `@shared/ui/assistant-ui` | `src/ui/assistant-ui/` | assistant-ui 对话与线程列表渲染（`AssistantConversation` / `AssistantThreadList`） |
-| `src/chatview/` | `src/chatview/` | 残留共享表面：chatview i18n、typing presence、failedToastKey、RowItem 类型与 e2e 挂载用 RowItem 卡片 |
+| `src/chatview/` | `src/chatview/` | chatview 共享层：i18n、typing presence、failedToastKey 与 RowItem 类型/卡片 |
 
 端级 workbench shell 位于 `app/workbench/`（`@agenthub/workbench`），依赖方向固定为 workbench → shared 单向。
 
@@ -39,7 +39,7 @@ import { AssistantConversation } from '@shared/ui/assistant-ui/AssistantConversa
 
 ## AgentHub 术语
 
-共享类型命名必须区分 Agent Runtime / Agent Profile / Agent Configuration / Execution Target；定义见 `../../docs/architecture.md` §产品模型，API 字段映射见 `../../api/README.md`。如果旧接口仍使用 `agentId` 表示 adapter ID，应在 shared 类型或 API client 边界处做清晰注释，避免 UI 把 Runtime 当作用户可管理 Profile 展示。
+共享类型命名必须区分 Agent Runtime / Agent Profile / Agent Configuration / Execution Target；定义见 [docs/architecture.md](../../docs/architecture.md)「核心产品概念」，API 字段映射见 [api/README.md](../../api/README.md)。如果旧接口仍使用 `agentId` 表示 adapter ID，应在 shared 类型或 API client 边界处做清晰注释，避免 UI 把 Runtime 当作用户可管理 Profile 展示。
 
 ## UI 规范
 

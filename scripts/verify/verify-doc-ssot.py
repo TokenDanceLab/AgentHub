@@ -78,12 +78,11 @@ def tracked_markdown() -> list:
     )
     if result.returncode != 0:
         fail(f"git ls-files failed: {result.stderr}")
-    # CHANGELOG is generated history; website/src/content/ holds Astro web pages using
-    # site-root URL routes (validated by website/ tests and Astro build), not repo-relative docs.
+    # CHANGELOG is generated history, not a hand-maintained repo doc.
     return [
         path
         for path in result.stdout.splitlines()
-        if path != "CHANGELOG.md" and not path.startswith("website/src/content/") and exists(path)
+        if path != "CHANGELOG.md" and exists(path)
     ]
 
 

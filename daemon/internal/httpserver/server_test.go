@@ -255,7 +255,8 @@ func TestCORSMiddlewareAllowsLocalhostVariants(t *testing.T) {
 		{"localhost with port 5199", "http://localhost:5199", true},
 		{"localhost with port 5173", "http://localhost:5173", true},
 		{"127.0.0.1 with port", "http://127.0.0.1:5199", true},
-		{"tauri custom protocol", "https://tauri.localhost", true},
+		{"mygo custom protocol (windows)", "http://mygo.localhost", true},
+		{"mygo custom protocol (unix)", "mygo://localhost", true},
 		{"malicious origin", "https://evil.com", false},
 		{"malicious with localhost in hostname", "https://localhost.evil.com", false},
 	}

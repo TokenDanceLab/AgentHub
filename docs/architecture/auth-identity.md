@@ -4,11 +4,10 @@
 
 ## 概述
 
-AgentHub 以 **TokenDance Account** 为唯一 OIDC 身份提供者，Hub Server 是 confidential OIDC relying party。身份由 Account 的 `(issuer, subject)` 绑定到 Hub-local user；产品授权由 Hub 本地 membership/resource/action 决定，OIDC 身份本身不授予 Hub 权限。
+AgentHub 通过标准 **OIDC 1.0 Provider** 进行身份认证，`server/` 作为 confidential OIDC relying party。身份由 OIDC Provider 的 `(issuer, subject)` 绑定到服务端本地用户；业务授权完全由服务端本地 membership / resource / action 决定，OIDC 身份本身不授予业务权限。
 
-- Hub 只消费 Account 公开 OIDC discovery、authorization、token、UserInfo、JWKS endpoint。
-- 不持有/调用 Account 管理 API、内部服务地址或数据库；endpoint 必须与配置 issuer 同源。
-- TokenDance ID 已退役：历史 `users.tokendance_sub` 仅作 `retired` binding 审计数据，拒绝登录与自动认领。
+- `server/` 只消费 OIDC Provider 的公开 discovery、authorization、token、UserInfo 与 JWKS endpoint。
+- 不依赖任何 IdP 私有管理 API 或内部数据库；discovery 返回的端点必须与配置的 issuer 同源。
 
 ## OIDC Flow
 
@@ -41,12 +40,12 @@ Web
 
 ## Token 边界（安全不变量）
 
-- Account access token、ID token、client secret **只由 Hub 服务端**在 OIDC code exchange 中使用。
-- **Account token 不能作为 Hub REST/WS bearer**。
-- Hub REST 与 WebSocket 只接受 Hub 签发 HS256 native session，或配置后的同源 HttpOnly browser session。
-- Hub access token 的 `sub` 是 Hub user ID，不是 Account subject；`user_id`/`device_id`/`device_type` 由 Hub session 写入。
-- 浏览器、Desktop renderer、agent context 不接收 Account token、client secret 或 provider credential。
-- 模型 provider key 只由 Edge adapter 通过 scoped secret 使用。
+- 上游 OIDC access token、ID token、client secret **只由服务端**在 OIDC code exchange 中使用。
+- **上游 OIDC token 不能作为 AgentHub REST/WS bearer**。
+- 服务端 REST 与 WebSocket 只接受 AgentHub 签发 HS256 native session，或配置后的同源 HttpOnly browser session。
+- AgentHub access token 的 `sub` 是本地 user ID，不是上游 OIDC subject；`user_id`/`device_id`/`device_type` 由服务端 session 写入。
+- 浏览器、Desktop renderer、agent context 不接收上游 OIDC token、client secret 或模型 provider 密钥。
+- 模型 provider key 只由 `daemon` adapter 通过 scoped secret 使用。
 
 ## Web 浏览器会话
 
@@ -88,8 +87,4 @@ Web
 - 必填：`AGENTHUB_ACCOUNT_OIDC_ISSUER_URL`、`_CLIENT_ID`、`_CLIENT_SECRET`、`_REDIRECT_URI`；额外 callback 用 `_ALLOWED_REDIRECT_URIS`。部分配置或缺失在 production 启动失败；旧 provider 环境变量被拒绝。
 - Web cookie lane 额外配置：`AGENTHUB_BROWSER_SESSION_ORIGIN`、`_REDIRECT_URI`、`_POST_LOGOUT_REDIRECT_URI`；`_SECURE` 默认 true，`_TTL` 默认 12h。未配置 origin 时不注册 browser-session 路由。
 - 代理保留公共 Host，直接转发 `/client/auth/*`，不能把 back-channel 或 logout callback 重定向到 SPA fallback。
-- 安全边界：ID token 固定 RS256 + JWKS；校验 issuer/audience/azp/nonce/exp/iat；redirect URI 精确匹配，非 loopback 必须 HTTPS；discovery endpoint 必须同 issuer origin；token/secret/cookie/code 不进日志/evidence/agent context。
-
-## 证据边界
-
-真实 Account 登录（L3）必须走真实 issuer、真实浏览器授权码交换与真实 UserInfo；fixture、stub、自签 Hub JWT 或只验证配置形状不能冒充 L3，PR 中必须写明实际命令与 `real_tested`。
+- 安全边界：ID token 固定 RS256 + JWKS；校验 issuer/audience/azp/nonce/exp/iat；redirect URI 精确匹配，非 loopback 必须 HTTPS；discovery endpoint 必须同 issuer origin；token/secret/cookie/code 不进日志或 agent context。

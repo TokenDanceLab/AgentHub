@@ -5,7 +5,7 @@ import { BROWSER_FIXTURE_ORIGIN, browserSessionFixture, installBrowserSessionFix
 
 const ACCOUNT_ISSUER = 'https://account.example.test';
 const WEB_CALLBACK_PATH = '/auth/account/callback';
-const LOGIN_BUTTON = /Continue with TokenDance Account|使用 TokenDance Account 登录/;
+const LOGIN_BUTTON = /Continue with OIDC|使用 OIDC 登录/;
 test.use({ trace: 'off', screenshot: 'off', video: 'off' });
 
 function callbackUrl(state = 'fixture-state', issuer = ACCOUNT_ISSUER) {

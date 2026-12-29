@@ -45,12 +45,12 @@ func resolveCORSEnv(env string) string {
 
 func defaultCORSOrigins(env string) string {
 	if isProductionEnvironment(env) {
-		// Tauri Desktop is the only known cross-origin caller by default.
+		// MyGo Desktop is the only known cross-origin caller by default.
 		// Web deployments must list their own origins in AGENTHUB_CORS_ORIGINS.
-		return "https://tauri.localhost"
+		return "https://mygo.localhost"
 	}
-	// Dev: local Vite + Tauri Desktop.
-	return "http://localhost:3000,http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174,https://tauri.localhost"
+	// Dev: local Vite + MyGo Desktop.
+	return "http://localhost:3000,http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174,http://mygo.localhost,https://mygo.localhost"
 }
 
 func validateCORSOriginsForEnvironment(env string, origins []string) error {
@@ -109,10 +109,10 @@ func isLoopbackOrigin(origin string) bool {
 
 func isPrivateOriginHost(host string) bool {
 	host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
-	// Tauri's packaged webview uses this reserved custom-protocol origin. It
+	// MyGo's packaged webview uses this reserved custom-protocol origin. It
 	// does not resolve to a network service, so it is the one allowed
 	// *.localhost origin in production.
-	if host == "tauri.localhost" {
+	if host == "mygo.localhost" {
 		return false
 	}
 	if host == "localhost" || strings.HasSuffix(host, ".localhost") {

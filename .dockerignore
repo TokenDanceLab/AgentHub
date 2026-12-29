@@ -75,7 +75,6 @@ credentials*.json
 node_modules
 .pnpm-store
 app/
-website/
 vendor/
 package-lock.json
 app/desktop-ui/pnpm-lock.yaml

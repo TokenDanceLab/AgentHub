@@ -1,12 +1,12 @@
 # 开发快速上手
 
-> 规则、边界与证据纪律见 [../AGENTS.md](../AGENTS.md)。架构见 [architecture.md](architecture.md)。
+> English version: [developer-quickstart.en.md](developer-quickstart.en.md) · 规则、边界与证据纪律见 [../AGENTS.md](../AGENTS.md) · 架构见 [architecture.md](architecture.md) · Runtime 适配与生命周期见 [runtime-adapters.md](runtime-adapters.md)。
 
 ## 前置条件
 
 | 工具 | 用途 |
 |---|---|
-| Go 1.27.3 | Hub Server / Edge Server / MyGo Desktop 宿主 |
+| Go 1.27+ | `server`（协作控制面）、`daemon`（本地执行引擎）、`desktop`（MyGo 纯 Go 宿主） |
 | Node.js 24+ + corepack | pnpm workspace 与前端构建 |
 | PostgreSQL 18.6 | Hub 数据库 |
 | Redis 7+ | Hub cache/session |
@@ -51,7 +51,7 @@ Get-Content .env | ForEach-Object { if ($_ -match '^([^#=]+)=(.*)$') { Set-Item 
 - `AGENTHUB_DB_HOST` / `_PORT` / `_USER` / `_PASSWORD` / `_NAME`
 - `AGENTHUB_REDIS_HOST` / `_PORT`
 - `AGENTHUB_JWT_SECRET`（≥32 字符，随机）
-- 真实登录才需 Account OIDC：`AGENTHUB_ACCOUNT_OIDC_ISSUER_URL`、`_CLIENT_ID`、`_CLIENT_SECRET`、`_REDIRECT_URI`、`_ALLOWED_REDIRECT_URIS`
+- 启用 OIDC 登录时配置：`AGENTHUB_ACCOUNT_OIDC_ISSUER_URL`、`_CLIENT_ID`、`_CLIENT_SECRET`、`_REDIRECT_URI`、`_ALLOWED_REDIRECT_URIS`
 - 前端入口：`VITE_DAEMON_URL`、`VITE_SERVER_URL`（见 `.env.example`）
 
 本地基础设施：
@@ -69,10 +69,10 @@ cd server && go run ./cmd/agenthub-server
 curl http://127.0.0.1:8080/health
 ```
 
-Edge Server：
+Edge Server（`daemon/`，独立调试用；打包桌面端已同进程内嵌）：
 
 ```bash
-go run ./daemon/cmd/agenthub-daemon --addr 127.0.0.1:3210 --agent-default claude-acp
+cd daemon && go run ./cmd/agenthub-daemon --addr 127.0.0.1:3210 --agent-default claude-acp
 curl http://127.0.0.1:3210/v1/health
 ```
 
@@ -90,11 +90,15 @@ corepack pnpm dev:web                    # Web 监听 127.0.0.1:5174
 corepack pnpm dev                        # Desktop renderer 监听 127.0.0.1:5173
 ```
 
-Desktop 宿主为 MyGo（`desktop`，纯 Go）；只跑 Vite renderer 不等于 packaged Desktop。
+Desktop 宿主为 MyGo（`desktop/`，纯 Go `CGO_ENABLED=0`，同进程内嵌 `daemon/embedded`）。打包单文件桌面端：
+
+```bash
+make fe-build && make build-desktop
+```
 
 ## 登录模式
 
-开发默认可使用 demo/mock 或 fixture 数据。真实 Hub 登录通过 TokenDance Account 公开 OIDC endpoint：Hub 服务端交换授权码、验证 ID token 与 UserInfo 后签发 Hub session；**Account token 不是 Hub bearer**。
+服务端登录通过标准 OIDC（Authorization Code + PKCE）：`server/` 在服务端交换授权码、验证 RS256 ID token 与 UserInfo 后签发 AgentHub session；**上游 OIDC token 不直接作为服务端 REST/WS bearer**。
 
 ```bash
 AGENTHUB_ACCOUNT_OIDC_ISSUER_URL=https://account.example
@@ -126,9 +130,11 @@ Web 使用同源 HttpOnly browser session + `X-Hub-CSRF`；browser-session 未�
 | 问题 | 检查 |
 |---|---|
 | Hub 连接数据库失败 | PostgreSQL 是否启动，`.env` 数据库变量是否匹配 |
-| Edge 3210 被占用 | 查残留进程后重启 |
-| Account 登录报 `redirect_uri not allowed` | `AGENTHUB_ACCOUNT_OIDC_REDIRECT_URI` / `_ALLOWED_REDIRECT_URIS` 与 Account client 注册值未精确一致 |
+| Edge 3210 被占用 | 查占用进程（Windows `netstat -ano \| findstr :3210`、macOS `lsof -i :3210`、Linux `ss -ltnp`）后重启 |
+| OIDC 登录报 `redirect_uri not allowed` | `AGENTHUB_ACCOUNT_OIDC_REDIRECT_URI` / `_ALLOWED_REDIRECT_URIS` 与 OIDC Provider 客户端登记值未精确一致 |
 | 启动报 JWT secret 被拒 | 改为随机 ≥32 字符值，避免 blocklist 前缀 |
+| ACP Runtime 无输出 | 在同一 shell 校验 `claude --version` / `codex --version` / `opencode --version` 并确认工作目录在 allowlist 内 |
+| Web 看不到本地文件 | 预期边界：`@agenthub/web` 为 Hub-only，不直连本地 Daemon；本地执行请用 Desktop 或已配对远端目标 |
 
 ## PR 合并规则
 
@@ -136,4 +142,4 @@ Web 使用同源 HttpOnly browser session + `X-Hub-CSRF`；browser-session 未�
 
 ## 发布
 
-发布走 semver tag → GitHub Release 流水线；发布前核对、产物清单与失败重发以 `.github/workflows/release.yml` 与 GitHub Releases 为准，不在此维护第二份清单。真实 Account 登录与 packaged Desktop 验收按证据等级单独记录。
+发布走 semver tag（`vX.Y.Z[-rc.N]`）触发 `.github/workflows/release.yml` 产出 GitHub Releases。

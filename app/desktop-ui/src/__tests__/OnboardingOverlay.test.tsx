@@ -41,7 +41,7 @@ describe('OnboardingOverlay', () => {
     render(<OnboardingOverlay onFinish={vi.fn()} />);
 
     expect(screen.getByTestId('onboarding-dialog')).toBeInTheDocument();
-    expect(screen.getByText('连接真实数据源')).toBeInTheDocument();
+    expect(screen.getByText('连接工作区')).toBeInTheDocument();
     expect(screen.getByTestId('onboarding-next')).toHaveTextContent('下一步');
     expect(screen.queryByTestId('onboarding-done')).not.toBeInTheDocument();
     expect(screen.getByTestId('onboarding-dot-0')).toHaveAttribute('aria-current', 'step');

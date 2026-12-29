@@ -82,13 +82,13 @@ reset_index
 
 # ADR-028: an allowlist entry covers one exact literal in one exact file, so an
 # unregistered credential in an allowlisted fixture file is still reported.
-stage "edge-server/internal/api/handlers_runs_test.go" "key = \"$cred\""
+stage "daemon/internal/api/handlers_runs_test.go" "key = \"$cred\""
 check "unregistered literal in an allowlisted file is rejected" yes "$(bash "$SCRIPT" --staged >/dev/null 2>&1; echo $?)"
 reset_index
 
 # The flip side: the repository's own registered fixtures scan clean.
 check "repo fixture files pass" no \
-  "$( (cd "$REPO" && "$GITLEAKS_BIN" dir edge-server --no-banner --redact \
+  "$( (cd "$REPO" && "$GITLEAKS_BIN" dir daemon --no-banner --redact \
         -c "$REPO/.gitleaks.toml") >/dev/null 2>&1; echo $?)"
 
 check "missing gitleaks fails closed" yes \

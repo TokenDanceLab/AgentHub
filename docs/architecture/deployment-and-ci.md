@@ -38,7 +38,7 @@
 | `AGENTHUB_DB_HOST` / `_PORT` / `_USER` / `_PASSWORD` / `_NAME` | 是 | 生产 `PG_HOST` 只写主机不带端口；端口走 `PG_PORT`（默认 5433）；生产 `PG_SSLMODE=require` |
 | `AGENTHUB_JWT_SECRET` | 是 | ≥32 字符且不在弱密钥 blocklist；`change-me-production*` / `dev-secret-change-in-production*` 被拒 |
 | `AGENTHUB_REDIS_HOST` / `_PORT` | 是 | Hub cache/session |
-| `AGENTHUB_ACCOUNT_OIDC_ISSUER_URL` / `_CLIENT_ID` / `_CLIENT_SECRET` / `_REDIRECT_URI` | production 是 | Account 公开 issuer + confidential client + 主 callback |
+| `AGENTHUB_ACCOUNT_OIDC_ISSUER_URL` / `_CLIENT_ID` / `_CLIENT_SECRET` / `_REDIRECT_URI` | production 是 | OIDC Provider 公开 issuer、confidential client 与主 callback |
 | `AGENTHUB_ACCOUNT_OIDC_ALLOWED_REDIRECT_URIS` | 否 | 逗号分隔的额外精确 callback |
 | `AGENTHUB_BROWSER_SESSION_ORIGIN` / `_REDIRECT_URI` / `_POST_LOGOUT_REDIRECT_URI` | Web cookie lane 是 | 精确同源 origin、登录 callback、固定 logout callback |
 | `AGENTHUB_BROWSER_SESSION_SECURE` / `_TTL` | 默认 `true` / `12h` | 生产不可关 Secure；TTL 1–24h，无滑动续期 |
@@ -74,15 +74,11 @@
 
 规则：
 
-- 聚合/承载 job 用 `if: always()` 或 `!cancelled()` 汇总结果；路径未选中时报告受控 no-op success 并明确标注，changes 失败时 fail-closed。
-- `validate` 与安全门禁 fail-closed；禁止 `continue-on-error`、`|| true`、空测试或降低 baseline 制造假绿。
-- 单元车道不重试；浏览器 lane 仅允许显式声明的有限重试吸收抖动，retry 后通过仍须在报告可见。
-- 没有阻塞 PR 的真实栈、性能/泄漏或安装包 job；这些验收走运维或发布 workflow 单独取证。
-- 证据边界：success 只代表步骤实际通过；受控 no-op 只代表未触发；fixture / stub 不得冒充真实登录、真实模型执行或打包发布。
+- 聚合/承载 job 用 `if: always()` 或 `!cancelled()` 汇总结果；路径未选中时报告受控 no-op success，changes 失败时 fail-closed。
+- `validate` 与安全门禁 fail-closed，禁用 `continue-on-error` 或 `|| true`。
+- 单元车道不自动重试；浏览器 E2E 仅允许有限重试吸收环境抖动。
 
 ## 镜像与发布边界
 
-- `cd-server.yml` 与 `cd-web.yml` 按路径过滤各自输入，构建并推送多架构 GHCR 镜像；不部署运行环境。
-- 生产发布需：镜像 digest、部署命令、rollback 方案与备份状态；secret 通过 secret store 注入；Account OIDC 配置完整；`/health`、CORS、OIDC callback、WebSocket upgrade 与 admin 暴露 smoke。
-- 密钥、数据库密码、Account client secret 只经运维 secret store 注入，不写入仓库或镜像。
-- 生产发布与真实 Account 登录验收由运维/发布 lane 单独取证，CI 绿不等于生产已激活。
+- `cd-server.yml` 与 `cd-web.yml` 按路径过滤构建并推送多架构 GHCR 镜像；不自动变更生产运行环境。
+- 生产部署需准备镜像 digest、备份与回滚方案；数据库密码、JWT secret 与 OIDC client secret 通过外部 secret store 注入，不写入仓库或镜像。
