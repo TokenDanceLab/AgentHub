@@ -2,14 +2,16 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { fetchHealth } from '@/api/edgeClient';
+import { onHostEvent } from '@/host/desktopHost';
 import type { HealthResponse } from '@shared/types';
 import { HEALTH_POLL_MS } from '@/config';
 
 interface HealthState {
   online: boolean;
+  checking: boolean;
   health: HealthResponse | null;
   lastError: string | null;
-  refetch: () => void;
+  refetch: () => Promise<boolean>;
 }
 
 interface UseHealthOptions {
@@ -19,23 +21,30 @@ interface UseHealthOptions {
 export function useHealth(options: UseHealthOptions = {}): HealthState {
   const enabled = options.enabled ?? true;
   const [online, setOnline] = useState(false);
+  const [checking, setChecking] = useState(enabled);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [lastError, setLastError] = useState<string | null>(null);
   const mountedRef = useRef(true);
+  const requestSeqRef = useRef(0);
 
-  const poll = useCallback(async () => {
-    if (!enabled) return;
+  const poll = useCallback(async (): Promise<boolean> => {
+    if (!enabled) return false;
+    const requestId = ++requestSeqRef.current;
     try {
       const h = await fetchHealth();
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || requestId !== requestSeqRef.current) return false;
       setHealth(h);
       setOnline(true);
+      setChecking(false);
       setLastError(null);
+      return true;
     } catch (error) {
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || requestId !== requestSeqRef.current) return false;
       setOnline(false);
+      setChecking(false);
       setHealth(null);
       setLastError(error instanceof Error ? error.message : 'Local Edge health check failed');
+      return false;
     }
   }, [enabled]);
 
@@ -46,8 +55,39 @@ export function useHealth(options: UseHealthOptions = {}): HealthState {
       // adjustment below; the effect only manages polling lifecycle.
       return () => {
         mountedRef.current = false;
+        requestSeqRef.current += 1;
       };
     }
+
+    const unlistenHealth = onHostEvent<{
+      online: boolean;
+      version: string | null;
+      edge_id: string | null;
+    }>('edge-health', (payload) => {
+      if (!mountedRef.current) return;
+      requestSeqRef.current += 1;
+      setChecking(false);
+      setOnline(payload.online);
+      if (payload.online) {
+        setHealth({
+          status: 'ok',
+          version: payload.version ?? '',
+          edgeId: payload.edge_id ?? '',
+        });
+        setLastError(null);
+      } else {
+        setHealth(null);
+        setLastError((current) => current ?? 'Local Edge health check failed');
+      }
+    });
+    const unlistenStartError = onHostEvent<string>('edge-start-error', (message) => {
+      if (!mountedRef.current) return;
+      requestSeqRef.current += 1;
+      setChecking(false);
+      setOnline(false);
+      setHealth(null);
+      setLastError(message.trim() || 'Local Edge failed to start');
+    });
 
     let interval = setInterval(poll, HEALTH_POLL_MS);
     queueMicrotask(() => {
@@ -70,6 +110,9 @@ export function useHealth(options: UseHealthOptions = {}): HealthState {
 
     return () => {
       mountedRef.current = false;
+      requestSeqRef.current += 1;
+      unlistenHealth();
+      unlistenStartError();
       clearInterval(interval);
       document.removeEventListener('visibilitychange', onVisibility);
     };
@@ -83,10 +126,13 @@ export function useHealth(options: UseHealthOptions = {}): HealthState {
     setPrevEnabled(enabled);
     if (!enabled) {
       setOnline(false);
+      setChecking(false);
       setHealth(null);
       setLastError(null);
+    } else {
+      setChecking(true);
     }
   }
 
-  return { online, health, lastError, refetch: poll };
+  return { online, checking, health, lastError, refetch: poll };
 }

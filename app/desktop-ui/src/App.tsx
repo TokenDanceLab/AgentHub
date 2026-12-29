@@ -51,7 +51,11 @@ import { friendlyErrorMessage } from '@shared/errorReporting';
 
 export default function App() {
   const [entryMode, setEntryMode] = useState<'entry' | 'workbench'>('entry');
-  const { online: edgeOnline } = useHealth();
+  const {
+    online: edgeOnline,
+    checking: edgeChecking,
+    refetch: refetchEdgeHealth,
+  } = useHealth();
   const queryClient = useQueryClient();
   const { isAuthenticated, logout } = useAuth();
   const onboardingSeen = useHubStore((s) => s.onboardingSeen);
@@ -87,6 +91,8 @@ export default function App() {
             onConnectEdge={enterWorkbench}
             onToggleTheme={toggleAppliedAgentHubTheme}
             edgeOnline={edgeOnline}
+            edgeChecking={edgeChecking}
+            onRetryEdge={refetchEdgeHealth}
           />
         ) : (
           <DesktopWorkbenchApp onLogout={handleLogout} />

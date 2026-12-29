@@ -13,6 +13,12 @@ Desktop UI -> MyGo Host (desktop/) -> Embedded Daemon (daemon/embedded) -> Runti
 - 认证状态机共享自 `../shared/src/api/auth/`；`src/api/hubAuth.ts` 只注入 Desktop Port（OS keyring、本地 loopback callback、系统浏览器跳转）。
 - Desktop 与 Web 共享工作台、chat、transcript、composer、inspector 和 design tokens；不要在端内复制共享 UI。
 
+## 本地优先入口
+
+- Desktop 首屏直接显示“进入本地工作台”和“使用 OIDC 登录”；不启动 Server、不配置 OIDC 也可进入本地工作台。
+- MyGo 宿主会自动启动内嵌 `daemon`。离线时入口只显示一条操作指引；MyGo 模式可原地启动/重试 `EdgeService.StartEdge`，纯 Vite 预览只重新探测，需要先按下方命令手动启动 Daemon。
+- 账号登录用于团队 IM、多端同步与远程协作。登录失败或未登录不会阻塞本地入口。
+
 ## Source Map
 
 | Area | Owner |

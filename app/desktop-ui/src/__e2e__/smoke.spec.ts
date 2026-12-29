@@ -42,15 +42,17 @@ test.describe('AgentHub Desktop smoke', () => {
     await expect(root.locator('> *').first()).toBeAttached();
   });
 
-  test('entry gate is visible before sign-in or connection', async ({ page }) => {
+  test('local-first entry is visible without signing in', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByRole('main', { name: 'Desktop entry' })).toBeVisible();
     // Desktop i18n follows navigator.language; Playwright defaults to en-US,
     // so entry buttons must match both locales (#2001, same rot as #1995).
     await expect(
+      page.getByRole('button', { name: /^(进入本地工作台|Open local workspace)$/ })
+    ).toBeEnabled();
+    await expect(
       page.getByRole('button', { name: /^(使用 OIDC 登录|Continue with OIDC)$/ })
     ).toBeVisible();
-    await expect(page.getByRole('button', { name: /Local Edge/ })).toBeVisible();
     await expect(
       page.getByRole('button', { name: /^(使用 Demo 模式继续|Continue in Demo mode)$/ })
     ).toHaveCount(0);
