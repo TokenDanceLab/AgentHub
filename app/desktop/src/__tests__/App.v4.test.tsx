@@ -442,6 +442,22 @@ describe('Desktop App v4 root', () => {
     expect(screen.queryByRole('navigation', { name: globalRailLabel })).not.toBeInTheDocument();
   });
 
+  it('keeps production on approved-real despite a stale fixture override and mock env', () => {
+    vi.stubEnv('PROD', true);
+    vi.stubEnv('VITE_AGENTHUB_DATA_MODE', 'mock');
+    try {
+      window.localStorage.setItem(WORKBENCH_DATA_MODE_STORAGE_KEY, 'fixture');
+      renderWithProviders(<App />);
+      expect(screen.queryByRole('button', { name: '使用 Demo 模式继续' })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: '连接 Local Edge' }));
+      expect(screen.getByRole('navigation', { name: globalRailLabel }).closest('[data-data-mode]'))
+        .toHaveAttribute('data-data-mode', 'approved-real');
+      expect(mockedUseThreads).toHaveBeenCalledWith(undefined, { enabled: true });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('enters a clean Desktop demo workbench from the login card', () => {
     renderWithProviders(<App />);
 

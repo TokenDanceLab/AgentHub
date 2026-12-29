@@ -12,6 +12,7 @@ import { toggleAppliedAgentHubTheme } from '@shared/theme';
 import { collectTranscriptEvidence } from '@shared/transcript';
 import { buildMainchainSummary } from '../mainchain/index';
 import type { FileItem } from '../inspector/index';
+import { WORKBENCH_SETTINGS_DEFAULTS } from '../settingsTypes';
 import { WORKBENCH_MOCK_SETTINGS_DEFAULTS } from '../mockData';
 import { createSettingsService, type SettingsService } from '../settingsService';
 import {
@@ -68,6 +69,7 @@ export function useWorkbenchSessionChrome({
   transcript,
   runtimeEvidence,
   workbenchStatus,
+  realDataMode = true,
   activePage,
   isChatPage,
   openInspector,
@@ -85,8 +87,11 @@ export function useWorkbenchSessionChrome({
   resetSelectionRef.current = resetSelection;
 
   const settingsService = useMemo<SettingsService | null>(
-    () => (platform.settings ? createSettingsService(platform.settings, WORKBENCH_MOCK_SETTINGS_DEFAULTS) : null),
-    [platform.settings],
+    () => platform.settings ? createSettingsService(
+      platform.settings,
+      realDataMode ? WORKBENCH_SETTINGS_DEFAULTS : WORKBENCH_MOCK_SETTINGS_DEFAULTS,
+    ) : null,
+    [platform.settings, realDataMode],
   );
 
   // Settings gate: inspectorVisible=false means the inspector starts collapsed

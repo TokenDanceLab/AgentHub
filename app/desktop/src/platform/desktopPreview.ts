@@ -11,7 +11,7 @@ import type { RuntimeEvidenceContentRef } from '@shared/platform';
 import type { AttachmentRef } from '@shared/composer';
 import type { EvidenceRef } from '@shared/transcript';
 import type { MediaKind } from '@shared/ui/mediaPreview';
-import { isWorkbenchFixtureDataMode, resolveWorkbenchDataMode } from '@shared/demo';
+import { isWorkbenchFixtureDataMode, resolveRuntimeWorkbenchDataMode } from '@shared/demo';
 import { getEdgeBaseUrl, HUB_URL } from '@/config';
 import { getCachedRefreshedAccessToken } from '@/api/hubClient';
 import { edgeAuthHeaders } from '@/api/edgeAuth';
@@ -117,9 +117,7 @@ function triggerBlobDownload(blob: Blob, filename: string): void {
  * re-creating the platform.
  */
 function desktopDataModeAllowsHubAttachments(): boolean {
-  return !isWorkbenchFixtureDataMode(
-    resolveWorkbenchDataMode(import.meta.env.VITE_AGENTHUB_DATA_MODE),
-  );
+  return !isWorkbenchFixtureDataMode(resolveRuntimeWorkbenchDataMode());
 }
 
 let desktopAttachmentImageResolver: AttachmentImageUrlResolver | undefined;

@@ -163,3 +163,52 @@ export function resolveWorkbenchDataMode(
 ): WorkbenchDataMode {
   return override ?? normalizeWorkbenchDataMode(envValue);
 }
+
+/**
+ * Route-layer gate for WORKBENCH_MOCK_* fixtures (ADR-043).
+ *
+ * Only an explicit mock/fixture mode may serve mock fixtures to workbench
+ * routes. `auto`, `observed`, `approved-real` and an absent mode are
+ * fail-closed to real data: a shell that forgot to pass a mode must render an
+ * honest empty/loading/error state instead of inventing demo rows.
+ */
+export function isWorkbenchRouteRealDataMode(mode: string | undefined): boolean {
+  return !isWorkbenchFixtureDataMode(mode);
+}
+
+export interface ResolveAppWorkbenchDataModeInput {
+  /** Build-time `import.meta.env.PROD` flag. */
+  prod: boolean;
+  /** Build-time `import.meta.env.VITE_AGENTHUB_DATA_MODE` value. */
+  envValue?: string | undefined;
+  /** Runtime browser override (localStorage or explicit entry choice). */
+  override?: WorkbenchDataMode | undefined;
+}
+
+/**
+ * Single owner for the app-root data mode decision (ADR-043).
+ *
+ * Production bundles always run in `approved-real`: a stale browser override
+ * or a dev env value can never switch production to mock/fixture/auto demo
+ * data. Development/test builds keep the explicit override/env behavior so
+ * fixture lanes stay available.
+ */
+export function resolveAppWorkbenchDataMode(
+  input: ResolveAppWorkbenchDataModeInput,
+): WorkbenchDataMode {
+  if (input.prod) return 'approved-real';
+  return input.override ?? normalizeWorkbenchDataMode(input.envValue);
+}
+
+/**
+ * Resolve the current runtime data mode from Vite env + browser override.
+ * Non-hook call sites (platform ports, preview helpers, pure defaults) use
+ * this instead of re-implementing env/override/env-PROD handling.
+ */
+export function resolveRuntimeWorkbenchDataMode(): WorkbenchDataMode {
+  return resolveAppWorkbenchDataMode({
+    prod: import.meta.env.PROD,
+    envValue: import.meta.env.VITE_AGENTHUB_DATA_MODE,
+    override: readWorkbenchDataModeOverride(),
+  });
+}

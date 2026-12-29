@@ -2,7 +2,7 @@ import type { RuntimeEvidenceSnapshot } from '@agenthub/workbench';
 import {
   WORKBENCH_DEMO_FALLBACK_CONVERSATION_ID,
   isWorkbenchRealDataMode,
-  resolveWorkbenchDataMode,
+  resolveRuntimeWorkbenchDataMode,
   resolveDemoWorkbenchTranscript,
 } from '@shared/demo';
 import {
@@ -155,7 +155,7 @@ export function resolveWebWorkbenchTranscript(
   activeHubSessionId: string | null,
   messages: HubMessageTranscriptInput[] | undefined,
   liveRuntimeEvents: HubRuntimeEventTranscriptInput[],
-  dataMode = resolveWorkbenchDataMode(import.meta.env.VITE_AGENTHUB_DATA_MODE),
+  dataMode = resolveRuntimeWorkbenchDataMode(),
   conversationId?: string,
   t?: (key: string) => string,
 ): TranscriptBlock[] {

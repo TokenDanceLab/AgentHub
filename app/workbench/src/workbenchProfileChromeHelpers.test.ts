@@ -114,6 +114,54 @@ describe('workbenchProfileChromeHelpers', () => {
     })).toBeNull();
   });
 
+  it('does not consult mock profiles or contacts in real data mode', () => {
+    const configured = configuredAgentProfiles()[0]!;
+    const runtime = resolveAgentProfileByName({
+      agentName: configured.name,
+      agents: [{ id: 'rt-real', name: configured.name, description: 'real role', status: 'available' }],
+      t,
+      realDataMode: true,
+    });
+    expect(runtime).toMatchObject({
+      id: 'rt-real',
+      role: 'real role',
+      engine: 'label.agentHub',
+    });
+
+    const anchor = {} as HTMLElement;
+    const noContacts = resolveHumanProfileByName({
+      name: 'Alice',
+      conversations: [],
+      t,
+      anchor,
+      realDataMode: true,
+    });
+    expect(noContacts.org).toBe('label.contact');
+    expect(noContacts.tag).toBe('chat.kind.friend');
+
+    const supplied = resolveHumanProfileByName({
+      name: 'Alice',
+      conversations: [],
+      t,
+      anchor,
+      realDataMode: true,
+      contacts: [{
+        id: 'hub-alice',
+        name: 'Alice',
+        initials: 'HA',
+        org: 'Hub Org',
+        status: '在线',
+        tag: 'Hub',
+      }],
+    });
+    expect(supplied).toMatchObject({
+      id: 'hub-alice',
+      org: 'Hub Org',
+      status: '在线',
+      tag: 'Hub',
+    });
+  });
+
   it('resolves human profiles from mock contacts and conversation metadata', () => {
     const anchor = {} as HTMLElement;
     const fromContact = resolveHumanProfileByName({

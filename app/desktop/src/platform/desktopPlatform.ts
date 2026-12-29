@@ -4,7 +4,8 @@ import type { AttachmentRef, ComposerIntent, ComposerSubmitResult } from '@share
 import { computeFileHash } from '@shared/composer';
 import {
   isWorkbenchFixtureDataMode,
-  resolveWorkbenchDataMode,
+  isWorkbenchRealDataMode,
+  resolveRuntimeWorkbenchDataMode,
   workbenchDemoRuntimeStore,
 } from '@shared/demo';
 import {
@@ -163,6 +164,7 @@ export function createDesktopPlatform(options: DesktopPlatformOptions = {}): Des
     },
     conversations: {
       async list(): Promise<WorkbenchConversation[]> {
+        if (isWorkbenchRealDataMode(resolveRuntimeWorkbenchDataMode())) return [];
         return workbenchDemoRuntimeStore.getSnapshot().conversations;
       },
     },
@@ -247,7 +249,7 @@ export function createDesktopPlatform(options: DesktopPlatformOptions = {}): Des
           };
         }
 
-        if (options.demoRuntimeFallback) {
+        if (options.demoRuntimeFallback && !isWorkbenchRealDataMode(resolveRuntimeWorkbenchDataMode())) {
           return workbenchDemoRuntimeStore.submitComposerIntent(intent);
         }
 
@@ -275,7 +277,7 @@ async function readRuntimeSessions(limit = 50): Promise<RuntimeSessionSummary[]>
   // (entry preflight). Pinned mock/fixture surfaces must not contact the
   // Local Edge, so they receive an honest empty import list instead of a
   // live fetch; auto/observed/approved-real keep the Edge fetch unchanged.
-  const mode = resolveWorkbenchDataMode(import.meta.env.VITE_AGENTHUB_DATA_MODE);
+  const mode = resolveRuntimeWorkbenchDataMode();
   if (isWorkbenchFixtureDataMode(mode)) return [];
   return fetchDesktopRuntimeSessions({
     edgeBaseUrl: getEdgeBaseUrl(),

@@ -44,6 +44,21 @@ describe('createDesktopPlatform', () => {
     })).rejects.toThrow('Local Edge run submission is unavailable');
   });
 
+  it('never lists or writes demo conversations in production, even with a stale opt-in', async () => {
+    vi.stubEnv('PROD', true);
+    vi.stubEnv('VITE_AGENTHUB_DATA_MODE', 'fixture');
+    try {
+      const platform = createDesktopPlatform({ demoRuntimeFallback: true });
+      await expect(platform.conversations.list()).resolves.toEqual([]);
+      await expect(platform.runs.submitComposerIntent({
+        conversationId: 'builder', text: 'real only', mode: 'ask',
+        mentions: [], attachments: [], approvalMode: 'suggest',
+      })).rejects.toThrow('Local Edge run submission is unavailable');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('allows the demo runtime fallback only when the shell opts in', async () => {
     const platform = createDesktopPlatform({ demoRuntimeFallback: true });
 

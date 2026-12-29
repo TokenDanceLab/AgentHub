@@ -1,7 +1,9 @@
 import type { QueryClient } from '@tanstack/react-query';
 import {
   allowsWorkbenchDemoRuntimeMutation,
-  normalizeWorkbenchDataMode,
+  isWorkbenchRealDataMode,
+  resolveAppWorkbenchDataMode,
+  resolveRuntimeWorkbenchDataMode,
   workbenchDemoRuntimeStore,
   type WorkbenchDataMode,
   type WorkbenchDemoRuntimeStore,
@@ -114,6 +116,9 @@ export function createWebPlatform(options: WebPlatformOptions = {}): AgentHubPla
   const demoRuntimeStore = options.demoRuntimeStore ?? workbenchDemoRuntimeStore;
   const now = options.now ?? (() => new Date().toISOString());
   const ensureAuth = options.ensureAuth;
+  const currentMode = () => options.dataMode === undefined
+    ? resolveRuntimeWorkbenchDataMode()
+    : resolveAppWorkbenchDataMode({ prod: import.meta.env.PROD, envValue: options.dataMode });
 
   // #1938: let the shared transcript reach the web attachment-image
   // resolver without prop threading through workbench glue.
@@ -135,7 +140,7 @@ export function createWebPlatform(options: WebPlatformOptions = {}): AgentHubPla
     },
     conversations: {
       async list(): Promise<WorkbenchConversation[]> {
-        return webConversations;
+        return isWorkbenchRealDataMode(currentMode()) ? [] : webConversations;
       },
     },
     preview: {
@@ -179,9 +184,7 @@ export function createWebPlatform(options: WebPlatformOptions = {}): AgentHubPla
     },
     runs: {
       async submitComposerIntent(intent: ComposerIntent): Promise<ComposerSubmitResult> {
-        const dataMode = normalizeWorkbenchDataMode(
-          options.dataMode ?? import.meta.env.VITE_AGENTHUB_DATA_MODE,
-        );
+        const dataMode = currentMode();
         const hasHubSession = Boolean(isHubAuthenticated());
         // demo success only via shared fail-closed gate (explicit mock/fixture opt-in).
         // Never silent-fallback from auto/observed/approved-real, even when unsigned-out.
@@ -206,9 +209,7 @@ export function createWebPlatform(options: WebPlatformOptions = {}): AgentHubPla
         // Same fail-closed gates as submitComposerIntent. The demo
         // sink never rejects a dispatch (no agent-tasks flow), so a no-op
         // result drains the client queue without simulating anything.
-        const dataMode = normalizeWorkbenchDataMode(
-          options.dataMode ?? import.meta.env.VITE_AGENTHUB_DATA_MODE,
-        );
+        const dataMode = currentMode();
         const hasHubSession = Boolean(isHubAuthenticated());
         const shouldUseDemoFallback = allowsWorkbenchDemoRuntimeMutation({
           demoRuntimeFallback: options.demoRuntimeFallback,

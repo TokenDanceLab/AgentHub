@@ -48,6 +48,7 @@ export function WorkbenchFrame({
   platform,
   activePage,
   isChatPage,
+  realDataMode,
   layout,
   session,
   transcriptChrome,
@@ -420,6 +421,7 @@ export function WorkbenchFrame({
             agents={agents}
             agentProfilesStatus={agentProfilesStatus}
             dataMode={workbenchStatus?.dataMode}
+            realDataMode={realDataMode}
             contacts={contacts}
             contactsError={contactsError}
             documents={documents}

@@ -1,3 +1,4 @@
+import { WORKBENCH_SETTINGS_DEFAULTS } from './settingsTypes';
 import type {
   ContactGroup,
   ContactMember,
@@ -245,32 +246,12 @@ export const WORKBENCH_MOCK_PROJECTS: ProjectInfo[] = [
 ];
 
 export const WORKBENCH_MOCK_SETTINGS_DEFAULTS = {
-  theme: '浅色',
-  density: '标准',
-  runStepDefault: '折叠',
-  animationIntensity: '标准',
-  inspectorVisible: true,
-  stackedAvatars: true,
-  taskCompleteNotify: true,
-  approvalNotifyLevel: '强提醒',
-  failureNotify: true,
-  projectGroupNotifyLevel: '提及',
-  docUpdateNotifyLevel: '重要',
-  dndWindow: '23:30 - 09:00',
+  ...WORKBENCH_SETTINGS_DEFAULTS,
   defaultModel: 'DeepSeek-V4-Pro',
   defaultExecutor: 'Claude Code',
-  toolCallDisplay: '摘要',
-  deepThinkingDisplay: '摘要',
-  permissions: { Read: '允许', Write: '需确认', Shell: '需确认', Browser: '允许' },
   vitePreviewUrl: 'http://127.0.0.1:5176/desktop/',
-  composerSubmitBehavior: 'Enter 发送',
   workspacePath: '~/projects/design-demo',
   targetProjectPath: '~/projects/agenthub',
-  hrmOverlayEnabled: true,
-  visualQaMode: '按需',
-  logLevel: '标准',
-  designSystemValidation: '手动',
-  stateStrategies: { empty: true, invalid: true, missing: true },
 };
 
 /* ═══════════════════════════════════════════════════════════════════════

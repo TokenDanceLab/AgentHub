@@ -5,10 +5,11 @@ import {
   WORKBENCH_DATA_MODE_STORAGE_KEY,
   getWorkbenchDataModeContract,
   getWorkbenchDataModeOverrideSnapshot,
-  resolveWorkbenchDataMode,
+  resolveAppWorkbenchDataMode,
   subscribeWorkbenchDataModeOverride,
   writeWorkbenchDataModeOverride,
   workbenchDemoRuntimeStore,
+  type WorkbenchDataMode,
 } from '@shared/demo';
 import { fetchAllPages } from '@shared/hub/paginate';
 import { CHATVIEW_I18N_NAMESPACE } from '@shared/chatview/i18n/resources';
@@ -66,7 +67,11 @@ export default function App() {
     getWorkbenchDataModeOverrideSnapshot,
     getWorkbenchDataModeOverrideSnapshot,
   );
-  const dataMode = resolveWorkbenchDataMode(import.meta.env.VITE_AGENTHUB_DATA_MODE, dataModeOverride);
+  const dataMode = resolveAppWorkbenchDataMode({
+    prod: import.meta.env.PROD,
+    envValue: import.meta.env.VITE_AGENTHUB_DATA_MODE,
+    override: dataModeOverride,
+  });
   const dataModeContract = getWorkbenchDataModeContract(dataMode);
   const edgeHealthEnabled = entryMode === 'entry' ||
     dataModeContract.requiresLocalEdgeForDesktop ||
@@ -94,7 +99,7 @@ export default function App() {
   }
 
   function handleConnectEdge(): void {
-    writeWorkbenchDataModeOverride('observed');
+    writeWorkbenchDataModeOverride(import.meta.env.PROD ? 'approved-real' : 'observed');
     setEntryMode('workbench');
   }
 
@@ -116,13 +121,13 @@ export default function App() {
         {entryMode === 'entry' ? (
           <DesktopEntryGate
             onLoginSuccess={handleLoginSuccess}
-            onContinueDemo={continueDemo}
+            onContinueDemo={import.meta.env.PROD ? undefined : continueDemo}
             onConnectEdge={handleConnectEdge}
             onToggleTheme={toggleAppliedAgentHubTheme}
             edgeOnline={edgeOnline}
           />
         ) : (
-          <DesktopWorkbenchApp onLogout={handleLogout} />
+          <DesktopWorkbenchApp dataMode={dataMode} onLogout={handleLogout} />
         )}
       </DesktopChrome>
       {entryMode === 'workbench' && !onboardingSeen ? (
@@ -134,16 +139,17 @@ export default function App() {
 }
 
 interface DesktopWorkbenchAppProps {
+  dataMode?: WorkbenchDataMode;
   onLogout?: (() => void) | undefined;
 }
 
-export function DesktopWorkbenchApp({ onLogout }: DesktopWorkbenchAppProps = {}) {
+export function DesktopWorkbenchApp({ onLogout, dataMode }: DesktopWorkbenchAppProps = {}) {
   const { t } = useTranslation(CHATVIEW_I18N_NAMESPACE);
   // Default namespace — desktop locale keys (im.session.*) for the IM transcript
   // unread divider copy.
   const { t: tIm } = useTranslation();
   const [selectedConversationId, setSelectedConversationId] = useState<string | undefined>();
-  const workbench = useDesktopWorkbenchModel(selectedConversationId, t);
+  const workbench = useDesktopWorkbenchModel(selectedConversationId, t, undefined, dataMode);
   const { online: edgeOnline } = useHealth({ enabled: !workbench.isDemo || workbench.edgeDemoData === true });
   const queryClient = useQueryClient();
   const submitRunRef = useRef(false);

@@ -50,7 +50,7 @@ export interface WorkbenchDocsRoute {
 export function useWorkbenchDocsRoute({
   documents,
   documentsActions,
-  realDataMode,
+  realDataMode = true,
   documentsError,
 }: UseWorkbenchDocsRouteOptions): WorkbenchDocsRoute {
   const [docsNav, setDocsNav] = useState('home');

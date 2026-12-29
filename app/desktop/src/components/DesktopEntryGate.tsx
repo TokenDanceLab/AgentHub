@@ -9,7 +9,7 @@ import styles from './DesktopEntryGate.module.css';
 
 interface DesktopEntryGateProps {
   onLoginSuccess: () => void;
-  onContinueDemo: () => void;
+  onContinueDemo?: (() => void) | undefined;
   onConnectEdge: () => void;
   onToggleTheme: () => void;
   edgeOnline: boolean;
@@ -110,13 +110,15 @@ export function DesktopEntryGate({ onLoginSuccess, onContinueDemo, onConnectEdge
                 : t('desktopEntry.edgeOffline', { defaultValue: 'Local Edge 未运行' })}
             </span>
           </button>
-          <button
-            className={styles.secondaryButton}
-            onClick={onContinueDemo}
-            type="button"
-          >
-            {t('desktopEntry.continueDemo', { defaultValue: '使用 Demo 模式继续' })}
-          </button>
+          {onContinueDemo && (
+            <button
+              className={styles.secondaryButton}
+              onClick={onContinueDemo}
+              type="button"
+            >
+              {t('desktopEntry.continueDemo', { defaultValue: '使用 Demo 模式继续' })}
+            </button>
+          )}
         </div>
         {loginPending ? (
           <p className={styles.status} role="status">

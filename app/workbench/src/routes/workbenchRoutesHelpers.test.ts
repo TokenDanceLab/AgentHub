@@ -251,6 +251,11 @@ describe('buildSettingsPageProps', () => {
     expect(props.theme).toBe('dark');
     expect(props.spaceTitle).toBe('AgentHub Desktop');
     expect(props.spaceMeta).toBe('桌面设计 demo');
+    const real = buildSettingsPageProps({
+      settingsRoute: { ...settingsRoute, realDataMode: true }, onOpenAgentConfig,
+    });
+    expect(real.spaceMeta).toBe('');
+    expect(real.spaceTitle).toBe('AgentHub');
     expect(props.currentUserDisplayName).toBe('Alice');
     expect(props.onOpenAgentConfig).toBe(onOpenAgentConfig);
     expect(Object.prototype.hasOwnProperty.call(props, 'onRetrySettingsLoad')).toBe(false);

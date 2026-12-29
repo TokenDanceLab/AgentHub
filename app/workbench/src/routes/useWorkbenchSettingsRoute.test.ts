@@ -95,7 +95,7 @@ beforeEach(() => {
 
 describe('useWorkbenchSettingsRoute without a settingsService', () => {
   it('returns mock defaults and a neutral status', () => {
-    const { result } = renderHook(() => useWorkbenchSettingsRoute({}));
+    const { result } = renderHook(() => useWorkbenchSettingsRoute({ dataMode: 'mock' }));
 
     expect(result.current.hasSettingsService).toBe(false);
     expect(result.current.realDataMode).toBe(false);
@@ -103,7 +103,7 @@ describe('useWorkbenchSettingsRoute without a settingsService', () => {
     expect(result.current.settingsLoading).toBe(false);
     expect(result.current.settingsError).toBeNull();
     expect(result.current.settingsErrorKind).toBeNull();
-    expect(result.current.settings).toEqual(createSettingsDefaults());
+    expect(result.current.settings).toEqual(createSettingsDefaults(false));
     expect(result.current.settings.theme).toBe('浅色');
     expect(result.current.settings.composerSubmitBehavior).toBe('Enter 发送');
     expect(result.current.settings.permissions.Read).toBe('允许');
@@ -126,18 +126,36 @@ describe('useWorkbenchSettingsRoute without a settingsService', () => {
     expect(result.current.settingsPane).toBe('states');
   });
 
-  it('treats observed/approved-real (and their aliases) as real data mode', () => {
-    for (const dataMode of ['observed', 'approved-real', 'real', '正常']) {
+  it('treats explicit mock/fixture modes as non-real data mode', () => {
+    for (const dataMode of ['mock', 'fixture']) {
+      const { result } = renderHook(() => useWorkbenchSettingsRoute({ dataMode }));
+      expect(result.current.realDataMode).toBe(false);
+    }
+  });
+
+  it('fails closed to real data mode when dataMode is absent or not an explicit fixture', () => {
+    for (const dataMode of ['observed', 'approved-real', 'real', '正常', 'auto', undefined]) {
       const { result } = renderHook(() => useWorkbenchSettingsRoute({ dataMode }));
       expect(result.current.realDataMode).toBe(true);
     }
   });
 
-  it('treats mock/fixture/auto/undefined as non-real data mode', () => {
-    for (const dataMode of ['mock', 'fixture', 'auto', undefined]) {
-      const { result } = renderHook(() => useWorkbenchSettingsRoute({ dataMode }));
-      expect(result.current.realDataMode).toBe(false);
-    }
+  it('honors the root-resolved realDataMode over dataMode', () => {
+    const { result: realRoot } = renderHook(() => useWorkbenchSettingsRoute({
+      dataMode: 'mock',
+      realDataMode: true,
+    }));
+    expect(realRoot.current.realDataMode).toBe(true);
+    expect(realRoot.current.settings).toMatchObject({
+      defaultModel: '', defaultExecutor: '', workspacePath: '', targetProjectPath: '', vitePreviewUrl: '',
+    });
+
+    const { result: fixtureRoot } = renderHook(() => useWorkbenchSettingsRoute({
+      dataMode: 'approved-real',
+      realDataMode: false,
+    }));
+    expect(fixtureRoot.current.realDataMode).toBe(false);
+    expect(fixtureRoot.current.settings.workspacePath).toBe('~/projects/design-demo');
   });
 
   it('updates settings locally via handleSettingChange', () => {

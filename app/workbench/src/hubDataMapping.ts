@@ -43,6 +43,7 @@ export const hubEmptyContacts: WorkbenchContactsData = {
   pendingContacts: [],
   starredContacts: [],
   groups: [],
+  serviceDesks: [],
   recentShortcuts: [],
   orgName: 'TokenDance',
   orgInitials: 'TD',

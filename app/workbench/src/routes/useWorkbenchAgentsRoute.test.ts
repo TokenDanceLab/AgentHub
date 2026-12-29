@@ -160,9 +160,10 @@ describe('useWorkbenchAgentsRoute — real data mode', () => {
     expect(first?.tools['Read File']).toBe('允许');
     expect(first?.tools['Shell']).toBe('允许');
 
-    // Skills derive from agent configs (sorted unique), tools from tool keys.
+    // Skills derive from agent configs (sorted unique), tools from the supplied
+    // allowlist only — real mode never substitutes the mock tool catalog.
     expect(result.current.resolvedSkills).toEqual(['Read File', 'Search']);
-    expect(result.current.resolvedTools).toEqual(WORKBENCH_MOCK_AGENT_TOOL_OPTIONS);
+    expect(result.current.resolvedTools).toEqual(['Read File', 'Shell']);
   });
 
   it('maps a model catalog to ModelInfo rows with states and assigned agents', () => {

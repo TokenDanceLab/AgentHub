@@ -3,7 +3,7 @@ import type { WorkbenchDataMode } from '@shared/demo';
 import {
   getWorkbenchDataModeContract,
   isWorkbenchRealDataMode,
-  resolveWorkbenchDataMode,
+  resolveRuntimeWorkbenchDataMode,
 } from '@shared/demo';
 import type {
   WorkspaceProject,
@@ -15,7 +15,7 @@ import { errorMessage } from '@shared/errors';
 export function resolveWebWorkbenchProjects(
   projects: WorkspaceProject[] | undefined,
   hubReady: boolean,
-  dataMode = resolveWorkbenchDataMode(import.meta.env.VITE_AGENTHUB_DATA_MODE),
+  dataMode = resolveRuntimeWorkbenchDataMode(),
   projectGroups?: Record<string, WorkspaceProjectGroupProjection | undefined>,
 ): ProjectInfo[] | undefined {
   if (!hubReady) {
@@ -236,7 +236,7 @@ export function resolveWebProjectsStatus(
   createError: unknown,
   updateError: unknown,
   hubReady: boolean,
-  dataMode: WorkbenchDataMode = resolveWorkbenchDataMode(import.meta.env.VITE_AGENTHUB_DATA_MODE),
+  dataMode: WorkbenchDataMode = resolveRuntimeWorkbenchDataMode(),
   saving = false,
   selectedProject: { isFetching: boolean; error?: unknown } = { isFetching: false },
   projectGroups: { isFetching: boolean; error?: unknown } = { isFetching: false },

@@ -87,7 +87,7 @@ export function resolveSourceAgentConfigs(
   if (agents === undefined) {
     return realDataMode ? [] : mockConfigs;
   }
-  return agents.map(workbenchAgentToAgentConfig);
+  return agents.map((agent) => workbenchAgentToAgentConfig(agent, realDataMode));
 }
 
 /** Merge draft agents ahead of source agents (draft overrides win). */

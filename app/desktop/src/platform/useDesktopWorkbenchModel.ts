@@ -2,9 +2,7 @@ import { useMemo, useSyncExternalStore, useEffect, useState, useCallback, useRef
 import {
   demoWorkbenchAgents,
   getWorkbenchDataModeContract,
-  getWorkbenchDataModeOverrideSnapshot,
-  resolveWorkbenchDataMode,
-  subscribeWorkbenchDataModeOverride,
+  resolveRuntimeWorkbenchDataMode,
   workbenchDemoRuntimeStore,
   type WorkbenchDataMode,
 } from '@shared/demo';
@@ -167,13 +165,8 @@ export function useDesktopWorkbenchModel(
   selectedConversationId?: string,
   t?: (key: string) => string,
   tApp?: TFunction,
+  dataMode: WorkbenchDataMode = resolveRuntimeWorkbenchDataMode(),
 ): DesktopWorkbenchModel {
-  const dataModeOverride = useSyncExternalStore(
-    subscribeWorkbenchDataModeOverride,
-    getWorkbenchDataModeOverrideSnapshot,
-    getWorkbenchDataModeOverrideSnapshot,
-  );
-  const dataMode = getWorkbenchDataMode(dataModeOverride);
   const demoSnapshot = useSyncExternalStore(
     workbenchDemoRuntimeStore.subscribe,
     workbenchDemoRuntimeStore.getSnapshot,
@@ -300,6 +293,7 @@ export function useDesktopWorkbenchModel(
   }, [activeHubSessionId, hubPinsQuery.data]);
 
   const demoModel = useMemo(() => {
+    if (!useDemo) return null;
     // When auto mode can use Local Edge fallback, use Edge API data for
     // conversations and transcript so the right sidebar gets real evidence.
     if (useEdgeDemoData && threads.length > 0) {
@@ -351,7 +345,7 @@ export function useDesktopWorkbenchModel(
       ...(threadsQuery.error ? { threadsError: errorMessage(threadsQuery.error, tApp?.('threads.loadFailed') ?? 'Threads 加载失败') } : {}),
       ...(threadItemsQuery.error ? { itemsError: errorMessage(threadItemsQuery.error, tApp?.('items.loadFailed') ?? '消息加载失败') } : {}),
     };
-  }, [dataModeContract.mode, demoSnapshot, selectedConversationId, useEdgeDemoData, threads, activeThread, threadPins, threadItems, threadItemsQuery.error, threadItemsQuery.isLoading, threadsQuery.error, threadsQuery.isLoading, agentActivity]);
+  }, [useDemo, dataModeContract.mode, demoSnapshot, selectedConversationId, useEdgeDemoData, threads, activeThread, threadPins, threadItems, threadItemsQuery.error, threadItemsQuery.isLoading, threadsQuery.error, threadsQuery.isLoading, agentActivity]);
 
   const conversations = useMemo(() => {
     // Merge Hub sessions + Edge threads into a unified conversation list.
@@ -528,11 +522,7 @@ export function useDesktopWorkbenchModel(
       : {}),
   };
 
-  return useDemo ? demoModel : liveModel;
-}
-
-function getWorkbenchDataMode(override: WorkbenchDataMode | undefined): WorkbenchDataMode {
-  return resolveWorkbenchDataMode(import.meta.env.VITE_AGENTHUB_DATA_MODE, override);
+  return demoModel ?? liveModel;
 }
 
 function threadToConversation(thread: ThreadInfo, pins?: ThreadPinInfo[], tApp?: TFunction): WorkbenchConversation {

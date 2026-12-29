@@ -1,5 +1,5 @@
 import { renderHook, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import React from 'react';
 import { WORKBENCH_DATA_MODE_STORAGE_KEY, resolveDemoWorkbenchTranscript } from '@shared/demo';
@@ -543,5 +543,29 @@ describe('useDesktopWorkbenchModel', () => {
     const { result } = renderWithProvider();
 
     expect(result.current.transcriptUnread).toBeUndefined();
+  });
+
+  describe('production data mode (ADR-043)', () => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it('forces approved-real even with a stale fixture override and mock env', () => {
+      vi.stubEnv('PROD', true);
+      vi.stubEnv('VITE_AGENTHUB_DATA_MODE', 'mock');
+      window.localStorage.setItem(WORKBENCH_DATA_MODE_STORAGE_KEY, 'fixture');
+      mockedUseThreads.mockReturnValue({
+        data: { items: [], page: { hasMore: false } },
+      } as unknown as ReturnType<typeof useThreads>);
+
+      const { result } = renderWithProvider();
+
+      expect(result.current.dataMode).toBe('approved-real');
+      expect(result.current.isDemo).toBe(false);
+      expect(result.current.conversations).toEqual([]);
+      expect(result.current.transcript).toEqual([]);
+      expect(mockedUseThreads).toHaveBeenCalledWith(undefined, { enabled: true });
+      expect(mockedFetchHealth).not.toHaveBeenCalled();
+    });
   });
 });

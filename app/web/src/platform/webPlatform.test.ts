@@ -203,6 +203,23 @@ describe('webPlatform workbench agent mapping', () => {
     ]));
   });
 
+  it('never lists or writes demo conversations in production, even with a stale opt-in', async () => {
+    vi.stubEnv('PROD', true);
+    vi.stubEnv('VITE_AGENTHUB_DATA_MODE', 'fixture');
+    try {
+      const platform = createWebPlatform({ dataMode: 'mock', demoRuntimeFallback: true });
+      expect(resolveWebWorkbenchAgents(undefined)).toEqual([]);
+      expect(resolveWebWorkbenchConversations(undefined, false)).toEqual([webHubEmptyConversation]);
+      await expect(platform.conversations.list()).resolves.toEqual([]);
+      await expect(platform.runs.submitComposerIntent({
+        conversationId: 'builder', text: 'real only', mode: 'ask',
+        mentions: [], attachments: [], approvalMode: 'suggest',
+      })).rejects.toThrow('Hub authentication is required');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('routes mock/fixture submits into the demo runtime when explicitly allowed', async () => {
     const demoRuntimeStore = createWorkbenchDemoRuntimeStore();
     const platform = createWebPlatform({

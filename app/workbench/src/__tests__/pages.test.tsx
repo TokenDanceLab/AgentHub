@@ -38,6 +38,7 @@ describe('AgentHubWorkbench', () => {
         platform={platform}
         conversations={platform.seed.conversations}
         transcript={transcript}
+        workbenchStatus={{ dataMode: 'mock' }}
       />,
     );
 
@@ -123,6 +124,7 @@ describe('AgentHubWorkbench', () => {
         platform={platform}
         conversations={platform.seed.conversations}
         transcript={aliceTranscript}
+        workbenchStatus={{ dataMode: 'mock' }}
       />,
     );
 

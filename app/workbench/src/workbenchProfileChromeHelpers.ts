@@ -64,9 +64,22 @@ export interface ConfiguredAgentProfileInput {
   skills: string[];
 }
 
+export interface ProfileContactSource {
+  id: string;
+  name: string;
+  initials?: string | undefined;
+  org?: string | undefined;
+  status?: string | undefined;
+  tag?: string | undefined;
+}
+
 export interface UseWorkbenchProfileChromeOptions {
   agents?: WorkbenchAgent[] | undefined;
   conversations: WorkbenchConversation[];
+  /** Supplied contact members (real mode resolves human profiles from these). */
+  contacts?: ProfileContactSource[] | undefined;
+  /** Root-resolved real-data gate (ADR-043). Real mode never consults mock profiles/contacts. */
+  realDataMode?: boolean | undefined;
   t: ProfileChromeTranslate;
   selectConversation: (conversationId: string) => void;
   setActivePage: Dispatch<SetStateAction<GlobalRailPage>>;
@@ -155,12 +168,16 @@ export function resolveAgentProfileByName(input: {
   agentName: string;
   agents?: WorkbenchAgent[] | undefined;
   t: ProfileChromeTranslate;
+  /** When true, mock configured profiles are not consulted (ADR-043). */
+  realDataMode?: boolean | undefined;
 }): Omit<AgentProfileState, 'anchor'> | null {
   const normalized = input.agentName.toLowerCase();
   const runtimeAgent = (input.agents ?? []).find((agent) => agent.name.toLowerCase() === normalized);
-  const configured = configuredAgentProfiles().find((agent) => (
-    agent.name.toLowerCase() === normalized || agent.id.toLowerCase() === normalized
-  ));
+  const configured = input.realDataMode
+    ? undefined
+    : configuredAgentProfiles().find((agent) => (
+        agent.name.toLowerCase() === normalized || agent.id.toLowerCase() === normalized
+      ));
 
   if (configured) return configured;
   if (!runtimeAgent) return null;
@@ -176,17 +193,23 @@ export function resolveAgentProfileByName(input: {
   };
 }
 
-/** Resolve a human profile from mock contacts + conversation metadata. */
+/** Resolve a human profile from supplied/mock contacts + conversation metadata. */
 export function resolveHumanProfileByName(input: {
   name: string;
   conversations: WorkbenchConversation[];
   t: ProfileChromeTranslate;
   anchor: HTMLElement;
+  contacts?: ProfileContactSource[] | undefined;
+  /** When true, mock contacts are not consulted (ADR-043). */
+  realDataMode?: boolean | undefined;
 }): HumanProfileState {
   const normalized = input.name.toLowerCase();
-  const contact = WORKBENCH_MOCK_CONTACT_MEMBERS.find((item) => (
+  const matches = (item: { id: string; name: string }) => (
     item.name.toLowerCase() === normalized || item.id.toLowerCase() === normalized
-  ));
+  );
+  const contact = input.realDataMode
+    ? input.contacts?.find(matches)
+    : WORKBENCH_MOCK_CONTACT_MEMBERS.find(matches);
   const conversation = input.conversations.find((item) => (
     item.title.toLowerCase() === normalized || item.id.toLowerCase() === normalized
   ));
@@ -237,6 +260,8 @@ export function planConversationAvatarOpen(input: {
   conversations: WorkbenchConversation[];
   anchor: HTMLElement;
   agents?: WorkbenchAgent[] | undefined;
+  contacts?: ProfileContactSource[] | undefined;
+  realDataMode?: boolean | undefined;
   t: ProfileChromeTranslate;
 }): ConversationAvatarOpenPlan {
   if (input.conversation.kind === 'group') {
@@ -250,6 +275,7 @@ export function planConversationAvatarOpen(input: {
     agentName: input.conversation.title,
     agents: input.agents,
     t: input.t,
+    realDataMode: input.realDataMode,
   });
   if (agentProfile) {
     return {
@@ -265,6 +291,8 @@ export function planConversationAvatarOpen(input: {
       conversations: input.conversations,
       t: input.t,
       anchor: input.anchor,
+      contacts: input.contacts,
+      realDataMode: input.realDataMode,
     }),
   };
 }

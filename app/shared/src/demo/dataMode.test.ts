@@ -4,8 +4,10 @@ import {
   getWorkbenchDataModeContract,
   isWorkbenchFixtureDataMode,
   isWorkbenchRealDataMode,
+  isWorkbenchRouteRealDataMode,
   normalizeWorkbenchDataMode,
   readWorkbenchDataModeOverride,
+  resolveAppWorkbenchDataMode,
   resolveWorkbenchDataMode,
   writeWorkbenchDataModeOverride,
 } from './dataMode';
@@ -88,5 +90,46 @@ describe('normalizeWorkbenchDataMode', () => {
     expect(normalizeWorkbenchDataMode('auto')).toBe('auto');
     expect(normalizeWorkbenchDataMode('demo+edge')).toBe('auto');
     expect(normalizeWorkbenchDataMode('mock (auto fallback)')).toBe('auto');
+  });
+
+  it('routes only explicit mock/fixture modes to mock data (fail-closed)', () => {
+    expect(isWorkbenchRouteRealDataMode('mock')).toBe(false);
+    expect(isWorkbenchRouteRealDataMode('fixture')).toBe(false);
+    expect(isWorkbenchRouteRealDataMode('demo')).toBe(false);
+    expect(isWorkbenchRouteRealDataMode('auto')).toBe(true);
+    expect(isWorkbenchRouteRealDataMode('observed')).toBe(true);
+    expect(isWorkbenchRouteRealDataMode('approved-real')).toBe(true);
+    expect(isWorkbenchRouteRealDataMode(undefined)).toBe(true);
+  });
+
+  it('forces production builds to approved-real regardless of override or env', () => {
+    expect(resolveAppWorkbenchDataMode({
+      prod: true,
+      envValue: 'mock',
+      override: 'fixture',
+    })).toBe('approved-real');
+    expect(resolveAppWorkbenchDataMode({
+      prod: true,
+      envValue: undefined,
+      override: undefined,
+    })).toBe('approved-real');
+  });
+
+  it('keeps dev/test override and env behavior outside production', () => {
+    expect(resolveAppWorkbenchDataMode({
+      prod: false,
+      envValue: 'fixture',
+      override: undefined,
+    })).toBe('fixture');
+    expect(resolveAppWorkbenchDataMode({
+      prod: false,
+      envValue: 'approved-real',
+      override: 'mock',
+    })).toBe('mock');
+    expect(resolveAppWorkbenchDataMode({
+      prod: false,
+      envValue: undefined,
+      override: undefined,
+    })).toBe('auto');
   });
 });

@@ -439,6 +439,7 @@ describe('AgentHubWorkbench', () => {
         platform={platform}
         conversations={platform.seed.conversations}
         transcript={[]}
+        workbenchStatus={{ dataMode: 'mock' }}
       />,
     );
 
@@ -495,6 +496,66 @@ describe('AgentHubWorkbench', () => {
     expect(within(tasksPage).getByText('真实任务数据源尚未接入，当前没有可展示的任务。')).toBeInTheDocument();
     expect(within(tasksPage).queryByRole('button', { name: /SQLite 迁移方案/ })).not.toBeInTheDocument();
     expect(within(tasksPage).queryByRole('button', { name: /Agent 市场卡片完善/ })).not.toBeInTheDocument();
+  });
+
+  it('fails closed to real data when dataMode is absent (no mock contacts/docs/agents/projects)', async () => {
+    const platform = createMockPlatform({
+      surface: 'web',
+      capabilities: { browserPreview: true },
+      conversations: [{ id: 'hub-session', title: '真实 Hub 会话', kind: 'group' }],
+    });
+
+    render(
+      <AgentHubWorkbench
+        platform={platform}
+        conversations={platform.seed.conversations}
+        transcript={[]}
+      />,
+    );
+
+    await openRailPage('联系人');
+    const contactsMain = screen.getByRole('heading', { name: '组织内联系人' }).closest('main') || document.body;
+    expect(within(contactsMain).queryByText('Demo User')).not.toBeInTheDocument();
+    expect(within(contactsMain).queryByText('Nora Wang')).not.toBeInTheDocument();
+    expect(within(contactsMain).queryByText('Alex Chen')).not.toBeInTheDocument();
+    expect(within(contactsMain).queryByText('账号与权限')).not.toBeInTheDocument();
+
+    await openRailPage('云文档');
+    expect(screen.queryByText('工作台界面规范（示例）')).not.toBeInTheDocument();
+    expect(screen.queryByText('项目周报-第23周.md')).not.toBeInTheDocument();
+
+    await openRailPage('Agent');
+    const agentsPage = screen.getByRole('region', { name: '工作台页面' });
+    expect(within(agentsPage).queryByText('Browser QA')).not.toBeInTheDocument();
+    expect(within(agentsPage).queryByText('DeepSeek-V4-Pro')).not.toBeInTheDocument();
+
+    await openRailPage('项目');
+    const projectsPage = screen.getByRole('region', { name: '工作台页面' });
+    expect(within(projectsPage).getByRole('heading', { name: '暂无项目' })).toBeInTheDocument();
+    expect(within(projectsPage).queryByRole('heading', { name: 'AI 游戏项目' })).not.toBeInTheDocument();
+  });
+
+  it('renders no mock contacts in approved-real mode when contacts are unavailable', async () => {
+    const platform = createMockPlatform({
+      surface: 'web',
+      capabilities: { browserPreview: true },
+      conversations: [{ id: 'hub-session', title: '真实 Hub 会话', kind: 'group' }],
+    });
+
+    render(
+      <AgentHubWorkbench
+        platform={platform}
+        conversations={platform.seed.conversations}
+        transcript={[]}
+        workbenchStatus={{ dataMode: 'approved-real' }}
+      />,
+    );
+
+    await openRailPage('联系人');
+    const contactsMain = screen.getByRole('heading', { name: '组织内联系人' }).closest('main') || document.body;
+    expect(within(contactsMain).queryByText('Demo User')).not.toBeInTheDocument();
+    expect(within(contactsMain).queryByText('Alice')).not.toBeInTheDocument();
+    expect(within(contactsMain).queryByText('Bob')).not.toBeInTheDocument();
   });
 
   it('saves and deletes supplied Hub AgentProfiles through shared callbacks', async () => {

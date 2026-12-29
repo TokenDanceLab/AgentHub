@@ -59,8 +59,10 @@ export function useWorkbenchTasksRoute({
   //    pagination flags stay inert. ──
   const mockPaginationEnabled = !realDataMode;
   const firstTaskPage = useMemo(
-    () => readMockCursorPage(WORKBENCH_MOCK_TASK_POOL, WORKBENCH_MOCK_PAGE_SIZE, undefined),
-    [],
+    () => (mockPaginationEnabled
+      ? readMockCursorPage(WORKBENCH_MOCK_TASK_POOL, WORKBENCH_MOCK_PAGE_SIZE, undefined)
+      : { items: [] as TaskItem[], nextCursor: undefined, hasMore: false }),
+    [mockPaginationEnabled],
   );
   const [loadedTaskCount, setLoadedTaskCount] = useState(() => firstTaskPage.items.length);
   const [taskHasMore, setTaskHasMore] = useState(() => firstTaskPage.hasMore);
@@ -100,8 +102,10 @@ export function useWorkbenchTasksRoute({
   }, [mockPaginationEnabled]);
 
   const paginatedMockGroups = useMemo<TaskGroup[]>(
-    () => [{ label: '默认分组', tasks: WORKBENCH_MOCK_TASK_POOL.slice(0, loadedTaskCount) }],
-    [loadedTaskCount],
+    () => (mockPaginationEnabled
+      ? [{ label: '默认分组', tasks: WORKBENCH_MOCK_TASK_POOL.slice(0, loadedTaskCount) }]
+      : []),
+    [loadedTaskCount, mockPaginationEnabled],
   );
 
   const sourceTaskGroups = resolveSourceTaskGroups(realDataMode, taskGroups, paginatedMockGroups);

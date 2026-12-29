@@ -1,5 +1,6 @@
 import React, { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { isWorkbenchRouteRealDataMode } from '@shared/demo';
 import { CHATVIEW_I18N_NAMESPACE } from '@shared/chatview/i18n/resources';
 import { PageErrorBoundary } from './PageErrorBoundary';
 import { useWorkbenchAgentsRoute } from './routes/useWorkbenchAgentsRoute';
@@ -185,6 +186,7 @@ export function WorkbenchRoutes({
   agents,
   agentProfilesStatus,
   dataMode,
+  realDataMode: rootRealDataMode,
   contacts,
   contactsError,
   documents,
@@ -237,13 +239,15 @@ export function WorkbenchRoutes({
   onUsageRetry,
 }: WorkbenchRoutesProps): React.ReactElement {
   const { t } = useTranslation(CHATVIEW_I18N_NAMESPACE);
+  // Single root-resolved route data gate (ADR-043) shared by every route hook.
+  // Absent mode is fail-closed to real; only explicit mock/fixture modes may
+  // render WORKBENCH_MOCK_* fixtures.
+  const realDataMode = rootRealDataMode ?? isWorkbenchRouteRealDataMode(dataMode);
   const settingsRoute = useWorkbenchSettingsRoute({
     settingsService,
-    dataMode,
+    realDataMode,
   });
-  const { realDataMode } = settingsRoute;
-  const taskQueueSource = resolveTaskQueueDemoSource(dataMode);
-  const tasksRealDataMode = taskQueueSource === null;
+  const taskQueueSource = realDataMode ? null : resolveTaskQueueDemoSource(dataMode);
 
   const agentsRoute = useWorkbenchAgentsRoute({
     agents,
@@ -261,6 +265,7 @@ export function WorkbenchRoutes({
     contactsError,
     contactsActions,
     onStartConversation,
+    realDataMode,
   });
 
   const profileSources = useMemo(
@@ -346,7 +351,7 @@ export function WorkbenchRoutes({
       )}
       <WorkbenchTasksRouteGate
         active={activePage === 'runs'}
-        realDataMode={tasksRealDataMode}
+        realDataMode={realDataMode}
         taskQueueSource={taskQueueSource}
         currentUserId={currentUserId}
         userDisplayName={userDisplayName}

@@ -11,7 +11,7 @@ import {
   allowsWorkbenchDemoRuntimeMutation,
   getWorkbenchDataModeContract,
   getWorkbenchDataModeOverrideSnapshot,
-  resolveWorkbenchDataMode,
+  resolveAppWorkbenchDataMode,
   subscribeWorkbenchDataModeOverride,
 } from '@shared/demo';
 import { ThemeProvider } from '@/contexts/ThemeContext';
@@ -79,9 +79,11 @@ function WebWorkbenchRoot() {
     getWorkbenchDataModeOverrideSnapshot,
     getWorkbenchDataModeOverrideSnapshot,
   );
-  const dataMode = import.meta.env.PROD
-    ? 'approved-real'
-    : resolveWorkbenchDataMode(import.meta.env.VITE_AGENTHUB_DATA_MODE, dataModeOverride || undefined);
+  const dataMode = resolveAppWorkbenchDataMode({
+    prod: import.meta.env.PROD,
+    envValue: import.meta.env.VITE_AGENTHUB_DATA_MODE,
+    override: dataModeOverride,
+  });
   const dataModeContract = getWorkbenchDataModeContract(dataMode);
   const realMode = dataModeContract.isRealDataMode;
   const webPlatform = useMemo(

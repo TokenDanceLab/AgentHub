@@ -33,6 +33,8 @@ export interface WorkbenchRoutesProps {
   agents?: WorkbenchAgent[] | undefined;
   agentProfilesStatus?: WorkbenchAgentProfilesStatus | undefined;
   dataMode?: string | undefined;
+  /** Root-resolved real-data gate from AgentHubWorkbench (ADR-043). */
+  realDataMode?: boolean | undefined;
   contacts?: WorkbenchContactsData | undefined;
   /** Hub contacts request failure — renders an explicit error state. */
   contactsError?: string | undefined;

@@ -69,6 +69,7 @@ export interface ComposerExecutionTargetOption {
 }
 
 export interface UseWorkbenchSessionChromeOptions {
+  realDataMode?: boolean;
   platform: AgentHubPlatform;
   conversations: WorkbenchConversation[];
   activeConversationId?: string | undefined;

@@ -16,6 +16,7 @@ import {
   WORKBENCH_MOCK_SERVICE_DESKS,
   readMockCursorPage,
 } from '../mockData';
+import { hubEmptyContacts } from '../hubDataMapping';
 
 /** Contact mutation callbacks wired to Hub API. */
 export interface WorkbenchContactsActions {
@@ -49,6 +50,10 @@ export interface UseWorkbenchContactsRouteOptions {
   /** Hub contacts request failure — renders an explicit error state
    *  instead of collapsing into the mock/empty contact list. */
   contactsError?: string | undefined;
+  /** Root-resolved real-data gate (ADR-043). When true and `contacts` is
+   *  undefined (loading/signed out) the route returns an honest empty list
+   *  and NEVER substitutes WORKBENCH_MOCK_CONTACT_* fixtures. */
+  realDataMode?: boolean | undefined;
 }
 
 export interface WorkbenchContactsRoute {
@@ -72,25 +77,12 @@ export interface WorkbenchContactsRoute {
   onLoadMore: (() => void) | undefined;
 }
 
-function resolveContactsData(contacts: WorkbenchContactsData | undefined): WorkbenchContactsData {
-  return contacts ?? {
-    members: WORKBENCH_MOCK_CONTACT_MEMBERS,
-    externalContacts: WORKBENCH_MOCK_EXTERNAL_CONTACTS,
-    pendingContacts: WORKBENCH_MOCK_PENDING_CONTACTS,
-    starredContacts: WORKBENCH_MOCK_CONTACT_MEMBERS.slice(0, 2),
-    groups: WORKBENCH_MOCK_CONTACT_GROUPS,
-    serviceDesks: WORKBENCH_MOCK_SERVICE_DESKS,
-    recentShortcuts: WORKBENCH_MOCK_CONTACT_SHORTCUTS,
-    orgName: 'TokenDance',
-    orgInitials: 'TD',
-  };
-}
-
 export function useWorkbenchContactsRoute({
   contacts,
   contactsActions,
   onStartConversation,
   contactsError,
+  realDataMode = true,
 }: UseWorkbenchContactsRouteOptions): WorkbenchContactsRoute {
   const [contactsPane, setContactsPane] = useState<ContactsPane>('internal');
   const handleMemberClick = onStartConversation
@@ -102,12 +94,15 @@ export function useWorkbenchContactsRoute({
   // ── Mock cursor pagination. The mock pool is larger than one page
   //    so the infinite-scroll path is exercised; the first page is loaded
   //    synchronously from the pool (no flash), loadMore appends the next page
-  //    with an async cursor read. When the parent supplies `contacts` the
-  //    route keeps parent-owned data and pagination is inert. ──
-  const mockPaginationEnabled = contacts === undefined;
+  //    with an async cursor read. When the parent supplies `contacts` or the
+  //    route runs in real data mode the mock pool is never seeded and
+  //    pagination stays inert. ──
+  const mockPaginationEnabled = !realDataMode && contacts === undefined && !contactsError;
   const firstPage = useMemo(
-    () => readMockCursorPage(WORKBENCH_MOCK_CONTACT_MEMBER_POOL, WORKBENCH_MOCK_PAGE_SIZE, undefined),
-    [],
+    () => (mockPaginationEnabled
+      ? readMockCursorPage(WORKBENCH_MOCK_CONTACT_MEMBER_POOL, WORKBENCH_MOCK_PAGE_SIZE, undefined)
+      : { items: [] as ContactMember[], nextCursor: undefined, hasMore: false }),
+    [mockPaginationEnabled],
   );
   const [members, setMembers] = useState<ContactMember[]>(() => firstPage.items);
   const [hasMore, setHasMore] = useState(() => firstPage.hasMore);
@@ -153,7 +148,9 @@ export function useWorkbenchContactsRoute({
     // #1821: an errored request must not collapse into the mock/empty list —
     // the page renders its explicit error state instead.
     if (contactsError) return undefined;
-    if (contacts) return resolveContactsData(contacts);
+    if (contacts) return contacts;
+    // Real mode while loading / signed out: honest empty list, never fixtures.
+    if (realDataMode) return hubEmptyContacts;
     return {
       members,
       externalContacts: WORKBENCH_MOCK_EXTERNAL_CONTACTS,
@@ -165,7 +162,7 @@ export function useWorkbenchContactsRoute({
       orgName: 'TokenDance',
       orgInitials: 'TD',
     };
-  }, [contacts, members]);
+  }, [contacts, contactsError, members, realDataMode]);
 
   return {
     contactsPane,

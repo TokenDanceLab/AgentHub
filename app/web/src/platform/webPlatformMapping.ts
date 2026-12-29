@@ -1,6 +1,6 @@
 import {
   isWorkbenchRealDataMode,
-  normalizeWorkbenchDataMode,
+  resolveRuntimeWorkbenchDataMode,
   type WorkbenchDataMode,
 } from '@shared/demo';
 import { appDateLocaleTag } from '@shared/i18n/locale';
@@ -35,7 +35,7 @@ export function agentInfoToWorkbenchAgent(agent: AgentInfo): WorkbenchAgent {
 
 export function resolveWebWorkbenchAgents(
   hubAgents: AgentInfo[] | undefined,
-  dataMode: WorkbenchDataMode = normalizeWorkbenchDataMode(undefined),
+  dataMode: WorkbenchDataMode = resolveRuntimeWorkbenchDataMode(),
 ): WorkbenchAgent[] {
   const mapped = hubAgents?.map(agentInfoToWorkbenchAgent) ?? [];
   if (isWorkbenchRealDataMode(dataMode)) return mapped;
@@ -92,7 +92,7 @@ export function webConversationWithPinnedMessages(
 export function resolveWebWorkbenchConversations(
   sessions: Session[] | undefined,
   hubAuthenticated: boolean,
-  dataMode: WorkbenchDataMode = normalizeWorkbenchDataMode(undefined),
+  dataMode: WorkbenchDataMode = resolveRuntimeWorkbenchDataMode(),
   t?: WebTranslate,
 ): WorkbenchConversation[] {
   const mapped = hubAuthenticated

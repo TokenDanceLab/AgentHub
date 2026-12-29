@@ -46,9 +46,20 @@ export function workbenchAgentStateToAgentState(status: WorkbenchAgent['status']
   }
 }
 
-function toolPermissionFromAgent(agent: WorkbenchAgent): Record<string, ToolPermission> {
+function toolPermissionFromAgent(
+  agent: WorkbenchAgent,
+  realDataMode = false,
+): Record<string, ToolPermission> {
   const allowedTools = new Set(agent.toolAllowlist ?? []);
   if (allowedTools.size === 0) return {};
+  // Real mode maps only the agent's supplied allowlist — never the mock tool
+  // catalog (ADR-043). Demo/fixture mode keeps the full option matrix so the
+  // permission editor exercises every state.
+  if (realDataMode) {
+    return Object.fromEntries(
+      Array.from(allowedTools, (tool) => [tool, '允许']),
+    ) as Record<string, ToolPermission>;
+  }
   return Object.fromEntries(
     WORKBENCH_MOCK_AGENT_TOOL_OPTIONS.map((tool) => [
       tool,
@@ -69,7 +80,10 @@ export function formatAgentTargetPreference(value: string[] | Record<string, unk
   return primary;
 }
 
-export function workbenchAgentToAgentConfig(agent: WorkbenchAgent): AgentConfig {
+export function workbenchAgentToAgentConfig(
+  agent: WorkbenchAgent,
+  realDataMode = false,
+): AgentConfig {
   const runtimeLabel = agent.runtimeId?.trim() || 'Hub 配置档案';
   const providerLabel = agent.provider?.trim();
   const modelLabel = (runtimeLabel === 'openai-sdk'
@@ -100,6 +114,6 @@ export function workbenchAgentToAgentConfig(agent: WorkbenchAgent): AgentConfig 
     targetPreferences: Array.isArray(agent.targetPreferences) ? agent.targetPreferences : [],
     avatarRef: agent.avatarRef,
     avatarColor: agent.avatarColor,
-    tools: toolPermissionFromAgent(agent),
+    tools: toolPermissionFromAgent(agent, realDataMode),
   };
 }

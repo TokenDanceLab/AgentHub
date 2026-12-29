@@ -26,7 +26,7 @@ function docRow(id: string, title: string, overrides: Partial<DocRow> = {}): Doc
 
 describe('useWorkbenchDocsRoute — defaults and demo-mode rows', () => {
   it('defaults to the home nav, recent tab and the mock doc rows without loading', () => {
-    const { result } = renderHook(() => useWorkbenchDocsRoute({}));
+    const { result } = renderHook(() => useWorkbenchDocsRoute({ realDataMode: false }));
 
     expect(result.current.docsNav).toBe('home');
     expect(result.current.docsTab).toBe('recent');
@@ -121,6 +121,13 @@ describe('useWorkbenchDocsRoute — preview open/close', () => {
 });
 
 describe('useWorkbenchDocsRoute — real data mode', () => {
+  it('keeps rows and shortcuts empty without a mode', () => {
+    const { result } = renderHook(() => useWorkbenchDocsRoute({}));
+    expect(result.current.documentsLoading).toBe(true);
+    expect(result.current.rows).toEqual([]);
+    expect(result.current.shortcuts).toEqual([]);
+  });
+
   it('shows a loading skeleton when real mode has no documents yet', () => {
     const { result } = renderHook(() => useWorkbenchDocsRoute({ realDataMode: true }));
 

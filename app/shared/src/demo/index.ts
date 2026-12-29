@@ -16,13 +16,17 @@ export {
   getWorkbenchDataModeOverrideSnapshot,
   isWorkbenchFixtureDataMode,
   isWorkbenchRealDataMode,
+  isWorkbenchRouteRealDataMode,
   normalizeWorkbenchDataMode,
   readWorkbenchDataModeOverride,
+  resolveAppWorkbenchDataMode,
+  resolveRuntimeWorkbenchDataMode,
   resolveWorkbenchDataMode,
   subscribeWorkbenchDataModeOverride,
   writeWorkbenchDataModeOverride,
 } from './dataMode';
 export type {
+  ResolveAppWorkbenchDataModeInput,
   WorkbenchDataMode,
   WorkbenchDataModeContract,
 } from './dataMode';
