@@ -34,6 +34,7 @@ import (
 	"github.com/agenthub/edge-server/internal/security"
 	"github.com/agenthub/edge-server/internal/skills"
 	"github.com/agenthub/edge-server/internal/store"
+	"github.com/agenthub/edge-server/internal/worktree"
 	debugpkg "github.com/agenthub/pkg/debug"
 	"github.com/agenthub/pkg/reqlog"
 	"github.com/prometheus/client_golang/prometheus"
@@ -687,6 +688,7 @@ func newHandlerFromConfig(cfg Config) (*api.Handler, error) {
 		MessageQueue:       msgQueue,
 		Metrics:            edgeMetrics,
 		WorkspaceAllowlist: append([]string(nil), cfg.WorkspaceAllowlist...),
+		WorktreeManager:    worktree.NewManager(cfg.WorkspaceAllowlist),
 		SkillRegistry:      skillReg,
 		MCPConfigStore:     cfg.MCPConfigStore,
 		PlanApprovalBroker: planBroker,

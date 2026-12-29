@@ -24,6 +24,7 @@ import (
 	"github.com/agenthub/edge-server/internal/security"
 	"github.com/agenthub/edge-server/internal/skills"
 	"github.com/agenthub/edge-server/internal/store"
+	"github.com/agenthub/edge-server/internal/worktree"
 )
 
 // Handler holds dependencies for HTTP and WebSocket handlers.
@@ -38,6 +39,13 @@ type Handler struct {
 	Metrics            *metrics.EdgeMetrics
 	WorkspaceAllowlist []string              // optional absolute/relative roots allowed for request workDir
 	SkillRegistry      *skills.SkillRegistry // optional SKILL.md registry; nil = no skills injection
+
+	// WorktreeManager provisions isolated git worktrees for concurrent threads
+	// (GET/POST/DELETE /v1/worktrees, POST /v1/worktrees:prune, and opt-in
+	// worktreeIsolation on POST /v1/runs). It is constructed at the httpserver
+	// composition root from WorkspaceAllowlist; when nil, handlers derive one
+	// from WorkspaceAllowlist so an empty allowlist still fails closed.
+	WorktreeManager *worktree.Manager
 
 	// LocalAuthToken is the pre-shared bearer token required on all state-
 	// changing endpoints (POST/PATCH/DELETE).  It is auto-generated when the
@@ -240,6 +248,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	h.registerThreadRoutes(mux)
 	h.registerItemRoutes(mux)
 	h.registerRunRoutes(mux)
+	h.registerWorktreeRoutes(mux)
 	h.registerArtifactRoutes(mux)
 	h.registerPreviewRoutes(mux)
 	mux.HandleFunc("/v1/metrics", h.GetMetrics)

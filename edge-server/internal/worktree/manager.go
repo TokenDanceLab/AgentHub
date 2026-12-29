@@ -99,6 +99,14 @@ func (w WorktreeInfo) BranchShort() string {
 	return strings.TrimPrefix(w.Branch, "refs/heads/")
 }
 
+// BranchName returns the branch name created for a thread worktree:
+// "agenthub/thread-<ThreadID>". Callers that need to recognize a thread's
+// managed worktree (for example to reuse it across runs) compare this name
+// against WorktreeInfo.BranchShort.
+func BranchName(threadID string) string {
+	return branchPrefix + threadID
+}
+
 // Manager creates, lists, removes, and prunes isolated git worktrees inside
 // a fixed allowlist of workspace roots. Use NewManager to construct one.
 type Manager struct {
@@ -151,7 +159,7 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (WorktreeInfo, 
 	}
 	target := filepath.Join(baseDir, req.ThreadID)
 
-	branch := branchPrefix + req.ThreadID
+	branch := BranchName(req.ThreadID)
 	baseRef := strings.TrimSpace(req.BaseRef)
 	if baseRef == "" {
 		baseRef = "HEAD"
