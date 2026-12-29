@@ -107,6 +107,7 @@ func NewService(db *gorm.DB, bus *bus.Bus, mgr *ws.Manager, cacheClient agentCac
 	)
 	// Dispatch after outbox so RecordDelivery/MarkDeliverySent ports are ready.
 	s.dispatch = newDispatchService(s)
+	s.runEvents.direct = s.dispatch.DeliverDirectApproval
 	s.deliveryOutbox.SetRedispatcher(dispatchRedispatcher{s.dispatch})
 	return s
 }

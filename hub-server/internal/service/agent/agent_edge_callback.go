@@ -259,10 +259,6 @@ func (s *EdgeCallbackService) HandleTaskStream(ctx context.Context, edgeUserID, 
 		}
 		return err
 	}
-	if task.Status != model.TaskStatusRunning && task.Status != model.TaskStatusDispatched {
-		return errcode.ErrBadRequest
-	}
-
 	ai, err := s.authorizeTaskEdgeCallback(task, edgeUserID, edgeDeviceID, edgeRunID)
 	if err != nil {
 		return err
@@ -272,6 +268,15 @@ func (s *EdgeCallbackService) HandleTaskStream(ctx context.Context, edgeUserID, 
 	if err != nil {
 		return err
 	}
+	if eventType == "run.agent.permission_decided" {
+		if handled, err := s.approvalStream(ctx, task, edgeUserID, edgeDeviceID, edgeRunID, eventPayload); handled {
+			return err
+		}
+	}
+	if task.Status != model.TaskStatusRunning && task.Status != model.TaskStatusDispatched {
+		return errcode.ErrBadRequest
+	}
+
 	if stream.RuntimeOnly {
 		return s.handleRuntimeEvent(ctx, task, ai, edgeRunID, stream.ClientMsgID, eventType, eventPayload)
 	}
@@ -363,6 +368,9 @@ func (s *EdgeCallbackService) HandleTaskStream(ctx context.Context, edgeUserID, 
 // same transaction so the budget guard can short-circuit in O(1).
 func (s *EdgeCallbackService) persistStreamRunEvent(tx *gorm.DB, ai *model.AgentInstance, runEvent *model.AgentRunEvent, msg *model.Message, eventPayload string) error {
 	if err := repository.CreateAgentRunEventWithNextSeqLimited(tx, runEvent, config.MaxRunEventsPerTask); err != nil {
+		return err
+	}
+	if err := checkLocalApproval(tx, runEvent); err != nil {
 		return err
 	}
 	if err := repository.InsertMessage(tx, msg); err != nil {

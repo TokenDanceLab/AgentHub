@@ -562,6 +562,25 @@ func TestAgentHandler_TaskApprovals(t *testing.T) {
 	assert.Contains(t, w.Body.String(), `"approval_id":"req-1"`)
 }
 
+func TestAgentHandler_ApprovalDeliveryErrors(t *testing.T) {
+	for _, test := range []struct {
+		failure error
+		status  int
+	}{
+		{errcode.ApprovalConflict, http.StatusConflict},
+		{errcode.ApprovalPending, http.StatusServiceUnavailable},
+	} {
+		h := NewAgentHandler(&mockAgentService{decideTaskApproval: func(context.Context, string, string, string, model.TeamApprovalDecision) (*model.AgentTaskApproval, error) {
+			return nil, test.failure
+		}})
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest(http.MethodPost, "/", bytes.NewBufferString(`{"decision":"allow"}`))
+		h.DecideTaskApproval(c)
+		require.Equal(t, test.status, w.Code)
+	}
+}
+
 func TestAgentHandler_DecideTaskApproval(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 

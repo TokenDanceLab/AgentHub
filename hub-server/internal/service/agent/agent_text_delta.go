@@ -53,6 +53,9 @@ func (s *EdgeCallbackService) handleRuntimeEvent(ctx context.Context, task *mode
 				return errcode.ErrBadRequest
 			}
 		}
+		if err := checkLocalApproval(tx, event); err != nil {
+			return err
+		}
 		if err := repository.CreateAgentRunEventWithNextSeqLimited(tx, event, config.MaxRunEventsPerTask); err != nil {
 			return err
 		}
