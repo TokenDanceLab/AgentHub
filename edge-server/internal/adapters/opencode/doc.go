@@ -9,9 +9,8 @@
 //	AcpAdapter/NewAcpAdapterConfig/AgentBinary()）
 //	internal/adapters/opencode → internal/adapters（AgentAdapter 合同仍留在
 //	根包）
-//	internal/adapters/opencode → internal/orchestration（合同类型 SSOT，经
-//	aliases.go 引入，模式对齐 adapters/sdk、adapters/claude 与
-//	adapters/orchestrator 叶子包）
+//	internal/adapters/opencode → internal/orchestration（合同类型 SSOT，
+//	按需限定引用 orchestration.Xxx；本包不保留 aliases.go）
 //	cmd/agenthub-edge、internal/httpserver（组合根与装配点）→
 //	internal/adapters/opencode
 //

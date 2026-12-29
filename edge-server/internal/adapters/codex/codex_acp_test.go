@@ -20,6 +20,7 @@ import (
 
 	"github.com/agenthub/edge-server/internal/adapters"
 	"github.com/agenthub/edge-server/internal/adapters/acp"
+	"github.com/agenthub/edge-server/internal/orchestration"
 	"github.com/agenthub/edge-server/internal/store"
 )
 
@@ -174,7 +175,7 @@ func TestCodexACPadapterMetadata(t *testing.T) {
 func TestCodexAdapterMetadataIsNotEmpty(t *testing.T) {
 	adapters := []struct {
 		name     string
-		metadata AdapterMetadata
+		metadata orchestration.AdapterMetadata
 	}{
 		{"CodexACP", NewCodexACPadapter("").Metadata()},
 	}
@@ -215,7 +216,7 @@ func TestCodexACPadapterCapabilities(t *testing.T) {
 
 func TestCodexACPadapterBuildCommand(t *testing.T) {
 	a := NewCodexACPadapter("")
-	cmdPath, args, env, workDir := a.BuildCommand(RunProcessContext{
+	cmdPath, args, env, workDir := a.BuildCommand(orchestration.RunProcessContext{
 		Prompt:  "secret prompt that must NOT appear in argv",
 		WorkDir: `C:\work\proj`,
 	})
@@ -253,7 +254,7 @@ func TestCodexACPadapterBuildCommandEnvPassthrough(t *testing.T) {
 	t.Setenv("OPENAI_BASE_URL", "https://gateway.example/v1")
 
 	a := NewCodexACPadapter("npx.cmd")
-	cmdPath, _, env, _ := a.BuildCommand(RunProcessContext{Prompt: "p", WorkDir: `C:\w`})
+	cmdPath, _, env, _ := a.BuildCommand(orchestration.RunProcessContext{Prompt: "p", WorkDir: `C:\w`})
 
 	if cmdPath != "npx.cmd" {
 		t.Errorf("cmdPath = %q, want npx.cmd (explicit launcher respected)", cmdPath)
@@ -356,7 +357,7 @@ func TestCodexACPadapterParseStreamWithMockACPPeer(t *testing.T) {
 	agent := newFakeACPAgent()
 	go agent.run(t, clientToAgentR, agentToClientW, notifications)
 
-	ctx := adapters.SDKAdapterContext(context.Background(), RunProcessContext{
+	ctx := adapters.SDKAdapterContext(context.Background(), orchestration.RunProcessContext{
 		Prompt:  "hello codex",
 		WorkDir: `C:\work`,
 	})
@@ -383,9 +384,9 @@ func TestCodexACPadapterParseStreamWithMockACPPeer(t *testing.T) {
 
 	got := emitterAll(emitter)
 	want := []string{
-		BusEventTextDelta,
-		BusEventThinking,
-		BusEventResult,
+		orchestration.BusEventTextDelta,
+		orchestration.BusEventThinking,
+		orchestration.BusEventResult,
 	}
 	if len(got) != len(want) {
 		t.Fatalf("emitted %d events, want %d: %+v", len(got), len(want), got)

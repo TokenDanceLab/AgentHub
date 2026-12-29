@@ -40,6 +40,7 @@ import (
 	"time"
 
 	"github.com/agenthub/edge-server/internal/adapters"
+	"github.com/agenthub/edge-server/internal/orchestration"
 	"github.com/agenthub/edge-server/internal/store"
 )
 
@@ -93,7 +94,7 @@ func TestCodexACPadapterLiveRealRun(t *testing.T) {
 
 	workDir := t.TempDir()
 	prompt := "Reply with exactly the word ACK and nothing else."
-	adapterCtx := RunProcessContext{Run: run, Prompt: prompt, WorkDir: workDir}
+	adapterCtx := orchestration.RunProcessContext{Run: run, Prompt: prompt, WorkDir: workDir}
 	cmdPath, args, buildEnv, planWorkDir := adapter.BuildCommand(adapterCtx)
 	t.Logf("build: cmd=%s args=%q env=%v workdir=%s", cmdPath, args, buildEnv, planWorkDir)
 
@@ -171,7 +172,7 @@ func TestCodexACPadapterLiveRealRun(t *testing.T) {
 	if parseErr == nil {
 		var sawResult bool
 		for _, ev := range emitterAll(emitter) {
-			if ev.eventType == BusEventResult {
+			if ev.eventType == orchestration.BusEventResult {
 				sawResult = true
 			}
 		}

@@ -20,6 +20,7 @@ import (
 
 	"github.com/agenthub/edge-server/internal/adapters"
 	"github.com/agenthub/edge-server/internal/adapters/acp"
+	"github.com/agenthub/edge-server/internal/orchestration"
 	"github.com/agenthub/edge-server/internal/store"
 )
 
@@ -176,7 +177,7 @@ func TestOpenCodeACPAdapterMetadata(t *testing.T) {
 func TestOpenCodeACPAdapterMetadataIsNotEmpty(t *testing.T) {
 	adapters := []struct {
 		name     string
-		metadata AdapterMetadata
+		metadata orchestration.AdapterMetadata
 	}{
 		{"OpenCodeACP", NewOpenCodeACPAdapter("").Metadata()},
 	}
@@ -220,7 +221,7 @@ func TestOpenCodeACPAdapterCapabilitiesUpgrade(t *testing.T) {
 
 func TestOpenCodeACPAdapterBuildCommand(t *testing.T) {
 	a := NewOpenCodeACPAdapter("")
-	cmdPath, args, env, workDir := a.BuildCommand(RunProcessContext{
+	cmdPath, args, env, workDir := a.BuildCommand(orchestration.RunProcessContext{
 		Prompt:  "secret prompt that must NOT appear in argv",
 		WorkDir: `C:\work\proj`,
 	})
@@ -254,7 +255,7 @@ func TestOpenCodeACPAdapterBuildCommand(t *testing.T) {
 
 func TestOpenCodeACPAdapterExplicitBinaryPath(t *testing.T) {
 	a := NewOpenCodeACPAdapter(`C:\tools\opencode.exe`)
-	cmdPath, args, _, _ := a.BuildCommand(RunProcessContext{Prompt: "p", WorkDir: `C:\w`})
+	cmdPath, args, _, _ := a.BuildCommand(orchestration.RunProcessContext{Prompt: "p", WorkDir: `C:\w`})
 
 	if cmdPath != `C:\tools\opencode.exe` {
 		t.Errorf("cmdPath = %q, want explicit binary path respected", cmdPath)
@@ -271,7 +272,7 @@ func TestOpenCodeACPAdapterBuildCommandEnvPassthrough(t *testing.T) {
 	t.Setenv("GEMINI_API_KEY", "sk-gemini-test")
 
 	a := NewOpenCodeACPAdapter("opencode")
-	_, _, env, _ := a.BuildCommand(RunProcessContext{Prompt: "p", WorkDir: `C:\w`})
+	_, _, env, _ := a.BuildCommand(orchestration.RunProcessContext{Prompt: "p", WorkDir: `C:\w`})
 
 	joined := strings.Join(env, "\n")
 	for _, want := range []string{
@@ -359,7 +360,7 @@ func TestOpenCodeACPAdapterParseStreamWithMockACPPeer(t *testing.T) {
 	agent := newFakeACPAgent()
 	go agent.run(t, clientToAgentR, agentToClientW, notifications)
 
-	ctx := adapters.SDKAdapterContext(context.Background(), RunProcessContext{
+	ctx := adapters.SDKAdapterContext(context.Background(), orchestration.RunProcessContext{
 		Prompt:  "hello opencode",
 		WorkDir: `C:\work`,
 	})
@@ -386,9 +387,9 @@ func TestOpenCodeACPAdapterParseStreamWithMockACPPeer(t *testing.T) {
 
 	got := emitterAll(emitter)
 	want := []string{
-		BusEventTextDelta,
-		BusEventThinking,
-		BusEventResult,
+		orchestration.BusEventTextDelta,
+		orchestration.BusEventThinking,
+		orchestration.BusEventResult,
 	}
 	if len(got) != len(want) {
 		t.Fatalf("emitted %d events, want %d: %+v", len(got), len(want), got)

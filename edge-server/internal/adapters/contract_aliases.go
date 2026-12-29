@@ -7,12 +7,6 @@ import (
 	"github.com/agenthub/edge-server/internal/orchestration"
 )
 
-type TaskStatus = orchestration.TaskStatus
-
-type PlanTask = orchestration.PlanTask
-type ExecutionPlan = orchestration.ExecutionPlan
-type PlanApprovalConfig = orchestration.PlanApprovalConfig
-type PendingPlan = orchestration.PendingPlan
 type PlanDecision = orchestration.PlanDecision
 
 // ── Adapter-domain contract aliases ─────────────────────────────────────────
@@ -65,8 +59,5 @@ const (
 	BusEventContextUsage        = orchestration.BusEventContextUsage
 	BusEventContextWarning      = orchestration.BusEventContextWarning
 	BusEventContextCompaction   = orchestration.BusEventContextCompaction
-	BusEventPlanProposed        = orchestration.BusEventPlanProposed
-	BusEventPlanApproved        = orchestration.BusEventPlanApproved
-	BusEventPlanRejected        = orchestration.BusEventPlanRejected
 	BusEventToolRejected        = orchestration.BusEventToolRejected
 )
