@@ -1,12 +1,14 @@
 package host
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -25,7 +27,7 @@ func doEdgeRequest(t *testing.T, method, url, token string) (*http.Response, str
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
 	if err != nil {
 		t.Fatalf("%s %s: %v", method, url, err)
 	}
@@ -45,32 +47,6 @@ func newEphemeralEdgeService(t *testing.T, appDataDir string) *EdgeService {
 		Getenv:        func(key string) string { return "" },
 		Emit:          func(string, any) {},
 	})
-}
-
-func TestEdgeLaunchArgs(t *testing.T) {
-	args := edgeLaunchArgs("fixtures/app-data/agenthub-edge.sqlite", "127.0.0.1:3210", nil)
-	want := []string{
-		"--store-backend", "sqlite",
-		"--store-db", "fixtures/app-data/agenthub-edge.sqlite",
-		"--addr", "127.0.0.1:3210",
-		"--runner-profile", "claude-code",
-	}
-	if strings.Join(args, "|") != strings.Join(want, "|") {
-		t.Fatalf("args = %v, want %v", args, want)
-	}
-	for _, a := range args {
-		if a == "claude" || a == "codex" || a == "opencode" {
-			t.Fatalf("launch args must never contain raw CLI names: %v", args)
-		}
-	}
-}
-
-func TestEdgeLaunchArgsIncludesAllowlistWhenProvided(t *testing.T) {
-	home := `C:\Users\Test`
-	args := edgeLaunchArgs("db.sqlite", "127.0.0.1:3210", &home)
-	if len(args) != 10 || args[len(args)-2] != "--workspace-allowlist" || args[len(args)-1] != home {
-		t.Fatalf("args = %v", args)
-	}
 }
 
 func TestReadinessSnapshotIsInProcessReady(t *testing.T) {
@@ -121,18 +97,21 @@ func TestReadinessSnapshotIsInProcessReady(t *testing.T) {
 	}
 }
 
+func noCLI(string) (string, error) { return "", os.ErrNotExist }
+
 func TestTokenGenerationFailureBlocksStartup(t *testing.T) {
 	svc := NewEdgeService(EdgeOptions{
-		Getenv: func(string) string { return "" },
+		LookPath: noCLI,
+		Getenv:   func(string) string { return "" },
 		TokenGenerator: func() (string, error) {
-			return "", errors.New("entropy unavailable")
+			return "", errors.New("entropy unavailable: private-token-fixture")
 		},
 	})
 	r := svc.GetHostReadiness(context.Background())
 	if r.Preflight.Status != "blocked" || r.Preflight.AuthTokenReady {
 		t.Fatalf("preflight = %+v", r.Preflight)
 	}
-	want := "Local Edge auth token is unavailable; refusing to start Local Edge: entropy unavailable"
+	want := "Local Edge auth token is unavailable; refusing to start Local Edge"
 	if r.Preflight.Blocker == nil || *r.Preflight.Blocker != want {
 		t.Fatalf("blocker = %v", r.Preflight.Blocker)
 	}
@@ -258,9 +237,6 @@ func TestStartEdgeRunsEmbeddedEdgeInProcess(t *testing.T) {
 	if err := svc.StopEdge(); err != nil {
 		t.Fatalf("StopEdge: %v", err)
 	}
-	if svc.isRunning() {
-		t.Fatal("should not be running after StopEdge")
-	}
 	if st := svc.GetHostReadiness(context.Background()); st.Running || st.PID != nil {
 		t.Fatalf("readiness after stop = %+v", st)
 	}
@@ -318,6 +294,7 @@ func TestStartEdgeFailsWhenPortOccupied(t *testing.T) {
 	port := ln.Addr().(*net.TCPAddr).Port
 
 	svc := NewEdgeService(EdgeOptions{
+		LookPath:   noCLI,
 		AppDataDir: filepath.Join(t.TempDir(), "appdata"),
 		Port:       port,
 		Token:      "aght_ok",
@@ -328,7 +305,7 @@ func TestStartEdgeFailsWhenPortOccupied(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "Failed to start Edge Server") {
 		t.Fatalf("StartEdge err = %v", err)
 	}
-	if svc.isRunning() {
+	if svc.GetHostReadiness(t.Context()).Running {
 		t.Fatal("service must not report running after failed start")
 	}
 	diag := svc.GetLocalEdgeDiagnostics(context.Background())
@@ -405,7 +382,7 @@ func TestLocalCLIDiscoveryMissingProbeIsNoSpend(t *testing.T) {
 	svc := NewEdgeService(EdgeOptions{
 		Token:    "aght_ok",
 		Getenv:   func(string) string { return "" },
-		LookPath: func(string) (string, error) { return "", errors.New("not found") },
+		LookPath: noCLI,
 	})
 	item := svc.discoverCLI(context.Background(), "codex", "Codex CLI", "agenthub-definitely-missing-cli", "AGENTHUB_MISSING_CLI")
 	if item.ID != "codex" || item.Name != "Codex CLI" || item.Installed || item.Version != nil {
@@ -420,7 +397,7 @@ func TestLocalCLIDiscoveryManifestAdvertisesGate(t *testing.T) {
 	svc := NewEdgeService(EdgeOptions{
 		Token:    "aght_ok",
 		Getenv:   func(string) string { return "" },
-		LookPath: func(string) (string, error) { return "", errors.New("not found") },
+		LookPath: noCLI,
 	})
 	manifest := svc.GetLocalCLIDiscovery(context.Background())
 	if manifest.Mode != "no-spend-discovery" || manifest.ReadinessDoc != "docs/developer-quickstart.md" {
@@ -444,12 +421,22 @@ func TestLocalCLIDiscoveryManifestAdvertisesGate(t *testing.T) {
 }
 
 func TestCLIDiscoveryEnvOverrideAndVersionProbe(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("exec script fixture is unix-only")
+	for _, key := range []string{"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "AGENTHUB_EDGE_AUTH_TOKEN"} {
+		t.Setenv(key, "dummy-probe-credential")
 	}
-	dir := t.TempDir()
-	cliPath := filepath.Join(dir, "fake-claude")
-	if err := os.WriteFile(cliPath, []byte("#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 'claude 9.9.9'; fi\n"), 0o755); err != nil {
+	cliPath := filepath.Join(t.TempDir(), "fake-claude")
+	script := "#!/bin/sh\n" +
+		"[ -z \"$OPENAI_API_KEY$ANTHROPIC_API_KEY$AGENTHUB_EDGE_AUTH_TOKEN\" ] || exit 1\n" +
+		"if [ \"$1\" = \"--version\" ]; then echo 'claude 9.9.9'; fi\n"
+	if runtime.GOOS == "windows" {
+		cliPath += ".cmd"
+		script = "@echo off\r\n" +
+			"if defined OPENAI_API_KEY exit /b 1\r\n" +
+			"if defined ANTHROPIC_API_KEY exit /b 1\r\n" +
+			"if defined AGENTHUB_EDGE_AUTH_TOKEN exit /b 1\r\n" +
+			"if \"%1\"==\"--version\" echo claude 9.9.9\r\n"
+	}
+	if err := os.WriteFile(cliPath, []byte(script), 0o755); err != nil {
 		t.Fatalf("write fake cli: %v", err)
 	}
 	svc := NewEdgeService(EdgeOptions{
@@ -460,7 +447,7 @@ func TestCLIDiscoveryEnvOverrideAndVersionProbe(t *testing.T) {
 			}
 			return ""
 		},
-		LookPath: func(string) (string, error) { return "", errors.New("not found") },
+		LookPath: noCLI,
 	})
 	manifest := svc.GetLocalCLIDiscovery(context.Background())
 	var claude *LocalCliDiscoveryItem
@@ -481,6 +468,7 @@ func TestDiagnosticsShapeIsBackwardCompatible(t *testing.T) {
 	dir := t.TempDir()
 	appData := filepath.Join(dir, "appdata")
 	svc := NewEdgeService(EdgeOptions{
+		LookPath:      noCLI,
 		AppDataDir:    appData,
 		EphemeralPort: true,
 		Token:         "aght_ok",
@@ -535,5 +523,198 @@ func TestDiagnosticsShapeIsBackwardCompatible(t *testing.T) {
 	token, _ := svc.GetAuthToken(context.Background())
 	if token != "" && strings.Contains(text, token) {
 		t.Fatal("diagnostics JSON leaked the Edge auth token")
+	}
+}
+
+func TestEmbeddedDirectSDK(t *testing.T) {
+	// A missing override must never fall through to a real provider or local CLI.
+	for _, provider := range []string{"OPENAI", "ANTHROPIC"} {
+		t.Setenv(provider+"_BASE_URL", "http://127.0.0.1:0")
+		t.Setenv(provider+"_API_KEY", "")
+	}
+	if runtime.GOOS == "windows" {
+		t.Setenv("PATH", filepath.Join(os.Getenv("SystemRoot"), "System32"))
+	} else {
+		t.Setenv("PATH", "/usr/bin:/bin")
+	}
+	for _, tc := range []struct{ provider, source string }{
+		{"openai", "env"}, {"openai", "options"},
+		{"anthropic", "env"}, {"anthropic", "options"},
+	} {
+		t.Run(tc.provider+"/"+tc.source, func(t *testing.T) {
+			provider := tc.provider
+			ctx := t.Context()
+			key := "dummy-" + provider + "-credential"
+			const model = "desktop-fixture-model"
+			called := make(chan struct{}, 1)
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var body struct {
+					Model  string
+					Stream bool
+				}
+				if r.Method != http.MethodPost || json.NewDecoder(r.Body).Decode(&body) != nil || body.Model != model || !body.Stream {
+					t.Error("expected a streaming POST using the configured model")
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				if provider == "openai" {
+					if r.URL.Path != "/v1/chat/completions" || r.Header.Get("Authorization") != "Bearer "+key {
+						t.Error("incorrect OpenAI endpoint or API key")
+					}
+					io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n")
+				} else {
+					if r.URL.Path != "/v1/messages" || r.Header.Get("x-api-key") != key {
+						t.Error("incorrect Anthropic endpoint or API key")
+					}
+					io.WriteString(w, "data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"ok\"}}\n\ndata: {\"type\":\"message_stop\"}\n\n")
+				}
+				select {
+				case called <- struct{}{}:
+				default:
+					t.Error("unexpected repeated SDK call")
+				}
+			}))
+			defer upstream.Close()
+			dir := t.TempDir()
+			env := map[string]string{
+				"HOME":                   dir,
+				"AGENTHUB_DEFAULT_AGENT": provider + "-sdk",
+				"AGENTHUB_AGENT_MODEL":   model,
+				"ANTHROPIC_API_KEY":      "  ",
+			}
+			var events []any
+			opts := EdgeOptions{
+				AppDataDir: dir, EphemeralPort: true, LookPath: noCLI,
+				Getenv: func(k string) string { return env[k] },
+				Emit:   func(name string, payload any) { events = append(events, name, payload) },
+			}
+			prefix := strings.ToUpper(provider)
+			if tc.source == "env" {
+				env[prefix+"_API_KEY"], env[prefix+"_BASE_URL"] = key, upstream.URL+"/v1"
+			} else {
+				// Explicit options win even if a different value is in the environment.
+				env[prefix+"_API_KEY"], env[prefix+"_BASE_URL"] = "wrong-key", "http://127.0.0.1:0"
+				env["AGENTHUB_AGENT_MODEL"], env["AGENTHUB_DEFAULT_AGENT"] = "wrong-model", "unknown-agent"
+				opts.DefaultAgent, opts.AgentModel = provider+"-sdk", model
+				if provider == "openai" {
+					opts.OpenAIAPIKey, opts.OpenAIBaseURL = key, upstream.URL
+				} else {
+					opts.AnthropicAPIKey, opts.AnthropicBaseURL = key, upstream.URL
+				}
+			}
+			svc := NewEdgeService(opts)
+			if err := svc.StartEdge(ctx); err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if svc.GetHostReadiness(ctx).Running {
+					_ = svc.StopEdge()
+				}
+			}()
+			token, err := svc.GetAuthToken(ctx)
+			if err != nil || token == "" {
+				t.Fatal("missing Edge bearer")
+			}
+			r := svc.GetHostReadiness(ctx)
+			resp, _ := doEdgeRequest(t, http.MethodGet, r.HealthURL, "")
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("health: %d", resp.StatusCode)
+			}
+			base := "http://" + r.BindAddr + "/v1"
+			resp, _ = doEdgeRequest(t, http.MethodGet, base+"/agents", "")
+			if resp.StatusCode != http.StatusUnauthorized {
+				t.Fatalf("unauthenticated agents: %d", resp.StatusCode)
+			}
+			resp, agents := doEdgeRequest(t, http.MethodGet, base+"/agents", token)
+			var catalog struct {
+				Data struct{ Items []struct{ ID, Status string } }
+			}
+			if resp.StatusCode != http.StatusOK || json.Unmarshal([]byte(agents), &catalog) != nil {
+				t.Fatalf("agents: %d", resp.StatusCode)
+			}
+			status := map[string]string{}
+			for _, a := range catalog.Data.Items {
+				status[a.ID] = a.Status
+			}
+			_, openai := status["openai-sdk"]
+			_, anthropic := status["anthropic-sdk"]
+			if status[provider+"-sdk"] != "available" || openai == anthropic {
+				t.Fatalf("unexpected adapter availability: %v", status)
+			}
+
+			// Omit agentId and model so the real registry must use the desktop defaults.
+			raw, err := json.Marshal(map[string]string{"threadId": "thread_local", "workDir": dir, "prompt": "hello"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/runs", bytes.NewReader(raw))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Authorization", "Bearer "+token)
+			req.Header.Set("Content-Type", "application/json")
+			resp, err = (&http.Client{Timeout: 5 * time.Second}).Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusAccepted {
+				t.Fatalf("submit run: %d", resp.StatusCode)
+			}
+			runs := waitForSDKRun(t, base, token)
+			select {
+			case <-called:
+			default:
+				t.Fatal("run finished without hitting the local SDK endpoint")
+			}
+			if !svc.pollHealthOnce(ctx).Online || len(events) == 0 {
+				t.Fatal("missing online event")
+			}
+			for name, value := range map[string]any{
+				"readiness":   svc.GetHostReadiness(ctx),
+				"diagnostics": svc.GetLocalEdgeDiagnostics(ctx),
+				"events":      events, "agents": agents, "runs": runs,
+			} {
+				data, err := json.Marshal(value)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if bytes.Contains(data, []byte(key)) || bytes.Contains(data, []byte(token)) {
+					t.Fatalf("%s leaked credentials", name)
+				}
+			}
+			if err := svc.StopEdge(); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.RemoveAll(dir); err != nil {
+				t.Fatalf("SQLite lock after StopEdge: %v", err)
+			}
+		})
+	}
+}
+
+func waitForSDKRun(t *testing.T, base, token string) string {
+	t.Helper()
+	tick := time.NewTicker(20 * time.Millisecond)
+	defer tick.Stop()
+	deadline := time.After(5 * time.Second)
+	for {
+		select {
+		case <-deadline:
+			t.Fatal("timed out waiting for SDK run")
+		case <-tick.C:
+			resp, raw := doEdgeRequest(t, http.MethodGet, base+"/runs?threadId=thread_local", token)
+			var runs struct {
+				Data struct{ Items []struct{ Status string } }
+			}
+			if resp.StatusCode != http.StatusOK || json.Unmarshal([]byte(raw), &runs) != nil || len(runs.Data.Items) != 1 {
+				t.Fatalf("expected one SDK run, HTTP %d", resp.StatusCode)
+			}
+			switch status := runs.Data.Items[0].Status; status {
+			case "finished":
+				return raw
+			case "failed", "cancelled":
+				t.Fatalf("SDK run %s", status)
+			}
+		}
 	}
 }

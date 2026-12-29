@@ -85,6 +85,14 @@ type EdgeOptions struct {
 	// AllowedOrigins overrides the browser origins passed to the embedded Edge
 	// CORS configuration (defaults to the MyGo renderer origins).
 	AllowedOrigins []string
+	// Non-empty overrides take precedence over the environment at StartEdge.
+	// Without a key the corresponding Direct SDK adapter stays disabled.
+	OpenAIAPIKey     string
+	OpenAIBaseURL    string
+	AnthropicAPIKey  string
+	AnthropicBaseURL string
+	AgentModel       string
+	DefaultAgent     string
 }
 
 // EdgeService manages the in-process Local Edge server for the MyGo desktop
@@ -114,6 +122,7 @@ type EdgeService struct {
 	packagedLogin    func() PackagedLoginReadiness
 	versionTimeout   time.Duration
 	allowedOrigins   []string
+	agentOverrides   embedded.Options
 }
 
 // NewEdgeService constructs an EdgeService. When token generation fails the
@@ -133,6 +142,11 @@ func NewEdgeService(opts EdgeOptions) *EdgeService {
 		packagedLogin:    opts.PackagedLogin,
 		versionTimeout:   opts.VersionProbeTimeout,
 		allowedOrigins:   opts.AllowedOrigins,
+		agentOverrides: embedded.Options{
+			OpenAIAPIKey: opts.OpenAIAPIKey, OpenAIBaseURL: opts.OpenAIBaseURL,
+			AnthropicAPIKey: opts.AnthropicAPIKey, AnthropicBaseURL: opts.AnthropicBaseURL,
+			AgentModel: opts.AgentModel, DefaultAgent: opts.DefaultAgent,
+		},
 	}
 	if s.port == 0 {
 		s.port = EdgePort
@@ -166,14 +180,14 @@ func NewEdgeService(opts EdgeOptions) *EdgeService {
 	case opts.TokenGenerator != nil:
 		token, err := opts.TokenGenerator()
 		if err != nil {
-			s.markTokenUnavailable(err)
+			s.markTokenUnavailable()
 		} else {
 			s.localAuthToken = &token
 		}
 	default:
 		token, err := generateLocalAuthToken()
 		if err != nil {
-			s.markTokenUnavailable(err)
+			s.markTokenUnavailable()
 		} else {
 			s.localAuthToken = &token
 		}
@@ -181,8 +195,10 @@ func NewEdgeService(opts EdgeOptions) *EdgeService {
 	return s
 }
 
-func (s *EdgeService) markTokenUnavailable(err error) {
-	msg := fmt.Sprintf("Local Edge auth token is unavailable; refusing to start Local Edge: %v", err)
+func (s *EdgeService) markTokenUnavailable() {
+	// Startup errors are broadcast to the renderer and retained in diagnostics.
+	// Never copy a generator or provider error into those surfaces.
+	msg := "Local Edge auth token is unavailable; refusing to start Local Edge"
 	s.lastError = &msg
 	s.localAuthToken = nil
 }
@@ -199,23 +215,6 @@ func generateLocalAuthTokenFrom(r io.Reader) (string, error) {
 		return "", fmt.Errorf("Failed to generate Edge auth token: %w", err)
 	}
 	return "aght_" + hex.EncodeToString(buf), nil
-}
-
-// edgeLaunchArgs returns the legacy readiness descriptor for the embedded
-// Edge configuration. Local Edge now runs in-process; these argv strings are
-// informational only and never launch a subprocess. The workspace allowlist is
-// optional; readiness snapshots omit it so no user home path is advertised.
-func edgeLaunchArgs(storePath, addr string, workspaceAllowlist *string) []string {
-	args := []string{
-		"--store-backend", EdgeStoreBackend,
-		"--store-db", storePath,
-		"--addr", addr,
-		"--runner-profile", EdgeDefaultAgent,
-	}
-	if workspaceAllowlist != nil {
-		args = append(args, "--workspace-allowlist", *workspaceAllowlist)
-	}
-	return args
 }
 
 func edgeBindAddr(port int) string {
@@ -342,7 +341,7 @@ func (s *EdgeService) StartEdge(ctx context.Context) error {
 
 	if s.appDataDir != "" {
 		if err := os.MkdirAll(s.appDataDir, 0o755); err != nil {
-			msg := fmt.Sprintf("Failed to create app data dir: %v", err)
+			msg := "Failed to create app data dir"
 			s.lastError = &msg
 			return errors.New(msg)
 		}
@@ -361,6 +360,18 @@ func (s *EdgeService) StartEdge(ctx context.Context) error {
 		allowlist = append(allowlist, home)
 	}
 
+	setting := func(override, key string) string {
+		if override == "" {
+			override = s.getenv(key)
+		}
+		return strings.TrimSpace(override)
+	}
+	agent := s.agentOverrides
+	defaultAgent := setting(agent.DefaultAgent, "AGENTHUB_DEFAULT_AGENT")
+	if defaultAgent == "" {
+		defaultAgent = EdgeDefaultAgent
+	}
+
 	runCtx, cancel := context.WithCancel(context.Background())
 	srv, err := embedded.Start(runCtx, embedded.Options{
 		Addr:               s.listenAddrLocked(),
@@ -368,12 +379,17 @@ func (s *EdgeService) StartEdge(ctx context.Context) error {
 		StoreDBPath:        storePath,
 		LocalAuthToken:     token,
 		WorkspaceAllowlist: allowlist,
-		DefaultAgent:       EdgeDefaultAgent,
+		DefaultAgent:       defaultAgent,
+		AgentModel:         setting(agent.AgentModel, "AGENTHUB_AGENT_MODEL"),
+		OpenAIAPIKey:       setting(agent.OpenAIAPIKey, "OPENAI_API_KEY"),
+		OpenAIBaseURL:      setting(agent.OpenAIBaseURL, "OPENAI_BASE_URL"),
+		AnthropicAPIKey:    setting(agent.AnthropicAPIKey, "ANTHROPIC_API_KEY"),
+		AnthropicBaseURL:   setting(agent.AnthropicBaseURL, "ANTHROPIC_BASE_URL"),
 		AllowedOrigins:     append([]string(nil), s.allowedOrigins...),
 	})
 	if err != nil {
 		cancel()
-		msg := fmt.Sprintf("Failed to start Edge Server: %v", err)
+		msg := "Failed to start Edge Server: check the SQLite store and loopback port"
 		s.lastError = &msg
 		return errors.New(msg)
 	}
@@ -428,13 +444,10 @@ func (s *EdgeService) StopEdge() error {
 	}
 	shutdownCtx, stop := context.WithTimeout(context.Background(), embedded.DefaultShutdownTimeout)
 	defer stop()
-	return srv.Close(shutdownCtx)
-}
-
-func (s *EdgeService) status() EdgeStatus {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.statusLocked()
+	if err := srv.Close(shutdownCtx); err != nil {
+		return errors.New("Failed to stop Edge Server")
+	}
+	return nil
 }
 
 func (s *EdgeService) statusLocked() EdgeStatus {
@@ -460,12 +473,6 @@ func cloneStringPtr(v *string) *string {
 	}
 	c := *v
 	return &c
-}
-
-func (s *EdgeService) isRunning() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.srv != nil
 }
 
 // GetAuthToken returns the Local Edge bearer token. Callers are already
@@ -508,9 +515,15 @@ func (s *EdgeService) hostReadinessLocked() EdgeHostReadiness {
 		StoreReadinessManifestSchema:  EdgeStoreReadinessManifestSchema,
 		ExpectedStoreMigrationVersion: EdgeStoreExpectedMigrationVersion,
 		LogPaths:                      status.LogPaths,
-		SidecarArgs:                   edgeLaunchArgs(ReadinessStoreDBPlaceholder, addr, nil),
-		Preflight:                     edgePreflight(authTokenReady, s.lastError),
-		DirectCLISpawn:                false,
+		// Legacy renderer descriptor only. Never expose SDK settings or the workspace allowlist.
+		SidecarArgs: []string{
+			"--store-backend", EdgeStoreBackend,
+			"--store-db", ReadinessStoreDBPlaceholder,
+			"--addr", addr,
+			"--runner-profile", EdgeDefaultAgent,
+		},
+		Preflight:      edgePreflight(authTokenReady, s.lastError),
+		DirectCLISpawn: false,
 	}
 }
 
@@ -597,10 +610,6 @@ func BuildPackagedLoginReadiness(loopback LoopbackReadiness, cred CredentialStor
 
 // GetLocalCLIDiscovery probes installed agent CLIs without spending tokens.
 func (s *EdgeService) GetLocalCLIDiscovery(ctx context.Context) LocalCliDiscoveryManifest {
-	return s.buildLocalCLIDiscovery(ctx)
-}
-
-func (s *EdgeService) buildLocalCLIDiscovery(ctx context.Context) LocalCliDiscoveryManifest {
 	return LocalCliDiscoveryManifest{
 		Mode:         "no-spend-discovery",
 		ReadinessDoc: "docs/developer-quickstart.md",
@@ -670,7 +679,17 @@ func (s *EdgeService) readCLIVersion(ctx context.Context, path string) *string {
 	defer cancel()
 
 	cmd := exec.CommandContext(probeCtx, path, "--version")
-	cmd.Stdin = nil
+	// Version probes return arbitrary CLI output to diagnostics. They never
+	// need credentials, even when the desktop process inherited them.
+	cmd.Env = []string{}
+	for _, entry := range os.Environ() {
+		key, _, _ := strings.Cut(entry, "=")
+		switch strings.ToUpper(key) {
+		case "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "AGENTHUB_EDGE_AUTH_TOKEN":
+			continue
+		}
+		cmd.Env = append(cmd.Env, entry)
+	}
 	hideConsoleWindow(cmd)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
