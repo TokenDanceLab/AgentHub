@@ -1,0 +1,13 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import ApplicationEntry from "../../components/application-entry.astro";
+
+export function getStaticPaths() {
+  return [{ params: { lang: "zh" } }];
+}
+
+const lang = "zh" as const;
+---
+<BaseLayout lang={lang} path="register" noindex>
+  <ApplicationEntry lang={lang} />
+</BaseLayout>

@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>AgentHub Preview</title>
+  <style>
+    :root {
+      --primary: #0071bc;
+      --surface: #ffffff;
+      --surface-low: #f7f9fb;
+      --surface-high: #eef5fa;
+      --text-1: #17212b;
+      --text-2: #5a6673;
+      --text-3: #8b96a3;
+      --bdr: rgba(20, 43, 62, 0.09);
+      --ok: #2f8f73;
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--surface-low);
+      color: var(--text-1);
+      font: 400 14px/1.5 var(--font-sans, inherit);
+    }
+
+    .preview {
+      min-height: 100vh;
+      padding: 18px;
+      display: grid;
+      grid-template-rows: auto 1fr;
+      gap: 14px;
+    }
+
+    header,
+    .stage {
+      border: 1px solid var(--bdr);
+      background: var(--surface);
+      box-shadow: 0 1px 2px rgba(18, 36, 52, 0.04);
+    }
+
+    header {
+      min-height: 46px;
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 0 14px;
+    }
+
+    .brand,
+    .status,
+    .agent {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .mark {
+      width: 24px;
+      height: 24px;
+      border-radius: 7px;
+      display: grid;
+      place-items: center;
+      background: var(--primary);
+      color: #fff;
+      font-size: 11px;
+      font-weight: 700;
+      flex: 0 0 auto;
+    }
+
+    strong { font-weight: 650; }
+    small,
+    p {
+      color: var(--text-2);
+    }
+
+    .status {
+      height: 24px;
+      padding: 0 9px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--primary) 9%, white);
+      color: var(--primary);
+      font-size: 12px;
+      font-weight: 650;
+      white-space: nowrap;
+    }
+
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+
+    .stage {
+      border-radius: 14px;
+      padding: 18px;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 220px;
+      gap: 18px;
+      min-height: 0;
+    }
+
+    .main {
+      min-width: 0;
+      display: grid;
+      align-content: center;
+      gap: 18px;
+    }
+
+    h1 {
+      margin: 0;
+      max-width: 520px;
+      color: var(--text-1);
+      font-size: 28px;
+      line-height: 1.18;
+      letter-spacing: 0;
+    }
+
+    p {
+      max-width: 540px;
+      margin: 0;
+      font-size: 14px;
+    }
+
+    .agents {
+      display: grid;
+      gap: 8px;
+      max-width: 560px;
+    }
+
+    .agent {
+      min-height: 40px;
+      padding: 0 11px;
+      border: 1px solid var(--bdr);
+      border-radius: 10px;
+      background: var(--surface-low);
+    }
+
+    .agent span {
+      margin-left: auto;
+      color: var(--text-3);
+      font-size: 12px;
+      white-space: nowrap;
+    }
+
+    .side {
+      min-width: 0;
+      border-left: 1px solid var(--bdr);
+      padding-left: 16px;
+      display: grid;
+      align-content: center;
+      gap: 10px;
+    }
+
+    .metric {
+      min-height: 62px;
+      border-radius: 12px;
+      background: var(--surface-high);
+      padding: 12px;
+    }
+
+    .metric b {
+      display: block;
+      color: var(--primary);
+      font-size: 20px;
+      line-height: 1.1;
+    }
+
+    .metric span {
+      color: var(--text-2);
+      font-size: 12px;
+    }
+  </style>
+</head>
+<body>
+  <main class="preview">
+    <header>
+      <div class="brand"><span class="mark">AH</span><strong>AgentHub Preview</strong></div>
+      <div class="status"><span class="dot"></span>Ready</div>
+    </header>
+    <section class="stage">
+      <div class="main">
+        <div>
+          <h1>让 Agent 们在同一个桌面里协作。</h1>
+          <p>聊天、文件、浏览器预览和运行状态集中在一个工作区，适合公开站点里的轻量演示。</p>
+        </div>
+        <div class="agents">
+          <div class="agent"><strong>Builder</strong><span>生成方案</span></div>
+          <div class="agent"><strong>Reviewer</strong><span>复核风险</span></div>
+          <div class="agent"><strong>Deployer</strong><span>准备预览</span></div>
+        </div>
+      </div>
+      <aside class="side">
+        <div class="metric"><b>3</b><span>Agents active</span></div>
+        <div class="metric"><b>12</b><span>Files indexed</span></div>
+        <div class="metric"><b>Ready</b><span>Static preview</span></div>
+      </aside>
+    </section>
+  </main>
+</body>
+</html>

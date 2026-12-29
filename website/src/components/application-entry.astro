@@ -1,0 +1,16 @@
+---
+import { agentHubInstallPath } from "@/lib/paths";
+import type { Language } from "@/i18n/dictionaries";
+const { lang } = Astro.props as { lang: Language };
+---
+<main class="mx-auto flex min-h-[60svh] max-w-xl flex-col items-start justify-center px-6 py-16">
+  <h1 class="text-3xl font-semibold text-[var(--td-ink)]">{lang === "zh" ? "托管应用已下线" : "Hosted app retired"}</h1>
+  <p class="mt-4 text-base leading-relaxed text-[var(--td-ink-muted)]">
+    {lang === "zh"
+      ? "AgentHub 的托管应用已下线。源码、发行版与本地安装文档仍然可用。"
+      : "The hosted AgentHub app has been retired. Source code, releases and local installation documentation remain available."}
+  </p>
+  <a href={agentHubInstallPath(lang)} class="mt-6 inline-flex min-h-11 items-center justify-center rounded-lg bg-[var(--td-plum)] px-5 text-sm font-medium text-[var(--td-ink-on-plum)] hover:bg-[var(--td-plum-hover)] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--td-focus)]">
+    {lang === "zh" ? "安装指南" : "Installation guide"}
+  </a>
+</main>

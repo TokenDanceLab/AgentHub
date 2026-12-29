@@ -28,6 +28,7 @@ AgentHub 是 IM 优先的多 Agent 协作工作台：真人与 AI Agent 在共�
   - 无 Mobile app；Expo/RN 移动端已退役。
   - 通用 UI 只在 `app/shared/src/ui`；`app/shared/src/hub/hubClient.ts` 是 Hub REST/WS 唯一 SSOT，平台 hubClient 只能做薄胶水；shared 禁止 import workbench。
   - Desktop renderer 不获得 raw process 权限；本地执行走 `desktop-shell` typed IPC + Local Edge。
+- **公开官网（`website/`）**：AgentHub 独立双语产品站与文档站（[hub.tokendancelab.com](https://hub.tokendancelab.com/)，Astro 静态构建，独立 `website/pnpm-lock.yaml`，与 Go 模块和 `app/` workspace 隔离，见 `website/README.md`）。
 - **契约（`api`，SSOT）**：`api/openapi.yaml`、`api/events.md`、`api/dispatch.md`、`api/conventions.md`。自有 REST JSON + typed WebSocket 是产品契约；MCP/A2A/AG-UI 只做 capability mapping。
 
 ## 硬边界

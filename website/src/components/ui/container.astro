@@ -1,0 +1,26 @@
+---
+/**
+ * Container — the one max-width wrapper. Replaces per-site hand-rolled
+ * `width: min(1080px, calc(100% - 2rem))` patterns with a shared, responsive
+ * constraint that respects the spacing scale.
+ */
+interface Props {
+  class?: string;
+  as?: "div" | "section" | "header" | "footer" | "main" | "nav";
+  size?: "narrow" | "default" | "wide";
+}
+const {
+  class: className,
+  as: Tag = "div",
+  size = "default",
+} = Astro.props;
+const sizeMap: Record<NonNullable<Props["size"]>, string> = {
+  narrow: "max-w-3xl",
+  default: "max-w-[72rem]",
+  wide: "max-w-[84rem]",
+};
+const sizeClass = sizeMap[size];
+---
+<Tag class={`mx-auto w-full px-5 sm:px-6 ${sizeClass} ${className ?? ""}`}>
+  <slot />
+</Tag>

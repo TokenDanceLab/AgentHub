@@ -1,0 +1,17 @@
+---
+export function getStaticPaths() {
+  return [{ params: { lang: undefined } }, { params: { lang: "zh" } }];
+}
+const resolvedLang = Astro.params.lang === "zh" ? "zh" : "en";
+const target = resolvedLang === "zh" ? "/zh/docs/overview" : "/docs/overview";
+const redirectScript = `location.replace(${JSON.stringify(target)})`;
+---
+<!doctype html>
+<html lang={resolvedLang === "zh" ? "zh-CN" : "en"}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta http-equiv="refresh" content={`0;url=${target}`} />
+    <script is:inline set:html={redirectScript}></script>
+  </head>
+</html>

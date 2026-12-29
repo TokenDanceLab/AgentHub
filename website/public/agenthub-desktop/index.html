@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex,nofollow">
+  <title>AgentHub Desktop</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="window-chrome">
+  <div class="window-drag">
+    <span class="window-brand-mark"><img src="agenthub-logo.svg" alt="AgentHub" width="24" height="24" loading="eager" decoding="async"></span>
+    <span class="window-title">AgentHub</span>
+  </div>
+  <div class="window-controls" aria-label="Window controls">
+    <button class="window-btn" title="最小化" aria-label="最小化">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/></svg>
+    </button>
+    <button class="window-btn" title="最大化" aria-label="最大化">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg>
+    </button>
+    <button class="window-btn close" title="关闭" aria-label="关闭">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6 6 18"/></svg>
+    </button>
+  </div>
+</div>
+<div class="app">
+
+  <!-- ═══ Global Rail ═══ -->
+  <div class="rail">
+    <div class="rail-avatar" title="Demo User" data-profile="demo-user" role="button" tabindex="0" aria-haspopup="dialog" aria-expanded="false" aria-label="查看 Demo User 资料">D</div>
+    <div class="rail-icon active" title="对话" data-page="chat" role="button" tabindex="0" aria-label="打开对话">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+    </div>
+    <div class="rail-icon" title="联系人" data-page="contacts" role="button" tabindex="0" aria-label="打开联系人">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+    </div>
+    <div class="rail-icon" title="云文档" data-page="docs" role="button" tabindex="0" aria-label="打开云文档">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M14 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7z"/><path d="M14 2v5h5"/><path d="M9 13h6M9 17h4"/></svg>
+    </div>
+    <div class="rail-icon" title="Agent" data-page="agents" role="button" tabindex="0" aria-label="打开 Agent">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="3" y="11" width="18" height="10" rx="2"/><circle cx="12" cy="5" r="2"/><path d="M12 7v4"/></svg>
+    </div>
+    <div class="rail-icon" title="任务" data-page="runs" role="button" tabindex="0" aria-label="打开任务">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M4 6h11"/><path d="M4 12h9"/><path d="M4 18h7"/><path d="m16 17 2 2 4-5"/></svg>
+    </div>
+    <div class="rail-icon" title="项目" data-page="projects" role="button" tabindex="0" aria-label="打开项目">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+    </div>
+    <div class="rail-spacer"></div>
+    <div class="rail-icon" title="设置" data-page="settings" role="button" tabindex="0" aria-label="应用设置">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+    </div>
+    <div class="rail-icon rail-theme" title="切换深色" role="button" tabindex="0" aria-label="切换深色">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><circle cx="12" cy="12" r="3"/><path d="M12 1v2m0 18v2M4.22 4.22l1.42 1.42m12.72 12.72l1.42 1.42M1 12h2m18 0h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
+    </div>
+  </div>
+
+  <!-- ═══ Sidebar ═══ -->
+  <div class="sidebar">
+    <input class="sidebar-search" placeholder="搜索..." type="text" aria-label="搜索对话">
+
+    <div class="sidebar-scroll">
+      <div class="sidebar-item active" data-chat="builder" role="button" tabindex="0" aria-label="打开 Builder 对话">
+        <div class="sidebar-av" data-profile="builder" role="button" tabindex="0" aria-haspopup="dialog" aria-expanded="false" aria-label="查看 Builder 资料" style="background:var(--role-builder)">B</div>
+        <div class="row-fill"><div class="sidebar-name">Builder</div><div class="sidebar-sub">正在整理 B0 SQLite 迁移方案</div></div>
+        <span class="sidebar-time">14:49</span>
+      </div>
+      <div class="sidebar-item unread" data-chat="agent-collab" role="button" tabindex="0" aria-label="打开 Agent 协作群对话">
+        <div class="sidebar-av" data-profile="agent-collab" role="button" tabindex="0" aria-haspopup="dialog" aria-expanded="false" aria-label="查看 Agent 协作群 资料" style="background:linear-gradient(135deg,var(--role-orchestrator),var(--role-builder))">A</div>
+        <div class="row-fill"><div class="sidebar-name">Agent 协作群</div><div class="sidebar-sub">Orchestrator 已汇总各 Agent 进度</div></div>
+        <span class="sidebar-meta"><span class="sidebar-time">14:58</span><span class="sidebar-badge">4</span></span>
+      </div>
+      <div class="sidebar-item unread" data-chat="deployer" role="button" tabindex="0" aria-label="打开 Deployer 对话">
+        <div class="sidebar-av" data-profile="deployer" role="button" tabindex="0" aria-haspopup="dialog" aria-expanded="false" aria-label="查看 Deployer 资料" style="background:var(--role-deployer)">D</div>
+        <div class="row-fill"><div class="sidebar-name">Deployer</div><div class="sidebar-sub">静态预览已就绪，可打开检查</div></div>
+        <span class="sidebar-meta"><span class="sidebar-time">14:48</span><span class="sidebar-badge">2</span></span>
+      </div>
+      <div class="sidebar-item" data-chat="orchestrator" role="button" tabindex="0" aria-label="打开 Orchestrator 对话">
+        <div class="sidebar-av" data-profile="orchestrator" role="button" tabindex="0" aria-haspopup="dialog" aria-expanded="false" aria-label="查看 Orchestrator 资料" style="background:var(--role-orchestrator)">O</div>
+        <div class="row-fill"><div class="sidebar-name">Orchestrator</div><div class="sidebar-sub">4 个子任务已分派，等待 Builder...</div></div>
+        <span class="sidebar-time">14:32</span>
+      </div>
+      <div class="sidebar-item" data-chat="reviewer" role="button" tabindex="0" aria-label="打开 Reviewer 对话">
+        <div class="sidebar-av" data-profile="reviewer" role="button" tabindex="0" aria-haspopup="dialog" aria-expanded="false" aria-label="查看 Reviewer 资料" style="background:var(--role-reviewer)">R</div>
+        <div class="row-fill"><div class="sidebar-name">Reviewer</div><div class="sidebar-sub">代码审查已通过，0 个阻塞项</div></div>
+        <span class="sidebar-time">12:15</span>
+      </div>
+      <div class="sidebar-item" data-chat="johnny" role="button" tabindex="0" aria-label="打开 Johnny 对话">
+        <div class="sidebar-av human-av" data-profile="johnny" role="button" tabindex="0" aria-haspopup="dialog" aria-expanded="false" aria-label="查看 Johnny 资料">J</div>
+        <div class="row-fill"><div class="sidebar-name">Johnny</div><div class="sidebar-sub">我看下项目页和私聊入口</div></div>
+        <span class="sidebar-time">11:32</span>
+      </div>
+      <div class="sidebar-item" data-chat="trump" role="button" tabindex="0" aria-label="打开 Trump 对话">
+        <div class="sidebar-av human-av alt" data-profile="trump" role="button" tabindex="0" aria-haspopup="dialog" aria-expanded="false" aria-label="查看 Trump 资料">T</div>
+        <div class="row-fill"><div class="sidebar-name">Trump</div><div class="sidebar-sub">云文档列表可以再收紧一点</div></div>
+        <span class="sidebar-time">10:18</span>
+      </div>
+      <div class="sidebar-item" data-chat="project-ai" role="button" tabindex="0" aria-label="打开 AI 游戏项目对话">
+        <div class="sidebar-av" data-profile="project-ai" role="button" tabindex="0" aria-haspopup="dialog" aria-expanded="false" aria-label="查看 AI 游戏项目 资料" style="background:var(--surface-highest);color:var(--text-3);font-size:10px">P</div>
+        <div class="row-fill"><div class="sidebar-name">AI 游戏项目</div><div class="sidebar-sub">深度研究团队 · 5 人</div></div>
+        <span class="sidebar-time">6/4</span>
+      </div>
+      <div class="sidebar-item" data-chat="project-docs" role="button" tabindex="0" aria-label="打开文档重构对话">
+        <div class="sidebar-av" data-profile="project-docs" role="button" tabindex="0" aria-haspopup="dialog" aria-expanded="false" aria-label="查看 文档重构 资料" style="background:var(--surface-highest);color:var(--text-3);font-size:10px">W</div>
+        <div class="row-fill"><div class="sidebar-name">文档重构</div><div class="sidebar-sub">已完成</div></div>
+        <span class="sidebar-time">6/2</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══ Main Zone ═══ -->
+  <div class="main">
+    <!-- Header -->
+    <div class="workspace-header">
+      <div class="workspace-agent-av role-builder" data-profile="builder" role="button" tabindex="0" aria-haspopup="dialog" aria-expanded="false" aria-label="查看 Builder 资料">B</div>
+      <div class="workspace-agent-copy">
+        <div class="workspace-title-row">
+          <h2 class="workspace-title">Builder</h2>
+          <span class="workspace-kind">Claude Code</span>
+          <span class="workspace-thread">前端实现</span>
+          <span class="workspace-model">DeepSeek-V4-Pro</span>
+        </div>
+        <div class="workspace-tabs">
+          <button class="workspace-tab active" type="button" data-pane="messages">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            消息
+          </button>
+          <button class="workspace-tab" type="button" data-pane="docs">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M9 15h6"/></svg>
+            云文档
+          </button>
+          <button class="workspace-tab icon-only" type="button" title="新建频道" aria-label="新建频道" data-pane="new">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="workspace-actions">
+        <button class="header-btn" title="搜索" aria-label="搜索">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+        </button>
+        <button class="header-btn" title="新任务" aria-label="新任务">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M8 12h8M12 8v8"/></svg>
+        </button>
+        <button class="header-btn" title="确认项" aria-label="确认项">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M20 6 9 17l-5-5"/></svg>
+        </button>
+        <button class="header-btn" title="会话设置" aria-label="会话设置">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+        <button class="header-btn inspector-toggle-btn" title="收起概览" aria-label="收起概览">
+          <svg class="icon-collapse" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M15 4v16"/></svg>
+          <svg class="icon-expand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 4v16"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Pinned announcement -->
+    <div class="pin-slot" id="pinSlot"></div>
+
+    <!-- Transcript -->
+    <div class="transcript" id="transcript">
+      <div class="date-div">正在载入 Builder 会话...</div>
+
+    </div>
+
+    <!-- Composer -->
+    <div class="composer">
+      <div class="composer-bar">
+        <span class="composer-mode active">Ask</span>
+        <span class="composer-mode">Plan</span>
+        <span class="composer-mode">Code</span>
+        <span class="composer-mode">Review</span>
+        <span class="composer-mode">Deploy</span>
+      </div>
+      <div class="composer-row">
+        <textarea class="composer-input" id="composerInput" placeholder="发消息给 AgentHub" rows="1" aria-label="发消息给 AgentHub"></textarea>
+        <button class="send-btn" id="sendBtn" type="button" aria-label="发送消息" title="发送消息">
+          <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══ Inspector ═══ -->
+  <div class="inspector">
+    <div class="inspector-resizer" role="separator" aria-orientation="vertical" aria-label="调整右侧栏宽度" tabindex="0"></div>
+    <div class="monitor-head">
+      <div class="inspector-tabs" role="tablist" aria-label="右侧工作区">
+        <button class="inspector-tab active" type="button" data-inspector-mode="overview" role="tab" aria-selected="true"><span class="inspector-tab-mark" data-inspector-close aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 7h14"/><path d="M5 12h14"/><path d="M5 17h9"/></svg><b>×</b></span>概览</button>
+        <button class="inspector-tab" type="button" data-inspector-mode="browser" role="tab" aria-selected="false"><span class="inspector-tab-mark" data-inspector-close aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.4 2.6 3.6 5.6 3.6 9S14.4 18.4 12 21"/><path d="M12 3C9.6 5.6 8.4 8.6 8.4 12S9.6 18.4 12 21"/></svg><b>×</b></span>浏览器</button>
+        <button class="inspector-tab" type="button" data-inspector-mode="files" role="tab" aria-selected="false"><span class="inspector-tab-mark" data-inspector-close aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 3H6v18h12V7Z"/><path d="M14 3v4h4"/><path d="M9 12h6"/><path d="M9 16h4"/></svg><b>×</b></span>文件</button>
+      </div>
+      <div class="inspector-window-actions">
+        <button type="button" data-inspector-new title="新建右侧窗口" aria-label="新建右侧窗口">
+          <svg viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="insp-body">
+
+      <div class="insp-panel active" data-panel="overview">
+        <section class="monitor-section">
+          <div class="monitor-section-head">
+            <span>待办</span>
+            <button class="monitor-section-toggle" type="button" aria-expanded="true" aria-label="折叠 待办" title="折叠 待办">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+          </div>
+          <div class="monitor-list">
+            <div class="monitor-task done">
+              <span class="monitor-check"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm-1.2 13.8-4-4 1.4-1.4 2.6 2.6 5.9-5.9 1.4 1.4-7.3 7.3Z"/></svg></span>
+              <span>Update tauri.conf.json with externalBin configuration</span>
+            </div>
+            <div class="monitor-task done">
+              <span class="monitor-check"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm-1.2 13.8-4-4 1.4-1.4 2.6 2.6 5.9-5.9 1.4 1.4-7.3 7.3Z"/></svg></span>
+              <span>Create Builder workspace with project scaffold</span>
+            </div>
+            <div class="monitor-task done">
+              <span class="monitor-check"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm-1.2 13.8-4-4 1.4-1.4 2.6 2.6 5.9-5.9 1.4 1.4-7.3 7.3Z"/></svg></span>
+              <span>Refactor edge_manager to support sidecar</span>
+            </div>
+            <div class="monitor-task active">
+              <span class="monitor-active-dot"><span></span></span>
+              <span>Updating all callers of start()</span>
+            </div>
+          </div>
+        </section>
+
+        <div class="section-divider"></div>
+
+        <section class="monitor-section">
+          <div class="monitor-section-head">
+            <span>产物</span>
+            <button class="monitor-section-toggle" type="button" aria-expanded="true" aria-label="折叠 产物" title="折叠 产物">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+          </div>
+          <div class="monitor-kicker">默认工作目录</div>
+          <div class="monitor-subhead">最终文件</div>
+          <div class="monitor-file primary"><span class="file-icon md">M↓</span><span>SESSION-HANDOFF-2026-06-05.md</span></div>
+          <div class="monitor-subhead">工作文件</div>
+          <div class="monitor-file-list">
+            <div class="monitor-file"><span class="file-icon git">G</span><span>.gitignore</span></div>
+            <div class="monitor-file"><span class="file-icon md">M↓</span><span>AGENTS.md</span></div>
+            <div class="monitor-file"><span class="file-icon md">M↓</span><span>CHANGELOG.md</span></div>
+            <div class="monitor-file"><span class="file-icon md">M↓</span><span>README.md</span></div>
+            <div class="monitor-file"><span class="file-icon md">M↓</span><span>roadmap.md</span></div>
+          </div>
+        </section>
+      </div>
+
+    </div>
+  </div>
+</div>
+<script src="app.js?v=v4-header-model-layout-20260607"></script>
+</body>
+</html>
