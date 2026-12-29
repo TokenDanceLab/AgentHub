@@ -55,7 +55,6 @@ func main() {
 	mygo.App.SetPath(mygo.PathUserData, appDataDir)
 
 	edge := host.NewEdgeService(host.EdgeOptions{
-		EdgePath:         host.ResolveEdgePath(),
 		AppDataDir:       appDataDir,
 		PersistTokenFile: isDevBuild(),
 	})

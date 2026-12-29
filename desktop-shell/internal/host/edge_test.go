@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
+	"io"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -14,30 +16,35 @@ import (
 	"time"
 )
 
-// TestMain lets the compiled test binary double as a fake agenthub-edge child
-// process on every OS (including Windows, which cannot exec a shell script).
-func TestMain(m *testing.M) {
-	switch mode := os.Getenv("AGENTHUB_EDGE_TEST_HELPER"); mode {
-	case "env":
-		out := os.Getenv("AGENTHUB_EDGE_TEST_OUT")
-		_ = os.WriteFile(out, []byte(os.Getenv("AGENTHUB_EDGE_AUTH_TOKEN")), 0o644)
-		fmt.Println("out-line")
-		fmt.Fprintln(os.Stderr, "err-line")
-		time.Sleep(30 * time.Second)
-		os.Exit(0)
-	case "crash":
-		counter := os.Getenv("AGENTHUB_EDGE_TEST_OUT")
-		f, _ := os.OpenFile(counter, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
-		if f != nil {
-			_, _ = f.WriteString("x\n")
-			_ = f.Close()
-		}
-		os.Exit(1)
-	case "sleep":
-		time.Sleep(30 * time.Second)
-		os.Exit(0)
+func doEdgeRequest(t *testing.T, method, url, token string) (*http.Response, string) {
+	t.Helper()
+	req, err := http.NewRequest(method, url, nil)
+	if err != nil {
+		t.Fatalf("new request: %v", err)
 	}
-	os.Exit(m.Run())
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("%s %s: %v", method, url, err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read body: %v", err)
+	}
+	return resp, string(body)
+}
+
+func newEphemeralEdgeService(t *testing.T, appDataDir string) *EdgeService {
+	t.Helper()
+	return NewEdgeService(EdgeOptions{
+		AppDataDir:    appDataDir,
+		EphemeralPort: true,
+		Getenv:        func(key string) string { return "" },
+		Emit:          func(string, any) {},
+	})
 }
 
 func TestEdgeLaunchArgs(t *testing.T) {
@@ -66,12 +73,10 @@ func TestEdgeLaunchArgsIncludesAllowlistWhenProvided(t *testing.T) {
 	}
 }
 
-func TestReadinessSnapshotIsSidecarOnly(t *testing.T) {
+func TestReadinessSnapshotIsInProcessReady(t *testing.T) {
 	svc := NewEdgeService(EdgeOptions{
-		EdgePath:   "missing-agenthub-edge",
-		Token:      "aght_" + strings.Repeat("a", 64),
-		Getenv:     func(string) string { return "" },
-		PortProbe:  func(int) bool { return false },
+		Token:  "aght_" + strings.Repeat("a", 64),
+		Getenv: func(string) string { return "" },
 	})
 	r := svc.GetHostReadiness(context.Background())
 
@@ -86,6 +91,14 @@ func TestReadinessSnapshotIsSidecarOnly(t *testing.T) {
 	}
 	if !r.Preflight.AuthTokenReady {
 		t.Fatalf("auth token should be ready")
+	}
+	// Edge is embedded in the desktop binary: no sidecar binary or fallback is
+	// required, so preflight is ready even before Start.
+	if !r.Preflight.SidecarAvailable || r.Preflight.FallbackExecutableAvailable {
+		t.Fatalf("preflight = %+v", r.Preflight)
+	}
+	if r.Preflight.Status != "ready" || r.Preflight.Blocker != nil {
+		t.Fatalf("preflight status = %+v", r.Preflight)
 	}
 	wantArgs := "--store-backend|sqlite|--store-db|<app-data>/agenthub-edge.sqlite|--addr|127.0.0.1:3210|--runner-profile|claude-code"
 	if strings.Join(r.SidecarArgs, "|") != wantArgs {
@@ -108,30 +121,9 @@ func TestReadinessSnapshotIsSidecarOnly(t *testing.T) {
 	}
 }
 
-func TestReadinessReportsPreflightBlockerWhenBinaryMissing(t *testing.T) {
-	svc := NewEdgeService(EdgeOptions{
-		EdgePath:  filepath.Join(t.TempDir(), "missing-agenthub-edge"),
-		Token:     "aght_ok",
-		Getenv:    func(string) string { return "" },
-		PortProbe: func(int) bool { return false },
-	})
-	r := svc.GetHostReadiness(context.Background())
-	if r.Preflight.SidecarAvailable || r.Preflight.FallbackExecutableAvailable {
-		t.Fatalf("preflight should report no binary: %+v", r.Preflight)
-	}
-	if r.Preflight.Status != "blocked" {
-		t.Fatalf("status = %q", r.Preflight.Status)
-	}
-	if r.Preflight.Blocker == nil || *r.Preflight.Blocker != "Local Edge sidecar is not bundled and fallback executable is missing" {
-		t.Fatalf("blocker = %v", r.Preflight.Blocker)
-	}
-}
-
 func TestTokenGenerationFailureBlocksStartup(t *testing.T) {
 	svc := NewEdgeService(EdgeOptions{
-		EdgePath: "agenthub-edge",
-		Getenv:   func(string) string { return "" },
-		PortProbe: func(int) bool { return false },
+		Getenv: func(string) string { return "" },
 		TokenGenerator: func() (string, error) {
 			return "", errors.New("entropy unavailable")
 		},
@@ -190,185 +182,173 @@ type failingReader struct{}
 
 func (failingReader) Read([]byte) (int, error) { return 0, errors.New("boom") }
 
-func TestEdgeRestartBackoffSchedule(t *testing.T) {
-	want := []time.Duration{2, 4, 8, 16, 32, 60, 60} // seconds for attempts 1..7
-	for i, w := range want {
-		got := edgeRestartBackoff(i + 1)
-		if got != w*time.Second {
-			t.Errorf("attempt %d: got %v want %v", i+1, got, w*time.Second)
-		}
-	}
-}
-
-func helperBinary(t *testing.T) string {
-	t.Helper()
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatalf("os.Executable: %v", err)
-	}
-	return exe
-}
-
-func TestStartEdgePassesTokenEnvAndSpawns(t *testing.T) {
+func TestStartEdgeRunsEmbeddedEdgeInProcess(t *testing.T) {
 	dir := t.TempDir()
-	outFile := filepath.Join(dir, "env.txt")
-	t.Setenv("AGENTHUB_EDGE_TEST_HELPER", "env")
-	t.Setenv("AGENTHUB_EDGE_TEST_OUT", outFile)
+	appData := filepath.Join(dir, "appdata")
 
-	svc := NewEdgeService(EdgeOptions{
-		EdgePath:         helperBinary(t),
-		AppDataDir:       filepath.Join(dir, "appdata"),
-		Token:            "aght_testtoken",
-		Getenv:           func(key string) string { if key == "HOME" { return dir }; return "" },
-		PortProbe:        func(int) bool { return false },
-		RestartBackoff:   func(int) time.Duration { return time.Hour },
-		PersistTokenFile: true,
-	})
+	// A canceled caller context must block startup.
+	startCtx, cancelStart := context.WithCancel(context.Background())
+	cancelStart()
+	canceled := newEphemeralEdgeService(t, appData)
+	if err := canceled.StartEdge(startCtx); err == nil {
+		t.Fatal("StartEdge with canceled ctx succeeded, want error")
+	}
+
+	svc := newEphemeralEdgeService(t, appData)
 	if err := svc.StartEdge(context.Background()); err != nil {
 		t.Fatalf("StartEdge: %v", err)
 	}
-	// Wait for the child to write the env file.
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		if data, err := os.ReadFile(outFile); err == nil {
-			if strings.TrimSpace(string(data)) == "aght_testtoken" {
-				break
-			}
-		}
-		time.Sleep(10 * time.Millisecond)
+	// The server lifetime is owned by EdgeService, not by the caller's ctx:
+	// MyGo cancels the context passed to a bound method when the page
+	// navigates away, which must not stop Local Edge.
+	token, err := svc.GetAuthToken(context.Background())
+	if err != nil {
+		t.Fatalf("GetAuthToken: %v", err)
 	}
-	data, err := os.ReadFile(outFile)
-	if err != nil || strings.TrimSpace(string(data)) != "aght_testtoken" {
-		t.Fatalf("token env not observed: %q err=%v", string(data), err)
-	}
-	tokenFile := filepath.Join(dir, "appdata", EdgeAuthTokenFileName)
-	if content, err := os.ReadFile(tokenFile); err != nil || string(content) != "aght_testtoken" {
-		t.Fatalf("persisted token file = %q err=%v", string(content), err)
-	}
-	status := svc.status()
-	if !status.Running || status.PID == nil || *status.PID <= 0 {
-		t.Fatalf("status = %+v", status)
-	}
-	// Logs are captured to app-data/edge-logs.
-	logs := edgeLogPaths(filepath.Join(dir, "appdata"))
-	deadline = time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		if c, err := os.ReadFile(logs.Stdout); err == nil && strings.Contains(string(c), "out-line") {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if c, _ := os.ReadFile(logs.Stdout); !strings.Contains(string(c), "out-line") {
-		t.Fatalf("stdout log = %q", string(c))
-	}
-	if c, _ := os.ReadFile(logs.Stderr); !strings.Contains(string(c), "err-line") {
-		t.Fatalf("stderr log = %q", string(c))
+	if !strings.HasPrefix(token, "aght_") || len(token) != len("aght_")+64 {
+		t.Fatalf("token = %q, want aght_<64 hex>", token)
 	}
 
+	readiness := svc.GetHostReadiness(context.Background())
+	if !readiness.Running {
+		t.Fatalf("readiness not running: %+v", readiness)
+	}
+	if readiness.PID == nil || *readiness.PID != os.Getpid() {
+		t.Fatalf("readiness pid = %v, want in-process pid %d", readiness.PID, os.Getpid())
+	}
+	if readiness.Port <= 0 || strings.HasSuffix(readiness.BindAddr, ":0") {
+		t.Fatalf("readiness bound endpoint = %q port=%d", readiness.BindAddr, readiness.Port)
+	}
+	// The listener is on loopback and the readiness health URL is reachable.
+	resp, body := doEdgeRequest(t, http.MethodGet, readiness.HealthURL, "")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET %s = %d body=%s, want 200", readiness.HealthURL, resp.StatusCode, body)
+	}
+
+	// Authenticated Edge API rejects missing / wrong tokens and accepts the
+	// in-process token exposed through GetAuthToken.
+	projectsURL := "http://" + readiness.BindAddr + "/v1/projects"
+	resp, _ = doEdgeRequest(t, http.MethodGet, projectsURL, "")
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("GET /v1/projects without token = %d, want 401", resp.StatusCode)
+	}
+	resp, _ = doEdgeRequest(t, http.MethodGet, projectsURL, "aght_wrong")
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("GET /v1/projects with wrong token = %d, want 401", resp.StatusCode)
+	}
+	resp, body = doEdgeRequest(t, http.MethodGet, projectsURL, token)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /v1/projects with token = %d body=%s, want 200", resp.StatusCode, body)
+	}
+	if !strings.Contains(body, "proj_local") {
+		t.Fatalf("projects body = %s, want seeded proj_local", body)
+	}
+
+	// Second StartEdge while running must fail closed.
 	if err := svc.StartEdge(context.Background()); err == nil || !strings.Contains(err.Error(), "already running") {
 		t.Fatalf("second StartEdge err = %v", err)
 	}
+
+	// The SQLite store must live under appdata and exist on disk.
+	dbPath := edgeStoreDBPath(appData)
+	if _, err := os.Stat(dbPath); err != nil {
+		t.Fatalf("sqlite store missing at %s: %v", dbPath, err)
+	}
+
 	if err := svc.StopEdge(); err != nil {
 		t.Fatalf("StopEdge: %v", err)
 	}
 	if svc.isRunning() {
-		t.Fatalf("should not be running after stop")
+		t.Fatal("should not be running after StopEdge")
 	}
-	if _, err := os.Stat(tokenFile); !os.IsNotExist(err) {
-		t.Fatalf("token file should be removed on stop: %v", err)
+	if st := svc.GetHostReadiness(context.Background()); st.Running || st.PID != nil {
+		t.Fatalf("readiness after stop = %+v", st)
 	}
+
+	// The listener must refuse connections after StopEdge.
+	client := &http.Client{Timeout: 2 * time.Second}
+	if _, err := client.Get(readiness.HealthURL); err == nil {
+		t.Fatal("health request after StopEdge succeeded, want connection failure")
+	}
+
+	// The Windows file lock must be released: removing the app-data directory
+	// (t.TempDir cleanup runs the same RemoveAll) must succeed right now.
+	if err := os.RemoveAll(appData); err != nil {
+		t.Fatalf("RemoveAll after StopEdge: %v (sqlite file lock still held?)", err)
+	}
+
+	// Second StopEdge must report not running.
 	if err := svc.StopEdge(); err == nil || !strings.Contains(err.Error(), "not running") {
 		t.Fatalf("second StopEdge err = %v", err)
 	}
 }
 
-func TestStartEdgeBlocksWhenPortOccupied(t *testing.T) {
-	svc := NewEdgeService(EdgeOptions{
-		EdgePath:  helperBinary(t),
-		Token:     "aght_ok",
-		Getenv:    func(string) string { return "" },
-		PortProbe: func(int) bool { return true },
-	})
-	err := svc.StartEdge(context.Background())
-	if err == nil || !strings.Contains(err.Error(), "already in use") {
-		t.Fatalf("err = %v", err)
-	}
-}
-
-func TestStartEdgeMissingBinaryLogsError(t *testing.T) {
+func TestStartEdgePersistsTokenFileAndRemovesOnStop(t *testing.T) {
 	dir := t.TempDir()
 	appData := filepath.Join(dir, "appdata")
 	svc := NewEdgeService(EdgeOptions{
-		EdgePath:   filepath.Join(dir, "agenthub-edge-missing"),
-		AppDataDir: appData,
-		Token:      "aght_ok",
-		Getenv:     func(string) string { return "" },
-		PortProbe:  func(int) bool { return false },
-	})
-	err := svc.StartEdge(context.Background())
-	if err == nil || !strings.Contains(err.Error(), "fallback executable is missing") {
-		t.Fatalf("err = %v", err)
-	}
-	diag := svc.GetLocalEdgeDiagnostics(context.Background())
-	if diag.Status.LastError == nil || !strings.Contains(*diag.Status.LastError, "missing") {
-		t.Fatalf("last_error = %v", diag.Status.LastError)
-	}
-	// Readiness now reports the fallback missing.
-	if diag.Readiness.Preflight.FallbackExecutableAvailable {
-		t.Fatalf("fallback should be reported missing")
-	}
-}
-
-func TestStartEdgeAutoRestartsAfterCrash(t *testing.T) {
-	dir := t.TempDir()
-	counter := filepath.Join(dir, "starts.txt")
-	t.Setenv("AGENTHUB_EDGE_TEST_HELPER", "crash")
-	t.Setenv("AGENTHUB_EDGE_TEST_OUT", counter)
-
-	svc := NewEdgeService(EdgeOptions{
-		EdgePath:       helperBinary(t),
-		AppDataDir:     filepath.Join(dir, "appdata"),
-		Token:          "aght_ok",
-		Getenv:         func(string) string { return "" },
-		PortProbe:      func(int) bool { return false },
-		RestartMax:     2,
-		RestartBackoff: func(int) time.Duration { return 5 * time.Millisecond },
-		Emit:           func(string, any) {},
+		AppDataDir:       appData,
+		EphemeralPort:    true,
+		Token:            "aght_testtoken",
+		Getenv:           func(string) string { return "" },
+		Emit:             func(string, any) {},
+		PersistTokenFile: true,
 	})
 	if err := svc.StartEdge(context.Background()); err != nil {
 		t.Fatalf("StartEdge: %v", err)
 	}
-	// Wait for 1 initial + 2 restarts = 3 spawns, and then no more.
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		if data, err := os.ReadFile(counter); err == nil && strings.Count(string(data), "x") >= 3 {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
+	tokenFile := filepath.Join(appData, EdgeAuthTokenFileName)
+	if content, err := os.ReadFile(tokenFile); err != nil || string(content) != "aght_testtoken" {
+		t.Fatalf("persisted token file = %q err=%v", string(content), err)
 	}
-	time.Sleep(150 * time.Millisecond)
-	data, _ := os.ReadFile(counter)
-	starts := strings.Count(string(data), "x")
-	if starts != 3 {
-		t.Fatalf("starts = %d, want 3 (1 initial + 2 restarts)", starts)
+	if err := svc.StopEdge(); err != nil {
+		t.Fatalf("StopEdge: %v", err)
+	}
+	if _, err := os.Stat(tokenFile); !os.IsNotExist(err) {
+		t.Fatalf("token file should be removed on stop: %v", err)
 	}
 }
 
-func TestHealthPollResetsRestartBudgetAndDetectsZombie(t *testing.T) {
+func TestStartEdgeFailsWhenPortOccupied(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer ln.Close()
+	port := ln.Addr().(*net.TCPAddr).Port
+
+	svc := NewEdgeService(EdgeOptions{
+		AppDataDir: filepath.Join(t.TempDir(), "appdata"),
+		Port:       port,
+		Token:      "aght_ok",
+		Getenv:     func(string) string { return "" },
+		Emit:       func(string, any) {},
+	})
+	err = svc.StartEdge(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "Failed to start Edge Server") {
+		t.Fatalf("StartEdge err = %v", err)
+	}
+	if svc.isRunning() {
+		t.Fatal("service must not report running after failed start")
+	}
+	diag := svc.GetLocalEdgeDiagnostics(context.Background())
+	if diag.Status.LastError == nil || !strings.Contains(*diag.Status.LastError, "Failed to start Edge Server") {
+		t.Fatalf("last_error = %v", diag.Status.LastError)
+	}
+}
+
+func TestHealthPollReportsOnlineAndEmitsEvent(t *testing.T) {
 	dir := t.TempDir()
-	// A fake edge that never serves /v1/health; it just sleeps.
-	t.Setenv("AGENTHUB_EDGE_TEST_HELPER", "sleep")
 	var mu sync.Mutex
 	var emitted []EdgeHealthPayload
 	svc := NewEdgeService(EdgeOptions{
-		EdgePath:       helperBinary(t),
-		AppDataDir:     filepath.Join(dir, "appdata"),
-		Token:          "aght_ok",
-		Getenv:         func(string) string { return "" },
-		PortProbe:      func(int) bool { return false },
-		RestartMax:     2,
-		RestartBackoff: func(int) time.Duration { return 10 * time.Millisecond },
+		AppDataDir:    filepath.Join(dir, "appdata"),
+		EphemeralPort: true,
+		Getenv:        func(string) string { return "" },
 		Emit: func(name string, payload any) {
+			if name != EdgeHealthEvent.Name() {
+				return
+			}
 			if p, ok := payload.(EdgeHealthPayload); ok {
 				mu.Lock()
 				emitted = append(emitted, p)
@@ -381,18 +361,28 @@ func TestHealthPollResetsRestartBudgetAndDetectsZombie(t *testing.T) {
 	}
 	defer func() { _ = svc.StopEdge() }()
 
-	// Force the poll to treat the child as offline (port has no listener),
-	// triggering zombie detection and a restart.
-	svc.pollHealthOnce(context.Background())
-
+	health := svc.pollHealthOnce(context.Background())
+	if !health.Online {
+		t.Fatalf("health = %+v, want online", health)
+	}
 	mu.Lock()
 	count := len(emitted)
-	mu.Unlock()
-	if count != 1 || emitted[0].Online {
-		t.Fatalf("expected one offline health event, got %+v", emitted)
+	last := EdgeHealthPayload{}
+	if count > 0 {
+		last = emitted[count-1]
 	}
-	if svc.isRunning() {
-		t.Fatalf("zombie child should have been killed")
+	mu.Unlock()
+	if count != 1 || !last.Online {
+		t.Fatalf("emitted = %+v, want one online event", emitted)
+	}
+
+	// After stop there is no listener, so the probe reports offline.
+	if err := svc.StopEdge(); err != nil {
+		t.Fatalf("StopEdge: %v", err)
+	}
+	health = svc.pollHealthOnce(context.Background())
+	if health.Online {
+		t.Fatalf("health after stop = %+v, want offline", health)
 	}
 }
 
@@ -487,26 +477,15 @@ func TestCLIDiscoveryEnvOverrideAndVersionProbe(t *testing.T) {
 	}
 }
 
-func TestDiagnosticsShapeAndLogTail(t *testing.T) {
+func TestDiagnosticsShapeIsBackwardCompatible(t *testing.T) {
 	dir := t.TempDir()
 	appData := filepath.Join(dir, "appdata")
-	logs := edgeLogPaths(appData)
-	if err := os.MkdirAll(logs.Directory, 0o755); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-	var stdout strings.Builder
-	for i := 0; i < 25; i++ {
-		stdout.WriteString("line-" + strings.Repeat("x", i%3) + "\n")
-	}
-	_ = os.WriteFile(logs.Stdout, []byte(stdout.String()), 0o644)
-	_ = os.WriteFile(logs.Stderr, []byte("err-a\nerr-b\n"), 0o644)
-
 	svc := NewEdgeService(EdgeOptions{
-		EdgePath:   filepath.Join(dir, "present-edge"),
-		AppDataDir: appData,
-		Token:      "aght_ok",
-		Getenv:     func(string) string { return "" },
-		PortProbe:  func(int) bool { return false },
+		AppDataDir:    appData,
+		EphemeralPort: true,
+		Token:         "aght_ok",
+		Getenv:        func(string) string { return "" },
+		Emit:          func(string, any) {},
 		PackagedLogin: func() PackagedLoginReadiness {
 			return BuildPackagedLoginReadiness(
 				LoopbackReadiness{Available: true, BindHost: "127.0.0.1"},
@@ -514,12 +493,21 @@ func TestDiagnosticsShapeAndLogTail(t *testing.T) {
 			)
 		},
 	})
-	diag := svc.GetLocalEdgeDiagnostics(context.Background())
-	if len(diag.LogTail.Stdout) != 20 {
-		t.Fatalf("stdout tail lines = %d, want 20", len(diag.LogTail.Stdout))
+	if err := svc.StartEdge(context.Background()); err != nil {
+		t.Fatalf("StartEdge: %v", err)
 	}
-	if strings.Join(diag.LogTail.Stderr, "|") != "err-a|err-b" {
-		t.Fatalf("stderr tail = %v", diag.LogTail.Stderr)
+	defer func() { _ = svc.StopEdge() }()
+
+	diag := svc.GetLocalEdgeDiagnostics(context.Background())
+	if !diag.Readiness.Running || !diag.Status.Running {
+		t.Fatalf("diagnostics not running: %+v", diag)
+	}
+	// In-process Edge writes no per-process log files.
+	if len(diag.LogTail.Stdout) != 0 || len(diag.LogTail.Stderr) != 0 {
+		t.Fatalf("log tail = %+v, want empty", diag.LogTail)
+	}
+	if diag.Readiness.Preflight.Status != "ready" || !diag.Readiness.Preflight.SidecarAvailable {
+		t.Fatalf("preflight = %+v", diag.Readiness.Preflight)
 	}
 	if diag.PackagedLogin.RealE2E.Status != "proposal_only" {
 		t.Fatalf("real_e2e = %+v", diag.PackagedLogin.RealE2E)
@@ -533,9 +521,19 @@ func TestDiagnosticsShapeAndLogTail(t *testing.T) {
 		t.Fatalf("marshal: %v", err)
 	}
 	text := string(raw)
-	for _, key := range []string{`"readiness"`, `"status"`, `"local_cli_discovery"`, `"packaged_login"`, `"log_tail"`, `"store_db_policy"`, `"direct_cli_spawn"`, `"credential_store"`} {
+	for _, key := range []string{
+		`"readiness"`, `"status"`, `"local_cli_discovery"`, `"packaged_login"`, `"log_tail"`,
+		`"store_db_policy"`, `"direct_cli_spawn"`, `"credential_store"`,
+		`"sidecar_available"`, `"fallback_executable_available"`, `"auth_token_ready"`,
+		`"store_backend"`, `"sidecar_args"`, `"expected_store_migration_version"`,
+	} {
 		if !strings.Contains(text, key) {
 			t.Errorf("diagnostics JSON missing key %s", key)
 		}
+	}
+	// Diagnostics must never echo the bearer token.
+	token, _ := svc.GetAuthToken(context.Background())
+	if token != "" && strings.Contains(text, token) {
+		t.Fatal("diagnostics JSON leaked the Edge auth token")
 	}
 }

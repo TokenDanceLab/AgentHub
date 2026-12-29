@@ -14,42 +14,54 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/agenthub/edge-server/embedded"
 )
 
 // Local Edge constants. These mirror the historical Tauri host surface so the
-// renderer readiness/diagnostics adapters keep their contract.
+// renderer readiness/diagnostics adapters keep their contract. Local Edge now
+// runs in-process inside the desktop binary via
+// github.com/agenthub/edge-server/embedded; the sidecar names/paths below are
+// retained only as stable contract strings and never refer to a child process.
 const (
-	EdgePort                           = 3210
-	EdgeSidecarName                    = "agenthub-edge"
-	LocalEdgeTargetID                  = "local-edge"
-	LocalEdgeRoute                     = "local-edge-api"
-	DefaultRunnerProfile               = "claude-code"
-	EdgeStoreDBFileName                = "agenthub-edge.sqlite"
-	EdgeAuthTokenFileName              = "edge-auth-token"
-	EdgeStoreBackend                   = "sqlite"
-	EdgeStoreReadinessManifestSchema   = "agenthub-edge-sqlite-readiness-v1"
-	EdgeStoreExpectedMigrationVersion  = 4
-	ReadinessStoreDBPlaceholder        = "<app-data>/agenthub-edge.sqlite"
-	EdgeMaxRestarts                    = 5
+	EdgePort                          = 3210
+	EdgeSidecarName                   = "agenthub-edge"
+	LocalEdgeTargetID                 = "local-edge"
+	LocalEdgeRoute                    = "local-edge-api"
+	EdgeDefaultAgent                  = "claude-code"
+	EdgeStoreDBFileName               = "agenthub-edge.sqlite"
+	EdgeAuthTokenFileName             = "edge-auth-token"
+	EdgeStoreBackend                  = "sqlite"
+	EdgeStoreReadinessManifestSchema  = "agenthub-edge-sqlite-readiness-v1"
+	EdgeStoreExpectedMigrationVersion = 4
+	ReadinessStoreDBPlaceholder       = "<app-data>/agenthub-edge.sqlite"
 )
+
+// defaultEdgeAllowedOrigins lists browser origins the in-process Edge should
+// trust beyond loopback defaults (MyGo serves the packaged renderer from
+// http://mygo.localhost on Windows / mygo://localhost elsewhere).
+func defaultEdgeAllowedOrigins() []string {
+	return []string{"http://mygo.localhost", "mygo://localhost"}
+}
 
 // EdgeOptions configures an EdgeService. Zero values select production
 // defaults; tests override specific seams.
 type EdgeOptions struct {
-	// EdgePath is the fallback agenthub-edge executable path.
-	EdgePath string
 	// StorePath is the SQLite store path used when AppDataDir is empty.
 	StorePath string
-	// AppDataDir, when set, relocates the store db and logs under it the same
-	// way the packaged app does: <app-data>/agenthub-edge.sqlite and
-	// <app-data>/edge-logs/local-edge.{stdout,stderr}.log.
+	// AppDataDir, when set, relocates the store db under it the same way the
+	// packaged app does: <app-data>/agenthub-edge.sqlite. In development builds
+	// the auth token is also mirrored to <app-data>/edge-auth-token.
 	AppDataDir string
 	// Port is the loopback port for Local Edge (default 3210).
 	Port int
+	// EphemeralPort binds 127.0.0.1:0 and lets the OS assign a port (tests).
+	// When true, Port is ignored.
+	EphemeralPort bool
 	// Token overrides local auth token generation (tests).
 	Token string
 	// TokenGenerator overrides crypto/rand token generation (tests).
@@ -65,52 +77,43 @@ type EdgeOptions struct {
 	PersistTokenFile bool
 	// HealthPollInterval is the health poll cadence (default 5s).
 	HealthPollInterval time.Duration
-	// RestartMax caps automatic restarts after crashes/zombies (default 5).
-	RestartMax int
-	// RestartBackoff overrides the exponential backoff schedule (tests).
-	RestartBackoff func(attempt int) time.Duration
 	// PackagedLogin supplies the diagnostics login readiness (default computed
 	// from loopback port availability and a healthy credential store).
 	PackagedLogin func() PackagedLoginReadiness
-	// PortProbe overrides the port-occupied check (tests).
-	PortProbe func(port int) bool
 	// VersionProbeTimeout caps CLI --version probes (default 2s).
 	VersionProbeTimeout time.Duration
+	// AllowedOrigins overrides the browser origins passed to the embedded Edge
+	// CORS configuration (defaults to the MyGo renderer origins).
+	AllowedOrigins []string
 }
 
-type edgeChild struct {
-	cmd        *exec.Cmd
-	pid        int
-	done       chan struct{}
-	intentional bool
-}
-
-// EdgeService manages the Local Edge sidecar process for the MyGo desktop
-// shell: auth token, launch args, logs, health polling and bounded restarts.
+// EdgeService manages the in-process Local Edge server for the MyGo desktop
+// shell: auth token, SQLite store path, embedded server lifecycle, health
+// polling and diagnostics. There is no child process and no log pipe.
 type EdgeService struct {
-	mu sync.Mutex
+	// opMu serializes StartEdge/StopEdge so a stop always releases the SQLite
+	// file lock before a restart opens it again.
+	opMu sync.Mutex
 
-	edgePath         string
+	mu               sync.Mutex
 	storePath        string
 	appDataDir       string
 	port             int
+	ephemeral        bool
 	localAuthToken   *string
 	lastError        *string
-	logPaths         EdgeLogPaths
-	child            *edgeChild
-	restartCount     int
-	maxRestarts      int
-	stopping         bool
-	restarting       bool
+	srv              *embedded.Server
+	runCancel        context.CancelFunc
+	boundAddr        string
+	boundPort        int
 	emit             EventSink
 	getenv           func(string) string
 	lookPath         func(string) (string, error)
 	persistTokenFile bool
 	healthInterval   time.Duration
-	restartBackoff   func(attempt int) time.Duration
 	packagedLogin    func() PackagedLoginReadiness
-	portProbe        func(port int) bool
 	versionTimeout   time.Duration
+	allowedOrigins   []string
 }
 
 // NewEdgeService constructs an EdgeService. When token generation fails the
@@ -118,26 +121,21 @@ type EdgeService struct {
 // StartEdge fails closed until a real token can be generated.
 func NewEdgeService(opts EdgeOptions) *EdgeService {
 	s := &EdgeService{
-		edgePath:         opts.EdgePath,
 		storePath:        opts.StorePath,
 		appDataDir:       opts.AppDataDir,
 		port:             opts.Port,
-		logPaths:         placeholderEdgeLogPaths(),
+		ephemeral:        opts.EphemeralPort,
 		emit:             opts.Emit,
 		getenv:           opts.Getenv,
 		lookPath:         opts.LookPath,
 		persistTokenFile: opts.PersistTokenFile,
 		healthInterval:   opts.HealthPollInterval,
-		restartBackoff:   opts.RestartBackoff,
 		packagedLogin:    opts.PackagedLogin,
-		portProbe:        opts.PortProbe,
 		versionTimeout:   opts.VersionProbeTimeout,
+		allowedOrigins:   opts.AllowedOrigins,
 	}
 	if s.port == 0 {
 		s.port = EdgePort
-	}
-	if s.edgePath == "" {
-		s.edgePath = "edge-server/" + edgeBinaryName()
 	}
 	if s.storePath == "" {
 		s.storePath = EdgeStoreDBFileName
@@ -154,20 +152,11 @@ func NewEdgeService(opts EdgeOptions) *EdgeService {
 	if s.healthInterval <= 0 {
 		s.healthInterval = 5 * time.Second
 	}
-	if s.maxRestarts <= 0 {
-		s.maxRestarts = opts.RestartMax
-	}
-	if s.maxRestarts <= 0 {
-		s.maxRestarts = EdgeMaxRestarts
-	}
-	if s.restartBackoff == nil {
-		s.restartBackoff = edgeRestartBackoff
-	}
-	if s.portProbe == nil {
-		s.portProbe = isEdgePortOccupied
-	}
 	if s.versionTimeout <= 0 {
 		s.versionTimeout = 2 * time.Second
+	}
+	if len(s.allowedOrigins) == 0 {
+		s.allowedOrigins = defaultEdgeAllowedOrigins()
 	}
 
 	switch {
@@ -212,87 +201,16 @@ func generateLocalAuthTokenFrom(r io.Reader) (string, error) {
 	return "aght_" + hex.EncodeToString(buf), nil
 }
 
-// edgeBinaryName returns the platform executable name of Local Edge.
-func edgeBinaryName() string {
-	if runtime.GOOS == "windows" {
-		return "agenthub-edge.exe"
-	}
-	return "agenthub-edge"
-}
-
-// edgeBinaryCandidates lists dev/bundle locations for the Local Edge binary.
-func edgeBinaryCandidates() []string {
-	name := edgeBinaryName()
-	var candidates []string
-	add := func(p string) {
-		if p == "" {
-			return
-		}
-		candidates = append(candidates, filepath.Clean(p))
-	}
-	add(filepath.Join("edge-server", name))
-	add(name)
-	if exe, err := os.Executable(); err == nil {
-		dir := filepath.Dir(exe)
-		add(filepath.Join(dir, name))
-		add(filepath.Join(dir, "edge-server", name))
-		add(filepath.Join(dir, "resources", name))
-	}
-	if wd, err := os.Getwd(); err == nil {
-		add(filepath.Join(wd, name))
-		add(filepath.Join(wd, "edge-server", name))
-		dir := wd
-		for range 5 {
-			parent := filepath.Dir(dir)
-			if parent == dir {
-				break
-			}
-			dir = parent
-			add(filepath.Join(dir, "edge-server", name))
-			add(filepath.Join(dir, name))
-		}
-	}
-	return candidates
-}
-
-// ResolveEdgePath finds the Local Edge executable: EDGE_BINARY env override,
-// then known dev/bundle locations, else the conventional dev path.
-func ResolveEdgePath() string {
-	if envPath := strings.TrimSpace(os.Getenv("EDGE_BINARY")); envPath != "" {
-		if fileExists(envPath) {
-			return envPath
-		}
-	}
-	candidates := edgeBinaryCandidates()
-	for _, candidate := range candidates {
-		if fileExists(candidate) {
-			return candidate
-		}
-	}
-	for _, candidate := range candidates {
-		if strings.Contains(filepath.ToSlash(candidate), "/edge-server/") {
-			return candidate
-		}
-	}
-	return filepath.Join("edge-server", edgeBinaryName())
-}
-
-func fileExists(path string) bool {
-	if path == "" {
-		return false
-	}
-	_, err := os.Stat(path)
-	return err == nil
-}
-
-// edgeLaunchArgs builds the Local Edge argv. The workspace allowlist is
+// edgeLaunchArgs returns the legacy readiness descriptor for the embedded
+// Edge configuration. Local Edge now runs in-process; these argv strings are
+// informational only and never launch a subprocess. The workspace allowlist is
 // optional; readiness snapshots omit it so no user home path is advertised.
 func edgeLaunchArgs(storePath, addr string, workspaceAllowlist *string) []string {
 	args := []string{
 		"--store-backend", EdgeStoreBackend,
 		"--store-db", storePath,
 		"--addr", addr,
-		"--runner-profile", DefaultRunnerProfile,
+		"--runner-profile", EdgeDefaultAgent,
 	}
 	if workspaceAllowlist != nil {
 		args = append(args, "--workspace-allowlist", *workspaceAllowlist)
@@ -304,8 +222,8 @@ func edgeBindAddr(port int) string {
 	return fmt.Sprintf("127.0.0.1:%d", port)
 }
 
-func edgeHealthURL(port int) string {
-	return fmt.Sprintf("http://%s/v1/health", edgeBindAddr(port))
+func edgeHealthURL(addr string) string {
+	return "http://" + addr + "/v1/health"
 }
 
 // edgeStoreDBPath returns <app-data>/agenthub-edge.sqlite.
@@ -313,7 +231,9 @@ func edgeStoreDBPath(appDataDir string) string {
 	return filepath.Join(appDataDir, EdgeStoreDBFileName)
 }
 
-// edgeLogPaths returns the Local Edge log paths under <app-data>/edge-logs.
+// edgeLogPaths returns the legacy Local Edge log paths under
+// <app-data>/edge-logs. The in-process server writes no log files; the paths
+// stay in the diagnostics contract for renderer compatibility.
 func edgeLogPaths(appDataDir string) EdgeLogPaths {
 	dir := filepath.Join(appDataDir, "edge-logs")
 	return EdgeLogPaths{
@@ -331,91 +251,86 @@ func placeholderEdgeLogPaths() EdgeLogPaths {
 	}
 }
 
-// edgeRestartBackoff returns the exponential backoff for the Nth restart
-// attempt (1-indexed): 2s, 4s, 8s, 16s, 32s, capped at 60s.
-func edgeRestartBackoff(attempt int) time.Duration {
-	if attempt < 0 {
-		attempt = 0
-	}
-	secs := 1 << attempt
-	if attempt >= 6 || secs > 60 {
-		secs = 60
-	}
-	return time.Duration(secs) * time.Second
-}
-
-func isEdgePortOccupied(port int) bool {
-	conn, err := net.DialTimeout("tcp", edgeBindAddr(port), 500*time.Millisecond)
-	if err != nil {
-		return false
-	}
-	_ = conn.Close()
-	return true
-}
-
 func (s *EdgeService) emitEvent(name string, payload any) {
 	if s.emit != nil {
 		s.emit(name, payload)
 	}
 }
 
-func appendEdgeLogLine(path, line string) {
-	if path == "" || strings.HasPrefix(path, "<app-data>") {
-		return
+// effectiveStorePathLocked resolves the SQLite store path used by a start or
+// token-file operation.
+func (s *EdgeService) effectiveStorePathLocked() string {
+	if s.appDataDir != "" {
+		return edgeStoreDBPath(s.appDataDir)
 	}
-	if dir := filepath.Dir(path); dir != "" {
-		_ = os.MkdirAll(dir, 0o755)
-	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
-	if err != nil {
-		return
-	}
-	defer f.Close()
-	_, _ = f.WriteString(line + "\n")
+	return s.storePath
 }
 
-func readLogTail(path string, maxLines int) []string {
-	tail := []string{}
-	if maxLines <= 0 || strings.HasPrefix(path, "<app-data>") {
-		return tail
+// logPathsLocked returns the diagnostics log paths for the current config.
+func (s *EdgeService) logPathsLocked() EdgeLogPaths {
+	if s.appDataDir != "" {
+		return edgeLogPaths(s.appDataDir)
 	}
-	content, err := os.ReadFile(path)
-	if err != nil {
-		return tail
-	}
-	lines := strings.Split(strings.ReplaceAll(string(content), "\r\n", "\n"), "\n")
-	if len(lines) > 0 && lines[len(lines)-1] == "" {
-		lines = lines[:len(lines)-1]
-	}
-	if len(lines) > maxLines {
-		lines = lines[len(lines)-maxLines:]
-	}
-	return append(tail, lines...)
+	return placeholderEdgeLogPaths()
 }
 
-func (s *EdgeService) currentAppDataDir() string {
-	return s.appDataDir
-}
-
-// effectiveStoreAndLogs resolves the store path and log paths used by a start
-// or readiness snapshot.
-func (s *EdgeService) effectivePaths() (string, EdgeLogPaths) {
-	if dir := s.currentAppDataDir(); dir != "" {
-		return edgeStoreDBPath(dir), edgeLogPaths(dir)
+// endpointLocked reports the live bound endpoint once started, else the
+// configured pre-start endpoint.
+func (s *EdgeService) endpointLocked() (port int, addr string, healthURL string) {
+	if s.boundAddr != "" {
+		port = s.boundPort
+		if port <= 0 {
+			port = s.port
+		}
+		return port, s.boundAddr, edgeHealthURL(s.boundAddr)
 	}
-	return s.storePath, s.logPaths
+	if s.ephemeral {
+		return 0, edgeBindAddr(0), edgeHealthURL(edgeBindAddr(0))
+	}
+	return s.port, edgeBindAddr(s.port), edgeHealthURL(edgeBindAddr(s.port))
 }
 
-// StartEdge launches the Local Edge process.
+// listenAddrLocked returns the address passed to embedded.Start.
+func (s *EdgeService) listenAddrLocked() string {
+	if s.ephemeral {
+		return edgeBindAddr(0)
+	}
+	return edgeBindAddr(s.port)
+}
+
+func (s *EdgeService) homeDir() string {
+	if s.getenv == nil {
+		return ""
+	}
+	home := s.getenv("USERPROFILE")
+	if home == "" {
+		home = s.getenv("HOME")
+	}
+	return strings.TrimSpace(home)
+}
+
+// StartEdge starts the in-process embedded Edge server.
+//
+// The server lifetime is owned by the EdgeService, not by ctx: MyGo cancels
+// the context passed to a bound method when the calling page navigates away,
+// which must not tear Local Edge down. ctx is only consulted for cancellation
+// before startup.
 func (s *EdgeService) StartEdge(ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	s.opMu.Lock()
+	defer s.opMu.Unlock()
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if s.child != nil {
+	if s.srv != nil {
 		return errors.New("Edge Server is already running")
-	}
-	if s.portProbe(s.port) {
-		return fmt.Errorf("Port %d is already in use by another process. Stop the existing Edge server first.", s.port)
 	}
 	if s.localAuthToken == nil {
 		if s.lastError != nil {
@@ -425,33 +340,14 @@ func (s *EdgeService) StartEdge(ctx context.Context) error {
 	}
 	token := *s.localAuthToken
 
-	var storePath string
-	var logs EdgeLogPaths
-	if dir := s.currentAppDataDir(); dir != "" {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return fmt.Errorf("Failed to create app data dir: %w", err)
+	if s.appDataDir != "" {
+		if err := os.MkdirAll(s.appDataDir, 0o755); err != nil {
+			msg := fmt.Sprintf("Failed to create app data dir: %v", err)
+			s.lastError = &msg
+			return errors.New(msg)
 		}
-		logs = edgeLogPaths(dir)
-		if err := os.MkdirAll(logs.Directory, 0o755); err != nil {
-			return fmt.Errorf("Failed to create Local Edge log dir: %w", err)
-		}
-		storePath = edgeStoreDBPath(dir)
-	} else {
-		storePath = s.storePath
-		logs = s.logPaths
 	}
-	s.logPaths = logs
-
-	addr := edgeBindAddr(s.port)
-	home := s.getenv("USERPROFILE")
-	if home == "" {
-		home = s.getenv("HOME")
-	}
-	var allowlist *string
-	if home != "" {
-		allowlist = &home
-	}
-	args := edgeLaunchArgs(storePath, addr, allowlist)
+	storePath := s.effectiveStorePathLocked()
 
 	if s.persistTokenFile {
 		tokenPath := filepath.Join(filepath.Dir(storePath), EdgeAuthTokenFileName)
@@ -460,120 +356,79 @@ func (s *EdgeService) StartEdge(ctx context.Context) error {
 		}
 	}
 
-	if !fileExists(s.edgePath) {
-		errMsg := fmt.Sprintf("Local Edge sidecar is not bundled and fallback executable is missing: %s", s.edgePath)
-		s.lastError = &errMsg
-		appendEdgeLogLine(logs.Stderr, errMsg)
-		return errors.New(errMsg)
+	allowlist := []string{}
+	if home := s.homeDir(); home != "" {
+		allowlist = append(allowlist, home)
 	}
 
-	stdoutFile, err := os.OpenFile(logs.Stdout, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	runCtx, cancel := context.WithCancel(context.Background())
+	srv, err := embedded.Start(runCtx, embedded.Options{
+		Addr:               s.listenAddrLocked(),
+		StoreBackend:       EdgeStoreBackend,
+		StoreDBPath:        storePath,
+		LocalAuthToken:     token,
+		WorkspaceAllowlist: allowlist,
+		DefaultAgent:       EdgeDefaultAgent,
+		AllowedOrigins:     append([]string(nil), s.allowedOrigins...),
+	})
 	if err != nil {
-		return fmt.Errorf("Failed to open Local Edge stdout log: %w", err)
-	}
-	stderrFile, err := os.OpenFile(logs.Stderr, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
-	if err != nil {
-		_ = stdoutFile.Close()
-		return fmt.Errorf("Failed to open Local Edge stderr log: %w", err)
+		cancel()
+		msg := fmt.Sprintf("Failed to start Edge Server: %v", err)
+		s.lastError = &msg
+		return errors.New(msg)
 	}
 
-	cmd := exec.Command(s.edgePath, args...)
-	// AGENTHUB_EDGE_AUTH_TOKEN is the only credential handed to the child.
-	// We never set AGENTHUB_DEV: the Edge keeps its fail-closed auth model
-	// even when launched by Desktop.
-	cmd.Env = append(os.Environ(), "AGENTHUB_EDGE_AUTH_TOKEN="+token)
-	cmd.Stdout = stdoutFile
-	cmd.Stderr = stderrFile
-	cmd.Stdin = nil
-	hideConsoleWindow(cmd)
-
-	if err := cmd.Start(); err != nil {
-		_ = stdoutFile.Close()
-		_ = stderrFile.Close()
-		errMsg := fmt.Sprintf("Failed to start Edge Server: %v", err)
-		appendEdgeLogLine(logs.Stderr, errMsg)
-		s.lastError = &errMsg
-		return errors.New(errMsg)
-	}
-
-	child := &edgeChild{
-		cmd:  cmd,
-		pid:  cmd.Process.Pid,
-		done: make(chan struct{}),
-	}
-	s.child = child
+	s.srv = srv
+	s.runCancel = cancel
+	s.boundAddr = srv.Addr()
+	s.boundPort = portOfAddr(srv.Addr(), s.port)
 	s.lastError = nil
-	s.stopping = false
-
-	go func() {
-		waitErr := cmd.Wait()
-		_ = stdoutFile.Close()
-		_ = stderrFile.Close()
-		if waitErr != nil {
-			appendEdgeLogLine(logs.Stderr, fmt.Sprintf("edge process exited: %v", waitErr))
-		}
-		s.mu.Lock()
-		intentional := child.intentional
-		stopping := s.stopping
-		if s.child == child {
-			s.child = nil
-		}
-		s.mu.Unlock()
-		close(child.done)
-		if !intentional && !stopping {
-			s.scheduleRestart()
-		}
-	}()
 	return nil
 }
 
-// StopEdge stops the Local Edge process if running.
+func portOfAddr(addr string, fallback int) int {
+	_, portStr, err := net.SplitHostPort(addr)
+	if err != nil {
+		return fallback
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil || port <= 0 {
+		return fallback
+	}
+	return port
+}
+
+// StopEdge gracefully stops the in-process Edge server, flushing and closing
+// the SQLite store so its file lock is released. It is idempotent with respect
+// to an already stopped service returning an error, matching the host
+// contract.
 func (s *EdgeService) StopEdge() error {
-	storePath, _ := s.effectivePaths()
+	s.opMu.Lock()
+	defer s.opMu.Unlock()
+
+	s.mu.Lock()
+	srv := s.srv
+	cancel := s.runCancel
+	storePath := s.effectiveStorePathLocked()
+	s.srv = nil
+	s.runCancel = nil
+	s.boundAddr = ""
+	s.boundPort = 0
+	s.mu.Unlock()
+
 	tokenPath := filepath.Join(filepath.Dir(storePath), EdgeAuthTokenFileName)
 	_ = os.Remove(tokenPath)
 
-	s.mu.Lock()
-	s.stopping = true
-	child := s.child
-	if child == nil {
-		s.mu.Unlock()
+	if srv == nil {
 		return errors.New("Edge Server is not running")
 	}
-	child.intentional = true
-	s.mu.Unlock()
 
-	if child.cmd.Process != nil {
-		_ = child.cmd.Process.Kill()
+	if cancel != nil {
+		cancel()
 	}
-	<-child.done
-
-	s.mu.Lock()
-	if s.child == child {
-		s.child = nil
-	}
-	s.mu.Unlock()
-	return nil
-}
-
-// killZombie clears a child handle whose health probe went offline and kills
-// the process without triggering the exit-driven restart (the health loop
-// schedules the restart itself).
-func (s *EdgeService) killZombie() bool {
-	s.mu.Lock()
-	child := s.child
-	if child == nil {
-		s.mu.Unlock()
-		return false
-	}
-	child.intentional = true
-	s.child = nil
-	s.mu.Unlock()
-	if child.cmd.Process != nil {
-		_ = child.cmd.Process.Kill()
-	}
-	<-child.done
-	return true
+	shutdownCtx, stop := context.WithTimeout(context.Background(), embedded.DefaultShutdownTimeout)
+	defer stop()
+	return srv.Close(shutdownCtx)
 }
 
 func (s *EdgeService) status() EdgeStatus {
@@ -584,18 +439,18 @@ func (s *EdgeService) status() EdgeStatus {
 
 func (s *EdgeService) statusLocked() EdgeStatus {
 	var pid *int
-	running := s.child != nil
-	if s.child != nil {
-		p := s.child.pid
+	if s.srv != nil {
+		p := os.Getpid()
 		pid = &p
 	}
+	port, _, healthURL := s.endpointLocked()
 	return EdgeStatus{
-		Running:   running,
+		Running:   s.srv != nil,
 		PID:       pid,
-		Port:      s.port,
-		HealthURL: edgeHealthURL(s.port),
+		Port:      port,
+		HealthURL: healthURL,
 		LastError: cloneStringPtr(s.lastError),
-		LogPaths:  s.logPaths,
+		LogPaths:  s.logPathsLocked(),
 	}
 }
 
@@ -610,7 +465,7 @@ func cloneStringPtr(v *string) *string {
 func (s *EdgeService) isRunning() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.child != nil
+	return s.srv != nil
 }
 
 // GetAuthToken returns the Local Edge bearer token. Callers are already
@@ -637,17 +492,7 @@ func (s *EdgeService) GetHostReadiness(ctx context.Context) EdgeHostReadiness {
 func (s *EdgeService) hostReadinessLocked() EdgeHostReadiness {
 	status := s.statusLocked()
 	authTokenReady := s.localAuthToken != nil
-	fallbackAvailable := fileExists(s.edgePath)
-	sidecarAvailable := false
-
-	var logs EdgeLogPaths
-	if dir := s.currentAppDataDir(); dir != "" {
-		logs = edgeLogPaths(dir)
-	} else if s.logPaths.Directory != "<app-data>/edge-logs" {
-		logs = s.logPaths
-	} else {
-		logs = placeholderEdgeLogPaths()
-	}
+	_, addr, _ := s.endpointLocked()
 
 	return EdgeHostReadiness{
 		Running:                       status.Running,
@@ -656,45 +501,38 @@ func (s *EdgeService) hostReadinessLocked() EdgeHostReadiness {
 		SidecarName:                   EdgeSidecarName,
 		TargetID:                      LocalEdgeTargetID,
 		Route:                         LocalEdgeRoute,
-		BindAddr:                      edgeBindAddr(status.Port),
-		HealthURL:                     edgeHealthURL(status.Port),
+		BindAddr:                      addr,
+		HealthURL:                     status.HealthURL,
 		StoreBackend:                  EdgeStoreBackend,
 		StoreDBPolicy:                 ReadinessStoreDBPlaceholder,
 		StoreReadinessManifestSchema:  EdgeStoreReadinessManifestSchema,
 		ExpectedStoreMigrationVersion: EdgeStoreExpectedMigrationVersion,
-		LogPaths:                      logs,
-		SidecarArgs:                   edgeLaunchArgs(ReadinessStoreDBPlaceholder, edgeBindAddr(status.Port), nil),
-		Preflight: edgePreflight(
-			sidecarAvailable,
-			fallbackAvailable,
-			authTokenReady,
-			s.lastError,
-		),
-		DirectCLISpawn: false,
+		LogPaths:                      status.LogPaths,
+		SidecarArgs:                   edgeLaunchArgs(ReadinessStoreDBPlaceholder, addr, nil),
+		Preflight:                     edgePreflight(authTokenReady, s.lastError),
+		DirectCLISpawn:                false,
 	}
 }
 
-func edgePreflight(sidecarAvailable, fallbackAvailable, tokenReady bool, lastError *string) EdgePreflight {
+func edgePreflight(tokenReady bool, lastError *string) EdgePreflight {
 	var blocker *string
-	switch {
-	case !tokenReady:
+	if !tokenReady {
 		if lastError != nil {
 			blocker = cloneStringPtr(lastError)
 		} else {
 			msg := "Local Edge auth token is unavailable; refusing to start Local Edge"
 			blocker = &msg
 		}
-	case !sidecarAvailable && !fallbackAvailable:
-		msg := "Local Edge sidecar is not bundled and fallback executable is missing"
-		blocker = &msg
 	}
 	status := "ready"
 	if blocker != nil {
 		status = "blocked"
 	}
 	return EdgePreflight{
-		SidecarAvailable:            sidecarAvailable,
-		FallbackExecutableAvailable: fallbackAvailable,
+		// Edge is compiled into the desktop binary (embedded.Start), so there is
+		// no external sidecar binary to locate or fall back to.
+		SidecarAvailable:            true,
+		FallbackExecutableAvailable: false,
 		AuthTokenReady:              tokenReady,
 		Status:                      status,
 		Blocker:                     blocker,
@@ -710,14 +548,14 @@ func (s *EdgeService) SetPackagedLoginProvider(fn func() PackagedLoginReadiness)
 	s.packagedLogin = fn
 }
 
-// GetLocalEdgeDiagnostics returns readiness, process status, login readiness,
-// log tails and CLI discovery in one read-only snapshot.
+// GetLocalEdgeDiagnostics returns readiness, server status, login readiness,
+// an empty log tail (the in-process server emits no log files) and CLI
+// discovery in one read-only snapshot.
 func (s *EdgeService) GetLocalEdgeDiagnostics(ctx context.Context) LocalEdgeDiagnostics {
 	s.mu.Lock()
 	readiness := s.hostReadinessLocked()
 	status := s.statusLocked()
 	loginFn := s.packagedLogin
-	logs := readiness.LogPaths
 	s.mu.Unlock()
 
 	packagedLogin := s.defaultPackagedLogin()
@@ -726,13 +564,13 @@ func (s *EdgeService) GetLocalEdgeDiagnostics(ctx context.Context) LocalEdgeDiag
 	}
 
 	return LocalEdgeDiagnostics{
-		Readiness:        readiness,
-		Status:           status,
+		Readiness:         readiness,
+		Status:            status,
 		LocalCLIDiscovery: s.GetLocalCLIDiscovery(ctx),
-		PackagedLogin:    packagedLogin,
+		PackagedLogin:     packagedLogin,
 		LogTail: LocalEdgeLogTail{
-			Stdout: readLogTail(logs.Stdout, 20),
-			Stderr: readLogTail(logs.Stderr, 20),
+			Stdout: []string{},
+			Stderr: []string{},
 		},
 	}
 }
@@ -817,6 +655,14 @@ func (s *EdgeService) resolveCLIPath(command string) (string, bool) {
 	return resolved, true
 }
 
+func fileExists(path string) bool {
+	if path == "" {
+		return false
+	}
+	_, err := os.Stat(path)
+	return err == nil
+}
+
 // readCLIVersion runs `<path> --version` with a bounded timeout and returns
 // the first non-empty stdout (else stderr) line, truncated to 120 chars.
 func (s *EdgeService) readCLIVersion(ctx context.Context, path string) *string {
@@ -855,78 +701,6 @@ func (s *EdgeService) readCLIVersion(ctx context.Context, path string) *string {
 	return nil
 }
 
-// restartBudgetIncrementLocked increments the restart counter and reports
-// whether another attempt is allowed.
-func (s *EdgeService) restartBudgetIncrementLocked() bool {
-	s.restartCount++
-	return s.restartCount <= s.maxRestarts
-}
-
-func (s *EdgeService) resetRestartCount() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.restartCount = 0
-}
-
-// scheduleRestart starts a single bounded auto-restart loop: each attempt
-// waits the exponential backoff for its ordinal, then calls StartEdge. The
-// loop stops when StartEdge succeeds, the service is stopping, or the retry
-// budget (maxRestarts) is exhausted. Only one restart loop runs at a time.
-func (s *EdgeService) scheduleRestart() {
-	s.mu.Lock()
-	if s.restarting || s.stopping {
-		s.mu.Unlock()
-		return
-	}
-	s.restarting = true
-	s.mu.Unlock()
-
-	go func() {
-		for {
-			s.mu.Lock()
-			if s.stopping || s.child != nil {
-				s.restarting = false
-				s.mu.Unlock()
-				return
-			}
-			if !s.restartBudgetIncrementLocked() {
-				s.restarting = false
-				s.mu.Unlock()
-				return
-			}
-			attempt := s.restartCount
-			backoff := s.restartBackoff(attempt)
-			s.mu.Unlock()
-
-			time.Sleep(backoff)
-
-			s.mu.Lock()
-			if s.stopping || s.child != nil {
-				s.restarting = false
-				s.mu.Unlock()
-				return
-			}
-			// Release the loop guard before spawning so a child that exits
-			// immediately can schedule its own restart.
-			s.restarting = false
-			s.mu.Unlock()
-
-			if err := s.StartEdge(context.Background()); err == nil {
-				return
-			}
-
-			// Start failed: take the guard again to retry within budget.
-			s.mu.Lock()
-			if s.restarting || s.stopping {
-				s.mu.Unlock()
-				return
-			}
-			s.restarting = true
-			s.mu.Unlock()
-		}
-	}()
-}
-
 // RunHealthLoop polls Local Edge health at the configured interval until ctx
 // is canceled.
 func (s *EdgeService) RunHealthLoop(ctx context.Context) {
@@ -942,34 +716,26 @@ func (s *EdgeService) RunHealthLoop(ctx context.Context) {
 	}
 }
 
-// pollHealthOnce performs one health probe, resets the restart budget on
-// success, detects zombies (child present but health offline) and emits the
-// edge-health event.
+// pollHealthOnce performs one health probe against the in-process listener
+// and emits the edge-health event. An in-process server cannot become a
+// zombie child; an unhealthy probe simply reports offline.
 func (s *EdgeService) pollHealthOnce(ctx context.Context) EdgeHealthPayload {
 	s.mu.Lock()
-	running := s.child != nil
-	port := s.port
+	running := s.srv != nil
+	_, _, healthURL := s.endpointLocked()
 	s.mu.Unlock()
 
 	health := EdgeHealthPayload{Online: false}
 	if running {
-		health = checkHTTPHealth(ctx, port)
-	}
-
-	if health.Online {
-		s.resetRestartCount()
-	} else if running {
-		if s.killZombie() {
-			s.scheduleRestart()
-		}
+		health = checkHTTPHealth(ctx, healthURL)
 	}
 	s.emitEvent(EdgeHealthEvent.Name(), health)
 	return health
 }
 
-func checkHTTPHealth(ctx context.Context, port int) EdgeHealthPayload {
+func checkHTTPHealth(ctx context.Context, healthURL string) EdgeHealthPayload {
 	client := &http.Client{Timeout: 2 * time.Second}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, edgeHealthURL(port), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, healthURL, nil)
 	if err != nil {
 		return EdgeHealthPayload{Online: false}
 	}
