@@ -4,14 +4,16 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { fetchHealth } from '@/api/edgeClient';
 import { onHostEvent } from '@/host/desktopHost';
 import type { HealthResponse } from '@shared/types';
-import { HEALTH_POLL_MS } from '@/config';
+import { HEALTH_POLL_MS, isEmbeddedLocalEdgeTarget } from '@/config';
+
+export type HealthProbeResult = 'online' | 'offline' | 'stale';
 
 interface HealthState {
   online: boolean;
   checking: boolean;
   health: HealthResponse | null;
   lastError: string | null;
-  refetch: () => Promise<boolean>;
+  refetch: () => Promise<HealthProbeResult>;
 }
 
 interface UseHealthOptions {
@@ -26,25 +28,26 @@ export function useHealth(options: UseHealthOptions = {}): HealthState {
   const [lastError, setLastError] = useState<string | null>(null);
   const mountedRef = useRef(true);
   const requestSeqRef = useRef(0);
+  const watchHostEvents = isEmbeddedLocalEdgeTarget();
 
-  const poll = useCallback(async (): Promise<boolean> => {
-    if (!enabled) return false;
+  const poll = useCallback(async (): Promise<HealthProbeResult> => {
+    if (!enabled) return 'stale';
     const requestId = ++requestSeqRef.current;
     try {
       const h = await fetchHealth();
-      if (!mountedRef.current || requestId !== requestSeqRef.current) return false;
+      if (!mountedRef.current || requestId !== requestSeqRef.current) return 'stale';
       setHealth(h);
       setOnline(true);
       setChecking(false);
       setLastError(null);
-      return true;
+      return 'online';
     } catch (error) {
-      if (!mountedRef.current || requestId !== requestSeqRef.current) return false;
+      if (!mountedRef.current || requestId !== requestSeqRef.current) return 'stale';
       setOnline(false);
       setChecking(false);
       setHealth(null);
       setLastError(error instanceof Error ? error.message : 'Local Edge health check failed');
-      return false;
+      return 'offline';
     }
   }, [enabled]);
 
@@ -59,35 +62,19 @@ export function useHealth(options: UseHealthOptions = {}): HealthState {
       };
     }
 
-    const unlistenHealth = onHostEvent<{
-      online: boolean;
-      version: string | null;
-      edge_id: string | null;
-    }>('edge-health', (payload) => {
+    // Host notifications identify only the embedded daemon. For that target
+    // they are a recheck signal; custom ?edge_url/localStorage/env targets
+    // ignore them and rely on their own HTTP polling and manual retry.
+    const recheckEmbeddedTarget = () => {
       if (!mountedRef.current) return;
-      requestSeqRef.current += 1;
-      setChecking(false);
-      setOnline(payload.online);
-      if (payload.online) {
-        setHealth({
-          status: 'ok',
-          version: payload.version ?? '',
-          edgeId: payload.edge_id ?? '',
-        });
-        setLastError(null);
-      } else {
-        setHealth(null);
-        setLastError((current) => current ?? 'Local Edge health check failed');
-      }
-    });
-    const unlistenStartError = onHostEvent<string>('edge-start-error', (message) => {
-      if (!mountedRef.current) return;
-      requestSeqRef.current += 1;
-      setChecking(false);
-      setOnline(false);
-      setHealth(null);
-      setLastError(message.trim() || 'Local Edge failed to start');
-    });
+      void poll();
+    };
+    const unlistenHealth = watchHostEvents
+      ? onHostEvent('edge-health', recheckEmbeddedTarget)
+      : () => {};
+    const unlistenStartError = watchHostEvents
+      ? onHostEvent('edge-start-error', recheckEmbeddedTarget)
+      : () => {};
 
     let interval = setInterval(poll, HEALTH_POLL_MS);
     queueMicrotask(() => {
@@ -116,7 +103,7 @@ export function useHealth(options: UseHealthOptions = {}): HealthState {
       clearInterval(interval);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [poll, enabled]);
+  }, [poll, enabled, watchHostEvents]);
 
   // Adjust state during render when the enabled flag flips (sanctioned
   // "adjusting state when a prop changes" pattern) so a stale online/health

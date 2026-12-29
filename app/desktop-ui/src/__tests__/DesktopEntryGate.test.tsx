@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { StrictMode } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DesktopEntryGate } from '@/components/DesktopEntryGate';
 import { HOST_METHODS, type LocalEdgeDiagnostics } from '@/host/desktopHost';
 import { OidcError } from '@/api/hubAuth';
@@ -104,8 +104,7 @@ function defaultProps(overrides: Partial<React.ComponentProps<typeof DesktopEntr
     onToggleTheme: vi.fn(),
     edgeOnline: true,
     edgeChecking: false,
-    edgeError: null,
-    onRetryEdge: vi.fn(async () => true),
+    onRetryEdge: vi.fn(async () => 'online' as const),
     ...overrides,
   };
 }
@@ -113,11 +112,19 @@ function defaultProps(overrides: Partial<React.ComponentProps<typeof DesktopEntr
 beforeEach(() => {
   vi.clearAllMocks();
   delete (window as Window & { mygo?: unknown }).mygo;
+  window.localStorage.clear();
+  window.history.replaceState({}, '', '/');
   authMocks.useAuth.mockReturnValue({
     user: null,
     loginWithAccount: vi.fn(async () => {}),
     tryAutoLogin: vi.fn(async () => false),
   });
+});
+
+afterEach(() => {
+  delete (window as Window & { mygo?: unknown }).mygo;
+  window.localStorage.clear();
+  window.history.replaceState({}, '', '/');
 });
 
 describe('DesktopEntryGate', () => {
@@ -163,7 +170,7 @@ describe('DesktopEntryGate', () => {
     const props = defaultProps({ edgeOnline: false, edgeChecking: true });
     const { rerender } = render(<DesktopEntryGate {...props} />);
 
-    const checkingButton = screen.getByRole('button', { name: '正在检测本地 Daemon…' });
+    const checkingButton = screen.getByRole('button', { name: '正在检测 Daemon 连接…' });
     expect(checkingButton).toBeDisabled();
     expect(checkingButton).toHaveAttribute('aria-busy', 'true');
     expect(call).not.toHaveBeenCalled();
@@ -193,8 +200,8 @@ describe('DesktopEntryGate', () => {
     });
     installHost(call);
     const onRetryEdge = vi.fn()
-      .mockResolvedValueOnce(false)
-      .mockResolvedValueOnce(true);
+      .mockResolvedValueOnce('offline' as const)
+      .mockResolvedValueOnce('online' as const);
     const props = defaultProps({ edgeOnline: false, onRetryEdge });
     const { rerender } = render(<DesktopEntryGate {...props} />);
 
@@ -225,6 +232,67 @@ describe('DesktopEntryGate', () => {
     expect(enterButton).toBeEnabled();
     fireEvent.click(enterButton);
     expect(props.onConnectEdge).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not turn a stale retry result into an offline diagnosis', async () => {
+    const call = vi.fn(async (method: string) => {
+      if (method === HOST_METHODS.edgeGetLocalEdgeDiagnostics) return diagnosticsWithError(null);
+      if (method === HOST_METHODS.edgeGetHostReadiness) return { running: false };
+      if (method === HOST_METHODS.edgeStart) throw new Error('start failed');
+      return undefined;
+    });
+    installHost(call);
+    const onRetryEdge = vi.fn(async () => 'stale' as const);
+    render(<DesktopEntryGate {...defaultProps({ edgeOnline: false, onRetryEdge })} />);
+
+    const recoveryButton = screen.getByRole('button', { name: '启动或重试本地 Daemon' });
+    await waitFor(() => {
+      expect(screen.getByRole('status')).toHaveTextContent('本地 Daemon 暂不可用');
+    });
+    fireEvent.click(recoveryButton);
+
+    await waitFor(() => {
+      expect(onRetryEdge).toHaveBeenCalledTimes(1);
+      expect(call).toHaveBeenCalledWith(HOST_METHODS.edgeStart);
+    });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '启动或重试本地 Daemon' })).toBeEnabled();
+  });
+
+  it('surfaces a retry rejection without leaving the action pending', async () => {
+    const onRetryEdge = vi.fn(async () => {
+      throw new Error('probe failed');
+    });
+    render(<DesktopEntryGate {...defaultProps({ edgeOnline: false, onRetryEdge })} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '重新检测连接' }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('重新检测失败');
+    });
+    expect(screen.getByRole('button', { name: '重新检测连接' })).toBeEnabled();
+  });
+
+  it('keeps a custom Edge target independent from embedded host controls', async () => {
+    window.history.replaceState({}, '', '/?edge_url=http%3A%2F%2F127.0.0.1%3A4321');
+    const call = vi.fn();
+    installHost(call);
+    const onRetryEdge = vi.fn(async () => 'offline' as const);
+    const props = defaultProps({ edgeOnline: false, onRetryEdge });
+    const { rerender } = render(<DesktopEntryGate {...props} />);
+
+    expect(screen.getByRole('button', { name: '重新检测连接' })).toBeEnabled();
+    expect(screen.getByRole('status')).toHaveTextContent('请确认目标 Daemon 已启动');
+    fireEvent.click(screen.getByRole('button', { name: '重新检测连接' }));
+
+    await waitFor(() => {
+      expect(onRetryEdge).toHaveBeenCalledTimes(1);
+    });
+    expect(call).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent('请确认目标 Daemon 已启动');
+
+    rerender(<DesktopEntryGate {...props} edgeOnline />);
+    expect(screen.getByRole('button', { name: '进入本地工作台' })).toBeEnabled();
   });
 
   it('keeps the normal OIDC login path and lets the user retry after a login error', async () => {

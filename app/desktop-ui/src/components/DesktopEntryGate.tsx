@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DesignNavIcon } from '@agenthub/workbench';
 import { useAuth } from '@/hooks/useAuth';
+import type { HealthProbeResult } from '@/hooks/useHealth';
 import { OidcError } from '@/api/hubAuth';
+import { isEmbeddedLocalEdgeTarget } from '@/config';
 import {
   desktopHost,
   isDesktopHostRuntime,
@@ -18,11 +20,11 @@ interface DesktopEntryGateProps {
   onToggleTheme: () => void;
   edgeOnline: boolean;
   edgeChecking?: boolean;
-  onRetryEdge?: () => Promise<boolean> | boolean;
+  onRetryEdge?: () => Promise<HealthProbeResult> | HealthProbeResult;
 }
 
 type LocalEdgeDiagnostic = 'offline' | 'startup-failed' | 'running-unhealthy';
-type RecoveryOutcome = 'failed' | 'still-offline' | null;
+type RecoveryOutcome = 'start-failed' | 'retry-failed' | 'still-offline' | null;
 
 export function DesktopEntryGate({
   onLoginSuccess,
@@ -41,6 +43,9 @@ export function DesktopEntryGate({
   const [recoveryOutcome, setRecoveryOutcome] = useState<RecoveryOutcome>(null);
   const diagnosticsRequestRef = useRef(0);
   const autoLoginPromiseRef = useRef<Promise<boolean> | null>(null);
+  const hostAvailable = isDesktopHostRuntime();
+  const embeddedTarget = isEmbeddedLocalEdgeTarget();
+  const canRecoverEmbedded = hostAvailable && embeddedTarget;
 
   // On mount, try auto-login — this handles the OIDC callback URL case
   // where the browser returns to /auth/account/callback?code=xxx&state=yyy&iss=...
@@ -75,7 +80,7 @@ export function DesktopEntryGate({
   }, []);
 
   useEffect(() => {
-    if (edgeOnline || edgeChecking || !isDesktopHostRuntime()) return undefined;
+    if (edgeOnline || edgeChecking || !canRecoverEmbedded) return undefined;
     let cancelled = false;
     queueMicrotask(() => {
       if (!cancelled) void refreshDiagnostics();
@@ -84,7 +89,7 @@ export function DesktopEntryGate({
       cancelled = true;
       diagnosticsRequestRef.current += 1;
     };
-  }, [edgeChecking, edgeOnline, refreshDiagnostics]);
+  }, [canRecoverEmbedded, edgeChecking, edgeOnline, refreshDiagnostics]);
 
   // If user becomes authenticated (e.g. after OIDC callback), notify parent
   useEffect(() => {
@@ -119,7 +124,7 @@ export function DesktopEntryGate({
     setRecoveryPending(true);
 
     let launchFailed = false;
-    if (isDesktopHostRuntime()) {
+    if (canRecoverEmbedded) {
       try {
         const readiness = await desktopHost.getEdgeHostReadiness();
         if (!readiness.running) {
@@ -132,52 +137,77 @@ export function DesktopEntryGate({
       }
     }
 
-    const online = Boolean(
-      await Promise.resolve(onRetryEdge?.()).catch(() => false),
-    );
-
-    if (!online) {
-      await refreshDiagnostics();
-      setRecoveryOutcome(launchFailed ? 'failed' : 'still-offline');
+    let retryFailed = false;
+    let retryResult: HealthProbeResult = 'stale';
+    try {
+      retryResult = (await onRetryEdge?.()) ?? 'stale';
+    } catch {
+      retryFailed = true;
     }
+
+    if (retryResult === 'online' || edgeOnline) {
+      setRecoveryPending(false);
+      return;
+    }
+    if (!retryFailed && retryResult === 'stale') {
+      setRecoveryPending(false);
+      return;
+    }
+
+    if (canRecoverEmbedded) await refreshDiagnostics();
+    setRecoveryOutcome(
+      retryFailed ? 'retry-failed' : launchFailed ? 'start-failed' : 'still-offline',
+    );
     setRecoveryPending(false);
   }
 
-  const hostAvailable = isDesktopHostRuntime();
   const checkingLocalEdge = Boolean(edgeChecking) && !edgeOnline;
   const localButtonLabel = checkingLocalEdge
-    ? t('desktopEntry.checkingEdge', { defaultValue: '正在检测本地 Daemon…' })
+    ? t('desktopEntry.checkingEdge', { defaultValue: '正在检测 Daemon 连接…' })
     : edgeOnline
       ? t('desktopEntry.enterLocal', { defaultValue: '进入本地工作台' })
       : recoveryPending
-        ? t('desktopEntry.startingEdge', { defaultValue: '正在启动本地 Daemon…' })
-        : hostAvailable
+        ? canRecoverEmbedded
+          ? t('desktopEntry.startingEdge', { defaultValue: '正在启动本地 Daemon…' })
+          : t('desktopEntry.checkingConnection', { defaultValue: '正在重新检测连接…' })
+        : canRecoverEmbedded
           ? t('desktopEntry.startEdge', { defaultValue: '启动或重试本地 Daemon' })
-          : t('desktopEntry.retryEdge', { defaultValue: '重新检测本地连接' });
+          : t('desktopEntry.retryEdge', { defaultValue: '重新检测连接' });
   const localButtonDisabled = checkingLocalEdge || (!edgeOnline && recoveryPending);
-  const offlineMessage = recoveryOutcome === 'failed'
-    ? t('desktopEntry.startupFailedGuidance', {
-        defaultValue: '本地 Daemon 自动启动失败。请检查本地配置后重试。',
-      })
-    : !hostAvailable
-      ? t('desktopEntry.offlineGuidance', {
-          defaultValue: '请先启动本地 Daemon，再重新检测连接。',
-        })
-      : recoveryOutcome === 'still-offline'
-        ? t('desktopEntry.retryStillOffline', {
-            defaultValue: '仍未连接本地 Daemon。请检查本地配置后重试。',
-          })
-        : diagnostic === 'running-unhealthy'
-          ? t('desktopEntry.unhealthyGuidance', {
-              defaultValue: '本地 Daemon 已启动，但检查未通过。请稍后重试。',
-            })
-          : diagnostic === 'startup-failed'
-            ? t('desktopEntry.startupFailedGuidance', {
-                defaultValue: '本地 Daemon 自动启动失败。请检查本地配置后重试。',
-              })
-            : t('desktopEntry.hostOfflineGuidance', {
-                defaultValue: '本地 Daemon 暂不可用。Desktop 会自动启动；若仍未恢复，请重试。',
-              });
+  let offlineMessage: string;
+  if (recoveryOutcome === 'retry-failed') {
+    offlineMessage = t('desktopEntry.retryFailedGuidance', {
+      defaultValue: '重新检测失败。请稍后重试。',
+    });
+  } else if (recoveryOutcome === 'start-failed') {
+    offlineMessage = t('desktopEntry.startupFailedGuidance', {
+      defaultValue: '本地 Daemon 自动启动失败。请检查本地配置后重试。',
+    });
+  } else if (!embeddedTarget) {
+    offlineMessage = t('desktopEntry.customTargetGuidance', {
+      defaultValue: '请确认目标 Daemon 已启动，再重新检测连接。',
+    });
+  } else if (!hostAvailable) {
+    offlineMessage = t('desktopEntry.offlineGuidance', {
+      defaultValue: '请先启动本地 Daemon，再重新检测连接。',
+    });
+  } else if (recoveryOutcome === 'still-offline') {
+    offlineMessage = t('desktopEntry.retryStillOffline', {
+      defaultValue: '仍未连接本地 Daemon。请检查本地配置后重试。',
+    });
+  } else if (diagnostic === 'running-unhealthy') {
+    offlineMessage = t('desktopEntry.unhealthyGuidance', {
+      defaultValue: '本地 Daemon 已启动，但检查未通过。请稍后重试。',
+    });
+  } else if (diagnostic === 'startup-failed') {
+    offlineMessage = t('desktopEntry.startupFailedGuidance', {
+      defaultValue: '本地 Daemon 自动启动失败。请检查本地配置后重试。',
+    });
+  } else {
+    offlineMessage = t('desktopEntry.hostOfflineGuidance', {
+      defaultValue: '本地 Daemon 暂不可用。Desktop 会自动启动；若仍未恢复，请重试。',
+    });
+  }
 
   return (
     <main aria-label="Desktop entry" className={styles.entry}>
@@ -210,9 +240,11 @@ export function DesktopEntryGate({
             onClick={edgeOnline ? onConnectEdge : () => { void handleRecoverLocalEdge(); }}
             title={edgeOnline
               ? t('desktopEntry.localHint', { defaultValue: '无需登录，直接在本机工作' })
-              : hostAvailable
+              : canRecoverEmbedded
                 ? t('desktopEntry.localOfflineHint', { defaultValue: 'Desktop 会自动启动内嵌本地 Daemon，也可在这里重试' })
-                : t('desktopEntry.retryHint', { defaultValue: '请先启动本地 Daemon，再重新检测连接' })}
+                : embeddedTarget
+                  ? t('desktopEntry.retryHint', { defaultValue: '请先启动本地 Daemon，再重新检测连接' })
+                  : t('desktopEntry.customTargetGuidance', { defaultValue: '请确认目标 Daemon 已启动，再重新检测连接' })}
             type="button"
           >
             <DesignNavIcon name="laptop" size={16} />

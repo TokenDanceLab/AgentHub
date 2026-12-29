@@ -297,7 +297,7 @@ describe('Desktop App v4 root', () => {
         version: 'test',
       },
       lastError: null,
-      refetch: refetchHealth.mockResolvedValue(true),
+      refetch: refetchHealth.mockResolvedValue('online'),
     } as ReturnType<typeof useHealth>);
     mockAuthSession(null);
     mockedUseHubEventStream.mockReturnValue({
@@ -499,7 +499,7 @@ describe('Desktop App v4 root', () => {
 
     renderWithProviders(<App />);
 
-    const retryButton = screen.getByRole('button', { name: '重新检测本地连接' });
+    const retryButton = screen.getByRole('button', { name: '重新检测连接' });
     expect(retryButton).toBeEnabled();
     expect(screen.getByRole('status')).toHaveTextContent('请先启动本地 Daemon，再重新检测连接');
     expect(screen.getByRole('status')).not.toHaveTextContent('3210');
