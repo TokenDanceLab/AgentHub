@@ -22,7 +22,6 @@ type PrivilegedActionAuditInput struct {
 const (
 	auditOutcomeSuccess = "success"
 	auditOutcomeDenied  = "denied"
-	auditOutcomeError   = "error"
 
 	auditActionTaskDispatch   = "task.dispatch"
 	auditActionTaskCancel     = "task.cancel"

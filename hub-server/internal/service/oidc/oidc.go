@@ -108,10 +108,6 @@ func NewService(db *gorm.DB, cfg config.AccountOIDCConfig, jwtCfg config.JWTConf
 	}
 }
 
-func (s *Service) ExpectedIssuer() string {
-	return s.cfg.IssuerURL
-}
-
 // GenerateAuthorizationURL creates a one-time state and nonce, stores both with
 // the PKCE/device/redirect transaction, and returns the discovered Account
 // authorization endpoint.

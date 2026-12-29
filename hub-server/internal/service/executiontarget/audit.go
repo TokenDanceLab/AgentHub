@@ -23,7 +23,6 @@ type PrivilegedActionAuditInput struct {
 const (
 	auditOutcomeSuccess = "success"
 	auditOutcomeDenied  = "denied"
-	auditOutcomeError   = "error"
 
 	auditActionTargetCreate = "target.create"
 	auditActionTargetUpdate = "target.update"

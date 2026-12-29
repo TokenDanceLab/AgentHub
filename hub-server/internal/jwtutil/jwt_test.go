@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+
+	sharedjwt "github.com/agenthub/pkg/jwtutil"
 )
 
 func TestGenerateAccessToken_RoundTrip(t *testing.T) {
@@ -283,7 +285,7 @@ func TestParseToken_RejectsEdgeToken(t *testing.T) {
 
 func TestParseToken_RejectsCapabilityToken(t *testing.T) {
 	secret := []byte("hub-local-secret-minimum-32-chars!!")
-	token, err := IssueCapabilityToken(secret, "user-1", "edge-1", "proj_local", "run-start", time.Minute)
+	token, err := sharedjwt.IssueCapabilityToken(secret, "user-1", "edge-1", "proj_local", "run-start", time.Minute)
 	if err != nil {
 		t.Fatalf("IssueCapabilityToken: %v", err)
 	}

@@ -7,7 +7,6 @@ import "context"
 const (
 	auditOutcomeSuccess = "success"
 	auditOutcomeDenied  = "denied"
-	auditOutcomeError   = "error"
 )
 
 // Action constants mirror the audit.Event* values relevant to session members.

@@ -11,11 +11,11 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/agenthub/hub-server/internal/config"
-	"github.com/agenthub/hub-server/internal/jwtutil"
 	"github.com/agenthub/hub-server/internal/metrics"
 	"github.com/agenthub/hub-server/internal/model"
 	"github.com/agenthub/hub-server/internal/repository"
 	"github.com/agenthub/hub-server/internal/service/dispatch"
+	sharedjwt "github.com/agenthub/pkg/jwtutil"
 	"github.com/agenthub/pkg/safego"
 )
 
@@ -437,9 +437,9 @@ func (s *DispatchService) issueRunStartCapability(dp *dispatchPayload) string {
 		return ""
 	}
 	args := dispatch.CapabilityTokenArgs(resolved)
-	token, err := jwtutil.IssueCapabilityToken(
+	token, err := sharedjwt.IssueCapabilityToken(
 		args.Secret, args.UserID, args.DeviceID, args.ProjectID, args.Action, args.TTL,
-		jwtutil.CapabilityIssueOptions{Action: args.Action, TargetID: args.TargetID, ThreadID: args.ThreadID},
+		sharedjwt.CapabilityIssueOptions{Action: args.Action, TargetID: args.TargetID, ThreadID: args.ThreadID},
 	)
 	if err != nil {
 		slog.Warn(dispatch.CapabilityMintFailedLog, "error", err, "device_id", args.DeviceID)
