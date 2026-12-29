@@ -55,13 +55,10 @@ jobs:
           fi
           echo "tag ancestry ok: $GITHUB_REF_NAME is on master"
 
-  # ── Release gate: signing policy and release prerequisites ─
-  # Hard-blocking (no continue-on-error): version and tag/ref checks must pass.
-  # Signing policy (scripts/release/verify-release-gate.py):
-  #   - RELEASE_SIGNING_APPROVED=true + signing evidence → signed release
-  #   - RELEASE_UNSIGNED_OK=true → Windows unsigned release (SmartScreen
-  #     warning; updater still self-signed via TAURI_SIGNING_PRIVATE_KEY)
-  #   - neither → freeze (conservative default)
+  # ── Release gate: review + release prerequisites ─
+  # Hard-blocking (no continue-on-error): version, tag/ref and risk review
+  # must pass. Desktop is an unpackaged pure-Go binary, so the gate requires a
+  # release-scoped security risk review only.
   release-gate:
     name: Release readiness gate
     needs: tag-guard
@@ -73,8 +70,6 @@ jobs:
     env:
       RELEASE_TAG: ${{ github.ref_name }}
       RELEASE_RISK_REVIEWED: ${{ vars.RELEASE_RISK_REVIEWED }}
-      RELEASE_SIGNING_APPROVED: ${{ vars.RELEASE_SIGNING_APPROVED }}
-      RELEASE_UNSIGNED_OK: ${{ vars.RELEASE_UNSIGNED_OK }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -123,6 +118,7 @@ jobs:
         env:
           GOOS: windows
           GOARCH: amd64
+          CGO_ENABLED: "0"
         run: go build -ldflags="-s -w" -o ../dist/agenthub-edge-${ver}-windows-amd64.exe ./cmd/agenthub-edge/
 
       - name: Build Hub Server (Linux)
@@ -200,6 +196,16 @@ jobs:
         working-directory: app
         run: pnpm --filter agenthub-web --filter agenthub-desktop build
 
+      - name: Sync desktop renderer bundle into desktop-shell embed dir
+        shell: bash
+        run: |
+          if [ ! -f app/desktop/dist/index.html ]; then
+            echo "::error::app/desktop/dist/index.html missing; renderer build produced no bundle"
+            exit 1
+          fi
+          mkdir -p desktop-shell/internal/frontend/dist
+          cp -r app/desktop/dist/. desktop-shell/internal/frontend/dist/
+
       - name: Resolve release version
         shell: bash
         run: |
@@ -211,10 +217,6 @@ jobs:
         shell: bash
         run: |
           mkdir -p ../dist
-          if [ ! -f go.mod ]; then
-            echo "desktop-shell/go.mod not present; skipping pure-Go desktop build"
-            exit 0
-          fi
           map=(
             "linux amd64 agenthub-desktop-${ver}-linux-amd64"
             "windows amd64 agenthub-desktop-${ver}-windows-amd64.exe"
@@ -242,8 +244,6 @@ jobs:
   release:
     needs: [build-go, build-desktop]
     runs-on: ubuntu-latest
-    env:
-      RELEASE_UNSIGNED_OK: ${{ vars.RELEASE_UNSIGNED_OK }}
     permissions:
       contents: write
     steps:
@@ -273,8 +273,6 @@ jobs:
         # (the tag is detected from HEAD — do not pass --tag, it would blank
         # the version variable in the template).
         shell: bash
-        env:
-          RELEASE_UNSIGNED_OK: ${{ vars.RELEASE_UNSIGNED_OK }}
         run: |
           curl -sSL -o git-cliff.tar.gz \
             https://github.com/orhun/git-cliff/releases/download/v2.13.1/git-cliff-2.13.1-x86_64-unknown-linux-gnu.tar.gz
@@ -285,12 +283,10 @@ jobs:
             exit 1
           fi
           "$GIT_CLIFF" --latest -o release-notes.md
-          if [ "$RELEASE_UNSIGNED_OK" = "true" ]; then
-            printf '%s\n' \
-              '> **Windows 未签名说明 / Unsigned notice**：安装包未做 Authenticode 签名，首次运行时 Windows SmartScreen 会提示“未知发布者”——点击“更多信息 → 仍要运行”即可。应用内自动更新正常（updater 元数据为自签）。' \
-              '> The installer is not code-signed; SmartScreen may warn on first run — click “More info → Run anyway”. In-app auto-update works (self-signed metadata).' \
-              >> release-notes.md
-          fi
+          printf '%s\n' \
+            '> **未签名产物 / Unsigned binaries**：本发布产物未做代码签名；Windows 首次运行可能提示未知发布者，Linux/macOS 二进制未做签名校验。' \
+            '> Release binaries are not code-signed; Windows may warn on first run, and Linux/macOS binaries are unsigned.' \
+            >> release-notes.md
 
       - name: Generate SHA256SUMS
         shell: bash

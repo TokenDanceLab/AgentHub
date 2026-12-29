@@ -5,13 +5,14 @@
 #        make coverage    (HTML coverage report)
 #        make fe-lint     (frontend eslint + stylelint)
 #        make fe-build    (build frontend web + desktop packages)
-#        make test-desktop (pure-Go desktop-shell unit tests, if present)
-#        make build-desktop (pure-Go CGO_ENABLED=0 desktop binary, if present)
-
+#        make test-desktop (pure-Go desktop-shell unit tests)
+#        make build-desktop (pure-Go CGO_ENABLED=0 desktop binary)
+#        make gc-check    (doc/CI/contract/architecture GC gate suite)
+#
 #        make release  (via git push tag -> release.yml, not built here)
 #        make help        (show this help)
 .PHONY: test test-ci test-all test-edge test-edge-full test-hub test-hub-full test-edge-e2e test-teamrun test-oidc test-hub-integration e2e-local lint coverage sec bench ci release clean fmt \
-        test-desktop build-desktop fe-install fe-dev fe-build fe-test fe-test-changed fe-lint fe-typecheck help
+        test-desktop build-desktop gc-check fe-install fe-dev fe-build fe-test fe-test-changed fe-lint fe-typecheck help
 
 # ── Help ───────────────────────────────────────────
 
@@ -47,6 +48,9 @@ help:
 	@echo ""
 	@echo "  Release:"
 	@echo "    release              发布 = git push tag（触发 release.yml）"
+	@echo ""
+	@echo "  GC:"
+	@echo "    gc-check     周期性仓库 GC：doc/CI/contract 门禁 + edge/hub architecture tests"
 	@echo ""
 
 # ── Unit tests (no external deps) ────────────────────
@@ -134,10 +138,22 @@ ci: test lint sec
 # ── Desktop shell (pure Go, CGO_ENABLED=0) ──────
 
 test-desktop:
-	@if [ -f desktop-shell/go.mod ]; then cd desktop-shell && CGO_ENABLED=0 go test ./...; else echo "desktop-shell/go.mod not present; skipping"; fi
+	cd desktop-shell && CGO_ENABLED=0 go test ./...
 
 build-desktop:
-	@if [ -f desktop-shell/go.mod ]; then cd desktop-shell && CGO_ENABLED=0 go build -o ../bin/agenthub-desktop ./cmd/agenthub-desktop; else echo "desktop-shell/go.mod not present; skipping"; fi
+	cd desktop-shell && CGO_ENABLED=0 go build -o ../bin/agenthub-desktop ./cmd/agenthub-desktop
+
+# ── GC check (periodic repository garbage collection) ──
+
+gc-check:
+	python scripts/verify/verify-doc-ssot.py
+	python scripts/verify/verify-ci-invariants.py
+	python scripts/verify/verify-openapi-contract.py
+	python scripts/verify/verify-shared-rest-contract.py
+	python scripts/verify/verify-oidc-code-ssot.py
+	python scripts/verify/verify-outbound-client-hygiene.py
+	cd edge-server && go test ./internal/architecture/... -count=1
+	cd hub-server && go test ./internal/architecture/... -count=1
 
 # ── Release ─────────────────────────────────────
 

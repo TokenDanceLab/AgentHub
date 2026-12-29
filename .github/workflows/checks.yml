@@ -1,9 +1,9 @@
 name: checks
 
-# CI policy: docs/architecture/github-actions-ci-cd-policy.md
 # 7 branch-protection required jobs always report: backend-required and
 # frontend-required aggregate path-filtered lanes fail-closed; go-hub, go-edge,
 # windows-go and windows-frontend report no-op success when not path-selected.
+# Architecture guard: docs/architecture/deployment-and-ci.md + docs/governance/verifier-map.md.
 on:
   pull_request:
     branches: [master]
@@ -179,8 +179,11 @@ jobs:
         run: |
           set -o pipefail
           bash ../scripts/verify/run-govulncheck.sh | bash ../scripts/verify/verify-vulnerability-gates.sh govulncheck
+      - name: Architecture boundary guard
+        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
+        run: go test ./internal/architecture/... -count=1
 
-  # ── Go: Edge (+ desktop-shell when present) ──
+  # ── Go: Edge (+ desktop-shell) ──
   go-edge:
     name: go-edge
     needs: changes
@@ -204,7 +207,9 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: true
-          cache-dependency-path: edge-server/go.sum
+          cache-dependency-path: |
+            edge-server/go.sum
+            desktop-shell/go.sum
       - name: Security scan (gosec) + vet
         if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
         working-directory: edge-server
@@ -219,6 +224,10 @@ jobs:
         if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
         working-directory: edge-server
         run: go test -race -short -count=1 -timeout=15m ./...
+      - name: Architecture boundary guard
+        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
+        working-directory: edge-server
+        run: go test ./internal/architecture/... -count=1
       - name: Govulncheck
         if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
         working-directory: edge-server
@@ -226,11 +235,14 @@ jobs:
         run: |
           set -o pipefail
           bash ../scripts/verify/run-govulncheck.sh | bash ../scripts/verify/verify-vulnerability-gates.sh govulncheck
-      - name: Desktop-shell tests (pure Go)
+      - name: Desktop-shell tests (pure Go, CGO_ENABLED=0)
         if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
         working-directory: desktop-shell
+        env:
+          CGO_ENABLED: "0"
         run: |
-          if [ -f go.mod ]; then go test -count=1 -timeout=10m ./...; else echo "desktop-shell/go.mod not present; skipping"; fi
+          go test ./... -count=1 -timeout=10m
+          go build ./cmd/agenthub-desktop
 
   # ── Backend L1 integration (path filtered) ───
   backend-integration:
@@ -387,6 +399,7 @@ jobs:
           cache-dependency-path: |
             edge-server/go.sum
             hub-server/go.sum
+            desktop-shell/go.sum
       - name: Native Windows Go tests
         if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
         shell: pwsh
@@ -398,19 +411,27 @@ jobs:
             Pop-Location
             if ($code -ne 0) { exit $code }
           }
-          if (Test-Path 'desktop-shell/go.mod') {
-            Push-Location 'desktop-shell'
-            $env:CGO_ENABLED = '0'
-            go test ./...
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Push-Location 'edge-server'
+          go test ./internal/architecture/... -count=1
+          $code = $LASTEXITCODE
+          Pop-Location
+          if ($code -ne 0) { exit $code }
+          Push-Location 'hub-server'
+          go test ./internal/architecture/... -count=1
+          $code = $LASTEXITCODE
+          Pop-Location
+          if ($code -ne 0) { exit $code }
+          Push-Location 'desktop-shell'
+          $env:CGO_ENABLED = '0'
+          go test ./... -count=1 -timeout 10m
+          $code = $LASTEXITCODE
+          if ($code -eq 0) {
             go build ./cmd/agenthub-desktop
             $code = $LASTEXITCODE
-            $env:CGO_ENABLED = $null
-            Pop-Location
-            if ($code -ne 0) { exit $code }
-          } else {
-            Write-Output 'desktop-shell/go.mod not present; skipping desktop-shell checks'
           }
+          $env:CGO_ENABLED = $null
+          Pop-Location
+          if ($code -ne 0) { exit $code }
 
   # ── Windows frontend (always reports; path-filtered work) ──
   windows-frontend:

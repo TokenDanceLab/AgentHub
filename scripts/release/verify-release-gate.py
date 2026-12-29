@@ -2,8 +2,12 @@
 """AgentHub release gate verifier.
 
 Verifies release readiness: ref divergence, workflow policy, version alignment,
-RC tag policy, and explicit release approvals. It does not sign, notarize,
-staple, tag, push, or upload releases.
+RC tag policy, and explicit release approvals. It does not tag, push, or upload
+releases.
+
+Desktop ships as an unpackaged pure-Go binary (CGO_ENABLED=0), so there is no
+installer/signing surface; the gate requires a release-scoped security risk
+review only.
 
 Exit 0 when the gate is ready, exit 1 when blockers remain.
 """
@@ -242,7 +246,6 @@ def main() -> int:
 
     step("blocking external approvals")
     assert_risk_review_gate(args.ReleaseTag)
-    assert_signing_approval_gate()
 
     report_full_path = os.path.normpath(args.ReportPath if os.path.isabs(args.ReportPath) else os.path.join(REPO_ROOT, args.ReportPath))
     os.makedirs(os.path.dirname(report_full_path), exist_ok=True)
@@ -278,31 +281,6 @@ def assert_risk_review_gate(release_tag: str = "") -> None:
         blocker("RELEASE_RISK_REVIEWED=true is not release-scoped; set it to the release tag")
     else:
         blocker(f"security risk review not recorded for {tag}; set RELEASE_RISK_REVIEWED={tag} after maintainer review")
-
-
-def assert_signing_approval_gate() -> None:
-    approved = os.environ.get("RELEASE_SIGNING_APPROVED", "").lower() == "true"
-    unsigned_ok = os.environ.get("RELEASE_UNSIGNED_OK", "").lower() == "true"
-    evidence_path = os.path.join(REPO_ROOT, "deployments", "production", "signing-manifest.sha256")
-    evidence_present = os.path.isfile(evidence_path)
-
-    if approved and evidence_present:
-        ready_check("signing/notarization freeze lifted: RELEASE_SIGNING_APPROVED=true and signing evidence present")
-        ready_check("production updater publication approved alongside signing freeze lift")
-        return
-    if unsigned_ok:
-        warn(
-            "unsigned release policy approved via RELEASE_UNSIGNED_OK=true: "
-            "Windows installer/portable publish without Authenticode signing "
-            "(SmartScreen warning expected); updater metadata is self-signed; "
-            "macOS DMG/notarization is out of scope"
-        )
-        return
-    if not approved:
-        blocker("signing/notarization not approved: set repo variable RELEASE_SIGNING_APPROVED=true to lift the freeze")
-    elif not evidence_present:
-        blocker("signing/notarization approval set but signing evidence file is missing: deployments/production/signing-manifest.sha256")
-    blocker("production updater publication remains blocked until signed latest.json and installer signature are approved")
 
 
 if __name__ == "__main__":
