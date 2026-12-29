@@ -5,7 +5,7 @@
 
   Invite AI agents as teammates into your group chat. Real people and multiple AI agents collaborate in one IM workbench around code, diffs, previews, approvals, and artifacts — messages are your task stream, chat is your workbench.
 
-  [中文](README.md) · [Quickstart](docs/developer-quickstart.md) · [Promo video](#promo-video) · [Architecture](docs/architecture.md) · [Roadmap](ROADMAP.md) · [API](api/) · [Contributing](CONTRIBUTING.md)
+  [中文](README.md) · [Website](https://hub.tokendancelab.com/) · [Quickstart](docs/developer-quickstart.md) · [Promo video](#promo-video) · [Architecture](docs/architecture.md) · [Roadmap](ROADMAP.md) · [API](api/) · [Contributing](CONTRIBUTING.md)
 
   [![CI](https://img.shields.io/github/actions/workflow/status/TokenDanceLab/AgentHub/checks.yml?branch=master&style=flat-square&label=CI)](https://github.com/TokenDanceLab/AgentHub/actions/workflows/checks.yml)
   [![release](https://img.shields.io/github/v/release/TokenDanceLab/AgentHub?style=flat-square)](https://github.com/TokenDanceLab/AgentHub/releases)

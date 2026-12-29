@@ -1,0 +1,20 @@
+.skip-link {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  z-index: var(--td-z-toast);
+  transform: translateY(calc(-100% - 24px));
+  border: 1px solid var(--td-line-strong);
+  border-radius: var(--td-radius-control);
+  padding: 10px 14px;
+  background: var(--td-surface);
+  color: var(--td-ink);
+  font-weight: 700;
+  box-shadow: var(--td-shadow-panel);
+  transition: transform var(--td-dur-fast) var(--td-ease);
+}
+
+.skip-link:focus,
+.skip-link:focus-visible {
+  transform: translateY(0);
+}

@@ -1,0 +1,179 @@
+/* ==================================================================
+ * AgentHub website — local token contract
+ * ------------------------------------------------------------------
+ * This token layer is scoped to the AgentHub public website (`website/`).
+ * Each product owns its own visual interface and token set.
+ *
+ * This file replaces the previous design-tokens layer where `--td-*` were
+ * aliases of the local `--app-bg/--text-1/--primary` names (and where
+ * `--td-plum` was incorrectly purple). Now `--td-*` IS the source of
+ * truth and the only color vocabulary consumers use directly; `--td-plum`
+ * maps to TokenDance Blue (#0071BC); the name is a legacy compatibility
+ * detail, not the current cross-product naming recommendation. Font and semantic-state
+ * aliases remain as thin bridges (see the Legacy bridge block below).
+ *
+ * Theme switch: `<html data-theme="light|dark">` + the FOUC-prevention
+ * script in `src/lib/theme-init.ts`.
+ * ================================================================== */
+
+/* Docs-density tuning layer — intentional divergence from the lab/cloud
+ * canonical values (Design Contract §3.1): darker ink, deeper shadows,
+ * more opaque glass, extra --td-important. Change only for long-form
+ * readability; unify only via the contract, never ad-hoc. */
+
+:root {
+  color-scheme: light;
+
+  --td-font: -apple-system, BlinkMacSystemFont, Inter, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --td-mono: "SF Mono", "Cascadia Code", "JetBrains Mono", ui-monospace, monospace;
+
+  --td-text-xs: 0.75rem; --td-text-sm: 0.875rem; --td-text-base: 1rem;
+  --td-text-lg: 1.125rem; --td-text-xl: 1.25rem; --td-text-2xl: 1.5rem;
+  --td-text-3xl: 1.875rem; --td-text-4xl: 2.25rem;
+  --td-leading-tight: 1.2; --td-leading-normal: 1.5; --td-leading-relaxed: 1.65;
+
+  --td-space-1: 0.25rem; --td-space-2: 0.5rem; --td-space-3: 0.75rem;
+  --td-space-4: 1rem; --td-space-5: 1.5rem; --td-space-6: 2rem;
+  --td-space-7: 2.5rem; --td-space-8: 3rem;
+
+  --td-radius-control: 0.5rem;
+  --td-radius-panel: 0.625rem;
+  --td-radius-lg: 0.875rem;
+  --td-radius-xl: 1.25rem;
+  --td-radius-full: 9999px;
+
+  --td-canvas: #f7f6f9;
+  --td-surface: #ffffff;
+  --td-surface-2: #faf9fc;
+  --td-surface-3: #f1f0f5;
+  --td-tint: #eaf7ff;
+  --td-panel: #ffffff;
+
+  --td-ink: #1a1a2e;
+  --td-ink-muted: #585870;
+  --td-ink-subtle: #9595ac;
+  --td-ink-faint: #9595ac;
+
+  --td-line: rgba(0, 0, 0, 0.055);
+  --td-line-strong: rgba(0, 0, 0, 0.095);
+  --td-line-hover: rgba(0, 0, 0, 0.09);
+
+  --td-plum: #0071bc;            /* TokenDance Blue (Contract) */
+  --td-plum-hover: #005f9f;
+  --td-ink-on-plum: #ffffff;     /* text on brand/danger fills — dark flips to ink */
+  --td-sky: #29abe2;
+  --td-brand-soft: rgba(0, 113, 188, 0.07);
+  --td-brand-ring: rgba(0, 113, 188, 0.24);
+  --td-moss: #409467;
+  --td-moss-soft: rgba(64, 148, 103, 0.08);
+  --td-danger: #d15252;
+  --td-danger-soft: rgba(209, 82, 82, 0.06);
+  --td-warning: #c0883a;
+  --td-warning-soft: rgba(192, 136, 58, 0.08);
+  --td-focus: rgba(0, 113, 188, 0.24);
+
+  --td-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --td-shadow-md: 0 4px 16px rgba(0, 0, 0, 0.07);
+  --td-shadow-lg: 0 12px 40px rgba(0, 0, 0, 0.11);
+  --td-shadow-panel: 0 24px 60px rgba(0, 0, 0, 0.16);
+  --td-shadow-hairline: inset 0 0 0 1px var(--td-line);
+
+  --td-glass-bg: rgba(255, 255, 255, 0.88);
+  --td-glass-bg-strong: rgba(255, 255, 255, 0.92);
+  --td-glass-border: rgba(255, 255, 255, 0.55);
+  --td-glass-blur: saturate(180%) blur(22px);
+
+  /* Motion durations — unified across the 4 sites (hub/lab/cloud).
+     fast=120ms (hover/focus), normal=180ms (card/icon), slow=280ms (page-enter/rise). */
+  --td-dur-fast: 120ms;
+  --td-dur-normal: 180ms;
+  --td-dur-slow: 280ms;
+  /* Easing curves — --td-ease for entrances (accel-decel), --td-ease-out for
+     hover/focus exit deceleration. Canonical values shared across sites. */
+  --td-ease: cubic-bezier(0.2, 0, 0, 1);
+  --td-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --td-z-nav: 20; --td-z-overlay: 40; --td-z-popover: 50;
+  --td-z-modal: 60; --td-z-toast: 70;
+
+  /* -- Thin aliases with live consumers only (→ --td-*) ----------------
+   * The surface/text/bdr/primary/state/app-bg legacy names were removed when
+   * the site migrated fully to --td-* (Design Contract §3.2). Everything
+   * left here still has a consumer; new code must reference --td-* directly. */
+  --font-sans: var(--td-font);
+  --font-mono: var(--td-mono);
+  --ring: var(--td-focus);
+  --e-1: var(--td-shadow-sm);
+  --e-2: var(--td-shadow-md);
+
+  /* Docs callout semantics (hub-local, kept) */
+  --td-info: var(--td-sky);
+  --td-tip: var(--td-moss);
+  --td-important: #7c3aed;
+  --td-caution: var(--td-danger);
+
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --td-canvas: #1a1a20;
+  --td-surface: #24242d;
+  --td-surface-2: #282830;
+  --td-surface-3: #1e1e26;
+  --td-tint: rgba(41, 171, 226, 0.1);
+  --td-panel: #24242d;
+  --td-ink: #e3e4e6;
+  --td-ink-muted: #9a9aa4;
+  --td-ink-subtle: #606068;
+  --td-ink-faint: #606068;
+  --td-line: rgba(255, 255, 255, 0.06);
+  --td-line-strong: rgba(255, 255, 255, 0.1);
+  --td-line-hover: rgba(255, 255, 255, 0.09);
+  --td-plum: #29abe2;
+  --td-plum-hover: #5bc1ee;
+  --td-ink-on-plum: #1a1a20;
+  --td-sky: #5bc1ee;
+  --td-brand-soft: rgba(41, 171, 226, 0.12);
+  --td-brand-ring: rgba(41, 171, 226, 0.28);
+  --td-moss: #69c967;
+  --td-moss-soft: rgba(105, 201, 103, 0.08);
+  --td-danger: #e87070;
+  --td-danger-soft: rgba(232, 112, 112, 0.06);
+  --td-warning: #d4a848;
+  --td-warning-soft: rgba(212, 168, 72, 0.08);
+  --td-focus: rgba(41, 171, 226, 0.32);
+  --td-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --td-shadow-md: 0 4px 16px rgba(0, 0, 0, 0.35);
+  --td-shadow-lg: 0 12px 40px rgba(0, 0, 0, 0.4);
+  --td-shadow-panel: 0 24px 60px rgba(0, 0, 0, 0.5);
+  --td-glass-bg: rgba(36, 36, 45, 0.94);
+  --td-glass-bg-strong: rgba(36, 36, 45, 0.96);
+  --td-glass-border: rgba(255, 255, 255, 0.08);
+  /* dark-only app-specific overrides */
+  --td-important: #a78bfa;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+    --td-canvas: #1a1a20; --td-surface: #24242d; --td-surface-2: #282830;
+    --td-surface-3: #1e1e26; --td-tint: rgba(41, 171, 226, 0.1); --td-panel: #24242d;
+    --td-ink: #e3e4e6; --td-ink-muted: #9a9aa4; --td-ink-subtle: #606068;
+    --td-ink-faint: #606068;
+    --td-line: rgba(255, 255, 255, 0.06); --td-line-strong: rgba(255, 255, 255, 0.1);
+    --td-line-hover: rgba(255, 255, 255, 0.09);
+    --td-plum: #29abe2; --td-plum-hover: #5bc1ee; --td-ink-on-plum: #1a1a20; --td-sky: #5bc1ee;
+    --td-brand-soft: rgba(41, 171, 226, 0.12); --td-brand-ring: rgba(41, 171, 226, 0.28);
+    --td-moss: #69c967; --td-moss-soft: rgba(105, 201, 103, 0.08);
+    --td-danger: #e87070; --td-danger-soft: rgba(232, 112, 112, 0.06);
+    --td-warning: #d4a848; --td-warning-soft: rgba(212, 168, 72, 0.08);
+    --td-focus: rgba(41, 171, 226, 0.32);
+    --td-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+    --td-shadow-md: 0 4px 16px rgba(0, 0, 0, 0.35);
+    --td-shadow-lg: 0 12px 40px rgba(0, 0, 0, 0.4);
+    --td-shadow-panel: 0 24px 60px rgba(0, 0, 0, 0.5);
+    --td-glass-bg: rgba(36, 36, 45, 0.94); --td-glass-bg-strong: rgba(36, 36, 45, 0.96);
+    --td-glass-border: rgba(255, 255, 255, 0.08);
+    --td-important: #a78bfa;
+  }
+}

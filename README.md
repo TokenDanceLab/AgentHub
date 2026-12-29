@@ -5,7 +5,7 @@
 
   把 AI Agent 当队友一样拉进群聊。真人好友与多个 AI Agent 在同一个 IM 工作台里围绕代码、Diff、Preview、审批与产物协作——消息就是任务流，聊天就是工作台。
 
-  [English](README_EN.md) · [快速上手](docs/developer-quickstart.md) · [产品宣传片](#产品宣传片) · [架构](docs/architecture.md) · [路线图](ROADMAP.md) · [API](api/) · [参与贡献](CONTRIBUTING.md)
+  [English](README_EN.md) · [官网](https://hub.tokendancelab.com/) · [快速上手](docs/developer-quickstart.md) · [产品宣传片](#产品宣传片) · [架构](docs/architecture.md) · [路线图](ROADMAP.md) · [API](api/) · [参与贡献](CONTRIBUTING.md)
 
   [![CI](https://img.shields.io/github/actions/workflow/status/TokenDanceLab/AgentHub/checks.yml?branch=master&style=flat-square&label=CI)](https://github.com/TokenDanceLab/AgentHub/actions/workflows/checks.yml)
   [![release](https://img.shields.io/github/v/release/TokenDanceLab/AgentHub?style=flat-square)](https://github.com/TokenDanceLab/AgentHub/releases)

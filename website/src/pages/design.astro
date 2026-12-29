@@ -1,0 +1,188 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Separator } from "@/components/ui/separator";
+---
+
+<BaseLayout
+  lang="en"
+  title="Design System — TokenDance"
+>
+  <div class="mx-auto max-w-5xl px-4 py-12 sm:px-6 lg:py-16">
+    <header class="mb-12">
+      <Badge>Design Tokens</Badge>
+      <h1 class="mt-4 text-3xl font-semibold tracking-tight sm:text-4xl">AgentHub Website Design System</h1>
+      <p class="mt-3 max-w-2xl text-base text-ink-muted">
+        Local visual tokens for the AgentHub website (<code class="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-sm">website/src/styles/tokens.css</code>)
+        — every token uses the <code class="font-mono text-sm">--td-*</code> prefix.
+      </p>
+    </header>
+
+    <h2 class="mt-12 text-lg font-semibold">Color — surfaces</h2>
+    <div class="mt-4 flex flex-wrap gap-4">
+      {[
+        ["canvas", "var(--td-canvas)"],
+        ["surface", "var(--td-surface)"],
+        ["surface-2", "var(--td-surface-2)"],
+        ["surface-3", "var(--td-surface-3)"],
+        ["tint", "var(--td-tint)"],
+        ["panel", "var(--td-panel)"],
+      ].map(([name, value]) => (
+        <div class="flex flex-col gap-2">
+          <div class="h-16 w-24 rounded-lg border border-line" style={{ background: value }} />
+          <span class="font-mono text-xs text-ink-faint">{name}</span>
+        </div>
+      ))}
+    </div>
+
+    <h2 class="mt-12 text-lg font-semibold">Color — ink scale</h2>
+    <div class="mt-4 flex flex-wrap gap-4">
+      {[
+        ["ink", "var(--td-ink)"],
+        ["ink-muted", "var(--td-ink-muted)"],
+        ["ink-subtle", "var(--td-ink-subtle)"],
+        ["ink-faint", "var(--td-ink-faint)"],
+      ].map(([name, value]) => (
+        <div class="flex flex-col gap-2">
+          <div class="h-16 w-24 rounded-lg border border-line" style={{ background: value }} />
+          <span class="font-mono text-xs text-ink-faint">{name}</span>
+        </div>
+      ))}
+    </div>
+
+    <h2 class="mt-12 text-lg font-semibold">Color — brand & semantic</h2>
+    <div class="mt-4 flex flex-wrap gap-4">
+      {[
+        ["plum", "var(--td-plum)"],
+        ["plum-hover", "var(--td-plum-hover)"],
+        ["sky", "var(--td-sky)"],
+        ["moss", "var(--td-moss)"],
+        ["danger", "var(--td-danger)"],
+        ["warning", "var(--td-warning)"],
+        ["brand-soft", "var(--td-brand-soft)"],
+        ["moss-soft", "var(--td-moss-soft)"],
+        ["danger-soft", "var(--td-danger-soft)"],
+      ].map(([name, value]) => (
+        <div class="flex flex-col gap-2">
+          <div class="h-16 w-24 rounded-lg border border-line" style={{ background: value }} />
+          <span class="font-mono text-xs text-ink-faint">{name}</span>
+        </div>
+      ))}
+    </div>
+
+    <h2 class="mt-12 text-lg font-semibold">Typography</h2>
+    <div class="mt-4 space-y-3">
+      {[
+        ["text-xs", "text-xs"],
+        ["text-sm", "text-sm"],
+        ["text-base", "text-base"],
+        ["text-lg", "text-lg"],
+        ["text-xl", "text-xl"],
+        ["text-2xl", "text-2xl"],
+        ["text-3xl", "text-3xl"],
+        ["text-4xl", "text-4xl"],
+      ].map(([name, cls]) => (
+        <div class="flex items-baseline gap-4">
+          <span class="w-24 shrink-0 font-mono text-xs text-ink-faint">{name}</span>
+          <span class={`${cls} font-medium`}>The quick brown fox jumps over the lazy dog</span>
+        </div>
+      ))}
+      <div class="flex items-baseline gap-4">
+        <span class="w-24 shrink-0 font-mono text-xs text-ink-faint">mono</span>
+        <span class="font-mono text-sm">const token = "--td-font-mono";</span>
+      </div>
+    </div>
+
+    <h2 class="mt-12 text-lg font-semibold">Radius</h2>
+    <div class="mt-4 flex flex-wrap gap-6">
+      {[
+        ["control · 8", "var(--td-radius-control)"],
+        ["panel · 10", "var(--td-radius-panel)"],
+        ["lg · 14", "var(--td-radius-lg)"],
+        ["xl · 20", "var(--td-radius-xl)"],
+        ["full", "var(--td-radius-full)"],
+      ].map(([label, value]) => (
+        <div class="flex flex-col items-center gap-2">
+          <div
+            class="h-16 w-16 border border-line"
+            style={{ borderRadius: value, background: "var(--td-surface-2)" }}
+          />
+          <span class="font-mono text-xs text-ink-faint">{label}</span>
+        </div>
+      ))}
+    </div>
+
+    <h2 class="mt-12 text-lg font-semibold">Shadows</h2>
+    <div class="mt-4 flex flex-wrap gap-6">
+      {["sm", "md", "lg", "panel", "hairline"].map((s) => (
+        <div class="flex flex-col items-center gap-2">
+          <div class="h-20 w-32 rounded-lg bg-canvas" style={{ boxShadow: `var(--td-shadow-${s})` }} />
+          <span class="font-mono text-xs text-ink-faint">{s}</span>
+        </div>
+      ))}
+    </div>
+
+    <h2 class="mt-12 text-lg font-semibold">Buttons — kit</h2>
+    <div class="mt-4 flex flex-wrap items-center gap-3">
+      <Button>Default</Button>
+      <Button variant="secondary">Secondary</Button>
+      <Button variant="outline">Outline</Button>
+      <Button variant="ghost">Ghost</Button>
+      <Button variant="destructive">Destructive</Button>
+      <Button variant="link">Link</Button>
+    </div>
+    <div class="mt-4 flex flex-wrap items-center gap-3">
+      <Button size="sm">Small</Button>
+      <Button>Default</Button>
+      <Button size="lg">Large</Button>
+      <Button size="icon" aria-label="Icon button">⋮</Button>
+    </div>
+
+    <h2 class="mt-12 text-lg font-semibold">Badges & Separator</h2>
+    <div class="mt-4 flex flex-wrap items-center gap-3">
+      <Badge>Default</Badge>
+      <Badge variant="brand">Brand</Badge>
+      <Badge variant="moss">Moss</Badge>
+      <Badge variant="danger">Danger</Badge>
+      <Badge variant="outline">Outline</Badge>
+      <Separator orientation="vertical" className="h-6" />
+      <span class="text-sm text-ink-muted">separator above</span>
+    </div>
+
+    <h2 class="mt-12 text-lg font-semibold">Card</h2>
+    <div class="mt-4 grid gap-4 sm:grid-cols-2">
+      <Card>
+        <CardHeader>
+          <CardTitle>CardTitle</CardTitle>
+          <CardDescription>CardDescription — supporting context for the title.</CardDescription>
+        </CardHeader>
+        <CardContent>CardContent — the main body of the card.</CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Another card</CardTitle>
+          <CardDescription>Same kit primitives, byte-identical across all four sites.</CardDescription>
+        </CardHeader>
+        <CardContent className="flex gap-2">
+          <Button size="sm">Action</Button>
+          <Button size="sm" variant="outline">Secondary</Button>
+        </CardContent>
+      </Card>
+    </div>
+
+    <h2 class="mt-12 text-lg font-semibold">Stacking order</h2>
+    <div class="mt-4 flex flex-wrap gap-3">
+      {["z-nav · 20", "z-overlay · 40", "z-popover · 50", "z-modal · 60", "z-toast · 70"].map((z) => (
+        <span class="rounded-md bg-surface-2 px-3 py-1.5 font-mono text-xs">{z}</span>
+      ))}
+    </div>
+
+    <footer class="mt-16 border-t border-line pt-6">
+      <p class="text-sm text-ink-faint">
+        TokenDance Design Contract — change lab sources first, then sync-kit --push.
+      </p>
+    </footer>
+  </div>
+</BaseLayout>
