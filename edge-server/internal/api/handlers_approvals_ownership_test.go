@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agenthub/edge-server/internal/adapters/orchestrator"
 	"github.com/agenthub/edge-server/internal/errcode"
+	"github.com/agenthub/edge-server/internal/orchestration"
 	"github.com/agenthub/edge-server/internal/permission"
 )
 
@@ -37,8 +37,8 @@ import (
 
 // newPlanApprovalBroker builds the same concrete the httpserver composition
 // root wires, with an auto-deny timeout long enough that no case races it.
-func newPlanApprovalBroker() *orchestrator.PlanApprovalBroker {
-	return orchestrator.NewPlanApprovalBroker(orchestrator.PlanApprovalConfig{
+func newPlanApprovalBroker() *orchestration.PlanApprovalBroker {
+	return orchestration.NewPlanApprovalBroker(orchestration.PlanApprovalConfig{
 		Enabled:            true,
 		AutoApproveTimeout: time.Minute,
 	})
@@ -46,12 +46,12 @@ func newPlanApprovalBroker() *orchestrator.PlanApprovalBroker {
 
 // submitPendingPlan registers a plan the way the orchestrator does before it
 // blocks on the human decision.
-func submitPendingPlan(t *testing.T, broker *orchestrator.PlanApprovalBroker, runID string) {
+func submitPendingPlan(t *testing.T, broker *orchestration.PlanApprovalBroker, runID string) {
 	t.Helper()
-	_, ok := broker.SubmitPlan(context.Background(), orchestrator.PendingPlan{
+	_, ok := broker.SubmitPlan(context.Background(), orchestration.PendingPlan{
 		RunID:     runID,
 		ProjectID: "proj-sec-" + runID,
-		Tasks: []orchestrator.PlanTask{{
+		Tasks: []orchestration.PlanTask{{
 			ID:          "t1",
 			Agent:       "codex",
 			Description: "write a file",

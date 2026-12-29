@@ -63,13 +63,6 @@ func FindRefreshTokenForRotation(db *gorm.DB, hash string) (*model.RefreshToken,
 	return &rt, nil
 }
 
-// LockActiveRefreshIdentity serializes refresh rotation against identity
-// retirement until the enclosing transaction commits.
-func LockActiveRefreshIdentity(db *gorm.DB, identityID string) (bool, error) {
-	identity, err := LockRefreshIdentity(db, identityID)
-	return identity != nil, err
-}
-
 func LockRefreshIdentity(db *gorm.DB, identityID string) (*model.UserIdentity, error) {
 	if identityID == "" {
 		return nil, nil

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { invoke } from '@tauri-apps/api/core';
+import { desktopHost } from '@/host/desktopHost';
 import App from '@/App';
 import i18n from '@/i18n';
 
@@ -14,15 +14,13 @@ function TrayLabelSyncer() {
 
   useEffect(() => {
     const sync = () => {
-      invoke('set_tray_labels', {
-        labels: {
-          show: t('tray.showWindow'),
-          hide: t('tray.hideWindow'),
-          start_edge: t('tray.startEdge'),
-          stop_edge: t('tray.stopEdge'),
-          quit: t('tray.quit'),
-          tooltip: t('tray.tooltip'),
-        },
+      desktopHost.setTrayLabels({
+        show: t('tray.showWindow'),
+        hide: t('tray.hideWindow'),
+        start_edge: t('tray.startEdge'),
+        stop_edge: t('tray.stopEdge'),
+        quit: t('tray.quit'),
+        tooltip: t('tray.tooltip'),
       }).catch(() => {
         // Tray icon does not exist in browser previews — ignore silently.
       });
@@ -61,18 +59,18 @@ function UpdateChecker() {
 
     const check = async () => {
       try {
-        const version = await invoke<string | null>('check_for_update');
+        const version = await desktopHost.checkForUpdate();
         if (!version || cancelled) return;
-        const { ask } = await import('@tauri-apps/plugin-dialog');
         const tr = tRef.current;
-        const accepted = await ask(tr('updater.available', { version }), {
+        const accepted = await desktopHost.confirmDialog({
           title: tr('updater.title'),
+          message: tr('updater.available', { version }),
           kind: 'info',
           okLabel: tr('updater.install'),
           cancelLabel: tr('updater.later'),
         });
         if (accepted && !cancelled) {
-          await invoke('install_update');
+          await desktopHost.installUpdate();
         }
       } catch {
         // Offline, unsigned local builds, and browser previews all land here.

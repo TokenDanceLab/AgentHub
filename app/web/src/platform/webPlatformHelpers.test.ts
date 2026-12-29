@@ -28,23 +28,6 @@ import {
   formatHubPinTime,
   hubSessionToWorkbenchConversation,
 } from './webPlatformMapping';
-import {
-  webAgents,
-  webConversations,
-  webHubEmptyConversation,
-  webHubEmptyTranscript,
-  webTranscript,
-} from './webPlatformFixtures';
-
-describe('webPlatformFixtures helper seam', () => {
-  it('exports non-empty demo conversations/agents and empty hub placeholders', () => {
-    expect(webConversations.length).toBeGreaterThan(0);
-    expect(webAgents.length).toBeGreaterThan(0);
-    expect(webTranscript.length).toBeGreaterThan(0);
-    expect(webHubEmptyConversation.id).toBe('hub-empty-workspace');
-    expect(webHubEmptyTranscript[0]?.author.role).toBe('system');
-  });
-});
 
 describe('webPlatformMapping pure helpers', () => {
   it('maps private sessions and formats pin times', () => {

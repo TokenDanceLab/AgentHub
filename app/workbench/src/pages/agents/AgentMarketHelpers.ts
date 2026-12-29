@@ -24,7 +24,7 @@ export function resolveMarketRuntimeName(template: MarketTemplateIdentity): stri
 
 /** Runtime / provider / model stack shown on market cards. */
 export function formatMarketRuntimeStack(template: MarketTemplateStack): string {
-  return [template.runtime, template.provider, template.model].filter(Boolean).join(' / ') || 'fixture';
+  return [template.runtime, template.provider, template.model].filter(Boolean).join(' / ') || '—';
 }
 
 /** Compact meta line for the full-template list rows. */

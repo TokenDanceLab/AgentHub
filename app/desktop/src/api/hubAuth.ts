@@ -2,7 +2,7 @@
 // Thin shell over the shared auth state machine (@shared/api/auth):
 // the token lifecycle, OIDC PKCE flow, refresh fallback, logout cleanup and
 // snapshot/listener pattern live in app/shared/src/api/auth/authStateMachine.ts;
-// this file injects the Desktop platform ports (Tauri credential store, local
+// this file injects the Desktop platform ports (OS credential store, local
 // callback server, system-browser redirect) and keeps the historical
 // createHubAuth() / HubAuthState / HubAuth / OidcError surface for callers.
 

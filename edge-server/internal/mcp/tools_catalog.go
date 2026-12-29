@@ -55,7 +55,7 @@ func (s *Server) listTools() []Tool {
 		},
 		{
 			Name:        "agenthub_start_run",
-			Description: "Start a new agent run on an AgentHub Edge thread. The configured agent will execute the given prompt and produce streaming events.\nExample: {\"name\": \"agenthub_start_run\", \"arguments\": {\"projectId\": \"proj_abc\", \"threadId\": \"thread_xyz\", \"prompt\": \"Fix the N+1 query in user list\", \"agentId\": \"claude-code\", \"model\": \"claude-sonnet-4-20250514\", \"workDir\": \"/path/to/workspace\"}}\nOutput: JSON object with \"runId\", \"projectId\", \"threadId\", \"status\" (\"started\"), and \"message\".\nErrors: Returns an error if workDir is missing/empty, the thread already has an active run, the project or thread is not found, workDir is outside the configured allowlist, required fields are missing, or the executor failed to start the run.",
+			Description: "Start a new agent run on an AgentHub Edge thread. The configured agent will execute the given prompt and produce streaming events.\nExample: {\"name\": \"agenthub_start_run\", \"arguments\": {\"projectId\": \"proj_abc\", \"threadId\": \"thread_xyz\", \"prompt\": \"Fix the N+1 query in user list\", \"agentId\": \"claude-acp\", \"model\": \"claude-sonnet-4-20250514\", \"workDir\": \"/path/to/workspace\"}}\nOutput: JSON object with \"runId\", \"projectId\", \"threadId\", \"status\" (\"started\"), and \"message\".\nErrors: Returns an error if workDir is missing/empty, the thread already has an active run, the project or thread is not found, workDir is outside the configured allowlist, required fields are missing, or the executor failed to start the run.",
 			InputSchema: jsonSchema(`{
 				"type": "object",
 				"properties": {
@@ -73,7 +73,7 @@ func (s *Server) listTools() []Tool {
 					},
 					"agentId": {
 						"type": "string",
-						"description": "Optional agent adapter ID (e.g., 'claude-code', 'codex')."
+						"description": "Optional agent adapter ID (e.g., 'claude-acp', 'codex-acp')."
 					},
 					"model": {
 						"type": "string",

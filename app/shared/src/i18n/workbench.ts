@@ -99,31 +99,11 @@ export const sharedWorkbenchResources = {
     },
     engineering: {
       session: '会话',
-      files: '文件',
-      changes: '变更',
       preview: '预览',
-      commits: '提交',
       noSessions: '暂无本地运行会话',
-      filesHostOnly: '工作区文件树仅由 Desktop host 填充',
-      changesHostOnly: 'Git 变更列表仅由 Desktop host 填充',
-      commitsHostOnly: '提交历史仅由 Desktop host 填充',
       previewLatest: '最新产物',
       openDetails: '在详情中查看',
       previewUnavailable: '尚无可预览产物；此客户端不会构造虚假地址或内容。',
-    },
-    terminal: {
-      ariaLabel: '本地终端',
-      emptyTitle: '暂无终端会话',
-      emptyDescription: '新建会话由 Desktop / Local Edge 主机托管，渲染进程不持有 PTY。',
-      newSession: '新建终端',
-      closeSession: '关闭会话',
-      closePanel: '关闭终端面板',
-      unavailable: '当前表面未启用本地终端',
-      shellHint: '终端宿主端口已连接 · 等待主机输出',
-      statusStarting: '启动中',
-      statusRunning: '运行中',
-      statusExited: '已退出',
-      statusError: '错误',
     },
     transcript: {
       dateTime: '{{date}} · {{time}}',
@@ -562,7 +542,6 @@ export const sharedWorkbenchResources = {
         policy: {
           title: '运行策略',
           subcopyReal: '配置 Agent 执行边界、审批默认值和风险分级。策略数据由真实后端提供。',
-          subcopyDemo: '配置 Agent 执行边界、审批默认值和风险分级。这里展示前端 demo 的策略矩阵。',
           add: '新增策略',
           emptyTitle: '策略数据当前不可用',
           emptyDescription: 'real 模式未接入真实策略数据源，暂无策略可展示。',
@@ -589,7 +568,6 @@ export const sharedWorkbenchResources = {
         models: {
           title: '模型配置',
           subcopyReal: '定义可选模型、默认用途和 Agent 分配。模型健康数据由真实后端提供。',
-          subcopyDemo: '定义可选模型、默认用途和 Agent 分配。当前 demo 只修改前端展示状态。',
           add: '添加模型',
           emptyTitle: '模型健康数据当前不可用',
           emptyDescription: 'real 模式未接入真实模型健康数据源，暂无健康状态可展示。',
@@ -599,7 +577,6 @@ export const sharedWorkbenchResources = {
         audit: {
           title: '审计日志',
           subcopyReal: '记录 Agent 工具调用、审批结果和目标资源。审计数据由真实后端提供。',
-          subcopyDemo: '记录 Agent 工具调用、审批结果和目标资源，用于 demo 中展示治理闭环。',
           export: '导出日志',
           emptyTitle: '审计日志当前不可用',
           emptyDescription: 'real 模式未接入真实审计数据源，暂无审计记录可展示。',
@@ -635,7 +612,6 @@ export const sharedWorkbenchResources = {
         research: '研究',
       },
       dataSource: {
-        demo: 'Demo 数据',
         unavailable: '当前不可用',
       },
       edit: {
@@ -726,7 +702,6 @@ export const sharedWorkbenchResources = {
         title: '任务列表即将接入',
         description: '真实任务数据源尚未接入，当前没有可展示的任务。',
       },
-      demoBadge: '演示数据',
       emptySearch: {
         title: '没有匹配的任务',
         description: '换个关键词试试，或新建任务。',
@@ -908,31 +883,11 @@ export const sharedWorkbenchResources = {
     },
     engineering: {
       session: 'Session',
-      files: 'Files',
-      changes: 'Changes',
       preview: 'Preview',
-      commits: 'Commits',
       noSessions: 'No local runtime sessions',
-      filesHostOnly: 'The workspace file tree is provided by the Desktop host only.',
-      changesHostOnly: 'Git changes are provided by the Desktop host only.',
-      commitsHostOnly: 'Commit history is provided by the Desktop host only.',
       previewLatest: 'Latest artifact',
       openDetails: 'View details',
       previewUnavailable: 'No previewable artifact yet. This client will not invent a URL or content.',
-    },
-    terminal: {
-      ariaLabel: 'Local terminal',
-      emptyTitle: 'No terminal sessions',
-      emptyDescription: 'New sessions are hosted by Desktop / Local Edge. The renderer never owns a PTY.',
-      newSession: 'New terminal',
-      closeSession: 'Close session',
-      closePanel: 'Close terminal panel',
-      unavailable: 'Local terminal is not enabled on this surface',
-      shellHint: 'Terminal host port connected · waiting for host output',
-      statusStarting: 'Starting',
-      statusRunning: 'Running',
-      statusExited: 'Exited',
-      statusError: 'Error',
     },
     transcript: {
       dateTime: '{{date}} · {{time}}',
@@ -1371,7 +1326,6 @@ export const sharedWorkbenchResources = {
         policy: {
           title: 'Execution policy',
           subcopyReal: 'Configure agent execution boundaries, approval defaults, and risk tiers. Policy data is served by the real backend.',
-          subcopyDemo: 'Configure agent execution boundaries, approval defaults, and risk tiers. This pane shows the front-end demo policy matrix.',
           add: 'Add policy',
           emptyTitle: 'Policy data is currently unavailable',
           emptyDescription: 'Real mode is not connected to a live policy source yet, so there are no policies to show.',
@@ -1398,7 +1352,6 @@ export const sharedWorkbenchResources = {
         models: {
           title: 'Model configuration',
           subcopyReal: 'Define available models, default purposes, and agent assignments. Model health data is served by the real backend.',
-          subcopyDemo: 'Define available models, default purposes, and agent assignments. The demo only changes front-end display state.',
           add: 'Add model',
           emptyTitle: 'Model health data is currently unavailable',
           emptyDescription: 'Real mode is not connected to a live model-health source yet, so there is no health status to show.',
@@ -1408,7 +1361,6 @@ export const sharedWorkbenchResources = {
         audit: {
           title: 'Audit log',
           subcopyReal: 'Records agent tool calls, approval results, and target resources. Audit data is served by the real backend.',
-          subcopyDemo: 'Records agent tool calls, approval results, and target resources to demonstrate the governance loop.',
           export: 'Export log',
           emptyTitle: 'Audit log is currently unavailable',
           emptyDescription: 'Real mode is not connected to a live audit source yet, so there are no records to show.',
@@ -1444,7 +1396,6 @@ export const sharedWorkbenchResources = {
         research: 'Research',
       },
       dataSource: {
-        demo: 'Demo data',
         unavailable: 'Currently unavailable',
       },
       edit: {
@@ -1535,7 +1486,6 @@ export const sharedWorkbenchResources = {
         title: 'Task list is coming soon',
         description: 'The real task data source is not connected yet, so there are no tasks to show.',
       },
-      demoBadge: 'Demo data',
       emptySearch: {
         title: 'No matching tasks',
         description: 'Try a different keyword, or create a new task.',

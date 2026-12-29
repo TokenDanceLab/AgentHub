@@ -74,7 +74,7 @@ func (cfg *config) validateEnrolledExecution() error {
 	if cfg.StoreBackend != "sqlite" || !filepath.IsAbs(cfg.StoreDB) || !filepath.IsAbs(cfg.DeviceJournalPath) || !filepath.IsAbs(cfg.EventLogPath) {
 		return errors.New("enrolled execution requires --store-backend sqlite, absolute --store-db, --device-journal-db and --event-log-path")
 	}
-	if cfg.RunnerCommand != "" || cfg.RunnerProfile != "" || len(cfg.RuntimeManifests) > 0 || cfg.AnthropicSDKPath != "" || (cfg.AgentDefault != "" && cfg.AgentDefault != "openai-sdk") || (cfg.OpenAISDKPath != "" && cfg.OpenAISDKPath != "env") {
+	if cfg.RunnerCommand != "" || cfg.RunnerProfile != "" || cfg.AnthropicSDKPath != "" || (cfg.AgentDefault != "" && cfg.AgentDefault != "openai-sdk") || (cfg.OpenAISDKPath != "" && cfg.OpenAISDKPath != "env") {
 		return errors.New("enrolled execution only supports openai-sdk with operator-provided OPENAI_API_KEY")
 	}
 	if os.Getenv("OPENAI_API_KEY") == "" {

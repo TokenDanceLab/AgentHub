@@ -29,11 +29,6 @@ export default defineConfig({
         root: projectRoot('web'),
         test: { name: 'web', sequence: { groupOrder: 4 } },
       },
-      {
-        extends: 'mobile-rn/vitest.config.ts',
-        root: projectRoot('mobile-rn'),
-        test: { name: 'mobile-rn', sequence: { groupOrder: 5 } },
-      },
     ],
   },
 });

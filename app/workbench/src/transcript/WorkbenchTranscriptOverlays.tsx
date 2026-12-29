@@ -4,7 +4,7 @@ import {
   ContextMenu,
   MultiSelectBar,
   SelectionDeleteConfirm,
-  DemoToast,
+  WorkbenchToast,
   type ContextMenuItem,
   type MultiSelectBarAction,
 } from '../floating/index';
@@ -87,7 +87,7 @@ export function WorkbenchTranscriptOverlays({
           workspaceWidth={selectBarRect?.width}
         />
       )}
-      <DemoToast message={toastMessage} visible={toastVisible} />
+      <WorkbenchToast message={toastMessage} visible={toastVisible} />
     </>
   );
 }

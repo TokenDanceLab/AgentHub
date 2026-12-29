@@ -86,11 +86,6 @@ export interface TasksPageProps {
    */
   comingSoonEmptyState?: boolean | undefined;
   /**
-   * Marks mock/demo task data with an explicit badge so demo rows are never
-   * mistaken for real workspace tasks (#1818).
-   */
-  demoDataActive?: boolean | undefined;
-  /**
    * Workbench surface (#1999): Hub-only surfaces (web/mobile) never render
    * merge controls and state that merging requires Desktop / Local Edge.
    */

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"time"
 
@@ -14,6 +13,7 @@ import (
 	"github.com/agenthub/edge-server/internal/metrics"
 	"github.com/agenthub/edge-server/internal/runnerctx"
 	"github.com/agenthub/edge-server/internal/store"
+	"github.com/agenthub/edge-server/internal/surfacing"
 )
 
 var ErrProcessBusRequired = errors.New("process event bus is required")
@@ -37,7 +37,7 @@ type ProcessExecutorConfig struct {
 	// use defaultRunTimeout (30 minutes).
 	RunTimeout time.Duration
 
-	// ShutdownGracePeriod is how long to wait after sending a stdin interrupt
+	// ShutdownGracePeriod is how long to wait after cancelling the run context
 	// before escalating to process termination. On Unix, SIGTERM is sent first
 	// and the process is given ShutdownForceTimeout before a final SIGKILL.
 	// Zero means use defaultShutdownGracePeriod (10 seconds).
@@ -111,14 +111,13 @@ func buildProcessExecutor(
 		evidenceGateCfg:           evidenceGateCfg,
 		faultEscalationCfg:        faultEscalationCfg,
 		running:                   make(map[string]context.CancelFunc),
-		stdins:                    make(map[string]io.Writer),
 		processes:                 make(map[string]*os.Process),
 		runOutputs:                make(map[string]*runnerctx.RunOutputStore),
 		runToAgent:                make(map[string]string),
 		hubTasks:                  make(map[string]string),
 		hubOutputs:                make(map[string]*hubOutputCollector),
 		workDirs:                  make(map[string]string),
-		surfacers:                 make(map[string]*adapters.WorkdirSnapshot),
+		surfacers:                 make(map[string]*surfacing.WorkdirSnapshot),
 		cancelDone:                make(map[string]chan struct{}),
 		callbackSem:               make(chan struct{}, 10), // max 10 concurrent hub callbacks
 	}

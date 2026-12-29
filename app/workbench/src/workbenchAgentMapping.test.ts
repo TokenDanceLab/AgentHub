@@ -74,4 +74,12 @@ describe('workbenchAgentMapping', () => {
     expect(config.engine).toBe('codex');
     expect(config.model).toBe('openai / gpt-5.5');
   });
+
+  it('maps only the supplied allowlist tools in real data mode (no mock catalog)', () => {
+    const config = workbenchAgentToAgentConfig(baseAgent({
+      toolAllowlist: ['Hub Tool'],
+    }), true);
+
+    expect(config.tools).toEqual({ 'Hub Tool': '允许' });
+  });
 });

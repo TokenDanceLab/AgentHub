@@ -47,7 +47,6 @@ export function listCurrentCcSwitchProviders(
   return (providers ?? []).filter((provider) => provider.isCurrent);
 }
 
-/** Tool matrix cell value with the same demo fallback as before. */
 export function resolveToolPermission(
   permissions: Record<string, ToolPermission | undefined> | undefined,
   tool: string,

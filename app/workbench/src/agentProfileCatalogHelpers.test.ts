@@ -8,7 +8,7 @@ import {
   toToolSpecId,
   toolPermissionsFromAllowlist,
   uniqueSorted,
-} from './agentProfileCatalogHelpers';
+} from './__tests__/fixtures/agentProfileCatalogHelpers';
 import type { AgentConfig } from './pages/AgentsPage';
 
 describe('agentProfileCatalogHelpers', () => {

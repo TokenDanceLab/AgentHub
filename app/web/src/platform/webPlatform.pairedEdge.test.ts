@@ -95,7 +95,7 @@ describe('paired Edge dispatch', () => {
 
   it('accepts JSON-encoded capabilities and reports healthy paired inventory as ready', () => {
     expect(isDispatchableWebTarget({ ...target, capabilities: JSON.stringify(target.capabilities) })).toBe(true);
-    expect(resolveWebExecutionTargetStatus({ hubReady: true, dataMode: 'approved-real', isFetching: false, error: null,
+    expect(resolveWebExecutionTargetStatus({ hubReady: true, isFetching: false, error: null,
       targets: [{ ...target, workspace_allowlist: ['/workspace/allowed'], trust_level: 'cloud' }],
     })).toMatchObject({ state: 'ready', selectedTarget: { id: target.id } });
   });

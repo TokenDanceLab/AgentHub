@@ -12,6 +12,7 @@ import (
 	"github.com/agenthub/edge-server/internal/adapters"
 	"github.com/agenthub/edge-server/internal/runnerctx"
 	"github.com/agenthub/edge-server/internal/store"
+	"github.com/agenthub/edge-server/internal/surfacing"
 	"github.com/agenthub/pkg/safego"
 )
 
@@ -32,7 +33,7 @@ func (e *ProcessExecutor) snapshotWorkdir(run store.Run, workDir string) {
 	if workDir == "" || e.textOnly {
 		return
 	}
-	snapshot := adapters.TakeWorkdirSnapshot(workDir)
+	snapshot := surfacing.TakeWorkdirSnapshot(workDir)
 	e.mu.Lock()
 	e.workDirs[run.ID] = workDir
 	e.surfacers[run.ID] = snapshot
@@ -133,14 +134,6 @@ func (e *ProcessExecutor) buildAndStartProcess(
 	e.mu.Unlock()
 	safego.SafeGo("watchRunProcess", func() { e.watchRunProcess(ctx, run.ID, cmd.Process, watchStop) })
 
-	// Eager-close stdin when the adapter does not need the pipe.
-	if stdin != nil && (adapter == nil || !adapter.NeedsStdin()) {
-		_ = stdin.Close()
-		e.mu.Lock()
-		delete(e.stdins, run.ID)
-		e.mu.Unlock()
-	}
-
 	// Record metrics: run has started successfully
 	if recordStart {
 		e.metrics.RecordRunStart(adapterLabel)
@@ -175,7 +168,7 @@ func (e *ProcessExecutor) buildAndStartProcess(
 }
 
 // openProcessPipes opens the stdout/stderr pipes and, when the adapter needs a
-// stdin pipe, opens it and tracks it for eager-close or interrupt signalling.
+// stdin pipe, passes the writable end directly to ParseStream.
 // On failure it publishes the pipe error and returns it — the caller must
 // return from buildAndStartProcess immediately.
 func (e *ProcessExecutor) openProcessPipes(cmd *exec.Cmd, run store.Run, adapter adapters.AgentAdapter) (stdout, stderr io.ReadCloser, stdin io.WriteCloser, err error) {
@@ -195,9 +188,6 @@ func (e *ProcessExecutor) openProcessPipes(cmd *exec.Cmd, run store.Run, adapter
 			e.publishFailed(run, (pipeOpenError("stdin", err)))
 			return nil, nil, nil, err
 		}
-		e.mu.Lock()
-		e.stdins[run.ID] = stdin
-		e.mu.Unlock()
 	}
 	return stdout, stderr, stdin, nil
 }
@@ -475,7 +465,7 @@ func (e *ProcessExecutor) handleFaultEscalation(
 // checkpoint and emits the run.checkpoint event (#1968). Persistence failure
 // degrades to a warning: the run proceeds without checkpoint evidence rather
 // than failing the run (honest absence, same contract as workDir evidence).
-func (e *ProcessExecutor) publishRunCheckpoint(run store.Run, workDir string, snapshot *adapters.WorkdirSnapshot) {
+func (e *ProcessExecutor) publishRunCheckpoint(run store.Run, workDir string, snapshot *surfacing.WorkdirSnapshot) {
 	files, totalBytes := snapshot.CheckpointFiles()
 	cp := store.RunCheckpoint{
 		ID:         "cp-" + run.ID,

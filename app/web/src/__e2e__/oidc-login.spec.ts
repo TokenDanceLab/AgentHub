@@ -15,7 +15,6 @@ function callbackUrl(state = 'fixture-state', issuer = ACCOUNT_ISSUER) {
 /** Fixture Account/Hub flow: server owns state/PKCE; no credential is extracted. */
 async function mockBrowserFlow(page: Page, options: { authenticated?: boolean; authorizeFails?: boolean; callbackFails?: boolean } = {}) {
   await installBrowserSessionFixture(page);
-  await page.addInitScript(() => { localStorage.setItem('agenthub.workbench.dataMode', 'approved-real'); });
   let authenticated = options.authenticated ?? false;
   let logoutFails = false;
   const calls: string[] = [];

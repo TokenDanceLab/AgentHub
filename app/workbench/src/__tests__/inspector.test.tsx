@@ -30,56 +30,58 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={transcript}
-        runtimeEvidence={{
-          runId: 'run-edge-1',
-          diffs: [
-            {
-              filePath: 'src/runtime.ts',
-              status: 'modified',
-              additions: 1,
-              deletions: 1,
-              editId: 'edit-runtime-1',
-              reviewStatus: 'needs_review',
-              canApply: false,
-              canRevert: true,
-              hunks: [
-                {
-                  header: '@@ -1 +1 @@',
-                  lines: [
-                    { type: 'deleted', content: 'old runtime' },
-                    { type: 'added', content: 'new runtime' },
-                  ],
-                },
-              ],
-            },
-          ],
-          artifacts: [
-            {
-              id: 'artifact-1',
-              runId: 'run-edge-1',
-              threadId: 'thread-1',
-              kind: 'patch',
-              path: 'reports/runtime.patch',
-              sizeBytes: 2048,
-              createdAt: '2026-06-08T08:10:00.000Z',
-            },
-          ],
-          previews: [
-            {
-              id: 'preview-1',
-              runId: 'run-edge-1',
-              threadId: 'thread-1',
-              url: 'http://127.0.0.1:4173/preview',
-              status: 'ready',
-              createdAt: '2026-06-08T08:12:00.000Z',
-            },
-          ],
-          sources: { diff: 'edge', artifacts: 'edge', previews: 'edge' },
+        shell={{
+          platform,
+          runtimeEvidence: {
+            runId: 'run-edge-1',
+            diffs: [
+              {
+                filePath: 'src/runtime.ts',
+                status: 'modified',
+                additions: 1,
+                deletions: 1,
+                editId: 'edit-runtime-1',
+                reviewStatus: 'needs_review',
+                canApply: false,
+                canRevert: true,
+                hunks: [
+                  {
+                    header: '@@ -1 +1 @@',
+                    lines: [
+                      { type: 'deleted', content: 'old runtime' },
+                      { type: 'added', content: 'new runtime' },
+                    ],
+                  },
+                ],
+              },
+            ],
+            artifacts: [
+              {
+                id: 'artifact-1',
+                runId: 'run-edge-1',
+                threadId: 'thread-1',
+                kind: 'patch',
+                path: 'reports/runtime.patch',
+                sizeBytes: 2048,
+                createdAt: '2026-06-08T08:10:00.000Z',
+              },
+            ],
+            previews: [
+              {
+                id: 'preview-1',
+                runId: 'run-edge-1',
+                threadId: 'thread-1',
+                url: 'http://127.0.0.1:4173/preview',
+                status: 'ready',
+                createdAt: '2026-06-08T08:12:00.000Z',
+              },
+            ],
+            sources: { diff: 'edge', artifacts: 'edge', previews: 'edge' },
+          },
         }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript }}
+        routes={{ agents }}
       />
     );
 
@@ -156,19 +158,21 @@ describe('AgentHubWorkbench', () => {
 
     const { rerender } = render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={[]}
-        runtimeEvidence={{
-          runId: 'run-edge-2',
-          diffs: [],
-          artifacts: [],
-          previews: [],
-          loading: { diff: true, artifacts: true, previews: true },
-          errors: { diff: true, artifacts: false, previews: true },
-          sources: { diff: 'none', artifacts: 'none', previews: 'none' },
+        shell={{
+          platform,
+          runtimeEvidence: {
+            runId: 'run-edge-2',
+            diffs: [],
+            artifacts: [],
+            previews: [],
+            loading: { diff: true, artifacts: true, previews: true },
+            errors: { diff: true, artifacts: false, previews: true },
+            sources: { diff: 'none', artifacts: 'none', previews: 'none' },
+          },
         }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript: [] }}
+        routes={{ agents }}
       />
     );
 
@@ -183,17 +187,19 @@ describe('AgentHubWorkbench', () => {
 
     rerender(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={[]}
-        runtimeEvidence={{
-          runId: 'run-edge-empty',
-          diffs: [],
-          artifacts: [],
-          previews: [],
-          sources: { diff: 'none', artifacts: 'none', previews: 'none' },
+        shell={{
+          platform,
+          runtimeEvidence: {
+            runId: 'run-edge-empty',
+            diffs: [],
+            artifacts: [],
+            previews: [],
+            sources: { diff: 'none', artifacts: 'none', previews: 'none' },
+          },
         }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript: [] }}
+        routes={{ agents }}
       />
     );
 
@@ -213,10 +219,10 @@ describe('AgentHubWorkbench', () => {
 
     const { container } = render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={transcript}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript }}
+        routes={{ agents }}
       />
     );
 
@@ -271,10 +277,10 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={transcript}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript }}
+        routes={{ agents }}
       />
     );
 
@@ -311,10 +317,10 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={transcript}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript }}
+        routes={{ agents }}
       />
     );
 
@@ -439,10 +445,10 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={subtaskTranscript}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript: subtaskTranscript }}
+        routes={{ agents }}
       />
     );
 
@@ -509,10 +515,10 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={reviewTranscript}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript: reviewTranscript }}
+        routes={{ agents }}
       />
     );
 
@@ -546,10 +552,10 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={[]}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript: [] }}
+        routes={{ agents }}
       />
     );
 
@@ -610,10 +616,10 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={transcript}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript }}
+        routes={{ agents }}
       />
     );
 
@@ -639,10 +645,10 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={transcript}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript }}
+        routes={{ agents }}
       />
     );
 
@@ -687,10 +693,10 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={transcript}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript }}
+        routes={{ agents }}
       />
     );
 
@@ -730,10 +736,10 @@ describe('AgentHubWorkbench', () => {
       });
       render(
         <AgentHubWorkbench
-          agents={agents}
-          platform={platform}
-          conversations={platform.seed.conversations}
-          transcript={transcript}
+          shell={{ platform }}
+          sidebar={{ conversations: platform.seed.conversations }}
+          conversation={{ transcript }}
+          routes={{ agents }}
         />
       );
     }
@@ -818,10 +824,10 @@ describe('AgentHubWorkbench', () => {
       };
       return render(
         <AgentHubWorkbench
-          agents={agents}
-          platform={platform}
-          conversations={platform.seed.conversations}
-          transcript={transcript}
+          shell={{ platform }}
+          sidebar={{ conversations: platform.seed.conversations }}
+          conversation={{ transcript }}
+          routes={{ agents }}
         />
       );
     }

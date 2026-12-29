@@ -549,7 +549,7 @@ describe('RowItem code copy button', () => {
 
 // ---------------------------------------------------------------------------
 // a11y: keyboard equivalents — Enter/Space activate, Shift+F10/Menu
-// opens context menu, Escape collapses. Mirrors the ConversationSidebar pattern.
+// opens context menu, Escape collapses. Mirrors the thread list pattern.
 // ---------------------------------------------------------------------------
 describe('RowItem keyboard equivalents (a11y)', () => {
   const toolItem = (overrides: Partial<RowItemType> = {}): RowItemType => ({

@@ -1,4 +1,4 @@
-// Shared UI primitives consumed across desktop/web/mobile-rn product surfaces.
+// Shared UI primitives consumed across desktop/web product surfaces.
 export { Modal } from './Modal';
 export type { ModalProps } from './Modal';
 export { DiffReviewPanel } from './DiffReviewPanel';

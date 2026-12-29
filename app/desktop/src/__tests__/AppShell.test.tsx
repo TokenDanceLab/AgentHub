@@ -3,8 +3,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render } from '@testing-library/react';
 import { AppShell } from '@/AppShell';
 
-const { invokeMock, languageChanged } = vi.hoisted(() => {
-  const invokeMock = vi.fn().mockResolvedValue(undefined);
+const { callHostMock, confirmDialogMock, languageChanged } = vi.hoisted(() => {
+  const callHostMock = vi.fn().mockResolvedValue(undefined);
+  const confirmDialogMock = vi.fn().mockResolvedValue(true);
   const languageChangedHandlers: Array<() => void> = [];
   const languageChanged = {
     handlers: languageChangedHandlers,
@@ -13,15 +14,26 @@ const { invokeMock, languageChanged } = vi.hoisted(() => {
     }),
     off: vi.fn(() => undefined),
   };
-  return { invokeMock, languageChanged };
+  return { callHostMock, confirmDialogMock, languageChanged };
 });
 
-vi.mock('@tauri-apps/api/core', () => ({
-  invoke: (...args: unknown[]) => invokeMock(...args),
-}));
-
-const { askMock } = vi.hoisted(() => ({ askMock: vi.fn().mockResolvedValue(true) }));
-vi.mock('@tauri-apps/plugin-dialog', () => ({ ask: askMock }));
+// AppShell talks to the Go host through the single desktopHost bridge.
+vi.mock('@/host/desktopHost', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/host/desktopHost')>();
+  return {
+    ...actual,
+    desktopHost: {
+      ...actual.desktopHost,
+      setTrayLabels: (...args: unknown[]) => callHostMock(actual.HOST_METHODS.shellSetTrayLabels, ...args),
+      checkForUpdate: () => callHostMock(actual.HOST_METHODS.updaterCheckForUpdate),
+      installUpdate: () => callHostMock(actual.HOST_METHODS.updaterInstallUpdate),
+      confirmDialog: (...args: unknown[]) => {
+        callHostMock(actual.HOST_METHODS.shellConfirmDialog, ...args);
+        return confirmDialogMock(...args);
+      },
+    },
+  };
+});
 
 vi.mock('@/i18n', () => ({
   default: {
@@ -35,72 +47,79 @@ vi.mock('@/App', () => ({
 }));
 
 describe('AppShell', () => {
+  const UPDATER_CHECK = 'UpdaterService.CheckForUpdate';
+  const UPDATER_INSTALL = 'UpdaterService.InstallUpdate';
+
   beforeEach(() => {
     vi.clearAllMocks();
-    askMock.mockResolvedValue(true);
-    invokeMock.mockResolvedValue(undefined);
+    confirmDialogMock.mockResolvedValue(true);
+    callHostMock.mockResolvedValue(undefined);
     languageChanged.handlers.length = 0;
   });
 
   it('syncs tray labels on mount', () => {
     render(<AppShell />);
-    expect(invokeMock).toHaveBeenCalledWith('set_tray_labels', expect.objectContaining({
-      labels: expect.objectContaining({
-        show: 'tray.showWindow',
-        hide: 'tray.hideWindow',
-        quit: 'tray.quit',
-      }),
+    expect(callHostMock).toHaveBeenCalledWith('ShellService.SetTrayLabels', expect.objectContaining({
+      show: 'tray.showWindow',
+      hide: 'tray.hideWindow',
+      quit: 'tray.quit',
     }));
   });
 
   it('re-syncs tray labels when the language changes', () => {
     render(<AppShell />);
-    const before = invokeMock.mock.calls.length;
+    const before = callHostMock.mock.calls.length;
     languageChanged.handlers.forEach((handler) => handler());
-    expect(invokeMock.mock.calls.length).toBeGreaterThanOrEqual(before + 1);
+    expect(callHostMock.mock.calls.length).toBeGreaterThanOrEqual(before + 1);
   });
 
   it('offers and installs an available update', async () => {
-    invokeMock.mockImplementation((command: string) =>
-      Promise.resolve(command === 'check_for_update' ? '9.9.9' : undefined),
+    callHostMock.mockImplementation((method: string) =>
+      Promise.resolve(method === UPDATER_CHECK ? '9.9.9' : undefined),
     );
     render(<AppShell />);
-    await vi.waitFor(() => expect(askMock).toHaveBeenCalledWith(
-      'updater.available',
-      expect.objectContaining({ title: 'updater.title', kind: 'info' }),
+    await vi.waitFor(() => expect(confirmDialogMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'updater.title',
+        // The test i18n helper echoes the key ('updater.available').
+        message: 'updater.available',
+        kind: 'info',
+        okLabel: 'updater.install',
+        cancelLabel: 'updater.later',
+      }),
     ));
-    await vi.waitFor(() => expect(invokeMock).toHaveBeenCalledWith('install_update'));
+    await vi.waitFor(() => expect(callHostMock).toHaveBeenCalledWith(UPDATER_INSTALL));
   });
 
   it('prompts once under React StrictMode', async () => {
-    invokeMock.mockImplementation((command: string) =>
-      Promise.resolve(command === 'check_for_update' ? '9.9.9' : undefined),
+    callHostMock.mockImplementation((method: string) =>
+      Promise.resolve(method === UPDATER_CHECK ? '9.9.9' : undefined),
     );
     render(
       <StrictMode>
         <AppShell />
       </StrictMode>,
     );
-    await vi.waitFor(() => expect(askMock).toHaveBeenCalledTimes(1));
-    expect(invokeMock.mock.calls.filter(([command]) => command === 'check_for_update')).toHaveLength(2);
+    await vi.waitFor(() => expect(confirmDialogMock).toHaveBeenCalledTimes(1));
+    expect(callHostMock.mock.calls.filter(([method]) => method === UPDATER_CHECK)).toHaveLength(2);
   });
 
   it('does not prompt when no update is available', async () => {
     render(<AppShell />);
-    await vi.waitFor(() => expect(invokeMock).toHaveBeenCalledWith('check_for_update'));
+    await vi.waitFor(() => expect(callHostMock).toHaveBeenCalledWith(UPDATER_CHECK));
     await Promise.resolve();
-    expect(askMock).not.toHaveBeenCalled();
+    expect(confirmDialogMock).not.toHaveBeenCalled();
   });
 
   it('does not install when the user declines an update', async () => {
-    askMock.mockResolvedValue(false);
-    invokeMock.mockImplementation((command: string) =>
-      Promise.resolve(command === 'check_for_update' ? '9.9.9' : undefined),
+    confirmDialogMock.mockResolvedValue(false);
+    callHostMock.mockImplementation((method: string) =>
+      Promise.resolve(method === UPDATER_CHECK ? '9.9.9' : undefined),
     );
     render(<AppShell />);
-    await vi.waitFor(() => expect(askMock).toHaveBeenCalled());
+    await vi.waitFor(() => expect(confirmDialogMock).toHaveBeenCalled());
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(invokeMock).not.toHaveBeenCalledWith('install_update');
+    expect(callHostMock).not.toHaveBeenCalledWith(UPDATER_INSTALL);
   });
 
   it('subscribes and unsubscribes languageChanged events', () => {

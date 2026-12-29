@@ -11,7 +11,6 @@ import (
 const (
 	TypeMention       = "mention"
 	TypeFriendRequest = "friend_request"
-	TypeGroupInvite   = "group_invite"
 	TypeAgentDone     = "agent_done"
 	TypeSystem        = "system"
 )

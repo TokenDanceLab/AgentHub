@@ -5,7 +5,6 @@ import type {
 } from 'react';
 import type { WorkbenchAgent, WorkbenchConversation } from '@shared/platform';
 import type { GlobalRailPage } from './GlobalRail';
-import { WORKBENCH_MOCK_AGENT_CONFIGS, WORKBENCH_MOCK_CONTACT_MEMBERS } from './mockData';
 
 /* ═══════════════════════════════════════════════════════════════════════
    workbenchProfileChromeHelpers — pure helpers for
@@ -64,9 +63,20 @@ export interface ConfiguredAgentProfileInput {
   skills: string[];
 }
 
+export interface ProfileContactSource {
+  id: string;
+  name: string;
+  initials?: string | undefined;
+  org?: string | undefined;
+  status?: string | undefined;
+  tag?: string | undefined;
+}
+
 export interface UseWorkbenchProfileChromeOptions {
   agents?: WorkbenchAgent[] | undefined;
   conversations: WorkbenchConversation[];
+  /** Contact members used to resolve human profiles. */
+  contacts?: ProfileContactSource[] | undefined;
   t: ProfileChromeTranslate;
   selectConversation: (conversationId: string) => void;
   setActivePage: Dispatch<SetStateAction<GlobalRailPage>>;
@@ -107,19 +117,6 @@ export type DirectMessageOpenPlan =
   | { kind: 'navigate'; target: { name: string; id: string; kind: 'dm' } }
   | { kind: 'toast'; name: string };
 
-/** Project mock agent configs into anchor-free profile rows. */
-export function configuredAgentProfiles(): Array<Omit<AgentProfileState, 'anchor'>> {
-  return WORKBENCH_MOCK_AGENT_CONFIGS.map((agent) => ({
-    id: agent.id,
-    name: agent.name,
-    role: agent.role,
-    engine: agent.engine,
-    model: agent.model,
-    state: agent.state,
-    skills: agent.skills,
-  }));
-}
-
 /** Localized badge label for an agent runtime state. */
 export function agentStateLabel(t: (key: string) => string, state: string): string {
   switch (state) {
@@ -157,12 +154,7 @@ export function resolveAgentProfileByName(input: {
   t: ProfileChromeTranslate;
 }): Omit<AgentProfileState, 'anchor'> | null {
   const normalized = input.agentName.toLowerCase();
-  const runtimeAgent = (input.agents ?? []).find((agent) => agent.name.toLowerCase() === normalized);
-  const configured = configuredAgentProfiles().find((agent) => (
-    agent.name.toLowerCase() === normalized || agent.id.toLowerCase() === normalized
-  ));
-
-  if (configured) return configured;
+  const runtimeAgent = (input.agents ?? []).find((agent) => agent.name.toLowerCase() === normalized || agent.id.toLowerCase() === normalized);
   if (!runtimeAgent) return null;
 
   return {
@@ -172,21 +164,23 @@ export function resolveAgentProfileByName(input: {
     engine: input.t('label.agentHub'),
     model: runtimeAgent.model ?? input.t('status.unconfigured'),
     state: runtimeAgent.status ?? 'available',
-    skills: [],
+    skills: runtimeAgent.skills ?? [],
   };
 }
 
-/** Resolve a human profile from mock contacts + conversation metadata. */
+/** Resolve a human profile from supplied contacts + conversation metadata. */
 export function resolveHumanProfileByName(input: {
   name: string;
   conversations: WorkbenchConversation[];
   t: ProfileChromeTranslate;
   anchor: HTMLElement;
+  contacts?: ProfileContactSource[] | undefined;
 }): HumanProfileState {
   const normalized = input.name.toLowerCase();
-  const contact = WORKBENCH_MOCK_CONTACT_MEMBERS.find((item) => (
+  const matches = (item: { id: string; name: string }) => (
     item.name.toLowerCase() === normalized || item.id.toLowerCase() === normalized
-  ));
+  );
+  const contact = input.contacts?.find(matches);
   const conversation = input.conversations.find((item) => (
     item.title.toLowerCase() === normalized || item.id.toLowerCase() === normalized
   ));
@@ -237,6 +231,7 @@ export function planConversationAvatarOpen(input: {
   conversations: WorkbenchConversation[];
   anchor: HTMLElement;
   agents?: WorkbenchAgent[] | undefined;
+  contacts?: ProfileContactSource[] | undefined;
   t: ProfileChromeTranslate;
 }): ConversationAvatarOpenPlan {
   if (input.conversation.kind === 'group') {
@@ -265,6 +260,7 @@ export function planConversationAvatarOpen(input: {
       conversations: input.conversations,
       t: input.t,
       anchor: input.anchor,
+      contacts: input.contacts,
     }),
   };
 }

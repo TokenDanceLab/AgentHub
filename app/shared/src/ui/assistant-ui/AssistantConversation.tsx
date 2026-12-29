@@ -38,6 +38,10 @@ export interface AssistantConversationProps {
   onSelect?: ((id: string, shiftKey?: boolean) => void) | undefined;
   selectedIds?: Set<string> | undefined;
   selectionMode?: boolean | undefined;
+  /** Read-only transcript snapshot: no composer, no edit, no draft writes. */
+  readOnly?: boolean | undefined;
+  /** Optional footer slot rendered below human messages (e.g. delegation cards). */
+  renderUserFooter?: ((messageId: string) => ReactNode) | undefined;
   currentUserId?: string | undefined;
   onEdit?: ((id: string, text: string) => Promise<void> | void) | undefined;
   inputRef?: React.RefObject<HTMLTextAreaElement | null> | undefined;
@@ -75,6 +79,7 @@ function createAttachmentAdapter(platform: AgentHubPlatform): AttachmentAdapter 
 export function AssistantConversation(props: AssistantConversationProps) {
   const t = useAssistantText();
   const { transcript, platform, intent, onRuntime } = props;
+  const readOnly = props.readOnly ?? false;
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [pendingDispatch, setPendingDispatch] = useState<{ messageId: string; intent: ComposerIntent; error?: string | undefined } | null>(null);
@@ -92,18 +97,19 @@ export function AssistantConversation(props: AssistantConversationProps) {
         throw cause;
       }
     } : undefined,
-    isDisabled: props.isDisabled ?? false,
+    isDisabled: (props.isDisabled ?? false) || readOnly,
     isRunning: props.isRunning ?? false,
-    isSendDisabled: props.isSendDisabled || props.isLoading || props.isRunning || sending,
+    isSendDisabled: readOnly || props.isSendDisabled || props.isLoading || props.isRunning || sending,
     adapters: { attachments },
     onCancel: props.onCancel ? async () => { await props.onCancel?.(); } : undefined,
-    onEdit: props.onEdit ? async (message) => {
+    onEdit: !readOnly && props.onEdit ? async (message) => {
       if (!message.sourceId) return;
       const source = transcript.find((block) => block.id === message.sourceId);
       if (!source || source.author.role !== 'human' || source.author.id !== props.currentUserId) throw new Error('Only your own messages can be edited');
       await props.onEdit?.(message.sourceId, message.content.filter((part) => part.type === 'text').map((part) => part.text).join('\n'));
     } : undefined,
     async onNew(message) {
+      if (readOnly) return;
       setError(null);
       setSending(true);
       try {
@@ -129,6 +135,7 @@ export function AssistantConversation(props: AssistantConversationProps) {
   }, [runtime, onRuntime]);
   const initialized = useRef(false);
   useEffect(() => {
+    if (readOnly) return undefined;
     const composer = runtime.thread.composer;
     if (!initialized.current) {
       initialized.current = true;
@@ -148,7 +155,7 @@ export function AssistantConversation(props: AssistantConversationProps) {
       if (state.text || attachments.length) saveDraft(props.conversationId, { text: state.text, mentions: [], attachments });
       else clearDraft(props.conversationId);
     });
-  }, [runtime, props.conversationId]);
+  }, [runtime, props.conversationId, readOnly]);
   const components = useMemo(() => ({
     MessageHeader: MessageAuthor,
     MessageFrame,
@@ -173,7 +180,7 @@ export function AssistantConversation(props: AssistantConversationProps) {
   return <AssistantRuntimeProvider runtime={runtime}>
     <ConversationContext.Provider value={props}>
       <EvidenceUI />
-      <Thread components={components} inputRef={props.inputRef} submitMode={props.submitMode} hideComposer={props.selectionMode} />
+      <Thread components={components} inputRef={props.inputRef} submitMode={props.submitMode} hideComposer={props.selectionMode || readOnly} />
     </ConversationContext.Provider>
   </AssistantRuntimeProvider>;
 }
@@ -191,6 +198,7 @@ function MessageFrame({ children }: PropsWithChildren) {
   const id = useAuiState((state) => state.message.id);
   const author = useAuiState((state) => state.message.metadata.custom.author) as { id: string; role: string } | undefined;
   const ownMessage = author?.role === 'human' && author.id === props?.currentUserId;
+  const footer = author?.role === 'human' ? props?.renderUserFooter?.(id) : null;
   return <div data-block-id={id} data-selectable-card={id} data-own-message={ownMessage} tabIndex={0}
     data-selected={props?.selectedIds?.has(id)} className="min-w-0 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring data-[selected=true]:bg-accent"
     onContextMenu={(event) => props?.onContextMenu?.(id, event)}
@@ -202,7 +210,7 @@ function MessageFrame({ children }: PropsWithChildren) {
         props?.onContextMenu?.(id, { preventDefault: () => {}, clientX: rect.left + 16, clientY: rect.top + 16 } as MouseEvent);
       }
       if (props?.selectionMode && event.key === ' ') { event.preventDefault(); props.onSelect?.(id, event.shiftKey); }
-    }}>{children}</div>;
+    }}>{children}{footer}</div>;
 }
 
 function MessageAuthor() {

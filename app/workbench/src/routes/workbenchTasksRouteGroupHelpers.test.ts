@@ -14,7 +14,6 @@ import {
   prependTaskToGroups,
   removeTaskFromGroups,
   resolveFilterPaneForAssignee,
-  resolveSourceTaskGroups,
   resolveTaskAssignee,
   resolveTaskAssigneeLabel,
 } from './workbenchTasksRouteGroupHelpers';
@@ -45,14 +44,6 @@ const GROUPS: TaskGroup[] = [
 const tZh = createTestI18n({ lng: 'zh' }).getFixedT('zh', SHARED_WORKBENCH_I18N_NAMESPACE);
 
 describe('workbenchTasksRouteGroupHelpers', () => {
-  it('resolves source task groups for mock and real modes', () => {
-    const mock = [{ label: 'mock', tasks: [TASK] }];
-    expect(resolveSourceTaskGroups(true, [])).toEqual([]);
-    expect(resolveSourceTaskGroups(true, GROUPS)).toEqual(GROUPS);
-    expect(resolveSourceTaskGroups(false, [], mock)).toEqual(mock);
-    expect(resolveSourceTaskGroups(false, GROUPS, mock)).toEqual(GROUPS);
-  });
-
   it('builds edit drafts and patches draft fields', () => {
     expect(buildTaskEditDraft(TASK)).toEqual({
       title: TASK.title,

@@ -32,10 +32,6 @@ vi.mock('./WorkbenchFrameParts', () => ({
   WorkspaceLoadingState: () => <div data-testid="loading" />,
 }));
 
-vi.mock('./terminal/index', () => ({
-  TerminalPanel: () => <div data-testid="terminal-panel-stub" />,
-}));
-
 // The real strip would need i18n; the wiring contract is what this file pins.
 vi.mock('./transcript/MainchainStatusStrip', () => ({
   MainchainStatusStrip: (props: {
@@ -70,7 +66,7 @@ function renderFrame(
 
   const platform = {
     surface: 'desktop',
-    capabilities: { localEdge: true, localFiles: false, browserPreview: false, localTerminal: false },
+    capabilities: { localEdge: true, localFiles: false, browserPreview: false },
     conversations: { list: async () => [] },
     runs: { submitComposerIntent: async () => ({ intentId: 'x' }) },
   } as unknown as AgentHubPlatform;
@@ -78,51 +74,57 @@ function renderFrame(
   render(
     <WorkbenchFrame
       {...({
-        platform,
-        activePage: 'chat',
-        isChatPage: true,
-        layout: {
-          inspectorWidth: 320,
-          inspectorCollapsed: false,
-          inspectorResizing: false,
-          sidebarWidth: 260,
-          sidebarCollapsed: false,
-          sidebarResizing: false,
-          toggleInspector: vi.fn(),
-          navigateRail,
-          beginInspectorResize: vi.fn(),
-          beginSidebarResize: vi.fn(),
-          resizeInspectorBy: vi.fn(),
-          resizeSidebarBy: vi.fn(),
-          shellStyle: {},
+        shell: {
+          platform,
+          activePage: 'chat',
+          layout: {
+            inspectorWidth: 320,
+            inspectorCollapsed: false,
+            inspectorResizing: false,
+            sidebarWidth: 260,
+            sidebarCollapsed: false,
+            sidebarResizing: false,
+            toggleInspector: vi.fn(),
+            navigateRail,
+            beginInspectorResize: vi.fn(),
+            beginSidebarResize: vi.fn(),
+            resizeInspectorBy: vi.fn(),
+            resizeSidebarBy: vi.fn(),
+            shellStyle: {},
+          },
+          session: {
+            settingsService: null,
+            currentConversationId: 'conv-1',
+            selectConversation,
+            localCliDiscovery: { status: 'idle' },
+            workspaceRef: { current: null },
+            handleToggleTheme: vi.fn(),
+          },
+          profile: {
+            focusedAgentId: undefined,
+            openAgentProfileFromConfig: vi.fn(),
+            openConversationAvatar: vi.fn(),
+          },
+          setActivePage,
+          showMainchainStatus: true,
+          ...(attention ? { attention } : {}),
         },
-        session: {
-          settingsService: null,
-          currentConversationId: 'conv-1',
-          selectConversation,
-          localCliDiscovery: { status: 'idle' },
-          workspaceRef: { current: null },
-          handleToggleTheme: vi.fn(),
+        sidebar: {
+          conversations: [
+            { id: 'conv-1', title: 'Active', kind: 'direct' },
+            { id: 'conv-2', title: 'Waiting', kind: 'direct' },
+          ],
         },
-        transcriptChrome: { selectionMode: false },
-        profile: {
-          focusedAgentId: undefined,
-          openAgentProfileFromConfig: vi.fn(),
-          openConversationAvatar: vi.fn(),
+        conversation: {
+          transcript: overrides?.transcript ?? [],
+          ...(overrides?.isAgentRunning !== undefined
+            ? { isAgentRunning: overrides.isAgentRunning }
+            : {}),
+          transcriptChrome: { selectionMode: false },
+          showComposerAgentPicker: false,
+          showComposerStatus: false,
         },
-        conversations: [
-          { id: 'conv-1', title: 'Active', kind: 'direct' },
-          { id: 'conv-2', title: 'Waiting', kind: 'direct' },
-        ],
-        transcript: overrides?.transcript ?? [],
-        ...(overrides?.isAgentRunning !== undefined
-          ? { isAgentRunning: overrides.isAgentRunning }
-          : {}),
-        setActivePage,
-        showComposerAgentPicker: false,
-        showComposerStatus: false,
-        showMainchainStatus: true,
-        ...(attention ? { attention } : {}),
+        routes: {},
       } as never)}
     />,
   );

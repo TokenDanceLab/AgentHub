@@ -1,16 +1,8 @@
-import {
-  type WorkbenchDataMode,
-  getWorkbenchDataModeContract,
-} from '../demo/dataMode';
-
 export type E2ESurface = 'desktop' | 'web' | 'mobile';
 
 export type E2EDataSource =
   | 'local-mock'
-  | 'deterministic-fixture'
-  | 'stubbed-hub-session'
-  | 'observed-hub-replay'
-  | 'approved-real-preflight';
+  | 'stubbed-hub-session';
 
 export type E2ERequestBoundary =
   | 'app'
@@ -32,10 +24,9 @@ export interface E2EObservedRequest {
   phase?: E2ERequestPhase;
 }
 
-export interface E2EDataModeScenarioInput {
+export interface E2ERequestScenarioInput {
   name: string;
   surface: E2ESurface;
-  dataMode: WorkbenchDataMode;
   dataSource: E2EDataSource;
   appOrigin: string;
   hubOrigin?: string;
@@ -47,10 +38,9 @@ export interface E2EDataModeScenarioInput {
   mockAdapterUsed?: boolean;
 }
 
-export interface E2EDataModeScenario {
+export interface E2ERequestScenario {
   name: string;
   surface: E2ESurface;
-  dataMode: WorkbenchDataMode;
   dataSource: E2EDataSource;
   appOrigin: string;
   hubOrigin?: string;
@@ -62,16 +52,15 @@ export interface E2EDataModeScenario {
   mockAdapterUsed: boolean;
 }
 
-export interface E2EDataModeValidation {
+export interface E2ERequestValidation {
   ok: boolean;
   errors: string[];
 }
 
-export function createE2EDataModeScenario(input: E2EDataModeScenarioInput): E2EDataModeScenario {
+export function createE2ERequestScenario(input: E2ERequestScenarioInput): E2ERequestScenario {
   return {
     name: input.name,
     surface: input.surface,
-    dataMode: input.dataMode,
     dataSource: input.dataSource,
     appOrigin: input.appOrigin,
     ...(input.hubOrigin ? { hubOrigin: input.hubOrigin } : {}),
@@ -86,7 +75,7 @@ export function createE2EDataModeScenario(input: E2EDataModeScenarioInput): E2ED
 
 export function classifyE2ERequest(
   urlValue: string,
-  scenario?: Pick<E2EDataModeScenario, 'appOrigin' | 'hubOrigin' | 'accountIssuer'>,
+  scenario?: Pick<E2ERequestScenario, 'appOrigin' | 'hubOrigin' | 'accountIssuer'>,
 ): E2ERequestBoundary {
   let url: URL;
   try {
@@ -124,25 +113,11 @@ export function classifyE2ERequest(
   return 'other-http';
 }
 
-export function validateE2EDataModeScenario(
-  scenario: E2EDataModeScenario,
+export function validateE2ERequestScenario(
+  scenario: E2ERequestScenario,
   requests: E2EObservedRequest[] = [],
-): E2EDataModeValidation {
+): E2ERequestValidation {
   const errors: string[] = [];
-  const mode = getWorkbenchDataModeContract(scenario.dataMode);
-
-  if (scenario.dataSource === 'local-mock' && scenario.dataMode !== 'mock') {
-    errors.push(`${scenario.name} uses local-mock but dataMode is ${scenario.dataMode}`);
-  }
-  if (scenario.dataSource === 'deterministic-fixture' && scenario.dataMode !== 'fixture') {
-    errors.push(`${scenario.name} uses deterministic-fixture but dataMode is ${scenario.dataMode}`);
-  }
-  if (!mode.allowsMockData && scenario.dataSource === 'local-mock') {
-    errors.push(`${scenario.name} dataMode ${scenario.dataMode} does not allow local mock data`);
-  }
-  if (!mode.allowsFixtureData && scenario.dataSource === 'deterministic-fixture') {
-    errors.push(`${scenario.name} dataMode ${scenario.dataMode} does not allow fixture data`);
-  }
   if (scenario.surface !== 'desktop' && scenario.directLocalEdge) {
     errors.push(`${scenario.name} surface ${scenario.surface} must not direct-call Local Edge`);
   }
@@ -164,22 +139,22 @@ export function validateE2EDataModeScenario(
   return { ok: errors.length === 0, errors };
 }
 
-export function assertE2EDataModeScenario(
-  scenario: E2EDataModeScenario,
+export function assertE2ERequestScenario(
+  scenario: E2ERequestScenario,
   requests: E2EObservedRequest[] = [],
 ): void {
-  const validation = validateE2EDataModeScenario(scenario, requests);
+  const validation = validateE2ERequestScenario(scenario, requests);
   if (!validation.ok) {
     throw new Error(validation.errors.join('\n'));
   }
 }
 
-export function buildE2EDataModeManifest(
-  scenario: E2EDataModeScenario,
+export function buildE2ERequestManifest(
+  scenario: E2ERequestScenario,
   requests: E2EObservedRequest[] = [],
   extra: Record<string, unknown> = {},
 ): Record<string, unknown> {
-  assertE2EDataModeScenario(scenario, requests);
+  assertE2ERequestScenario(scenario, requests);
   const requestedEndpoints = requests
     .map((request) => `${request.method} ${request.url}`)
     .sort();
@@ -195,7 +170,6 @@ export function buildE2EDataModeManifest(
     schema: 'agenthub.e2e_data_mode_contract.v1',
     scenario: scenario.name,
     surface: scenario.surface,
-    dataMode: scenario.dataMode,
     dataSource: scenario.dataSource,
     appOrigin: scenario.appOrigin,
     ...(scenario.hubOrigin ? { hubOrigin: scenario.hubOrigin } : {}),
@@ -217,7 +191,7 @@ export function buildE2EDataModeManifest(
 }
 
 function isBoundaryAllowed(
-  scenario: E2EDataModeScenario,
+  scenario: E2ERequestScenario,
   boundary: E2ERequestBoundary,
   request: E2EObservedRequest,
 ): boolean {
@@ -231,9 +205,8 @@ function isBoundaryAllowed(
     return false;
   }
 
-  const mode = getWorkbenchDataModeContract(scenario.dataMode);
   if (boundary === 'hub') {
-    return mode.allowsHubData && usesHubBackplane(scenario);
+    return scenario.dataSource === 'stubbed-hub-session';
   }
   if (boundary === 'local-edge') {
     return scenario.surface === 'desktop' && scenario.directLocalEdge;
@@ -248,7 +221,7 @@ function isBoundaryAllowed(
 }
 
 function isEntryPreflightBoundaryAllowed(
-  scenario: E2EDataModeScenario,
+  scenario: E2ERequestScenario,
   boundary: E2ERequestBoundary,
   request: E2EObservedRequest,
 ): boolean {
@@ -267,14 +240,6 @@ function isLocalEdgeHealthRequest(request: E2EObservedRequest): boolean {
     return false;
   }
   return request.method.toUpperCase() === 'GET' && url.pathname === '/v1/health';
-}
-
-function usesHubBackplane(scenario: E2EDataModeScenario): boolean {
-  return (
-    scenario.dataSource === 'stubbed-hub-session' ||
-    scenario.dataSource === 'observed-hub-replay' ||
-    scenario.dataSource === 'approved-real-preflight'
-  );
 }
 
 const DEFAULT_APP_HOSTS = new Set([

@@ -12,7 +12,7 @@ import { toggleAppliedAgentHubTheme } from '@shared/theme';
 import { collectTranscriptEvidence } from '@shared/transcript';
 import { buildMainchainSummary } from '../mainchain/index';
 import type { FileItem } from '../inspector/index';
-import { WORKBENCH_MOCK_SETTINGS_DEFAULTS } from '../mockData';
+import { WORKBENCH_SETTINGS_DEFAULTS } from '../settingsTypes';
 import { createSettingsService, type SettingsService } from '../settingsService';
 import {
   INSPECTOR_DEFAULT_COLLAPSE_EVENT,
@@ -85,7 +85,10 @@ export function useWorkbenchSessionChrome({
   resetSelectionRef.current = resetSelection;
 
   const settingsService = useMemo<SettingsService | null>(
-    () => (platform.settings ? createSettingsService(platform.settings, WORKBENCH_MOCK_SETTINGS_DEFAULTS) : null),
+    () => platform.settings ? createSettingsService(
+      platform.settings,
+      WORKBENCH_SETTINGS_DEFAULTS,
+    ) : null,
     [platform.settings],
   );
 
@@ -222,7 +225,7 @@ export function useWorkbenchSessionChrome({
 
   const inspectorViews = useMemo(() => buildInspectorTranscriptViews(transcript), [transcript]);
   const activeConversation = findConversationById(conversations, currentConversationId);
-  // Stable across shell re-renders so the UnifiedComposer memo gate holds;
+  // Stable across shell re-renders so the AssistantConversation memo gate holds;
   // `agents` is app-shell state derived via useMemo — identity changes only
   // when the agent data actually changes.
   const mentionableAgents = useMemo(() => mapAgentsToComposerMentions(agents), [agents]);
@@ -344,7 +347,7 @@ export function useWorkbenchSessionChrome({
     toggleAppliedAgentHubTheme();
   }
 
-  // Stable callbacks — both feed ChatViewBridge (onReviewFile/onDeploySubmit),
+  // Stable callbacks — both feed the chat host (onReviewFile/onDeploySubmit),
   // so identity must survive shell re-renders for its memo gate. Deps are the
   // only values they capture: openInspector (layout useCallback, stable) and
   // state setters / refs / t (stable).

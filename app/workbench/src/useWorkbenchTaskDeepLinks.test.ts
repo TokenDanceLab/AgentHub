@@ -4,10 +4,8 @@ import type { TaskItem } from './pages/index';
 import {
   backFromTaskDeepLink,
   getWorkbenchTaskDeepLinkSnapshot,
-  isActiveTaskStatus,
   openConversationForTask,
   openTaskDetailForConversation,
-  publishWorkbenchTaskQueue,
   resetWorkbenchTaskDeepLinksForTest,
 } from './routes/workbenchTaskDeepLinks';
 import { useWorkbenchTaskDeepLinks } from './useWorkbenchTaskDeepLinks';
@@ -26,13 +24,12 @@ function makeTask(overrides: Partial<TaskItem> = {}): TaskItem {
   };
 }
 
-function renderShellHook(options: { dataMode?: string } = {}) {
+function renderShellHook() {
   const setActivePage = vi.fn();
   const onActiveConversationChange = vi.fn();
   renderHook(() => useWorkbenchTaskDeepLinks({
     setActivePage,
     onActiveConversationChange,
-    dataMode: options.dataMode,
   }));
   return { setActivePage, onActiveConversationChange };
 }
@@ -97,27 +94,11 @@ describe('useWorkbenchTaskDeepLinks intent application (#1963)', () => {
 });
 
 describe('useWorkbenchTaskDeepLinks sidebar queue seed (#1963)', () => {
-  it('seeds and labels the queue only in explicit mock/fixture modes', () => {
-    const mock = renderShellHook({ dataMode: 'mock' });
-    let snapshot = getWorkbenchTaskDeepLinkSnapshot();
-    expect(snapshot.taskQueue.length).toBeGreaterThan(0);
-    expect(snapshot.taskQueueSource).toBe('demo');
-    for (const task of snapshot.taskQueue) expect(isActiveTaskStatus(task.status)).toBe(true);
-
-    mock.setActivePage.mockClear();
-    renderShellHook({ dataMode: 'fixture' });
-    snapshot = getWorkbenchTaskDeepLinkSnapshot();
-    expect(snapshot.taskQueue.length).toBeGreaterThan(0);
-    expect(snapshot.taskQueueSource).toBe('fixture');
-  });
-
-  it.each(['auto', 'observed', 'approved-real'])(
-    'keeps %s free of local demo tasks without an explicit task source',
-    (dataMode) => {
-      publishWorkbenchTaskQueue([makeTask()], 'demo');
-      renderShellHook({ dataMode });
+  it(
+    'leaves the queue empty without an explicit task source',
+    () => {
+      renderShellHook();
       expect(getWorkbenchTaskDeepLinkSnapshot().taskQueue).toEqual([]);
-      expect(getWorkbenchTaskDeepLinkSnapshot().taskQueueSource).toBeNull();
     },
   );
 });

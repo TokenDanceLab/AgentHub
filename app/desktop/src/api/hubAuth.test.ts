@@ -200,7 +200,7 @@ describe('Desktop browser-dev OIDC fixture boundary', () => {
     vi.restoreAllMocks();
     localStorageMock.clear();
     sessionStorageMock.clear();
-    delete (window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+    delete (window as Window & { mygo?: unknown }).mygo;
     window.history.pushState({}, '', '/');
   });
 

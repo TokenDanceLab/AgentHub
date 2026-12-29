@@ -26,7 +26,6 @@ import {
   resolveWebWorkbenchContacts,
   useWebSessionAutoMarkRead,
 } from './useWebWorkbenchModel';
-import { webTranscript } from './webPlatform';
 
 describe('useWebWorkbenchModel helpers', () => {
   it('maps Hub contacts into shared workbench contacts', () => {
@@ -46,7 +45,7 @@ describe('useWebWorkbenchModel helpers', () => {
         online: false,
         type: 'external',
       },
-    ], true, 'approved-real')).toMatchObject({
+    ], true)).toMatchObject({
       members: [
         expect.objectContaining({ id: 'user-1', name: '产品负责人' }),
         expect.objectContaining({ id: 'user-2', name: 'Bob' }),
@@ -55,9 +54,8 @@ describe('useWebWorkbenchModel helpers', () => {
     });
   });
 
-  it('keeps demo contacts unless Hub or real mode is active', () => {
-    expect(resolveWebWorkbenchContacts(undefined, false, 'fixture')).toBeUndefined();
-    expect(resolveWebWorkbenchContacts(undefined, false, 'approved-real')).toMatchObject({
+  it('returns empty contacts while signed out', () => {
+    expect(resolveWebWorkbenchContacts(undefined, false)).toMatchObject({
       members: [],
       recentShortcuts: [],
     });
@@ -70,7 +68,7 @@ describe('useWebWorkbenchModel helpers', () => {
       nickname: 'Old Contact',
       online: true,
       type: 'internal',
-    }], false, 'approved-real')).toMatchObject({
+    }], false)).toMatchObject({
       members: [],
       recentShortcuts: [],
     });
@@ -98,10 +96,8 @@ describe('useWebWorkbenchModel helpers', () => {
     });
   });
 
-  it('keeps demo projects only in demo mode without Hub readiness', () => {
-    expect(resolveWebWorkbenchProjects(undefined, false, 'auto')).toEqual([]);
-    expect(resolveWebWorkbenchProjects(undefined, false, 'fixture')).toBeUndefined();
-    expect(resolveWebWorkbenchProjects(undefined, false, 'approved-real')).toEqual([]);
+  it('maps projects only with a ready Hub', () => {
+    expect(resolveWebWorkbenchProjects(undefined, false)).toEqual([]);
     expect(resolveWebWorkbenchProjects([{
       id: 'project-1',
       name: 'AgentHub Demo',
@@ -157,7 +153,7 @@ describe('useWebWorkbenchModel helpers', () => {
         name: 'AgentHub Web',
         description: 'Project Group mainchain',
       },
-    ], true, 'approved-real', {
+    ], true, {
       'project-1': {
         threads: [{
           id: 'thread-1',
@@ -247,7 +243,7 @@ describe('useWebWorkbenchModel helpers', () => {
     });
   });
 
-  it('treats auto mode with a ready Hub as real Projects status', () => {
+  it('reports project load and mutation errors for a ready Hub', () => {
     const loadError = new Error('Hub Projects unavailable');
     const actionError = new Error('Hub Projects create failed');
 
@@ -256,7 +252,6 @@ describe('useWebWorkbenchModel helpers', () => {
       undefined,
       undefined,
       true,
-      'auto',
     )).toEqual({
       loading: true,
       error: 'Hub Projects unavailable',
@@ -268,23 +263,10 @@ describe('useWebWorkbenchModel helpers', () => {
       actionError,
       undefined,
       true,
-      'auto',
     )).toEqual({
       loading: false,
       error: undefined,
       actionError: 'Hub Projects create failed',
-      saving: false,
-    });
-    expect(resolveWebProjectsStatus(
-      { isFetching: true, error: loadError },
-      actionError,
-      undefined,
-      false,
-      'auto',
-    )).toEqual({
-      loading: false,
-      error: undefined,
-      actionError: undefined,
       saving: false,
     });
   });
@@ -295,7 +277,6 @@ describe('useWebWorkbenchModel helpers', () => {
       undefined,
       undefined,
       false,
-      'approved-real',
     )).toEqual({
       loading: false,
       error: 'Sign in to Hub to load workspace projects.',
@@ -383,7 +364,6 @@ describe('useWebWorkbenchModel helpers', () => {
       undefined,
       undefined,
       true,
-      'approved-real',
       false,
       { isFetching: false, error: new Error('Hub project detail failed') },
     )).toEqual({
@@ -400,7 +380,6 @@ describe('useWebWorkbenchModel helpers', () => {
       undefined,
       undefined,
       true,
-      'approved-real',
       false,
       { isFetching: false },
       { isFetching: true },
@@ -416,7 +395,6 @@ describe('useWebWorkbenchModel helpers', () => {
       undefined,
       undefined,
       true,
-      'approved-real',
       false,
       { isFetching: false },
       { isFetching: false, error: new Error('Hub Project Group unavailable') },
@@ -432,13 +410,12 @@ describe('useWebWorkbenchModel helpers', () => {
       undefined,
       undefined,
       false,
-      'auto',
       false,
       { isFetching: false },
-      { isFetching: false, error: new Error('ignored in demo auto mode') },
+      { isFetching: false, error: new Error('group request failed') },
     )).toEqual({
       loading: false,
-      error: undefined,
+      error: 'Sign in to Hub to load workspace projects.',
       actionError: undefined,
       saving: false,
     });
@@ -740,22 +717,14 @@ describe('useWebWorkbenchModel helpers', () => {
     expect(hubClient.decideTaskApproval).not.toHaveBeenCalled();
   });
 
-  it('uses preview and Hub empty transcripts for unauthenticated and empty Hub states', () => {
-    expect(resolveWebWorkbenchTranscript(false, null, undefined, [], 'fixture')).toBe(webTranscript);
-    expect(resolveWebWorkbenchTranscript(true, null, undefined, [], 'approved-real')[0]).toEqual(expect.objectContaining({
-      id: 'web-hub-empty',
-      text: 'Hub session 已连接，暂无可显示会话。',
-    }));
-    expect(resolveWebWorkbenchTranscript(false, null, undefined, [], 'approved-real')[0]).toEqual(expect.objectContaining({
-      id: 'web-hub-empty',
-      text: 'Hub session 已连接，暂无可显示会话。',
-    }));
+  it('returns empty transcripts for unauthenticated and empty Hub states', () => {
+    expect(resolveWebWorkbenchTranscript(true, null, undefined, [])).toEqual([]);
+    expect(resolveWebWorkbenchTranscript(false, null, undefined, [])).toEqual([]);
   });
 
   it('surfaces explicit real-mode execution target states without mock fallback', () => {
     expect(resolveWebExecutionTargetStatus({
       hubReady: false,
-      dataMode: 'approved-real',
       isFetching: false,
       error: null,
       targets: undefined,
@@ -766,7 +735,6 @@ describe('useWebWorkbenchModel helpers', () => {
 
     expect(resolveWebExecutionTargetStatus({
       hubReady: true,
-      dataMode: 'approved-real',
       isFetching: true,
       error: null,
       targets: undefined,
@@ -777,7 +745,6 @@ describe('useWebWorkbenchModel helpers', () => {
 
     expect(resolveWebExecutionTargetStatus({
       hubReady: true,
-      dataMode: 'approved-real',
       isFetching: false,
       error: new Error('Hub target inventory failed'),
       targets: undefined,
@@ -788,7 +755,6 @@ describe('useWebWorkbenchModel helpers', () => {
 
     expect(resolveWebExecutionTargetStatus({
       hubReady: true,
-      dataMode: 'approved-real',
       isFetching: false,
       error: null,
       targets: [],
@@ -800,7 +766,6 @@ describe('useWebWorkbenchModel helpers', () => {
 
     expect(resolveWebExecutionTargetStatus({
       hubReady: true,
-      dataMode: 'approved-real',
       isFetching: false,
       error: null,
       targets: [
@@ -822,7 +787,6 @@ describe('useWebWorkbenchModel helpers', () => {
 
     expect(resolveWebExecutionTargetStatus({
       hubReady: true,
-      dataMode: 'approved-real',
       isFetching: false,
       error: null,
       targets: [
@@ -844,7 +808,6 @@ describe('useWebWorkbenchModel helpers', () => {
 
     expect(resolveWebExecutionTargetStatus({
       hubReady: true,
-      dataMode: 'approved-real',
       isFetching: false,
       error: null,
       targets: [
@@ -866,7 +829,6 @@ describe('useWebWorkbenchModel helpers', () => {
 
     expect(resolveWebExecutionTargetStatus({
       hubReady: true,
-      dataMode: 'approved-real',
       isFetching: false,
       error: null,
       targets: [
@@ -888,7 +850,6 @@ describe('useWebWorkbenchModel helpers', () => {
 
     expect(resolveWebExecutionTargetStatus({
       hubReady: true,
-      dataMode: 'approved-real',
       isFetching: false,
       error: null,
       targets: [
@@ -910,7 +871,6 @@ describe('useWebWorkbenchModel helpers', () => {
 
     expect(resolveWebExecutionTargetStatus({
       hubReady: true,
-      dataMode: 'approved-real',
       isFetching: false,
       error: null,
       targets: [
@@ -999,7 +959,6 @@ describe('resolveWebDocumentsProps (#2154 web documents honest wiring)', () => {
     const result = resolveWebDocumentsProps({
       items,
       hubReady: true,
-      dataMode: 'approved-real',
       isError: false,
       error: null,
     });
@@ -1011,7 +970,6 @@ describe('resolveWebDocumentsProps (#2154 web documents honest wiring)', () => {
     const result = resolveWebDocumentsProps({
       items: undefined,
       hubReady: true,
-      dataMode: 'approved-real',
       isError: true,
       error: new Error('hub exploded'),
     });
@@ -1023,7 +981,6 @@ describe('resolveWebDocumentsProps (#2154 web documents honest wiring)', () => {
     const result = resolveWebDocumentsProps({
       items: undefined,
       hubReady: false,
-      dataMode: 'approved-real',
       isError: true,
       error: new Error('signed out'),
     });
@@ -1031,16 +988,6 @@ describe('resolveWebDocumentsProps (#2154 web documents honest wiring)', () => {
     expect(result.documents).toEqual([]);
   });
 
-  it('keeps the fixture-mode mock fallback (undefined) when hub is not ready', () => {
-    const result = resolveWebDocumentsProps({
-      items: undefined,
-      hubReady: false,
-      dataMode: 'fixture',
-      isError: false,
-      error: null,
-    });
-    expect(result.documents).toBeUndefined();
-  });
 });
 
 describe('web session auto mark-read (#1352)', () => {
@@ -1207,8 +1154,6 @@ describe('resolveWebActiveHubSessionId (#1972 gate wiring)', () => {
         },
       ],
       [],
-      undefined,
-      undefined,
       translate,
     );
 

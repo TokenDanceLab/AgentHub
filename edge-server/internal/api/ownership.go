@@ -4,9 +4,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/agenthub/edge-server/internal/adapters/orchestrator"
 	"github.com/agenthub/edge-server/internal/edgeidentity"
 	"github.com/agenthub/edge-server/internal/events"
+	"github.com/agenthub/edge-server/internal/orchestration"
 	"github.com/agenthub/edge-server/internal/store"
 )
 
@@ -151,14 +151,14 @@ func filterPreviewsByOwner(previews []store.Preview, repo store.Reader, userID s
 // Plans are broker entries rather than store rows, so this walks the same
 // isRunOwnedBy anchor as filterArtifactsByOwner/filterPreviewsByOwner: under Hub
 // JWT a plan whose run is unknown, or whose project is unowned, is hidden.
-func filterPendingPlansByOwner(plans []orchestrator.PendingPlan, repo store.Reader, userID string) []orchestrator.PendingPlan {
+func filterPendingPlansByOwner(plans []orchestration.PendingPlan, repo store.Reader, userID string) []orchestration.PendingPlan {
 	if isLocalSingleTenant(userID) {
 		return plans
 	}
 	if userID == "" {
-		return []orchestrator.PendingPlan{}
+		return []orchestration.PendingPlan{}
 	}
-	filtered := make([]orchestrator.PendingPlan, 0, len(plans))
+	filtered := make([]orchestration.PendingPlan, 0, len(plans))
 	for _, p := range plans {
 		if isRunOwnedBy(repo, p.RunID, userID) {
 			filtered = append(filtered, p)

@@ -101,7 +101,7 @@ func (e *ProcessExecutor) publishCancelled(run store.Run) {
 	e.checkPersistError(run.ID)
 }
 
-// checkPersistError logs and emits a persistence_error event when the FileStore
+// checkPersistError logs and emits a persistence_error event when the store
 // has a pending persistence failure after a status transition.
 func (e *ProcessExecutor) checkPersistError(runID string) {
 	pc, sourceOK := asPersistErrorSource(e.store)

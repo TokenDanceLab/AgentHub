@@ -1,18 +1,3 @@
-// Package adapters — ACP (Agent Client Protocol) adapter.
-//
-// This adapter implements the AgentAdapter interface for ACP-compatible
-// agents (JSON-RPC 2.0 over stdio). ACP is the registered default runtime:
-// the claude-acp / codex-acp / opencode-acp adapters embed AcpAdapter and
-// share this client runtime.
-//
-// Protocol layer: the connection layer and typed dispatch come from the
-// official-schema Go client runtime github.com/coder/acp-go-sdk (v0.13.5,
-// see acp_client.go). The protocol boundary stays with official adapter
-// binaries.
-//
-// The fs/terminal client endpoints remain unwired fail-closed stubs; tool
-// permission gates use session/request_permission, bridged to the Edge
-// approval chain.
 package acp
 
 import (
@@ -32,11 +17,7 @@ import (
 // experimental AcpAdapter (no concrete agent pin).
 const acpExperimentalVersion = "acp-experimental"
 
-// AcpAdapterConfig fully describes a concrete ACP agent configuration. It is
-// the single entry point for registering an ACP-backed agent (codex-acp,
-// claude-acp, opencode-acp, …), so env passthrough, version label, and
-// preflight messaging are sourced from one place instead of being
-// re-implemented per wrapper.
+// AcpAdapterConfig describes one ACP launch profile.
 type AcpAdapterConfig struct {
 	// ID is the registry identifier (e.g. "codex-acp", "claude-acp").
 	ID string
@@ -73,12 +54,6 @@ type AcpAdapterConfig struct {
 	// selection to the agent's own config (settings.json / CLI defaults).
 	DefaultModel string
 
-	// LauncherLabel is the human-facing name used in the PreflightCheck
-	// error when the binary is unresolvable (e.g. "codex-acp launcher").
-	// Empty disables PreflightCheck (returns nil) for the generic
-	// experimental adapter.
-	LauncherLabel string
-
 	// InstallHint is appended to the PreflightCheck error to guide the
 	// operator (e.g. "install Node.js/npx", "install opencode >= 1.18.5").
 	InstallHint string
@@ -91,80 +66,30 @@ type AcpAdapterConfig struct {
 // initialize handshake, creates a session, prompts, and streams updates —
 // all through the coder/acp-go-sdk client runtime (acp_client.go).
 type AcpAdapter struct {
-	// id is the registry identifier for this adapter instance. The generic
-	// "acp" entry and concrete agent configs (e.g. codex-acp) each use their
-	// own IDs so multiple ACP agents can coexist in the registry.
-	id string
-
-	// agentBinary is the path or command name of the ACP agent executable.
-	agentBinary string
-
-	// agentArgs are extra arguments passed to the agent binary beyond
-	// the ACP protocol flag (e.g. --experimental-acp).
-	agentArgs []string
-
-	// metadata carries the static adapter identification.
-	metadata AdapterMetadata
-
-	// envKeys are parent-env variables re-injected into the child env at
-	// BuildCommand time (see AcpAdapterConfig.EnvKeys).
-	envKeys []string
-
-	// modelEnvKey / defaultModel parameterize model injection into the child
-	// env at BuildCommand time (see AcpAdapterConfig.ModelEnvKey/DefaultModel).
-	modelEnvKey  string
-	defaultModel string
-
-	// launcherLabel / installHint parameterize PreflightCheck so concrete
-	// agent configs share one inherited method instead of overriding it.
-	launcherLabel string
-	installHint   string
+	profile AcpAdapterConfig
 
 	// permissionBroker bridges session/request_permission to the Edge
-	// approval chain. nil = auto-approve fallback (see
-	// acpClientHandler.RequestPermission).
+	// approval chain. Without a broker, requests are denied.
 	permissionBroker *adapters.PermissionDecisionBroker
 }
 
-// NewAcpAdapterConfig builds an AcpAdapter from a fully-specified concrete
-// agent configuration. This is the preferred entry point for codex-acp,
-// claude-acp, opencode-acp, …: env passthrough, version label, and preflight
-// messaging are all sourced from cfg instead of being re-implemented per
-// wrapper.
+// NewAcpAdapterConfig creates an adapter with its own permission binding.
 func NewAcpAdapterConfig(cfg AcpAdapterConfig) *AcpAdapter {
-	version := cfg.VersionLabel
-	if strings.TrimSpace(version) == "" {
-		version = acpExperimentalVersion
+	if strings.TrimSpace(cfg.VersionLabel) == "" {
+		cfg.VersionLabel = acpExperimentalVersion
 	}
-	return &AcpAdapter{
-		id:            cfg.ID,
-		agentBinary:   cfg.Binary,
-		agentArgs:     cfg.Args,
-		envKeys:       cfg.EnvKeys,
-		modelEnvKey:   cfg.ModelEnvKey,
-		defaultModel:  cfg.DefaultModel,
-		launcherLabel: cfg.LauncherLabel,
-		installHint:   cfg.InstallHint,
-		metadata: AdapterMetadata{
-			ID:          cfg.ID,
-			Name:        cfg.DisplayName,
-			Version:     version,
-			Description: "ACP agent (experimental — JSON-RPC 2.0 over stdio)",
-		},
-	}
+	return &AcpAdapter{profile: cfg}
 }
 
-// SetPermissionBroker installs the shared adapters.PermissionDecisionBroker that
-// session/request_permission requests are bridged to (mirrors
-// ClaudeCodeAdapter.SetPermissionBroker; the API layer's
-// installPermissionBrokerLocked calls this automatically once the adapter is
-// registered).
+// SetPermissionBroker connects session/request_permission to Edge approvals.
 func (a *AcpAdapter) SetPermissionBroker(broker *adapters.PermissionDecisionBroker) {
 	a.permissionBroker = broker
 }
 
 // Metadata returns static adapter identification.
-func (a *AcpAdapter) Metadata() AdapterMetadata { return a.metadata }
+func (a *AcpAdapter) Metadata() AdapterMetadata {
+	return AdapterMetadata{ID: a.profile.ID, Name: a.profile.DisplayName, Version: a.profile.VersionLabel, Description: "ACP agent (JSON-RPC 2.0 over stdio)"}
+}
 
 // Capabilities reports the feature set. ACP agents advertise their actual
 // capabilities at runtime via the initialize handshake; these are the
@@ -191,11 +116,11 @@ func (a *AcpAdapter) Capabilities() AgentCapabilities {
 // still flows to the spawned process. Returns a nil env slice when no keys
 // resolve, preserving the "no env" contract callers rely on.
 func (a *AcpAdapter) BuildCommand(ctx RunProcessContext) (cmdPath string, args []string, env []string, workDir string) {
-	env = acpEnvPassthrough(a.envKeys)
-	if model := a.resolvedModel(ctx); a.modelEnvKey != "" && model != "" {
-		env = append(env, a.modelEnvKey+"="+model)
+	env = acpEnvPassthrough(a.profile.EnvKeys)
+	if model := a.resolvedModel(ctx); a.profile.ModelEnvKey != "" && model != "" {
+		env = append(env, a.profile.ModelEnvKey+"="+model)
 	}
-	return a.agentBinary, a.agentArgs, env, ctx.WorkDir
+	return a.profile.Binary, a.profile.Args, env, ctx.WorkDir
 }
 
 // resolvedModel returns the model to inject into the child env: the run's
@@ -205,7 +130,7 @@ func (a *AcpAdapter) resolvedModel(ctx RunProcessContext) string {
 	if ctx.Model != "" {
 		return ctx.Model
 	}
-	return a.defaultModel
+	return a.profile.DefaultModel
 }
 
 // NeedsStdin reports true — ACP requires a writable stdin for
@@ -215,32 +140,18 @@ func (a *AcpAdapter) NeedsStdin() bool { return true }
 // Available reports whether the agent binary resolves on PATH (or is an
 // existing absolute path). A raw stat+executable-bit check is unreliable on
 // Windows, where .cmd launchers such as npx.cmd have no executable mode bit,
-// so availability is resolved via exec.LookPath (same pattern as the
-// claude-code / codex adapters).
+// so availability is resolved via exec.LookPath.
 func (a *AcpAdapter) Available() bool {
-	return acpBinaryAvailable(a.agentBinary, exec.LookPath)
+	return acpBinaryAvailable(a.profile.Binary, exec.LookPath)
 }
 
-// AgentBinary returns the configured ACP agent binary path/name. Exported so
-// wrapper packages (adapters/claude, adapters/codex, adapters/opencode) can
-// surface it in their own PreflightCheck messages.
-func (a *AcpAdapter) AgentBinary() string {
-	return a.agentBinary
-}
-
-// PreflightCheck fails fast when the agent binary is not resolvable, before
-// the executor spawns the process. The error message is parameterized by
-// LauncherLabel/InstallHint so concrete agent configs (codex-acp,
-// claude-acp, opencode-acp) share this one inherited method. When
-// LauncherLabel is empty (generic experimental "acp" adapter) the check is
-// a no-op (returns nil). Authentication (API keys, login state) is left to the
-// agent process itself, mirroring the legacy CLI adapters.
+// PreflightCheck checks the launcher. Authentication belongs to the agent.
 func (a *AcpAdapter) PreflightCheck() error {
-	if strings.TrimSpace(a.launcherLabel) == "" {
+	if a.profile.InstallHint == "" {
 		return nil
 	}
 	if !a.Available() {
-		return fmt.Errorf("%s launcher %q not found on PATH (%s)", a.launcherLabel, a.agentBinary, a.installHint)
+		return fmt.Errorf("%s launcher %q not found on PATH (%s)", a.profile.ID, a.profile.Binary, a.profile.InstallHint)
 	}
 	return nil
 }
@@ -255,9 +166,7 @@ func acpBinaryAvailable(binary string, lookPath func(string) (string, error)) bo
 	return err == nil
 }
 
-// DefaultNpxPath returns the platform-appropriate npx launcher name. Shared
-// by the codex-acp and claude-acp configs (both spawn npx); exported for the
-// claude/codex/opencode 子包（子包 → adapters 单向依赖）。
+// DefaultNpxPath returns the platform-specific npx launcher.
 func DefaultNpxPath() string {
 	if runtime.GOOS == "windows" {
 		return "npx.cmd"
@@ -300,5 +209,5 @@ func acpRunScope(run store.Run) map[string]any {
 }
 
 // compile-time guard: the generic AcpAdapter satisfies the full AgentAdapter
-// contract on its own (concrete configs embed it and inherit everything).
+// contract on its own.
 var _ AgentAdapter = (*AcpAdapter)(nil)

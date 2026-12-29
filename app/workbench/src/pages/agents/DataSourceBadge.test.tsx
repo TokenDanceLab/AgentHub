@@ -14,14 +14,6 @@ describe('DataSourceBadge', () => {
     expect(container.querySelector('[data-data-source]')).toBeNull();
   });
 
-  it('renders a demo provenance pill in demo mode', () => {
-    const { container } = render(<DataSourceBadge source="demo" />);
-    const badge = container.querySelector('[data-data-source="demo"]');
-    expect(badge).not.toBeNull();
-    expect(badge?.textContent).toContain('Demo 数据');
-    expect(badge?.getAttribute('role')).toBe('status');
-  });
-
   it('renders an unavailable pill in unavailable mode', () => {
     const { container } = render(<DataSourceBadge source="unavailable" />);
     const badge = container.querySelector('[data-data-source="unavailable"]');

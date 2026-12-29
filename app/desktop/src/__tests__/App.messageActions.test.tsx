@@ -135,9 +135,6 @@ vi.mock('@/api/runEvidenceQueries', () => ({
   })),
 }));
 
-vi.mock('@/demo/demoEvidence', () => ({
-  getDemoRuntimeEvidence: vi.fn(() => undefined),
-}));
 
 vi.mock('@shared/ui/toast', () => ({
   useToastStore: vi.fn((selector?: (s: { showToast: () => void }) => unknown) => (
@@ -176,8 +173,7 @@ function modelFixture(chatActions?: DesktopChatActions): DesktopWorkbenchModel {
     activeConversationId: 'sess-1',
     agents: [],
     conversations: [{ id: 'sess-1', title: 'Hub session', kind: 'direct' }],
-    dataMode: 'live',
-    isDemo: false,
+    hubReady: true,
     transcript: transcriptFixture(),
     ...(chatActions ? { chatActions } : {}),
   } as unknown as DesktopWorkbenchModel;
@@ -205,9 +201,9 @@ function renderWorkbench(): void {
   );
 }
 
-function workbenchProps(): Record<string, unknown> {
+function workbenchActions(): Record<string, unknown> {
   if (!captured.props) throw new Error('AgentHubWorkbench was not rendered');
-  return captured.props;
+  return captured.props.actions as Record<string, unknown>;
 }
 
 describe('Desktop App message action ports (#2154)', () => {
@@ -222,7 +218,7 @@ describe('Desktop App message action ports (#2154)', () => {
     mockedModel.mockReturnValue(modelFixture(chatActions));
     renderWorkbench();
 
-    const props = workbenchProps();
+    const props = workbenchActions();
     const onPinMessage = props.onPinMessage as
       | ((messageId: string, sessionId: string) => Promise<void> | void)
       | undefined;
@@ -251,7 +247,7 @@ describe('Desktop App message action ports (#2154)', () => {
     mockedModel.mockReturnValue(modelFixture(hubChatActions()));
     renderWorkbench();
 
-    const props = workbenchProps();
+    const props = workbenchActions();
     const onForwardMessage = props.onForwardMessage as
       | ((messageId: string, targetSessionIds: string[]) => Promise<void> | void)
       | undefined;
@@ -271,7 +267,7 @@ describe('Desktop App message action ports (#2154)', () => {
     mockedModel.mockReturnValue(modelFixture(hubChatActions()));
     renderWorkbench();
 
-    const props = workbenchProps();
+    const props = workbenchActions();
     // #2241: forward left this list — Desktop now owns a real
     // `useHubForwardMessage` mutation (see the positive test above), so the
     // menu entry renders again. regenerate still has no *verified* Desktop port
@@ -286,7 +282,7 @@ describe('Desktop App message action ports (#2154)', () => {
     mockedModel.mockReturnValue(modelFixture(undefined));
     renderWorkbench();
 
-    const props = workbenchProps();
+    const props = workbenchActions();
     expect(props.onPinMessage).toBeUndefined();
     expect(props.onUnpinMessage).toBeUndefined();
     expect(props.onRecallMessage).toBeUndefined();

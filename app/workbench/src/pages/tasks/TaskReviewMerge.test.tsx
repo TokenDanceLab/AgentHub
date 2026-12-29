@@ -50,7 +50,6 @@ function baseProps(overrides: Partial<TasksPageProps> = {}): Partial<TasksPagePr
     onViewModeChange: noop,
     groups: BOARD_GROUPS,
     comingSoonEmptyState: false,
-    demoDataActive: true,
     profiles: [],
     selectedTask: null,
     taskActionLabel: '',

@@ -1,7 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { open as openDialog } from '@tauri-apps/plugin-dialog';
-import { invoke } from '@tauri-apps/api/core';
-import { open as openShell } from '@tauri-apps/plugin-shell';
 import { fetchSettings, patchSettings } from '@/api/edgeClient';
 import { createHubClient } from '@/api/hubClient';
 import { getAccessToken } from '@/hooks/useAuth';
@@ -10,16 +7,31 @@ import { canOpenDesktopEvidencePreview, openDesktopEvidencePreview } from './des
 import { createDesktopSettingsAdapter } from './desktopSettingsAdapter';
 import type { EvidenceRef } from '@shared/transcript';
 
-vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn() }));
-vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
-vi.mock('@tauri-apps/plugin-shell', () => ({ open: vi.fn() }));
+const { pickFilesMock, readFileMock, openExternalURLMock } = vi.hoisted(() => ({
+  pickFilesMock: vi.fn(),
+  readFileMock: vi.fn(),
+  openExternalURLMock: vi.fn(),
+}));
+
+vi.mock('@/host/desktopHost', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/host/desktopHost')>();
+  return {
+    ...actual,
+    desktopHost: {
+      ...actual.desktopHost,
+      pickFiles: (...args: unknown[]) => pickFilesMock(...args),
+      readFile: (...args: unknown[]) => readFileMock(...args),
+      openExternalURL: (...args: unknown[]) => openExternalURLMock(...args),
+    },
+  };
+});
 vi.mock('@/api/edgeClient', () => ({ fetchSettings: vi.fn(), patchSettings: vi.fn() }));
 vi.mock('@/api/hubClient', () => ({ createHubClient: vi.fn() }));
 vi.mock('@/hooks/useAuth', () => ({ getAccessToken: vi.fn() }));
 
-const mockOpenDialog = vi.mocked(openDialog);
-const mockInvoke = vi.mocked(invoke);
-const mockOpenShell = vi.mocked(openShell);
+const mockPickFiles = pickFilesMock;
+const mockReadFile = readFileMock;
+const mockOpenExternalURL = openExternalURLMock;
 const mockFetchSettings = vi.mocked(fetchSettings);
 const mockPatchSettings = vi.mocked(patchSettings);
 const mockCreateHubClient = vi.mocked(createHubClient);
@@ -33,11 +45,10 @@ describe('desktop platform adapters', () => {
   });
 
   it('maps selected desktop files and previews only supported text files', async () => {
-    mockOpenDialog.mockResolvedValue(['C:\\repo\\README.md', 'C:\\repo\\image.png']);
-    mockInvoke.mockImplementation(async (_command, args) => {
-      const path = (args as { path: string }).path;
-      return path.endsWith('README.md') ? '# hello' : '';
-    });
+    mockPickFiles.mockResolvedValue(['C:\\repo\\README.md', 'C:\\repo\\image.png']);
+    mockReadFile.mockImplementation(async (path: string) =>
+      path.endsWith('README.md') ? '# hello' : '',
+    );
 
     const attachments = await pickDesktopComposerAttachments();
 
@@ -49,23 +60,24 @@ describe('desktop platform adapters', () => {
       contentPreview: '# hello',
     });
     expect(attachments[1]).toMatchObject({ name: 'image.png', source: 'desktop' });
-    expect(mockInvoke).toHaveBeenCalledTimes(1);
+    expect(mockPickFiles).toHaveBeenCalledOnce();
+    expect(mockReadFile).toHaveBeenCalledTimes(1);
   });
 
-  it('returns an empty selection without invoking the Rust reader', async () => {
-    mockOpenDialog.mockResolvedValue(null);
+  it('returns an empty selection without reading files', async () => {
+    mockPickFiles.mockResolvedValue([]);
     await expect(pickDesktopComposerAttachments()).resolves.toEqual([]);
-    expect(mockInvoke).not.toHaveBeenCalled();
+    expect(mockReadFile).not.toHaveBeenCalled();
   });
 
   it('keeps the selected path when the desktop reader cannot preview its contents', async () => {
-    mockOpenDialog.mockResolvedValue('C:\\repo\\NOTES.txt');
-    mockInvoke.mockRejectedValueOnce(new Error('permission denied'));
+    mockPickFiles.mockResolvedValue(['C:\\repo\\NOTES.txt']);
+    mockReadFile.mockRejectedValueOnce(new Error('permission denied'));
 
     await expect(pickDesktopComposerAttachments()).resolves.toMatchObject([
       { name: 'NOTES.txt', source: 'desktop', path: 'C:\\repo\\NOTES.txt' },
     ]);
-    expect(mockInvoke).toHaveBeenCalledOnce();
+    expect(mockReadFile).toHaveBeenCalledOnce();
   });
 
   it('resolves and opens evidence targets, rejecting unsupported labels', async () => {
@@ -82,9 +94,9 @@ describe('desktop platform adapters', () => {
     await openDesktopEvidencePreview(uriEvidence);
     await openDesktopEvidencePreview(pathEvidence);
     await openDesktopEvidencePreview(labelEvidence);
-    expect(mockOpenShell).toHaveBeenNthCalledWith(1, 'file:///tmp/readme.md');
-    expect(mockOpenShell).toHaveBeenNthCalledWith(2, './README.md');
-    expect(mockOpenShell).toHaveBeenNthCalledWith(3, 'https://example.test/a');
+    expect(mockOpenExternalURL).toHaveBeenNthCalledWith(1, 'file:///tmp/readme.md');
+    expect(mockOpenExternalURL).toHaveBeenNthCalledWith(2, './README.md');
+    expect(mockOpenExternalURL).toHaveBeenNthCalledWith(3, 'https://example.test/a');
     await expect(openDesktopEvidencePreview(invalidEvidence)).rejects.toThrow('No preview target');
   });
 

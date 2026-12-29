@@ -45,7 +45,7 @@ func (e *ProcessExecutor) Start(run store.Run, runCtx RunProcessContext) error {
 // Cancel attempts to cancel a running or queued run. It looks up the run's cancel
 // function in the executor's running map and invokes it, which cancels the run
 // context (stopping stream parsers) and starts graceful process shutdown:
-// stdin interrupt -> grace wait -> SIGTERM/group signal -> force timeout -> Kill.
+// context cancellation -> grace wait -> SIGTERM/group signal -> force timeout -> Kill.
 //
 // Process lifetime is intentionally NOT bound via exec.CommandContext: cancelling
 // the run context must not immediately SIGKILL the child and defeat the grace

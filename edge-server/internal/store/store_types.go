@@ -4,6 +4,39 @@ import (
 	"time"
 )
 
+// fileSnapshot is the durable snapshot value shared by the in-memory store and
+// the SQLite row store. It mirrors the Store maps and order slices so that
+// persistence and restore use one canonical encoding.
+type fileSnapshot struct {
+	Projects  map[string]Project     `json:"projects"`
+	Threads   map[string]Thread      `json:"threads"`
+	Runs      map[string]Run         `json:"runs"`
+	Items     map[string]Item        `json:"items"`
+	Pins      map[string]ThreadPin   `json:"pins"`
+	Diffs     map[string]RunDiffFile `json:"diffs"`
+	Artifacts map[string]Artifact    `json:"artifacts"`
+	Previews  map[string]Preview     `json:"previews"`
+
+	Checkpoints map[string]RunCheckpoint `json:"checkpoints,omitempty"`
+
+	UserProfiles  map[string]UserProfile  `json:"userProfiles,omitempty"`
+	AgentProfiles map[string]AgentProfile `json:"agentProfiles,omitempty"`
+
+	ProjectOrder      []string `json:"projectOrder"`
+	ThreadOrder       []string `json:"threadOrder"`
+	RunOrder          []string `json:"runOrder"`
+	ItemOrder         []string `json:"itemOrder"`
+	PinOrder          []string `json:"pinOrder"`
+	DiffOrder         []string `json:"diffOrder"`
+	ArtifactOrder     []string `json:"artifactOrder"`
+	PreviewOrder      []string `json:"previewOrder"`
+	UserProfileOrder  []string `json:"userProfileOrder,omitempty"`
+	AgentProfileOrder []string `json:"agentProfileOrder,omitempty"`
+
+	Settings      map[string]string `json:"settings,omitempty"`
+	SettingsMtime string            `json:"settingsMtime,omitempty"`
+}
+
 type Project struct {
 	ID        string `json:"projectId"`
 	Name      string `json:"name"`

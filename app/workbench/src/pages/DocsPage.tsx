@@ -31,8 +31,6 @@ export function DocsPage({
   searchQuery = '',
   onSearchChange,
   navItems,
-  // No default injection: an absent/empty list renders no
-  // shortcut block. Demo mode passes WORKBENCH_MOCK_DOC_SHORTCUTS explicitly.
   shortcuts = [],
   activeTab,
   onTabChange,

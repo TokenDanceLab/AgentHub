@@ -6,10 +6,20 @@ set -uo pipefail
 
 OUT="$(mktemp)"
 ERR="$(mktemp)"
-trap 'rm -f "$OUT" "$ERR"' EXIT
+TOOL_DIR="$(mktemp -d)"
+trap 'rm -rf "$OUT" "$ERR" "$TOOL_DIR"' EXIT
+
+# Install the binary instead of `go run`: `go run` collapses subprocess exit
+# status 3 (reachable vulnerabilities) into exit status 1, hiding findings behind
+# a generic scanner failure.
+if ! GOBIN="$TOOL_DIR" go install golang.org/x/vuln/cmd/govulncheck@v1.6.0 >"$ERR" 2>&1; then
+  cat "$ERR" >&2
+  echo "::error::govulncheck install failed" >&2
+  exit 1
+fi
 
 set +e
-go run golang.org/x/vuln/cmd/govulncheck@v1.6.0 ./... >"$OUT" 2>"$ERR"
+"$TOOL_DIR/govulncheck" ./... >"$OUT" 2>"$ERR"
 RC=$?
 set -e
 

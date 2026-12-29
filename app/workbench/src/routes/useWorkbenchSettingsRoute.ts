@@ -1,25 +1,22 @@
 import { useCallback, useEffect, useState } from 'react';
-import { isWorkbenchRealDataMode } from '@shared/demo';
 import {
   composerSubmitBehaviorFromLabel,
   composerSubmitBehaviorLabel,
   readComposerSubmitBehavior,
   writeComposerSubmitBehavior,
 } from '../workbenchPreferences';
-import { WORKBENCH_MOCK_SETTINGS_DEFAULTS } from '../mockData';
+import { WORKBENCH_SETTINGS_DEFAULTS } from '../settingsTypes';
 import type { SettingsService } from '../settingsService';
 import type { SettingsPaneId } from '../pages/index';
 
-export type WorkbenchSettingsValues = typeof WORKBENCH_MOCK_SETTINGS_DEFAULTS;
+export type WorkbenchSettingsValues = typeof WORKBENCH_SETTINGS_DEFAULTS;
 export type WorkbenchSettingsErrorKind = 'init' | 'write';
 
 export interface UseWorkbenchSettingsRouteOptions {
   settingsService?: SettingsService | null | undefined;
-  dataMode?: string | undefined;
 }
 
 export interface WorkbenchSettingsRoute {
-  realDataMode: boolean;
   settingsPane: SettingsPaneId;
   setSettingsPane: (pane: SettingsPaneId) => void;
   settings: WorkbenchSettingsValues;
@@ -33,26 +30,20 @@ export interface WorkbenchSettingsRoute {
 }
 
 
-function isRouteRealDataMode(value: string | undefined): boolean {
-  return isWorkbenchRealDataMode(value);
-}
-
 function persistedComposerSubmitBehaviorLabel(): string {
   return composerSubmitBehaviorLabel(readComposerSubmitBehavior());
 }
 
 export function createSettingsDefaults(): WorkbenchSettingsValues {
   return {
-    ...WORKBENCH_MOCK_SETTINGS_DEFAULTS,
+    ...WORKBENCH_SETTINGS_DEFAULTS,
     composerSubmitBehavior: persistedComposerSubmitBehaviorLabel(),
   };
 }
 
 export function useWorkbenchSettingsRoute({
   settingsService,
-  dataMode,
 }: UseWorkbenchSettingsRouteOptions): WorkbenchSettingsRoute {
-  const realDataMode = isRouteRealDataMode(dataMode);
   const [settingsPane, setSettingsPane] = useState<SettingsPaneId>('appearance');
   const [settings, setSettings] = useState(createSettingsDefaults);
   const [settingsLoading, setSettingsLoading] = useState(false);
@@ -143,7 +134,6 @@ export function useWorkbenchSettingsRoute({
   }
 
   return {
-    realDataMode,
     settingsPane,
     setSettingsPane,
     settings,

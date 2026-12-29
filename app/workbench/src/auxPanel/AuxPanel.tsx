@@ -1,15 +1,10 @@
-import React, { useCallback, useId, useMemo, useRef, useState } from 'react';
-import {
-  resolveAvailableAuxTabs,
-  resolveEffectiveAuxTab,
-} from './resolveAuxTabs';
-import type { AuxPanelTab } from './types';
+import React, { useCallback, useId, useRef, useState } from 'react';
 import styles from './AuxPanel.module.css';
 
+export type AuxPanelTab = 'session_details' | 'preview';
+
 export type AuxPanelProps = {
-  hasWorkspace: boolean;
-  localFiles?: boolean;
-  previewAvailable?: boolean;
+  available: readonly AuxPanelTab[];
   activeTab: AuxPanelTab;
   onActiveTabChange: (tab: AuxPanelTab) => void;
   labels: Record<AuxPanelTab, string>;
@@ -17,30 +12,19 @@ export type AuxPanelProps = {
   className?: string;
 };
 
-/**
- * Dense aux panel shell: tab strip + slot content.
- * Folder-scoped tabs require hasWorkspace && localFiles (#1172).
- */
 export function AuxPanel({
-  hasWorkspace,
-  localFiles = true,
-  previewAvailable = false,
+  available,
   activeTab,
   onActiveTabChange,
   labels,
   children,
   className,
 }: AuxPanelProps): React.ReactElement {
-  const available = useMemo(
-    () => resolveAvailableAuxTabs({ hasWorkspace, localFiles, previewAvailable }),
-    [hasWorkspace, localFiles, previewAvailable],
-  );
-  const effective = resolveEffectiveAuxTab(activeTab, available);
+  const effective = available.includes(activeTab) ? activeTab : available[0] ?? 'session_details';
 
   // ── Roving tabindex (#1823) ──────────────────────────────────────────
   // One Tab stop for the strip; Arrow/Home/End move focus between tabs
-  // without changing the selection (activation stays on click/Enter,
-  // matching the #1835 TerminalPanel pattern).
+  // without changing the selection (activation stays on click/Enter).
   const tabsRef = useRef<HTMLDivElement>(null);
   const tabsId = useId();
   const [rovingTabId, setRovingTabId] = useState<AuxPanelTab | null>(null);
@@ -91,7 +75,7 @@ export function AuxPanel({
         {available.map((tab) => {
           const selected = tab === effective;
           // #1823: a remembered roving target can dangle after availability
-          // shrinks (e.g. workspace closed) — fall back to the effective
+          // shrinks — fall back to the effective
           // tab so the strip always keeps exactly one Tab stop.
           const rovingValid = rovingTabId !== null && available.includes(rovingTabId);
           const isTabStop = tab === (rovingValid ? rovingTabId : effective);

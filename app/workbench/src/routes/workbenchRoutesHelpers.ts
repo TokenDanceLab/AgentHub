@@ -20,8 +20,6 @@ import type { WorkbenchSettingsRoute } from './useWorkbenchSettingsRoute';
 
 const DEFAULT_ORG_NAME = 'TokenDance';
 const DEFAULT_ORG_INITIALS = 'TD';
-const DEFAULT_SPACE_TITLE = 'AgentHub Desktop';
-const DEFAULT_SPACE_META = '桌面设计 demo';
 
 /** Assign optional prop only when value is defined (exactOptionalPropertyTypes). */
 export function assignDefined<T extends object, K extends keyof T>(
@@ -63,10 +61,6 @@ export function buildContactsPageProps(
   assignDefined(props, 'onBlockContact', actions?.onBlockContact);
   assignDefined(props, 'onUpdateRemark', actions?.onUpdateRemark);
 
-  // ── Infinite-scroll pagination (mock data layer, #1510) ──
-  assignDefined(props, 'hasMore', contactsRoute.hasMore);
-  assignDefined(props, 'loadingMore', contactsRoute.loadingMore);
-  assignDefined(props, 'onLoadMore', contactsRoute.onLoadMore);
 
   return props;
 }
@@ -90,8 +84,6 @@ export function buildDocsPageProps(
   };
 
   assignDefined(props, 'documentsError', docsRoute.documentsError);
-  // #2154): demo-only shortcut list; real data mode passes [] and the
-  // nav renders no shortcut block.
   assignDefined(props, 'shortcuts', docsRoute.shortcuts);
 
   assignDefined(props, 'onCreateDoc', docsRoute.documentsActions?.onCreateDoc);
@@ -154,8 +146,8 @@ export function buildSettingsPageProps(
     onChangeSetting: settingsRoute.handleSettingChange,
     onOpenAgentConfig,
     onSelectPane: settingsRoute.setSettingsPane,
-    spaceMeta: input.spaceMeta ?? DEFAULT_SPACE_META,
-    spaceTitle: input.spaceTitle ?? DEFAULT_SPACE_TITLE,
+    spaceMeta: input.spaceMeta ?? '',
+    spaceTitle: input.spaceTitle ?? 'AgentHub',
     settingsLoading: settingsRoute.settingsLoading,
     settingsError: settingsRoute.settingsError,
     settingsErrorKind: settingsRoute.settingsErrorKind,

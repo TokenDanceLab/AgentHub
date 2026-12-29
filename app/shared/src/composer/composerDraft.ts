@@ -9,7 +9,7 @@ const STORAGE_KEY_PREFIX = 'agenthub.composer.draft.';
  * `File` objects cannot be serialized, so only attachments that already
  * carry a Hub `attachmentRef` survive a localStorage round trip. Attachments
  * still uploading (no ref) stay in the in-memory pending draft of the
- * UnifiedComposer so a *same-session* conversation switch keeps them; after
+ * `Composer` so a *same-session* conversation switch keeps them; after
  * a hard reload they are intentionally absent (the file is gone — restoring
  * a chip without a ref and without a file would silently send nothing).
  */

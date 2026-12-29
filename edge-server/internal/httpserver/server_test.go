@@ -13,8 +13,6 @@ import (
 	"time"
 
 	"github.com/agenthub/edge-server/internal/adapters"
-	"github.com/agenthub/edge-server/internal/adapters/claude"
-	"github.com/agenthub/edge-server/internal/adapters/codex"
 	"github.com/agenthub/edge-server/internal/api"
 	"github.com/agenthub/edge-server/internal/edgeidentity"
 	"github.com/agenthub/edge-server/internal/events"
@@ -725,7 +723,7 @@ func TestNewHandlerFromConfigCustomAddr(t *testing.T) {
 func TestNewHandlerFromConfigWithAdapterAndCommand(t *testing.T) {
 	handler, err := newHandlerFromConfig(Config{
 		AdapterRegistry: &adapters.Registry{},
-		AgentDefault:    "claude-code",
+		AgentDefault:    "claude-acp",
 		ProcessExecutor: lifecycle.ProcessExecutorConfig{
 			Command: os.Args[0],
 			Args:    []string{"-test.run=TestProcessExecutorWiringHelper", "--"},
@@ -748,7 +746,7 @@ func TestNewHandlerFromConfigWithAdapterSentinelPath(t *testing.T) {
 	// the code should use the sentinel path.
 	handler, err := newHandlerFromConfig(Config{
 		AdapterRegistry: &adapters.Registry{},
-		AgentDefault:    "claude-code",
+		AgentDefault:    "claude-acp",
 	})
 	if err != nil {
 		t.Fatalf("newHandlerFromConfig returned error: %v", err)
@@ -761,15 +759,11 @@ func TestNewHandlerFromConfigWithAdapterSentinelPath(t *testing.T) {
 }
 
 func TestNewHandlerFromConfigWithRegisteredAdapter(t *testing.T) {
-	reg := adapters.NewRegistry()
-	a := claude.NewClaudeCodeAdapter("claude", "sonnet", "")
-	if err := reg.Register(a); err != nil {
-		t.Fatalf("Register: %v", err)
-	}
+	reg := BuildAdapterRegistry(AdapterConfig{})
 
 	handler, err := newHandlerFromConfig(Config{
 		AdapterRegistry: reg,
-		AgentDefault:    "claude-code",
+		AgentDefault:    "claude-acp",
 	})
 	if err != nil {
 		t.Fatalf("newHandlerFromConfig returned error: %v", err)
@@ -783,11 +777,7 @@ func TestNewHandlerFromConfigWithRegisteredAdapter(t *testing.T) {
 }
 
 func TestNewHandlerFromConfigRegistersRuntimeRunner(t *testing.T) {
-	reg := adapters.NewRegistry()
-	a := codex.NewCodexACPadapter("")
-	if err := reg.Register(a); err != nil {
-		t.Fatalf("Register: %v", err)
-	}
+	reg := BuildAdapterRegistry(AdapterConfig{})
 
 	handler, err := newHandlerFromConfig(Config{
 		AdapterRegistry: reg,
@@ -838,12 +828,7 @@ func TestNewHandlerFromConfigRegistersProcessRunner(t *testing.T) {
 }
 
 func TestNewHandlerFromConfigAdapterNotFound(t *testing.T) {
-	reg := adapters.NewRegistry()
-	// Register something different from AgentDefault
-	a := claude.NewClaudeCodeAdapter("claude", "sonnet", "")
-	if err := reg.Register(a); err != nil {
-		t.Fatalf("Register: %v", err)
-	}
+	reg := BuildAdapterRegistry(AdapterConfig{})
 
 	handler, err := newHandlerFromConfig(Config{
 		AdapterRegistry: reg,
@@ -889,7 +874,7 @@ func TestNewHandlerFromConfigWiresTokenProviderStopHook(t *testing.T) {
 	// the mock-executor early return and actually reaches the HubURL wiring.
 	withoutRefresh, err := newHandlerFromConfig(Config{
 		AdapterRegistry: &adapters.Registry{},
-		AgentDefault:    "claude-code",
+		AgentDefault:    "claude-acp",
 	})
 	if err != nil {
 		t.Fatalf("newHandlerFromConfig returned error: %v", err)
@@ -917,7 +902,7 @@ func TestNewHandlerFromConfigWiresTokenProviderStopHook(t *testing.T) {
 		"sig"
 	withRefresh, err := newHandlerFromConfig(Config{
 		AdapterRegistry: &adapters.Registry{},
-		AgentDefault:    "claude-code",
+		AgentDefault:    "claude-acp",
 		HubURL:          "http://127.0.0.1:0",
 		HubToken:        jwtAccess,
 		HubRefreshToken: "rt-dev",

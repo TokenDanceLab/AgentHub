@@ -10,7 +10,7 @@ WebSocket 事件合同入口：协议边界、源码 owner、**重复投递/幂�
 |---|---|---|
 | Edge envelope | `app/shared/src/events.ts` | 前端 `EventEnvelope` |
 | Edge event bus | `edge-server/internal/events/` | 发布、订阅、背压、gap |
-| Runtime event names | `edge-server/internal/orchestration/contracts.go`、`edge-server/internal/adapters/surfacing.go` | `run.agent.*` 常量（adapters 包通过 `contract_aliases.go` 别名重导出） |
+| Runtime event names | `edge-server/internal/orchestration/contracts.go`、`edge-server/internal/surfacing/surfacing.go`、`edge-server/internal/events/item_normalizer.go` | `run.agent.*` 常量与 `Thread → Turn → Item` 归一化投影 |
 | Hub WS frame | `hub-server/internal/ws/frame.go` | `{type, seq_id?, payload?}` + 32 常量 |
 | Hub client constants | `app/shared/src/hubEvents.ts` | 与 `frame.go` 1:1 |
 | Hub runtime replay | `hub-server/internal/service/agent/agent_edge_callback.go` | `agent.stream` / 聊天投影 |
@@ -141,14 +141,13 @@ Edge workbench 默认：`*.created`/`*.updated`/run 态 **UPSERT** + `seq` **水
 
 ## Fixture And Real-Evidence Boundary
 
-Adapter fixture 是 no-spend 合同：可证 parser/redaction/replay/transcript，不能证真实登录、CLI/模型执行、生产部署或 packaged Desktop。证据标签由 `scripts/verify/verify-real-e2e-contract.py` 内嵌规范维护；stub 须 `real_tested=false`。
+Adapter fixture 是 no-spend 合同：可证 parser/redaction/replay/transcript，不能证真实登录、CLI/模型执行、生产部署或 packaged Desktop。证据标签在 PR/报告中显式标注；stub 须 `real_tested=false`。
 
 ## Verification
 
 ```powershell
 git diff --check
 python -c "import yaml, pathlib; yaml.safe_load(pathlib.Path('api/openapi.yaml').read_text(encoding='utf-8')); print('yaml ok')"
-python scripts/verify/verify-real-e2e-contract.py
 # shared：HUB_EVENTS ↔ frame.go ↔ events.md（app/shared 下）
 # pnpm exec vitest run src/hubEvents.test.ts
 ```

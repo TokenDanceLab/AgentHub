@@ -1,11 +1,12 @@
 /* ═══════════════════════════════════════════════════════════════════════
-   REAL EDGE ROUNDTRIP TEST — EventEnvelope → normalize → TranscriptBlock → ChatView
+   REAL EDGE ROUNDTRIP TEST — EventEnvelope → normalize → TranscriptBlock
+   → live assistant-ui transcript projection (`transcriptMessages`).
    ══════════════════════════════════════════════════════════════════════ */
 
 import { describe, it, expect } from 'vitest'
 import type { EventEnvelope } from '../events'
 import { normalizeEdgeEventsToTranscript } from './normalizeEdgeEvents'
-import { blocksToTranscriptItems } from '../chatview/adapter'
+import { transcriptMessages } from '../ui/assistant-ui/transcriptMessages'
 
 /** Build a realistic Edge EventEnvelope matching api/events.md contract */
 function ev(id: string, seq: number, type: string, payload: Record<string, unknown>, scope: Record<string, unknown> = {}): EventEnvelope {
@@ -17,7 +18,7 @@ function ev(id: string, seq: number, type: string, payload: Record<string, unkno
   }
 }
 
-describe('Edge EventEnvelope → TranscriptBlock → ChatView roundtrip', () => {
+describe('Edge EventEnvelope → TranscriptBlock → assistant-ui roundtrip', () => {
   it('normalizes a complete agent ReAct cycle', () => {
     const events: EventEnvelope[] = [
       ev('e1', 1, 'run.agent.thinking', { content: 'Analyzing...', is_thinking: true }),
@@ -30,10 +31,10 @@ describe('Edge EventEnvelope → TranscriptBlock → ChatView roundtrip', () => 
     ]
     const blocks = normalizeEdgeEventsToTranscript(events)
     expect(blocks.length).toBeGreaterThanOrEqual(5)
-    const items = blocksToTranscriptItems(blocks)
-    expect(items.length).toBeGreaterThanOrEqual(1)
-    const agent = items[0] as any
-    expect(agent.rows.length).toBeGreaterThanOrEqual(4)
+    const messages = transcriptMessages(blocks)
+    expect(messages.length).toBe(blocks.length)
+    // The projected stream keeps every block id in order.
+    expect(messages.map((message) => message.id)).toEqual(blocks.map((block) => block.id))
   })
 
   it('handles run lifecycle events', () => {
@@ -44,8 +45,8 @@ describe('Edge EventEnvelope → TranscriptBlock → ChatView roundtrip', () => 
       ev('e4', 4, 'run.finished', { run_id: 'run-1', duration_ms: 4200 }),
     ]
     const blocks = normalizeEdgeEventsToTranscript(events)
-    const items = blocksToTranscriptItems(blocks)
-    expect(items.length).toBeGreaterThanOrEqual(1)
+    const messages = transcriptMessages(blocks)
+    expect(messages.length).toBeGreaterThanOrEqual(1)
   })
 
   it('handles permission/approval flow', () => {
@@ -63,8 +64,8 @@ describe('Edge EventEnvelope → TranscriptBlock → ChatView roundtrip', () => 
     ]
 
     const blocks = normalizeEdgeEventsToTranscript(events)
-    const items = blocksToTranscriptItems(blocks)
-    expect(items.length).toBeGreaterThanOrEqual(1)
+    const messages = transcriptMessages(blocks)
+    expect(messages.length).toBeGreaterThanOrEqual(1)
   })
 
   it('handles interleaved multi-agent events', () => {
@@ -76,7 +77,7 @@ describe('Edge EventEnvelope → TranscriptBlock → ChatView roundtrip', () => 
     ]
 
     const blocks = normalizeEdgeEventsToTranscript(events)
-    const items = blocksToTranscriptItems(blocks)
-    expect(items.length).toBeGreaterThanOrEqual(1)
+    const messages = transcriptMessages(blocks)
+    expect(messages.length).toBeGreaterThanOrEqual(1)
   })
 })

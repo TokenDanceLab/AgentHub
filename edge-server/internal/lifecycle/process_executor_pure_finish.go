@@ -46,7 +46,7 @@ func asAgentFailureRepository(runStore store.RunLifecycleStore) (agentFailureRep
 	return repository, ok
 }
 
-// persistErrorSource exposes the last FileStore persistence failure.
+// persistErrorSource exposes the last store persistence failure.
 type persistErrorSource interface {
 	LastPersistError() error
 }

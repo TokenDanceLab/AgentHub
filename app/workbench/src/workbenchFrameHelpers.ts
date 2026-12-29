@@ -1,5 +1,4 @@
 import type { PointerEvent as ReactPointerEvent, KeyboardEvent as ReactKeyboardEvent } from 'react';
-import type { AgentHubPlatform, TerminalPort } from '@shared/platform';
 import type { TranscriptBlock } from '@shared/transcript';
 import type { TranscriptContextMenuEvent } from './transcriptEventTypes';
 
@@ -30,7 +29,6 @@ export interface WorkbenchShellDataAttrs {
   'data-selection-mode': ShellBooleanAttr;
   'data-sidebar-collapsed': ShellBooleanAttr;
   'data-sidebar-resizing': ShellBooleanAttr;
-  'data-data-mode'?: string;
   'data-testid': 'agenthub-workbench';
 }
 
@@ -41,7 +39,6 @@ export function buildWorkbenchShellDataAttrs(input: {
   selectionMode: boolean;
   sidebarCollapsed: boolean;
   sidebarResizing: boolean;
-  dataMode?: string | undefined;
 }): WorkbenchShellDataAttrs {
   const attrs: WorkbenchShellDataAttrs = {
     'data-inspector-collapsed': shellBooleanAttr(input.inspectorCollapsed),
@@ -52,10 +49,6 @@ export function buildWorkbenchShellDataAttrs(input: {
     'data-sidebar-resizing': shellBooleanAttr(input.sidebarResizing),
     'data-testid': 'agenthub-workbench',
   };
-  // exactOptionalPropertyTypes: only assign when defined
-  if (input.dataMode !== undefined) {
-    attrs['data-data-mode'] = input.dataMode;
-  }
   return attrs;
 }
 
@@ -126,44 +119,4 @@ export function resolveComposerWorkDir(
 ): string | undefined {
   const trimmed = workDir?.trim();
   return trimmed ? trimmed : undefined;
-}
-
-/** exactOptionalPropertyTypes-safe optional field assign. */
-export function assignIfDefined<T extends object, K extends keyof T>(
-  target: T,
-  key: K,
-  value: T[K] | undefined,
-): void {
-  if (value !== undefined) {
-    target[key] = value;
-  }
-}
-
-/**
- * Terminal bottom dock is Desktop/chat-only and strictly capability-gated.
- * Web / missing / false never renders the dock (#1182).
- */
-export function shouldRenderTerminalDock(input: {
-  isChatPage: boolean;
-  localTerminal?: boolean | undefined;
-}): boolean {
-  return input.isChatPage && input.localTerminal === true;
-}
-
-export interface TerminalPanelDockProps {
-  localTerminal: true;
-  terminal?: TerminalPort | undefined;
-}
-
-/** exactOptionalPropertyTypes-safe TerminalPanel props for the workbench dock. */
-export function buildTerminalPanelDockProps(
-  platform: Pick<AgentHubPlatform, 'terminal'>,
-): TerminalPanelDockProps {
-  const props: TerminalPanelDockProps = {
-    localTerminal: true,
-  };
-  if (platform.terminal) {
-    props.terminal = platform.terminal;
-  }
-  return props;
 }

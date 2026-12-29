@@ -113,6 +113,8 @@ type TeamApprovalDecision struct {
 // TeamApprovalEdgeControl is shaped as the JSON body accepted by Edge
 // POST /v1/permissions/decide, with the local Edge run id as runId.
 type TeamApprovalEdgeControl struct {
+	ControlID string `json:"controlId,omitempty"`
+	HubTaskID string `json:"hubTaskId,omitempty"`
 	RunID     string `json:"runId"`
 	RequestID string `json:"requestId"`
 	Decision  string `json:"decision"`

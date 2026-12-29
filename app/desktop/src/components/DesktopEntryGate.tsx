@@ -9,13 +9,12 @@ import styles from './DesktopEntryGate.module.css';
 
 interface DesktopEntryGateProps {
   onLoginSuccess: () => void;
-  onContinueDemo: () => void;
   onConnectEdge: () => void;
   onToggleTheme: () => void;
   edgeOnline: boolean;
 }
 
-export function DesktopEntryGate({ onLoginSuccess, onContinueDemo, onConnectEdge, onToggleTheme, edgeOnline }: DesktopEntryGateProps) {
+export function DesktopEntryGate({ onLoginSuccess, onConnectEdge, onToggleTheme, edgeOnline }: DesktopEntryGateProps) {
   const { t } = useTranslation();
   const { loginWithAccount, tryAutoLogin, user } = useAuth();
   const [loginPending, setLoginPending] = useState(false);
@@ -48,7 +47,7 @@ export function DesktopEntryGate({ onLoginSuccess, onContinueDemo, onConnectEdge
       // In Vite dev mode, loginWithAccount() does window.location.assign()
       // which unloads the page. The callback page reload will trigger the
       // tryAutoLogin → user check → onLoginSuccess path above.
-      // In Tauri mode, we reach this point after the callback is processed.
+      // In desktop host mode, we reach this point after the callback is processed.
     } catch (err: unknown) {
       setLoginPending(false);
       if (err instanceof OidcError) {
@@ -109,13 +108,6 @@ export function DesktopEntryGate({ onLoginSuccess, onContinueDemo, onConnectEdge
                 ? t('desktopEntry.connectEdge', { defaultValue: '连接 Local Edge' })
                 : t('desktopEntry.edgeOffline', { defaultValue: 'Local Edge 未运行' })}
             </span>
-          </button>
-          <button
-            className={styles.secondaryButton}
-            onClick={onContinueDemo}
-            type="button"
-          >
-            {t('desktopEntry.continueDemo', { defaultValue: '使用 Demo 模式继续' })}
           </button>
         </div>
         {loginPending ? (

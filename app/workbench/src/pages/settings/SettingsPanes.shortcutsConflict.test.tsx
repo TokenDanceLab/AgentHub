@@ -41,7 +41,6 @@ const paneProps: SettingsPageProps = {
   deepThinkingDisplay: 'hidden',
   permissions: {},
   vitePreviewUrl: '',
-  dataMode: 'mock',
   composerSubmitBehavior: 'enter',
   workspacePath: '',
 };

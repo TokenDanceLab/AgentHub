@@ -11,7 +11,7 @@ type Story = StoryObj<typeof CodePreviewCard>;
 
 export const DiffPreview: Story = {
   args: {
-    title: 'app/mobile-rn/src/screens/TasksScreen.tsx',
+    title: 'app/workbench/src/pages/TasksPage.tsx',
     meta: '+12 -4',
     code: [
       '+import { CodePreviewCard } from "@agenthub/shared/ui";',

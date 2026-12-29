@@ -1,11 +1,4 @@
 import type { QueryClient } from '@tanstack/react-query';
-import {
-  allowsWorkbenchDemoRuntimeMutation,
-  normalizeWorkbenchDataMode,
-  workbenchDemoRuntimeStore,
-  type WorkbenchDataMode,
-  type WorkbenchDemoRuntimeStore,
-} from '@shared/demo';
 import { registerAttachmentImageUrlResolver, registerAttachmentMediaUrlResolver } from '@shared/platform';
 import type { AgentHubPlatform, RedispatchTaskResult, WorkbenchConversation } from '@shared/platform';
 import type { AttachmentRef, ComposerAttachment, ComposerIntent, ComposerSubmitResult } from '@shared/composer';
@@ -35,7 +28,6 @@ import {
   buildPairedEdgeModelParams,
   targetDispatchBlockerLabel,
 } from './webPlatformDispatchHelpers';
-import { webConversations } from './webPlatformFixtures';
 import {
   confirmOptimisticHubMessage,
   optimisticHubMessageFromIntent,
@@ -53,13 +45,6 @@ export {
   webActiveAgentTaskQueryKey,
   webAgentTaskIndexQueryKey,
 } from './webPlatformAgentTask';
-export {
-  webAgents,
-  webConversations,
-  webHubEmptyConversation,
-  webHubEmptyTranscript,
-  webTranscript,
-} from './webPlatformFixtures';
 export {
   agentInfoToWorkbenchAgent,
   hubSessionToWorkbenchConversation,
@@ -92,14 +77,6 @@ interface WebPlatformOptions {
   hubClient?: WebRunHubClient;
   queryClient?: QueryClient;
   createClientMessageId?: () => string;
-  demoRuntimeStore?: WorkbenchDemoRuntimeStore;
-  /**
-   * Explicit product-shell opt-in for demo/fixture composer mutations.
-   * Must be paired with a mock/fixture dataMode; auto/real never succeed via demo.
-   */
-  demoRuntimeFallback?: boolean;
-  /** Resolved workbench data mode (env + browser override). Defaults to env-only. */
-  dataMode?: WorkbenchDataMode | string;
   now?: () => string;
   ensureAuth?: () => boolean;
 }
@@ -111,9 +88,12 @@ export function createWebPlatform(options: WebPlatformOptions = {}): AgentHubPla
   const hasInjectedHubClient = Boolean(options.hubClient);
   const queryClient = options.queryClient ?? defaultQueryClient;
   const createClientMessageId = options.createClientMessageId ?? newClientMessageId;
-  const demoRuntimeStore = options.demoRuntimeStore ?? workbenchDemoRuntimeStore;
   const now = options.now ?? (() => new Date().toISOString());
-  const ensureAuth = options.ensureAuth;
+  function requireHubSession(): void {
+    if (isHubAuthenticated()) return;
+    if (options.ensureAuth ? options.ensureAuth() : hasInjectedHubClient) return;
+    throw new Error('Hub authentication is required before Web can submit real Hub work.');
+  }
 
   // #1938: let the shared transcript reach the web attachment-image
   // resolver without prop threading through workbench glue.
@@ -127,7 +107,6 @@ export function createWebPlatform(options: WebPlatformOptions = {}): AgentHubPla
       localEdge: false,
       localFiles: false,
       browserPreview: true,
-      localTerminal: false,
       // Hub exposes approval endpoints; Web can drive accept/reject via Hub.
       // Runtime evidence content & sandbox are metadata-only / absent on the
       // Hub data plane — left un-declared so UI hides those affordances.
@@ -135,7 +114,7 @@ export function createWebPlatform(options: WebPlatformOptions = {}): AgentHubPla
     },
     conversations: {
       async list(): Promise<WorkbenchConversation[]> {
-        return webConversations;
+        return [];
       },
     },
     preview: {
@@ -179,51 +158,11 @@ export function createWebPlatform(options: WebPlatformOptions = {}): AgentHubPla
     },
     runs: {
       async submitComposerIntent(intent: ComposerIntent): Promise<ComposerSubmitResult> {
-        const dataMode = normalizeWorkbenchDataMode(
-          options.dataMode ?? import.meta.env.VITE_AGENTHUB_DATA_MODE,
-        );
-        const hasHubSession = Boolean(isHubAuthenticated());
-        // demo success only via shared fail-closed gate (explicit mock/fixture opt-in).
-        // Never silent-fallback from auto/observed/approved-real, even when unsigned-out.
-        // ensureAuth is for the real Hub path only; it must not block intentional fixture demos.
-        const shouldUseDemoFallback = allowsWorkbenchDemoRuntimeMutation({
-          demoRuntimeFallback: options.demoRuntimeFallback,
-          dataMode,
-          hasInjectedHubClient,
-        });
-        if (shouldUseDemoFallback) {
-          return demoRuntimeStore.submitComposerIntent(intent);
-        }
-        if (!hasHubSession && ensureAuth && !ensureAuth()) {
-          throw new Error('Hub authentication is required before Web can submit real Hub work.');
-        }
-        if (!hasHubSession && !ensureAuth && !hasInjectedHubClient) {
-          throw new Error('Hub authentication is required before Web can submit real Hub work.');
-        }
+        requireHubSession();
         return submitWebComposerIntent(hubClient, createClientMessageId, intent, { queryClient, now });
       },
       async redispatchTask(intent: ComposerIntent, messageId: string): Promise<RedispatchTaskResult> {
-        // Same fail-closed gates as submitComposerIntent. The demo
-        // sink never rejects a dispatch (no agent-tasks flow), so a no-op
-        // result drains the client queue without simulating anything.
-        const dataMode = normalizeWorkbenchDataMode(
-          options.dataMode ?? import.meta.env.VITE_AGENTHUB_DATA_MODE,
-        );
-        const hasHubSession = Boolean(isHubAuthenticated());
-        const shouldUseDemoFallback = allowsWorkbenchDemoRuntimeMutation({
-          demoRuntimeFallback: options.demoRuntimeFallback,
-          dataMode,
-          hasInjectedHubClient,
-        });
-        if (shouldUseDemoFallback) {
-          return { taskId: undefined };
-        }
-        if (!hasHubSession && ensureAuth && !ensureAuth()) {
-          throw new Error('Hub authentication is required before Web can submit real Hub work.');
-        }
-        if (!hasHubSession && !ensureAuth && !hasInjectedHubClient) {
-          throw new Error('Hub authentication is required before Web can submit real Hub work.');
-        }
+        requireHubSession();
         return redispatchWebTask(hubClient, messageId, intent, { queryClient });
       },
     },

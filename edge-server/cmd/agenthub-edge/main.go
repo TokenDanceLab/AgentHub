@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"github.com/agenthub/edge-server/internal/adapters/sdk"
 	"log/slog"
 	"os"
 	"runtime/debug"
@@ -10,18 +9,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/agenthub/edge-server/internal/adapters"
 	"github.com/agenthub/edge-server/internal/edgehttp"
 	"github.com/agenthub/edge-server/internal/httpserver"
+	"github.com/agenthub/edge-server/internal/hub"
 	"github.com/agenthub/edge-server/internal/lifecycle"
-	"github.com/agenthub/edge-server/internal/store"
+	"github.com/agenthub/edge-server/internal/mcpconfig"
 )
 
 func main() {
-	if runtimeManifestFixtureReplayRequested(os.Args[1:]) {
-		return
-	}
-
 	setupLogging()
 	applyMemoryLimit()
 
@@ -51,31 +46,22 @@ func main() {
 		slog.Error("failed to initialize store", "err", err)
 		os.Exit(1)
 	}
-	// Demo seed is OFF by default to keep production stores clean. Set
-	// AGENTHUB_DEMO_SEED=1 (or any non-empty value) to inject the demo
-	// dataset into an empty store during local/dev runs.
-	if os.Getenv("AGENTHUB_DEMO_SEED") != "" {
-		if seedErr := store.SeedIfEmpty(repository); seedErr != nil {
-			slog.Warn("seed failed", "error", seedErr)
-		}
-	}
-
 	adapterReg := buildAdapterRegistry(cfg)
 
 	// Start MCP config syncer if configured. The syncer fetches MCP server
 	// definitions from the Hub server's /web/mcp-servers endpoint periodically
 	// and stores them in an in-memory MCPConfigStore for injection into runs.
-	var mcpConfigStore *adapters.MCPConfigStore
-	var mcpSyncer *adapters.HubMCPSyncer
+	var mcpConfigStore *mcpconfig.MCPConfigStore
+	var mcpSyncer *hub.HubMCPSyncer
 	var mcpCancel context.CancelFunc
 	if cfg.HubMCPSyncURL != "" {
-		mcpConfigStore = adapters.NewMCPConfigStore()
+		mcpConfigStore = mcpconfig.NewMCPConfigStore()
 		syncInterval := parseDurationOrDefault(cfg.HubMCPSyncInterval, 5*time.Minute)
 		// Shared outbound client built here at the composition root (#1593):
 		// 15s per-request timeout keeps the historical syncer semantics, and
 		// edgehttp.NewClient refuses redirects so the Hub MCP config endpoint
 		// is answered at the exact configured URL.
-		mcpSyncer = adapters.NewHubMCPSyncer(cfg.HubMCPSyncURL, cfg.HubToken, mcpConfigStore, edgehttp.NewClient(15*time.Second))
+		mcpSyncer = hub.NewHubMCPSyncer(cfg.HubMCPSyncURL, cfg.HubToken, mcpConfigStore, edgehttp.NewClient(15*time.Second))
 		// Stop-derived context (#2129): the shutdown chain owns the syncer's
 		// lifecycle explicitly.
 		mcpCtx, cancel := context.WithCancel(context.Background())
@@ -141,10 +127,6 @@ func main() {
 		slog.Error("server exited with error", "err", err)
 		os.Exit(1)
 	}
-}
-
-func runtimeManifestFixtureReplayRequested(args []string) bool {
-	return len(args) == 1 && args[0] == sdk.RuntimeManifestFixtureReplayFlag
 }
 
 // setupLogging configures the default slog logger from AGENTHUB_LOG_LEVEL

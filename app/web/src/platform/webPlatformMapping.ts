@@ -1,18 +1,8 @@
-import {
-  isWorkbenchRealDataMode,
-  normalizeWorkbenchDataMode,
-  type WorkbenchDataMode,
-} from '@shared/demo';
 import { appDateLocaleTag } from '@shared/i18n/locale';
 import { getI18n } from 'react-i18next';
 import type { WorkbenchAgent, WorkbenchConversation } from '@shared/platform';
 import type { AgentInfo } from '@shared/types';
 import type { MessageResponse, Session } from '@/api/hubClient';
-import {
-  webAgents,
-  webConversations,
-  webHubEmptyConversation,
-} from './webPlatformFixtures';
 
 export function agentInfoToWorkbenchAgent(agent: AgentInfo): WorkbenchAgent {
   return {
@@ -35,11 +25,8 @@ export function agentInfoToWorkbenchAgent(agent: AgentInfo): WorkbenchAgent {
 
 export function resolveWebWorkbenchAgents(
   hubAgents: AgentInfo[] | undefined,
-  dataMode: WorkbenchDataMode = normalizeWorkbenchDataMode(undefined),
 ): WorkbenchAgent[] {
-  const mapped = hubAgents?.map(agentInfoToWorkbenchAgent) ?? [];
-  if (isWorkbenchRealDataMode(dataMode)) return mapped;
-  return mapped.length > 0 ? mapped : webAgents;
+  return hubAgents?.map(agentInfoToWorkbenchAgent) ?? [];
 }
 
 type WebTranslate = (key: string) => string;
@@ -92,18 +79,13 @@ export function webConversationWithPinnedMessages(
 export function resolveWebWorkbenchConversations(
   sessions: Session[] | undefined,
   hubAuthenticated: boolean,
-  dataMode: WorkbenchDataMode = normalizeWorkbenchDataMode(undefined),
   t?: WebTranslate,
 ): WorkbenchConversation[] {
-  const mapped = hubAuthenticated
+  return hubAuthenticated
     ? (sessions
         ?.map((session) => hubSessionToWorkbenchConversation(session, t))
         .filter((conversation): conversation is WorkbenchConversation => Boolean(conversation)) ?? [])
     : [];
-
-  if (mapped.length > 0) return mapped;
-  if (isWorkbenchRealDataMode(dataMode)) return [webHubEmptyConversation];
-  return webConversations;
 }
 
 export function formatHubPinTime(timestamp: string | undefined): string | undefined {

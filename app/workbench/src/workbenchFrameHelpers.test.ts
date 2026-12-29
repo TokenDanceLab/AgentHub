@@ -2,8 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import type { TranscriptBlock } from '@shared/transcript';
 import {
   DEFAULT_BROWSER_PREVIEW_URL,
-  assignIfDefined,
-  buildTerminalPanelDockProps,
   buildWorkbenchShellDataAttrs,
   buildWorkspaceMainDataAttrs,
   createTranscriptBlockContextMenuHandler,
@@ -12,7 +10,6 @@ import {
   createVerticalResizerPointerDownHandler,
   resolveComposerWorkDir,
   shellBooleanAttr,
-  shouldRenderTerminalDock,
   toIdSet,
 } from './workbenchFrameHelpers';
 
@@ -54,7 +51,6 @@ describe('workbenchFrameHelpers', () => {
       'data-sidebar-resizing': 'false',
       'data-testid': 'agenthub-workbench',
     });
-    expect('data-data-mode' in withoutMode).toBe(false);
 
     const withMode = buildWorkbenchShellDataAttrs({
       inspectorCollapsed: false,
@@ -63,9 +59,7 @@ describe('workbenchFrameHelpers', () => {
       selectionMode: true,
       sidebarCollapsed: false,
       sidebarResizing: true,
-      dataMode: 'live',
     });
-    expect(withMode['data-data-mode']).toBe('live');
     expect(withMode['data-page']).toBe('agents');
   });
 
@@ -168,41 +162,10 @@ describe('workbenchFrameHelpers', () => {
     expect(handleSelect).toHaveBeenNthCalledWith(2, 'b2', { shiftKey: true });
   });
 
-  it('resolves composer workDir and assigns optional fields safely', () => {
+  it('resolves composer workDir', () => {
     expect(resolveComposerWorkDir(undefined)).toBeUndefined();
     expect(resolveComposerWorkDir(null)).toBeUndefined();
     expect(resolveComposerWorkDir('   ')).toBeUndefined();
     expect(resolveComposerWorkDir('/repo ')).toBe('/repo');
-
-    const target: { label?: string; count?: number } = {};
-    assignIfDefined(target, 'label', undefined);
-    assignIfDefined(target, 'label', 'ok');
-    assignIfDefined(target, 'count', 3);
-    expect(target).toEqual({ label: 'ok', count: 3 });
-  });
-
-  it('gates terminal dock on chat page + localTerminal === true only', () => {
-    expect(shouldRenderTerminalDock({ isChatPage: true, localTerminal: true })).toBe(true);
-    expect(shouldRenderTerminalDock({ isChatPage: true, localTerminal: false })).toBe(false);
-    expect(shouldRenderTerminalDock({ isChatPage: true, localTerminal: undefined })).toBe(false);
-    expect(shouldRenderTerminalDock({ isChatPage: false, localTerminal: true })).toBe(false);
-    expect(shouldRenderTerminalDock({ isChatPage: false })).toBe(false);
-  });
-
-  it('builds TerminalPanel dock props without undefined optional fields', () => {
-    const withoutPort = buildTerminalPanelDockProps({});
-    expect(withoutPort).toEqual({ localTerminal: true });
-    expect('terminal' in withoutPort).toBe(false);
-
-    const terminal = {
-      list: vi.fn(),
-      spawn: vi.fn(),
-      write: vi.fn(),
-      resize: vi.fn(),
-      close: vi.fn(),
-    };
-    const withPort = buildTerminalPanelDockProps({ terminal });
-    expect(withPort.localTerminal).toBe(true);
-    expect(withPort.terminal).toBe(terminal);
   });
 });

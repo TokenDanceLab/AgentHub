@@ -11,7 +11,6 @@ import (
 const (
 	StatusPending  = "pending"
 	StatusAccepted = "accepted"
-	StatusRejected = "rejected"
 	StatusBlocked  = "blocked"
 )
 

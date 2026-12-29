@@ -356,9 +356,7 @@ export function MessageSearchPanel({
 }
 
 /*
-  Default export retained for existing default imports
-  (workbench/ConversationHost.tsx, workbench/MessageSearchPanel.stories.tsx).
-  Prefer the named `MessageSearchPanel` export above; drop this bridge once
-  those imports migrate.
+  Default export retained for existing default imports (workbench tests).
+  Prefer the named `MessageSearchPanel` export above.
 */
 export default MessageSearchPanel;

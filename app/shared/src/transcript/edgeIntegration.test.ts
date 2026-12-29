@@ -1,7 +1,8 @@
 /* ═══════════════════════════════════════════════════════════════════════
    EDGE INTEGRATION TEST
    Feeds real Edge Server EventEnvelope streams through the PRODUCTION
-   normalizeEdgeEventsToTranscript → TranscriptBlock[] → ChatView adapter.
+   normalizeEdgeEventsToTranscript → TranscriptBlock[] → live assistant-ui
+   transcript projection (`transcriptMessages`).
 
    History: this file used to define its own in-test copy of a
    `normalizeEdgeEventsToTranscript` function and asserted against that
@@ -11,8 +12,7 @@
 
 import { describe, expect, it } from 'vitest'
 import type { EventEnvelope } from '../events'
-import { blocksToTranscriptItems } from '../chatview/adapter'
-import type { TranscriptAgentItem } from '../chatview/transcript-item'
+import { transcriptMessages } from '../ui/assistant-ui/transcriptMessages'
 import { normalizeEdgeEventsToTranscript } from './normalizeEdgeEvents'
 
 function edgeEvent(
@@ -141,7 +141,7 @@ describe('Edge event → TranscriptBlock normalization', () => {
     expect(blocks[1]).toEqual(expect.objectContaining({ kind: 'thinking', isThinking: false }))
   })
 
-  it('round-trips through adapter without data loss', () => {
+  it('round-trips through the live assistant-ui projection without data loss', () => {
     const blocks = normalizeEdgeEventsToTranscript([
       edgeEvent('e1', 1, 'run.agent.thinking', {
         runId: 'run-rt',
@@ -163,17 +163,17 @@ describe('Edge event → TranscriptBlock normalization', () => {
     ])
     expect(blocks).toHaveLength(3)
 
-    const items = blocksToTranscriptItems(blocks)
-    expect(items).toHaveLength(1) // all same (default) agent author → grouped
-    const agent = items[0] as TranscriptAgentItem
-    expect(agent.rows).toHaveLength(2) // think + tool (result merged into tool_call row)
-    expect(agent.rows[0]).toEqual(expect.objectContaining({ type: 'think' }))
-    expect(agent.rows[1]).toEqual(expect.objectContaining({
-      type: 'tool',
-      label: 'Read',
-      toolCallId: 'call-read',
-      status: 'ok',
-      isResult: true, // tool_result replaced the pending tool_call row
-    }))
+    const messages = transcriptMessages(blocks)
+    expect(messages).toHaveLength(2)
+    expect(messages[0]?.content).toEqual([{ type: 'reasoning', text: 'done' }])
+    expect(messages[1]?.content).toEqual([
+      expect.objectContaining({
+        type: 'tool-call',
+        toolCallId: 'call-read',
+        toolName: 'Read',
+        result: 'ok',
+        isError: false,
+      }),
+    ])
   })
 })

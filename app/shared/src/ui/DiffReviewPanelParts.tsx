@@ -46,8 +46,7 @@ export function DiffReviewFileTabs({
 }) {
   // ── Roving tabindex (#1823) ──────────────────────────────────────────
   // One Tab stop for the strip; Arrow/Home/End move focus without changing
-  // the selected file (activation stays on click/Enter, matching the #1835
-  // TerminalPanel pattern).
+  // the selected file (activation stays on click/Enter).
   const tabsRef = useRef<HTMLDivElement>(null);
   const [rovingTabIndex, setRovingTabIndex] = useState<number | null>(null);
 

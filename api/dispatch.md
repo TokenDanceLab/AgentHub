@@ -36,7 +36,7 @@ Hub 的 WS `agent.dispatch`、outbox HTTP POST `/v1/runs` 与已配对 Edge 的�
 
 ### 已配对 Edge 的出站设备通道
 
-独立 Edge 通过用户确认的 enrollment 获得专用 opaque credential，向 Hub 发起 HTTPS 请求；浏览器仍只访问 Hub，Edge API 保持 loopback。凭据、短码与身份撤销边界见 [身份设计](../docs/architecture/06-auth-identity.md)，字段与错误响应以 [OpenAPI](openapi.yaml) 为准。
+独立 Edge 通过用户确认的 enrollment 获得专用 opaque credential，向 Hub 发起 HTTPS 请求；浏览器仍只访问 Hub，Edge API 保持 loopback。凭据、短码与身份撤销边界见 [身份设计](../docs/architecture/auth-identity.md)，字段与错误响应以 [OpenAPI](openapi.yaml) 为准。
 
 首版配对执行器要求 POSIX workspace 与私有文件／目录同步；Windows 在配对请求及持久状态访问前 fail-closed，不支持该独立配对模式。此限制不影响普通 Windows Local Edge／Desktop；Windows ACL、持久存储与 workspace wire 另行验收。
 

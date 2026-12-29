@@ -87,7 +87,7 @@ export function TaskTable({
         <TaskGroupTitle label="默认分组" count={totalTasks} />
       )}
 
-      <TaskAddRowButton onAddRow={onAddRow} />
+      {onAddRow && <TaskAddRowButton onAddRow={onAddRow} />}
     </div>
   );
 }

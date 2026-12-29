@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/agenthub/edge-server/internal/adapters"
 	"github.com/agenthub/edge-server/internal/store"
 )
 
@@ -21,9 +23,6 @@ func TestBuildConfigDefaultsToMemoryStore(t *testing.T) {
 
 	if cfg.Addr != "127.0.0.1:3210" {
 		t.Fatalf("Addr = %q, want default listen address", cfg.Addr)
-	}
-	if cfg.StoreFile != "" {
-		t.Fatalf("StoreFile = %q, want empty", cfg.StoreFile)
 	}
 	if cfg.StoreBackend != "" {
 		t.Fatalf("StoreBackend = %q, want empty", cfg.StoreBackend)
@@ -54,10 +53,9 @@ func TestBuildConfigDefaultsToMemoryStore(t *testing.T) {
 	}
 }
 
-func TestBuildConfigParsesStoreFile(t *testing.T) {
+func TestBuildConfigParsesRunnerCommand(t *testing.T) {
 	cfg, err := buildConfig([]string{
 		"--addr", "127.0.0.1:4321",
-		"--store-file", "edge-store.json",
 		"--runner-command", "claude",
 		"--runner-workdir", "workspace",
 		"--runner-arg", "--mock",
@@ -71,9 +69,6 @@ func TestBuildConfigParsesStoreFile(t *testing.T) {
 
 	if cfg.Addr != "127.0.0.1:4321" {
 		t.Fatalf("Addr = %q, want parsed address", cfg.Addr)
-	}
-	if cfg.StoreFile != "edge-store.json" {
-		t.Fatalf("StoreFile = %q, want parsed path", cfg.StoreFile)
 	}
 	if cfg.RunnerCommand != "claude" {
 		t.Fatalf("RunnerCommand = %q, want parsed command", cfg.RunnerCommand)
@@ -97,23 +92,6 @@ func TestBuildConfigParsesMemoryStoreBackend(t *testing.T) {
 
 	if cfg.StoreBackend != "memory" {
 		t.Fatalf("StoreBackend = %q, want memory", cfg.StoreBackend)
-	}
-}
-
-func TestBuildConfigParsesFileStoreBackend(t *testing.T) {
-	cfg, err := buildConfig([]string{
-		"--store-backend", "file",
-		"--store-file", "edge-store.json",
-	})
-	if err != nil {
-		t.Fatalf("buildConfig returned error: %v", err)
-	}
-
-	if cfg.StoreBackend != "file" {
-		t.Fatalf("StoreBackend = %q, want file", cfg.StoreBackend)
-	}
-	if cfg.StoreFile != "edge-store.json" {
-		t.Fatalf("StoreFile = %q, want edge-store.json", cfg.StoreFile)
 	}
 }
 
@@ -161,18 +139,8 @@ func TestBuildConfigRejectsStoreReadinessWithoutSQLite(t *testing.T) {
 
 func TestBuildConfigRejectsInvalidStoreBackend(t *testing.T) {
 	_, err := buildConfig([]string{"--store-backend", "postgres"})
-	if err == nil || !strings.Contains(err.Error(), "supported values: memory, file, sqlite") {
+	if err == nil || !strings.Contains(err.Error(), "supported values: memory, sqlite") {
 		t.Fatalf("buildConfig error = %v, want supported backend list", err)
-	}
-}
-
-func TestBuildConfigRejectsMemoryStoreWithFile(t *testing.T) {
-	_, err := buildConfig([]string{
-		"--store-backend", "memory",
-		"--store-file", "edge-store.json",
-	})
-	if err == nil || !strings.Contains(err.Error(), "--store-file cannot be combined with --store-backend memory") {
-		t.Fatalf("buildConfig error = %v, want memory/file conflict", err)
 	}
 }
 
@@ -183,24 +151,6 @@ func TestBuildConfigRejectsMemoryStoreWithDB(t *testing.T) {
 	})
 	if err == nil || !strings.Contains(err.Error(), "--store-db cannot be combined with --store-backend memory") {
 		t.Fatalf("buildConfig error = %v, want memory/db conflict", err)
-	}
-}
-
-func TestBuildConfigRejectsFileStoreWithoutFile(t *testing.T) {
-	_, err := buildConfig([]string{"--store-backend", "file"})
-	if err == nil || !strings.Contains(err.Error(), "--store-backend file requires --store-file") {
-		t.Fatalf("buildConfig error = %v, want file path requirement", err)
-	}
-}
-
-func TestBuildConfigRejectsFileStoreWithDB(t *testing.T) {
-	_, err := buildConfig([]string{
-		"--store-backend", "file",
-		"--store-file", "edge-store.json",
-		"--store-db", "edge-store.db",
-	})
-	if err == nil || !strings.Contains(err.Error(), "--store-db cannot be combined with --store-backend file") {
-		t.Fatalf("buildConfig error = %v, want file/db conflict", err)
 	}
 }
 
@@ -215,17 +165,6 @@ func TestBuildConfigRejectsStoreDBWithoutSQLiteBackend(t *testing.T) {
 	_, err := buildConfig([]string{"--store-db", "edge-store.db"})
 	if err == nil || !strings.Contains(err.Error(), "--store-db requires --store-backend sqlite") {
 		t.Fatalf("buildConfig error = %v, want sqlite backend requirement", err)
-	}
-}
-
-func TestBuildConfigRejectsStoreFileWithSQLiteStore(t *testing.T) {
-	_, err := buildConfig([]string{
-		"--store-file", "edge-store.json",
-		"--store-backend", "sqlite",
-		"--store-db", "edge-store.db",
-	})
-	if err == nil || !strings.Contains(err.Error(), "--store-file cannot be combined with --store-backend sqlite") {
-		t.Fatalf("buildConfig error = %v, want store backend conflict", err)
 	}
 }
 
@@ -288,8 +227,8 @@ func TestBuildConfigRunnerProfileAppliesClaudeCodePreset(t *testing.T) {
 		t.Fatalf("buildConfig returned error: %v", err)
 	}
 
-	if cfg.RunnerCommand != "claude" {
-		t.Fatalf("RunnerCommand = %q, want claude", cfg.RunnerCommand)
+	if cfg.RunnerCommand != "" {
+		t.Fatalf("RunnerCommand = %q, want empty for ACP", cfg.RunnerCommand)
 	}
 	if cfg.AgentDefault != "claude-acp" {
 		t.Fatalf("AgentDefault = %q, want claude-acp", cfg.AgentDefault)
@@ -384,42 +323,23 @@ func TestBuildConfigRejectsRunnerWorkDirWithoutCommand(t *testing.T) {
 	}
 }
 
-func TestBuildAdapterRegistryRegistersOrchestrator(t *testing.T) {
-	reg := buildAdapterRegistry(config{
-		AgentDefault:   "claude-code",
-		ClaudeCodePath: "claude",
-		AgentModel:     "sonnet",
-	})
-
-	if _, ok := reg.Get("claude-code"); !ok {
-		t.Fatal("claude-code adapter was not registered")
+func TestBuildAdapterRegistryProfiles(t *testing.T) {
+	reg := buildAdapterRegistry(config{AgentDefault: "claude-acp", ClaudeACPPath: "custom-launcher", AgentModel: "sonnet"})
+	if len(reg.List()) != 3 {
+		t.Fatalf("unexpected builtins: %v", reg.ListIDs())
 	}
-	if _, ok := reg.Get("codex-acp"); !ok {
-		t.Fatal("codex-acp adapter was not registered")
+	for _, id := range []string{"claude-acp", "codex-acp", "opencode-acp"} {
+		if _, ok := reg.Get(id); !ok {
+			t.Errorf("missing profile %s", id)
+		}
 	}
-	if _, ok := reg.Get("opencode-acp"); !ok {
-		t.Fatal("opencode-acp adapter was not registered")
+	agent, ok := reg.Default("default")
+	if !ok || agent.Metadata().ID != "claude-acp" {
+		t.Fatalf("default = %v", agent)
 	}
-	orchestrator, ok := reg.Get("orchestrator")
-	if !ok {
-		t.Fatal("orchestrator adapter was not registered")
-	}
-	if !orchestrator.Capabilities().SubAgentSpawn {
-		t.Fatal("orchestrator SubAgentSpawn = false, want true")
-	}
-	if got, ok := reg.Default("orchestrator"); !ok || got.Metadata().ID != "orchestrator" {
-		t.Fatalf("orchestrator default = %#v, ok=%v", got, ok)
-	}
-	if got, ok := reg.Default("default"); !ok || got.Metadata().ID != "claude-code" {
-		t.Fatalf("default adapter = %#v, ok=%v", got, ok)
-	}
-}
-
-func TestBuildAdapterRegistrySkipsOrchestratorWithoutClaude(t *testing.T) {
-	reg := buildAdapterRegistry(config{})
-
-	if _, ok := reg.Get("orchestrator"); ok {
-		t.Fatal("orchestrator adapter registered without Claude Code path")
+	path, _, env, _ := agent.BuildCommand(adapters.RunProcessContext{})
+	if path != "custom-launcher" || !slices.Contains(env, "ANTHROPIC_MODEL=sonnet") {
+		t.Fatal("launcher or model did not reach Claude ACP")
 	}
 }
 
@@ -440,31 +360,6 @@ func TestNewStoreFromConfigUsesMemoryStore(t *testing.T) {
 	}
 	if _, ok := repository.(*store.Store); !ok {
 		t.Fatalf("repository type = %T, want *store.Store", repository)
-	}
-}
-
-func TestNewStoreFromConfigUsesFileStore(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "edge-store.json")
-
-	repository, err := newStoreFromConfig(config{StoreFile: path})
-	if err != nil {
-		t.Fatalf("newStoreFromConfig returned error: %v", err)
-	}
-	fileStore, ok := repository.(*store.FileStore)
-	if !ok {
-		t.Fatalf("repository type = %T, want *store.FileStore", repository)
-	}
-
-	_, _ = fileStore.CreateProject("proj_test", "Test Project", "")
-	if _, err := os.Stat(path); err != nil {
-		t.Fatalf("store file was not written: %v", err)
-	}
-}
-
-func TestNewStoreFromConfigRejectsFileStoreWithoutFile(t *testing.T) {
-	_, err := newStoreFromConfig(config{StoreBackend: "file"})
-	if err == nil || !strings.Contains(err.Error(), "--store-backend file requires --store-file") {
-		t.Fatalf("newStoreFromConfig error = %v, want file path requirement", err)
 	}
 }
 
@@ -754,21 +649,6 @@ func TestNewStoreFromConfigReturnsSQLiteStoreErrors(t *testing.T) {
 	}
 }
 
-func TestNewStoreFromConfigReturnsFileStoreErrors(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "edge-store.json")
-	if err := os.WriteFile(path, []byte("{not json"), 0o644); err != nil {
-		t.Fatalf("WriteFile returned error: %v", err)
-	}
-
-	_, err := newStoreFromConfig(config{StoreFile: path})
-	if err == nil {
-		t.Fatal("newStoreFromConfig returned nil error for invalid file store")
-	}
-	if !strings.Contains(err.Error(), "open store file") || !strings.Contains(err.Error(), "decode store snapshot") {
-		t.Fatalf("newStoreFromConfig error = %v, want clear store file decode error", err)
-	}
-}
-
 // --- buildAdapterRegistry tests ---
 
 func TestBuildAdapterRegistryEmpty(t *testing.T) {
@@ -782,58 +662,21 @@ func TestBuildAdapterRegistryEmpty(t *testing.T) {
 	}
 }
 
-func TestBuildAdapterRegistryWithClaudeCode(t *testing.T) {
-	reg := buildAdapterRegistry(config{
-		ClaudeCodePath: "claude",
-		AgentModel:     "sonnet",
-	})
-	if reg == nil {
-		t.Fatal("buildAdapterRegistry should not return nil")
+func TestBuildAdapterRegistrySDKOptIn(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "fixture-openai")
+	t.Setenv("ANTHROPIC_API_KEY", "")
+	disabled := buildAdapterRegistry(config{})
+	enabled := buildAdapterRegistry(config{OpenAISDKPath: "env", AnthropicSDKPath: "fixture-anthropic", AgentDefault: "anthropic-sdk"})
+	for _, id := range []string{"openai-sdk", "anthropic-sdk"} {
+		if _, ok := disabled.Get(id); ok {
+			t.Errorf("%s enabled without opt-in", id)
+		}
+		if a, ok := enabled.Get(id); !ok || !a.Available() {
+			t.Errorf("configured %s unavailable", id)
+		}
 	}
-	a, ok := reg.Get("claude-code")
-	if !ok {
-		t.Fatal("claude-code adapter should be registered")
-	}
-	if a.Metadata().ID != "claude-code" {
-		t.Fatalf("adapter ID = %q, want claude-code", a.Metadata().ID)
-	}
-}
-
-func TestBuildAdapterRegistryWithCodexACP(t *testing.T) {
-	reg := buildAdapterRegistry(config{})
-	if reg == nil {
-		t.Fatal("buildAdapterRegistry should not return nil")
-	}
-	a, ok := reg.Get("codex-acp")
-	if !ok {
-		t.Fatal("codex-acp adapter should be registered")
-	}
-	if a.Metadata().ID != "codex-acp" {
-		t.Fatalf("adapter ID = %q, want codex-acp", a.Metadata().ID)
-	}
-}
-
-func TestBuildAdapterRegistryWithOpenCodeACP(t *testing.T) {
-	reg := buildAdapterRegistry(config{})
-	if reg == nil {
-		t.Fatal("buildAdapterRegistry should not return nil")
-	}
-	a, ok := reg.Get("opencode-acp")
-	if !ok {
-		t.Fatal("opencode-acp adapter should be registered")
-	}
-	if a.Metadata().ID != "opencode-acp" {
-		t.Fatalf("adapter ID = %q, want opencode-acp", a.Metadata().ID)
-	}
-}
-
-func TestBuildAdapterRegistryAllAdapters(t *testing.T) {
-	reg := buildAdapterRegistry(config{
-		ClaudeCodePath: "claude",
-	})
-	adapters := reg.List()
-	if len(adapters) != 5 {
-		t.Fatalf("expected 5 adapters, got %d", len(adapters))
+	if a, ok := enabled.Default("default"); !ok || a.Metadata().ID != "anthropic-sdk" {
+		t.Fatal("configured SDK default was not selected")
 	}
 }
 
@@ -930,7 +773,7 @@ func TestRepeatedString(t *testing.T) {
 
 func TestBuildConfigAgentFlags(t *testing.T) {
 	cfg, err := buildConfig([]string{
-		"--claude-code-path", "/usr/local/bin/claude",
+		"--claude-acp-path", "/usr/local/bin/claude",
 		"--codex-acp-path", "/usr/local/bin/npx",
 		"--opencode-acp-path", "/usr/local/bin/opencode",
 		"--agent-model", "claude-sonnet-4-6",
@@ -940,8 +783,8 @@ func TestBuildConfigAgentFlags(t *testing.T) {
 		t.Fatalf("buildConfig returned error: %v", err)
 	}
 
-	if cfg.ClaudeCodePath != "/usr/local/bin/claude" {
-		t.Fatalf("ClaudeCodePath = %q", cfg.ClaudeCodePath)
+	if cfg.ClaudeACPPath != "/usr/local/bin/claude" {
+		t.Fatalf("ClaudeACPPath = %q", cfg.ClaudeACPPath)
 	}
 	if cfg.CodexACPPath != "/usr/local/bin/npx" {
 		t.Fatalf("CodexACPPath = %q", cfg.CodexACPPath)
@@ -1008,17 +851,6 @@ func TestBuildConfigRejectsNonLoopbackAddr(t *testing.T) {
 	}
 }
 
-func TestBuildConfigEnvVarStoreFile(t *testing.T) {
-	t.Setenv("AGENTHUB_STORE_FILE", "env-store.json")
-	cfg, err := buildConfig(nil)
-	if err != nil {
-		t.Fatalf("buildConfig returned error: %v", err)
-	}
-	if cfg.StoreFile != "env-store.json" {
-		t.Fatalf("StoreFile = %q, want env-store.json from env", cfg.StoreFile)
-	}
-}
-
 func TestBuildConfigEnvVarMemoryStore(t *testing.T) {
 	t.Setenv("AGENTHUB_STORE_BACKEND", "memory")
 	cfg, err := buildConfig(nil)
@@ -1027,21 +859,6 @@ func TestBuildConfigEnvVarMemoryStore(t *testing.T) {
 	}
 	if cfg.StoreBackend != "memory" {
 		t.Fatalf("StoreBackend = %q, want memory from env", cfg.StoreBackend)
-	}
-}
-
-func TestBuildConfigEnvVarFileStore(t *testing.T) {
-	t.Setenv("AGENTHUB_STORE_BACKEND", "file")
-	t.Setenv("AGENTHUB_STORE_FILE", "env-store.json")
-	cfg, err := buildConfig(nil)
-	if err != nil {
-		t.Fatalf("buildConfig returned error: %v", err)
-	}
-	if cfg.StoreBackend != "file" {
-		t.Fatalf("StoreBackend = %q, want file from env", cfg.StoreBackend)
-	}
-	if cfg.StoreFile != "env-store.json" {
-		t.Fatalf("StoreFile = %q, want env-store.json from env", cfg.StoreFile)
 	}
 }
 
@@ -1066,8 +883,8 @@ func TestBuildConfigEnvVarRunnerProfile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("buildConfig returned error: %v", err)
 	}
-	if cfg.RunnerCommand != "claude" {
-		t.Fatalf("RunnerCommand = %q, want claude from claude-code profile via env", cfg.RunnerCommand)
+	if cfg.RunnerCommand != "" {
+		t.Fatalf("RunnerCommand = %q, want empty for ACP", cfg.RunnerCommand)
 	}
 	if cfg.AgentDefault != "claude-acp" {
 		t.Fatalf("AgentDefault = %q, want claude-acp from env profile", cfg.AgentDefault)
@@ -1090,7 +907,7 @@ func TestBuildConfigEnvVarRunnerCommand(t *testing.T) {
 }
 
 func TestBuildConfigEnvVarAgentFlags(t *testing.T) {
-	t.Setenv("AGENTHUB_CLAUDE_CODE_PATH", "/env/claude")
+	t.Setenv("AGENTHUB_CLAUDE_ACP_PATH", "/env/claude")
 	t.Setenv("AGENTHUB_CODEX_ACP_PATH", "/env/npx")
 	t.Setenv("AGENTHUB_OPENCODE_ACP_PATH", "/env/opencode")
 	t.Setenv("AGENTHUB_AGENT_MODEL", "env-model")
@@ -1099,8 +916,8 @@ func TestBuildConfigEnvVarAgentFlags(t *testing.T) {
 	if err != nil {
 		t.Fatalf("buildConfig returned error: %v", err)
 	}
-	if cfg.ClaudeCodePath != "/env/claude" {
-		t.Fatalf("ClaudeCodePath = %q, want /env/claude", cfg.ClaudeCodePath)
+	if cfg.ClaudeACPPath != "/env/claude" {
+		t.Fatalf("ClaudeACPPath = %q, want /env/claude", cfg.ClaudeACPPath)
 	}
 	if cfg.CodexACPPath != "/env/npx" {
 		t.Fatalf("CodexACPPath = %q, want /env/npx", cfg.CodexACPPath)
@@ -1234,8 +1051,8 @@ func TestBuildConfigEnvVarDefaultWhenNotSet(t *testing.T) {
 	if cfg.Addr != "127.0.0.1:3210" {
 		t.Fatalf("Addr = %q, want 127.0.0.1:3210", cfg.Addr)
 	}
-	if cfg.ClaudeCodePath != "claude" {
-		t.Fatalf("ClaudeCodePath = %q, want claude", cfg.ClaudeCodePath)
+	if cfg.ClaudeACPPath != "" {
+		t.Fatalf("ClaudeACPPath = %q, want empty", cfg.ClaudeACPPath)
 	}
 	if cfg.CodexACPPath != "" {
 		t.Fatalf("CodexACPPath = %q, want empty (platform-native npx fallback)", cfg.CodexACPPath)
@@ -1248,16 +1065,12 @@ func TestBuildConfigEnvVarDefaultWhenNotSet(t *testing.T) {
 func TestBuildConfigEnvVarEmptyStringNotUsed(t *testing.T) {
 	// Empty env var should fall through to default
 	t.Setenv("AGENTHUB_ADDR", "")
-	t.Setenv("AGENTHUB_STORE_FILE", "")
 	cfg, err := buildConfig(nil)
 	if err != nil {
 		t.Fatalf("buildConfig returned error: %v", err)
 	}
 	if cfg.Addr != "127.0.0.1:3210" {
 		t.Fatalf("Addr = %q, want default when env is empty", cfg.Addr)
-	}
-	if cfg.StoreFile != "" {
-		t.Fatalf("StoreFile = %q, want empty when env is empty", cfg.StoreFile)
 	}
 }
 
@@ -1296,62 +1109,6 @@ func TestParseDurationOrDefault(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestResolveSDKAPIKey(t *testing.T) {
-	t.Run("ANTHROPIC_API_KEY set, value=env", func(t *testing.T) {
-		t.Setenv("ANTHROPIC_API_KEY", "sk-ant-test-key")
-		got := resolveSDKAPIKey("env", "ANTHROPIC_API_KEY")
-		if got != "sk-ant-test-key" {
-			t.Fatalf("resolveSDKAPIKey(env, ANTHROPIC_API_KEY) = %q, want sk-ant-test-key", got)
-		}
-	})
-
-	t.Run("ANTHROPIC_API_KEY set, value=ENV (case-insensitive)", func(t *testing.T) {
-		t.Setenv("ANTHROPIC_API_KEY", "sk-ant-test-key")
-		got := resolveSDKAPIKey("ENV", "ANTHROPIC_API_KEY")
-		if got != "sk-ant-test-key" {
-			t.Fatalf("resolveSDKAPIKey(ENV, ANTHROPIC_API_KEY) = %q, want sk-ant-test-key", got)
-		}
-	})
-
-	t.Run("ANTHROPIC_API_KEY set, value empty → reads env", func(t *testing.T) {
-		t.Setenv("ANTHROPIC_API_KEY", "sk-ant-test-key")
-		got := resolveSDKAPIKey("", "ANTHROPIC_API_KEY")
-		if got != "sk-ant-test-key" {
-			t.Fatalf("resolveSDKAPIKey(\"\", ANTHROPIC_API_KEY) = %q, want sk-ant-test-key", got)
-		}
-	})
-
-	t.Run("OPENAI_API_KEY set, value=env", func(t *testing.T) {
-		t.Setenv("OPENAI_API_KEY", "sk-openai-test-key")
-		got := resolveSDKAPIKey("env", "OPENAI_API_KEY")
-		if got != "sk-openai-test-key" {
-			t.Fatalf("resolveSDKAPIKey(env, OPENAI_API_KEY) = %q, want sk-openai-test-key", got)
-		}
-	})
-
-	t.Run("neither env var set, value=env → returns empty", func(t *testing.T) {
-		got := resolveSDKAPIKey("env", "ANTHROPIC_API_KEY")
-		if got != "" {
-			t.Fatalf("resolveSDKAPIKey(env, ANTHROPIC_API_KEY) with no env = %q, want empty", got)
-		}
-	})
-
-	t.Run("neither env var set, value empty → returns empty", func(t *testing.T) {
-		got := resolveSDKAPIKey("", "OPENAI_API_KEY")
-		if got != "" {
-			t.Fatalf("resolveSDKAPIKey(\"\", OPENAI_API_KEY) with no env = %q, want empty", got)
-		}
-	})
-
-	t.Run("literal value returned directly", func(t *testing.T) {
-		t.Setenv("ANTHROPIC_API_KEY", "sk-should-not-read")
-		got := resolveSDKAPIKey("direct-key-value", "ANTHROPIC_API_KEY")
-		if got != "direct-key-value" {
-			t.Fatalf("resolveSDKAPIKey(direct-key-value, ...) = %q, want direct-key-value", got)
-		}
-	})
 }
 
 func TestSplitPathList(t *testing.T) {

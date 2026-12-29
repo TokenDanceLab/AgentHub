@@ -35,7 +35,6 @@ const BASE_PROPS: SettingsPageProps = {
     Browser: '允许',
   },
   vitePreviewUrl: 'http://127.0.0.1:5173',
-  dataMode: 'Mock',
   composerSubmitBehavior: 'Enter 发送',
   workspacePath: '/workspace/AgentHub',
   targetProjectPath: '/workspace/AgentHub',

@@ -18,9 +18,6 @@ const (
 	// Capability tokens bind the same thread id for dual-token auth alignment.
 	LocalThreadID = "thread_local"
 
-	// SyntheticHTTPEdgeDeviceID marks tasks dispatched via local Edge HTTP.
-	SyntheticHTTPEdgeDeviceID = "http-edge-local"
-
 	// MaxThreadHistory is the max messages loaded for context continuity.
 	MaxThreadHistory = 50
 

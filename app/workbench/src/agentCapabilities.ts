@@ -6,8 +6,6 @@ export type AgentCapabilityStatus = 'enabled' | 'disabled' | 'missing';
 export type AgentMemoryRetention =
   | 'thread-only'
   | 'project-policy'
-  | 'no-persist-fixture'
-  | 'ephemeral-fixture'
   | 'session'
   | 'persistent'
   | 'disabled'

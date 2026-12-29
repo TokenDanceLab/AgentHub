@@ -20,4 +20,4 @@
 
 - 敏感细节按 responsible disclosure 处理，修复随 release notes 发布。
 - 发布前由维护者完成安全风险复核；`RELEASE_RISK_REVIEWED=<release tag>` 必须在受保护的 `release` environment 中设置（必须等于本次发布的 tag，不能只写 `true`），release workflow 在环境审批通过后才继续。
-- 依赖与静态安全扫描由 CI 按改动路径触发（`workflow_dispatch` 时全量运行）；门禁规则与证据边界见 [docs/governance/verifier-map.md](docs/governance/verifier-map.md) 与 [docs/architecture/github-actions-ci-cd-policy.md](docs/architecture/github-actions-ci-cd-policy.md)。
+- 依赖与静态安全扫描由 CI 按改动路径触发（`workflow_dispatch` 时全量运行）；门禁规则与证据边界见 [docs/governance/verifier-map.md](docs/governance/verifier-map.md) 与 [docs/architecture/deployment-and-ci.md](docs/architecture/deployment-and-ci.md)。

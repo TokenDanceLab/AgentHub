@@ -5,10 +5,10 @@
 # latency percentiles, and reports error rate. Pure bash + curl — no
 # external dependencies.
 #
-# Usage:
-#   ./scripts/smoke/load-test.sh                           # default: 1000 req, 50 concurrent
-#   ./scripts/smoke/load-test.sh -n 5000 -c 100            # custom load
-#   ./scripts/smoke/load-test.sh -url http://127.0.0.1:3210/v1/health
+# Usage (run from this directory):
+#   ./load-test.sh                           # default: 1000 req, 50 concurrent
+#   ./load-test.sh -n 5000 -c 100            # custom load
+#   ./load-test.sh -url http://127.0.0.1:3210/v1/health
 #
 # Options:
 #   -n        Total requests (default: 1000)

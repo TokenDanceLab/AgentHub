@@ -41,12 +41,11 @@ function renderWorkbench(
   const platform = createMockPlatform({ surface: 'desktop', conversations });
   return render(
     <AgentHubWorkbench
-      agents={agents}
-      platform={platform}
-      conversations={platform.seed.conversations}
-      transcript={transcript}
-      activeConversationId="sess-1"
-      {...(onForwardMessage ? { onForwardMessage } : {})}
+      shell={{ platform }}
+      sidebar={{ conversations: platform.seed.conversations, activeConversationId: "sess-1" }}
+      conversation={{ transcript }}
+      actions={{ onForwardMessage }}
+      routes={{ agents }}
     />,
   );
 }

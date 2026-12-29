@@ -107,7 +107,6 @@ const SKILL_CAPABILITY_LITERAL_LABELS: Record<string, string> = {
   'api-design': 'API Design',
   'browser-qa': 'Browser QA',
   'Agent Market': 'Market',
-  'Install Fixture': 'Fixture',
 };
 
 /**

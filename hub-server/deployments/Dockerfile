@@ -20,6 +20,7 @@ COPY pkg/go.mod pkg/go.sum ./pkg/
 # pkg is a workspace module with external deps, so both go.mod and go.sum
 # must be in the build context before go mod download.
 COPY edge-server/go.mod edge-server/go.sum ./edge-server/
+COPY desktop-shell/go.mod desktop-shell/go.sum ./desktop-shell/
 COPY hub-server/go.mod hub-server/go.sum ./hub-server/
 RUN cd hub-server && go mod download
 

@@ -77,7 +77,6 @@ func TestEnrolledPollRealExecutorReplayMultiturnAndCancel(t *testing.T) {
 		_, _ = fmt.Fprint(w, "data: [DONE]\n\n")
 	}))
 	defer model.Close()
-	t.Setenv("OPENAI_BASE_URL", model.URL)
 	credential := device.Credential{DeviceID: "device-1", TargetID: "target-1", Secret: "fixture-device-key", ExpiresAt: time.Now().Add(time.Hour), RuntimeID: "openai-sdk", WorkspaceRoot: workspace}
 	batches := make(chan device.Batch, 10)
 	done := make(chan string, 10)
@@ -124,7 +123,7 @@ func TestEnrolledPollRealExecutorReplayMultiturnAndCancel(t *testing.T) {
 	defer hubServer.Close()
 	credential.HubURL = hubServer.URL
 	reg := adapters.NewRegistry()
-	require.NoError(t, reg.Register(sdk.NewOpenAISDKAdapter("fixture-model-key", "fixture-model", model.Client())))
+	require.NoError(t, reg.Register(sdk.NewOpenAISDKAdapter("fixture-model-key", "fixture-model", model.URL, model.Client())))
 	repository, err := store.NewSQLite(filepath.Join(t.TempDir(), "runs.sqlite"))
 	require.NoError(t, err)
 	defer repository.Close()

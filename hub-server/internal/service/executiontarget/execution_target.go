@@ -16,6 +16,7 @@ import (
 	"github.com/agenthub/hub-server/internal/errcode"
 	"github.com/agenthub/hub-server/internal/model"
 	"github.com/agenthub/hub-server/internal/repository"
+	"github.com/agenthub/hub-server/internal/service/auditport"
 	"github.com/agenthub/hub-server/internal/service/dispatch"
 )
 
@@ -24,7 +25,7 @@ type Service struct {
 	db     *gorm.DB
 	cache  Cache
 	egress *egress.Client
-	audit  PrivilegedActionAuditor
+	audit  auditport.PrivilegedActionAuditor
 }
 
 // Cache is the subset of *cache.Client methods used by
@@ -58,7 +59,7 @@ func (s *Service) SetCache(cache Cache) {
 }
 
 // SetAuditService injects the privileged-action auditor (#2067). nil disables recording.
-func (s *Service) SetAuditService(a PrivilegedActionAuditor) {
+func (s *Service) SetAuditService(a auditport.PrivilegedActionAuditor) {
 	if s == nil {
 		return
 	}

@@ -1,15 +1,6 @@
-import { useMemo, useState, useCallback, useRef, useEffect, useSyncExternalStore } from 'react';
+import { useMemo, useState, useCallback, useRef, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import {
-  WORKBENCH_DATA_MODE_STORAGE_KEY,
-  getWorkbenchDataModeContract,
-  getWorkbenchDataModeOverrideSnapshot,
-  resolveWorkbenchDataMode,
-  subscribeWorkbenchDataModeOverride,
-  writeWorkbenchDataModeOverride,
-  workbenchDemoRuntimeStore,
-} from '@shared/demo';
 import { fetchAllPages } from '@shared/hub/paginate';
 import { CHATVIEW_I18N_NAMESPACE } from '@shared/chatview/i18n/resources';
 import type { UnreadDividerDescriptor } from '@shared/chatview';
@@ -18,7 +9,7 @@ import { AgentHubWorkbench } from '@agenthub/workbench';
 import { resolveCurrentTranscriptRunId } from '@shared/transcript';
 import { getAgentActivityStore } from '@shared/transcript/agentActivity';
 import type { ApprovalDecisionAction } from '@shared/transcript';
-import type { WorkbenchAgent, WorkbenchConversation } from '@shared/platform';
+import type { WorkbenchAgent } from '@shared/platform';
 import { useAgentList } from '@/api/agentQueries';
 import { useDecideTeamApproval, useTokenUsageBoard } from '@/api/agentTeamQueries';
 import {
@@ -55,23 +46,12 @@ import {
 } from '@/api/agentProfileQueries';
 import { getHubClient } from '@/api/hubQueries';
 import type { AgentConfig, ConnectionStatusKind, DevicesPageTarget, DocRow, SkillMarketItem, MCPMarketItem } from '@agenthub/workbench';
-import { getDemoRuntimeEvidence } from '@/demo/demoEvidence';
 import { useToastStore, ToastContainer } from '@shared/ui/toast';
 import { friendlyErrorMessage } from '@shared/errorReporting';
 
 export default function App() {
   const [entryMode, setEntryMode] = useState<'entry' | 'workbench'>('entry');
-  const dataModeOverride = useSyncExternalStore(
-    subscribeWorkbenchDataModeOverride,
-    getWorkbenchDataModeOverrideSnapshot,
-    getWorkbenchDataModeOverrideSnapshot,
-  );
-  const dataMode = resolveWorkbenchDataMode(import.meta.env.VITE_AGENTHUB_DATA_MODE, dataModeOverride);
-  const dataModeContract = getWorkbenchDataModeContract(dataMode);
-  const edgeHealthEnabled = entryMode === 'entry' ||
-    dataModeContract.requiresLocalEdgeForDesktop ||
-    dataModeContract.allowsLocalEdgeAutoFallback;
-  const { online: edgeOnline } = useHealth({ enabled: edgeHealthEnabled });
+  const { online: edgeOnline } = useHealth();
   const queryClient = useQueryClient();
   const { isAuthenticated, logout } = useAuth();
   const onboardingSeen = useHubStore((s) => s.onboardingSeen);
@@ -88,25 +68,13 @@ export default function App() {
   }, [entryMode, isAuthenticated]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
-  function continueDemo(): void {
-    writeWorkbenchDataModeOverride('mock');
-    setEntryMode('workbench');
-  }
-
-  function handleConnectEdge(): void {
-    writeWorkbenchDataModeOverride('observed');
-    setEntryMode('workbench');
-  }
-
-  function handleLoginSuccess(): void {
-    writeWorkbenchDataModeOverride('approved-real');
+  function enterWorkbench(): void {
     setEntryMode('workbench');
   }
 
   const handleLogout = useCallback(async (): Promise<void> => {
     await logout();
     queryClient.clear();
-    window.localStorage.removeItem(WORKBENCH_DATA_MODE_STORAGE_KEY);
     setEntryMode('entry');
   }, [logout, queryClient]);
 
@@ -115,9 +83,8 @@ export default function App() {
       <DesktopChrome showNavigationControls={entryMode !== 'entry'}>
         {entryMode === 'entry' ? (
           <DesktopEntryGate
-            onLoginSuccess={handleLoginSuccess}
-            onContinueDemo={continueDemo}
-            onConnectEdge={handleConnectEdge}
+            onLoginSuccess={enterWorkbench}
+            onConnectEdge={enterWorkbench}
             onToggleTheme={toggleAppliedAgentHubTheme}
             edgeOnline={edgeOnline}
           />
@@ -143,8 +110,9 @@ export function DesktopWorkbenchApp({ onLogout }: DesktopWorkbenchAppProps = {})
   // unread divider copy.
   const { t: tIm } = useTranslation();
   const [selectedConversationId, setSelectedConversationId] = useState<string | undefined>();
-  const workbench = useDesktopWorkbenchModel(selectedConversationId, t);
-  const { online: edgeOnline } = useHealth({ enabled: !workbench.isDemo || workbench.edgeDemoData === true });
+  const workbench = useDesktopWorkbenchModel(selectedConversationId, t, tIm);
+  const { online: edgeOnline } = useHealth();
+  const hubReady = workbench.hubReady;
   const queryClient = useQueryClient();
   const submitRunRef = useRef(false);
   const agentsRef = useRef<WorkbenchAgent[] | undefined>(undefined);
@@ -158,25 +126,21 @@ export function DesktopWorkbenchApp({ onLogout }: DesktopWorkbenchAppProps = {})
   // Desktop workbench state — the shared AgentHubWorkbench owns the global
   // keyboard dispatcher (#1822).
 
-  const liveEdgeEnabled = edgeOnline && !workbench.isDemo;
-  // In auto mode with Local Edge fallback, also fetch evidence from Edge API.
-  const demoEdgeEnabled = edgeOnline && workbench.isDemo && workbench.edgeDemoData === true;
-  const edgeFetchEnabled = liveEdgeEnabled || demoEdgeEnabled;
-  const { data: agentData } = useAgentList(liveEdgeEnabled);
-  const { data: modelCatalog } = useModelCatalog(liveEdgeEnabled);
-  const { data: ccSwitchStatus } = useCCSwitchStatus(liveEdgeEnabled);
-  const { data: ccSwitchProviders } = useCCSwitchProviders(undefined, liveEdgeEnabled);
+  const { data: agentData } = useAgentList(edgeOnline);
+  const { data: modelCatalog } = useModelCatalog(edgeOnline);
+  const { data: ccSwitchStatus } = useCCSwitchStatus(edgeOnline);
+  const { data: ccSwitchProviders } = useCCSwitchProviders(undefined, edgeOnline);
   const {
     data: profileData,
     error: profileError,
     isFetching: profileFetching,
     refetch: refetchProfiles,
-  } = useAgentProfileList(liveEdgeEnabled);
+  } = useAgentProfileList(edgeOnline);
   const {
     data: hubProfileData,
     error: hubProfileError,
     refetch: refetchHubProfiles,
-  } = useHubAgentProfiles({ enabled: !workbench.isDemo && !liveEdgeEnabled });
+  } = useHubAgentProfiles({ enabled: hubReady && !edgeOnline });
   const createAgentProfile = useCreateAgentProfile();
   const updateAgentProfile = useUpdateAgentProfile();
   const deleteAgentProfile = useDeleteAgentProfile();
@@ -188,23 +152,22 @@ export function DesktopWorkbenchApp({ onLogout }: DesktopWorkbenchAppProps = {})
   const decideEdgePermission = useDecideEdgePermission();
   const createThread = useCreateThread();
   const decideTeamApproval = useDecideTeamApproval();
-  const { data: threadsData } = useThreads(undefined, { enabled: liveEdgeEnabled });
+  const { data: threadsData } = useThreads(undefined, { enabled: edgeOnline });
   // Edge run lifecycle for the active thread — the authoritative source for
   // the running state (composer stop button) and the cancel target (#1816).
   const runsQuery = useRuns(undefined, workbench.activeThreadId, {
-    enabled: liveEdgeEnabled && Boolean(workbench.activeThreadId),
+    enabled: edgeOnline && Boolean(workbench.activeThreadId),
   });
   const { data: currentUser } = useCurrentUser(edgeOnline);
-  const { data: documentListData, error: documentListError } = useDocumentList(undefined, { enabled: liveEdgeEnabled });
+  const { data: documentListData, error: documentListError } = useDocumentList(undefined, { enabled: hubReady });
   const createDocumentMutation = useCreateDocument();
 
   // Fetch public Skills for the Skill Market tab
   const hubClient = getHubClient();
-  const hubReady = !workbench.isDemo;
 
   // ── Devices / execution-target management page (#1819) ─────────────
   // Real Hub inventory (health detail + ping), not the composer's filtered
-  // subset. Undefined in demo mode so the page shows sign-in guidance.
+  // subset. Undefined when signed out so the page shows sign-in guidance.
   const devicesTargetsQuery = useHubExecutionTargets({ enabled: hubReady });
   const pingExecutionTarget = usePingHubExecutionTarget();
   const devicesTargets = useMemo(
@@ -263,23 +226,23 @@ export function DesktopWorkbenchApp({ onLogout }: DesktopWorkbenchAppProps = {})
   );
 
   const documents = useMemo<DocRow[] | undefined>(
-    () => (liveEdgeEnabled && documentListData?.items ? documentListData.items.map((doc) => hubDocToDocRow(doc, tIm)) : undefined),
-    [liveEdgeEnabled, documentListData],
+    () => hubReady ? documentListData?.items?.map((doc) => hubDocToDocRow(doc, tIm)) : [],
+    [hubReady, documentListData, tIm],
   );
   const documentsError = useMemo(
-    () => (liveEdgeEnabled && documentListError
+    () => (hubReady && documentListError
       ? (documentListError instanceof Error ? documentListError.message : String(documentListError))
       : undefined),
-    [liveEdgeEnabled, documentListError],
+    [hubReady, documentListError],
   );
   const documentsActions = useMemo(() => ({
-    onCreateDoc: liveEdgeEnabled ? async () => { await createDocumentMutation.mutateAsync({ title: t('doc.untitled') }); } : undefined,
-  }), [liveEdgeEnabled, createDocumentMutation, t]);
+    onCreateDoc: hubReady ? async () => { await createDocumentMutation.mutateAsync({ title: t('doc.untitled') }); } : undefined,
+  }), [hubReady, createDocumentMutation, t]);
 
   const activeRunId = useMemo(() => {
-    if (!workbench.activeThreadId && !demoEdgeEnabled) return undefined;
+    if (!workbench.activeThreadId) return undefined;
     return resolveCurrentTranscriptRunId(workbench.transcript);
-  }, [workbench.activeThreadId, workbench.transcript, demoEdgeEnabled]);
+  }, [workbench.activeThreadId, workbench.transcript]);
 
   // IM transcript unread divider: desktop-owned copy over the
   // workbench-computed read-watermark marker.
@@ -295,56 +258,29 @@ export function DesktopWorkbenchApp({ onLogout }: DesktopWorkbenchAppProps = {})
         : {}),
     };
   }, [workbench.transcriptUnread, tIm]);
-  // In auto mode with an available Local Edge, also fetch run evidence from Edge API.
-  const edgeRunEvidence = useRunEvidence(edgeFetchEnabled ? activeRunId : undefined);
+  const edgeRunEvidence = useRunEvidence(edgeOnline ? activeRunId : undefined);
 
-  // Auto mode with Local Edge fallback uses Edge API evidence; explicit mock/fixture use JS data.
-  // Real mode: always use Edge API evidence.
-  const runtimeEvidence = workbench.isDemo
-    ? (demoEdgeEnabled && activeRunId
-      ? {
-          runId: activeRunId,
-          diffs: edgeRunEvidence.diffs,
-          artifacts: edgeRunEvidence.artifacts,
-          previews: edgeRunEvidence.previews,
-          loading: {
-            diff: edgeRunEvidence.diffLoading,
-            artifacts: edgeRunEvidence.artifactLoading,
-            previews: edgeRunEvidence.previewLoading,
-          },
-          errors: {
-            diff: edgeRunEvidence.diffError,
-            artifacts: edgeRunEvidence.artifactError,
-            previews: edgeRunEvidence.previewError,
-          },
-          sources: {
-            diff: edgeRunEvidence.diffSource,
-            artifacts: edgeRunEvidence.artifactSource,
-            previews: edgeRunEvidence.previewSource,
-          },
-        }
-      : getDemoRuntimeEvidence(workbench.activeConversationId))
-    : (activeRunId ? {
-        runId: activeRunId,
-        diffs: edgeRunEvidence.diffs,
-        artifacts: edgeRunEvidence.artifacts,
-        previews: edgeRunEvidence.previews,
-        loading: {
-          diff: edgeRunEvidence.diffLoading,
-          artifacts: edgeRunEvidence.artifactLoading,
-          previews: edgeRunEvidence.previewLoading,
-        },
-        errors: {
-          diff: edgeRunEvidence.diffError,
-          artifacts: edgeRunEvidence.artifactError,
-          previews: edgeRunEvidence.previewError,
-        },
-        sources: {
-          diff: edgeRunEvidence.diffSource,
-          artifacts: edgeRunEvidence.artifactSource,
-          previews: edgeRunEvidence.previewSource,
-        },
-      } : undefined);
+  const runtimeEvidence = activeRunId ? {
+    runId: activeRunId,
+    diffs: edgeRunEvidence.diffs,
+    artifacts: edgeRunEvidence.artifacts,
+    previews: edgeRunEvidence.previews,
+    loading: {
+      diff: edgeRunEvidence.diffLoading,
+      artifacts: edgeRunEvidence.artifactLoading,
+      previews: edgeRunEvidence.previewLoading,
+    },
+    errors: {
+      diff: edgeRunEvidence.diffError,
+      artifacts: edgeRunEvidence.artifactError,
+      previews: edgeRunEvidence.previewError,
+    },
+    sources: {
+      diff: edgeRunEvidence.diffSource,
+      artifacts: edgeRunEvidence.artifactSource,
+      previews: edgeRunEvidence.previewSource,
+    },
+  } : undefined;
   // Wrap submitRun to invalidate thread items after run creation so the transcript
   // refreshes to show new agent messages. The invalidation is immediate plus a few
   // delayed follow-ups to catch async agent responses that arrive after the run starts.
@@ -404,8 +340,7 @@ export function DesktopWorkbenchApp({ onLogout }: DesktopWorkbenchAppProps = {})
     ...(workbench.activeProjectId ? { activeProjectId: workbench.activeProjectId } : {}),
     ...(workbench.activeThreadId ? { activeThreadId: workbench.activeThreadId } : {}),
     ...(edgeOnline ? { submitRun: submitRunWithRefresh } : {}),
-    demoRuntimeFallback: workbench.isDemo && workbench.edgeDemoData !== true,
-  }), [submitRunWithRefresh, workbench.activeProjectId, workbench.activeThreadId, edgeOnline, workbench.edgeDemoData, workbench.isDemo]);
+  }), [submitRunWithRefresh, workbench.activeProjectId, workbench.activeThreadId, edgeOnline]);
   /* eslint-enable react-hooks/refs */
   const edgeAgents = useMemo(
     () => mapEdgeAgentsToWorkbenchAgents(agentData?.items ?? [], modelCatalog),
@@ -417,7 +352,6 @@ export function DesktopWorkbenchApp({ onLogout }: DesktopWorkbenchAppProps = {})
   // When no profiles exist yet, fall back to the raw adapter list.
   // When Edge is offline, fall back to Hub agent profiles.
   const agents = useMemo(() => {
-    if (workbench.isDemo) return workbench.agents;
     const profiles = profileData?.items;
     if (profiles && profiles.length > 0) {
       return profiles.map(edgeAgentProfileToWorkbenchAgent);
@@ -428,7 +362,7 @@ export function DesktopWorkbenchApp({ onLogout }: DesktopWorkbenchAppProps = {})
       return hubProfiles.map(hubAgentProfileToWorkbenchAgent);
     }
     return edgeAgents;
-  }, [workbench.isDemo, workbench.agents, profileData?.items, hubProfileData, edgeAgents]);
+  }, [profileData?.items, hubProfileData, edgeAgents]);
 
   // Keep agentsRef in sync so submitRunWithRefresh can read it without being
   // declared after it.
@@ -478,10 +412,9 @@ export function DesktopWorkbenchApp({ onLogout }: DesktopWorkbenchAppProps = {})
   const chatActions = workbench.chatActions;
 
   const handleActiveProjectChange = useCallback((projectId: string) => {
-    if (workbench.isDemo) return;
     const thread = threadsData?.items?.find((t) => t.projectId === projectId);
     if (thread) setSelectedConversationId(thread.threadId);
-  }, [threadsData?.items, workbench.isDemo]);
+  }, [threadsData?.items]);
 
   // Still-active Edge run in the current thread, from the run lifecycle query.
   const activeEdgeRun = useMemo(
@@ -494,7 +427,7 @@ export function DesktopWorkbenchApp({ onLogout }: DesktopWorkbenchAppProps = {})
   // dispatching/thinking/streaming (mirrors the web isAgentRunning contract,
   // #1462 stop-button morph).
   const isAgentRunning = useMemo(() => {
-    if (!liveEdgeEnabled) return false;
+    if (!edgeOnline) return false;
     if (activeEdgeRun) return true;
     return (workbench.agentActivity?.activeAgents ?? []).some(
       (agent) =>
@@ -502,7 +435,7 @@ export function DesktopWorkbenchApp({ onLogout }: DesktopWorkbenchAppProps = {})
         agent.status === 'thinking' ||
         agent.status === 'streaming',
     );
-  }, [liveEdgeEnabled, activeEdgeRun, workbench.agentActivity]);
+  }, [edgeOnline, activeEdgeRun, workbench.agentActivity]);
 
   const handleCancelRun = useCallback(() => {
     // Prefer the authoritative run list; fall back to the run id carried by
@@ -542,7 +475,7 @@ export function DesktopWorkbenchApp({ onLogout }: DesktopWorkbenchAppProps = {})
     // the Edge permission requestId; the owning runId comes from the
     // permission_request block's run evidence, falling back to the active
     // run of the current transcript.
-    if (!liveEdgeEnabled) return;
+    if (!edgeOnline) return;
     const runId = resolveEdgePermissionRunId(workbench.transcript, action.approvalId) ?? activeRunId;
     if (!runId) return;
     await decideEdgePermission.mutateAsync({
@@ -550,19 +483,18 @@ export function DesktopWorkbenchApp({ onLogout }: DesktopWorkbenchAppProps = {})
       requestId: action.approvalId,
       decision: action.decision,
     });
-  }, [decideTeamApproval, decideEdgePermission, liveEdgeEnabled, workbench.transcript, activeRunId]);
+  }, [decideTeamApproval, decideEdgePermission, edgeOnline, workbench.transcript, activeRunId]);
 
   // Real desktop connection state for the workbench rail dot (#1816):
   // Local Edge is the primary execution link, so Edge-down means
   // disconnected; while the Hub WS transport is still establishing we show
-  // connecting. Demo mode has no real link and hides the dot.
+  // connecting.
   const hubWsStatus = useConnectionStore((state) => state.connectionStatus);
   const connectionStatus = useMemo<ConnectionStatusKind | undefined>(() => {
-    if (workbench.isDemo) return undefined;
     if (!edgeOnline) return 'disconnected';
     if (hubWsStatus === 'connecting' || hubWsStatus === 'reconnecting') return 'connecting';
     return 'connected';
-  }, [workbench.isDemo, edgeOnline, hubWsStatus]);
+  }, [edgeOnline, hubWsStatus]);
 
   // Device kicked by the Hub (#1816): hubEventBridge surfaces the toast
   // and flags the store; the shell reacts by returning to the login entry
@@ -575,46 +507,16 @@ export function DesktopWorkbenchApp({ onLogout }: DesktopWorkbenchAppProps = {})
   }, [kickedReason, onLogout]);
 
   const handleNavigateToConversation = useCallback((target: { name: string; id: string; kind: 'dm' | 'group' }) => {
-    if (workbench.isDemo) {
-      const existing = workbench.conversations.find((c) => c.id === target.id || c.title === target.name);
-      if (existing) {
-        setSelectedConversationId(existing.id);
-        return;
-      }
-      const newConversation: WorkbenchConversation = {
-        id: target.id,
-        title: target.name,
-        kind: target.kind === 'group' ? 'group' : 'direct',
-        avatarLabel: target.name.slice(0, 1).toUpperCase(),
-        avatarColor: 'var(--td-plum)',
-      };
-      workbenchDemoRuntimeStore.addConversation(newConversation);
-      setSelectedConversationId(target.id);
-    } else {
-      void createThread.mutateAsync({ title: target.name }).then((thread) => {
-        setSelectedConversationId(thread.threadId);
-      });
-    }
-  }, [createThread, workbench.conversations, workbench.isDemo]);
+    void createThread.mutateAsync({ title: target.name }).then((thread) => {
+      setSelectedConversationId(thread.threadId);
+    });
+  }, [createThread]);
 
   // #1819: sidebar "新建会话" direct entry. Live: real Edge thread creation
   // (the same createThread chain handleNavigateToConversation uses for a
   // named target, here with an auto-title that the first message refines).
   // Errors surface as a toast — never swallowed.
   const handleStartNewConversation = useCallback(() => {
-    if (workbench.isDemo) {
-      const conversationId = `demo-new-${Date.now()}`;
-      const title = t('sidebar.newConversation');
-      workbenchDemoRuntimeStore.addConversation({
-        id: conversationId,
-        title,
-        kind: 'direct',
-        avatarLabel: title.slice(0, 1),
-        avatarColor: 'var(--td-plum)',
-      });
-      setSelectedConversationId(conversationId);
-      return;
-    }
     createThread.mutateAsync({})
       .then((thread) => {
         setSelectedConversationId(thread.threadId);
@@ -627,21 +529,21 @@ export function DesktopWorkbenchApp({ onLogout }: DesktopWorkbenchAppProps = {})
           ),
         }));
       });
-  }, [createThread, showToast, t, workbench.isDemo]);
+  }, [createThread, showToast, t]);
 
   // #1821: error must not collapse into a permanent skeleton — surface the
   // query error (aligned with the Web RecoveryPanel contract) and make retry
   // a real refetch instead of a no-op.
-  const agentLoadError = liveEdgeEnabled
+  const agentLoadError = edgeOnline
     ? agentProfileErrorMessage(profileError ?? hubProfileError, tIm)
     : undefined;
   const agentProfilesStatus = useMemo(() => ({
-    loading: liveEdgeEnabled && profileFetching && profileData?.items === undefined,
+    loading: edgeOnline && profileFetching && profileData?.items === undefined,
     ...(agentLoadError !== undefined ? { error: agentLoadError } : {}),
     ...(agentActionError !== undefined ? { actionError: agentActionError } : {}),
     savingAgentId,
     deletingAgentId,
-  }), [liveEdgeEnabled, profileFetching, profileData?.items, agentLoadError, agentActionError, savingAgentId, deletingAgentId]);
+  }), [edgeOnline, profileFetching, profileData?.items, agentLoadError, agentActionError, savingAgentId, deletingAgentId]);
 
   const handleAgentsRetry = useCallback(() => {
     setAgentActionError(undefined);
@@ -650,168 +552,126 @@ export function DesktopWorkbenchApp({ onLogout }: DesktopWorkbenchAppProps = {})
   }, [refetchProfiles, refetchHubProfiles]);
 
   const workbenchStatus = useMemo(() => ({
-    dataMode: workbench.dataMode,
-    targetState: workbench.edgeDemoData ? 'observed' : workbench.isDemo ? 'mock' : edgeOnline ? 'online' : 'offline',
-    targetLabel: workbench.edgeDemoData ? 'Local Edge observed (auto)' : workbench.isDemo ? 'Demo runtime' : 'Local Edge',
+    targetState: edgeOnline ? 'online' : 'offline',
+    targetLabel: 'Local Edge',
     initialLoading: workbench.threadsLoading === true && workbench.conversations.length === 0,
     ...((workbench.threadsError ?? workbench.itemsError) !== undefined
       ? { loadError: (workbench.threadsError ?? workbench.itemsError) as string }
       : {}),
-  }), [workbench.dataMode, workbench.edgeDemoData, workbench.isDemo, edgeOnline, workbench.threadsLoading, workbench.conversations.length, workbench.threadsError, workbench.itemsError]);
+  }), [edgeOnline, workbench.threadsLoading, workbench.conversations.length, workbench.threadsError, workbench.itemsError]);
 
   return (
     <>
-      {liveEdgeEnabled ? <DesktopHubTaskBridge /> : null}
+      {edgeOnline ? <DesktopHubTaskBridge /> : null}
       <AgentHubWorkbench
-        activeConversationId={workbench.activeConversationId}
-        agents={agents}
-        agentProfilesStatus={agentProfilesStatus}
-        contacts={workbench.contacts}
-        contactsError={workbench.contactsError}
-        contactsActions={workbench.contactsActions}
-        documents={documents}
-        documentsError={documentsError}
-        documentsActions={documentsActions}
-        conversations={workbench.conversations}
-        onActiveConversationChange={setSelectedConversationId}
-        onAgentCreate={handleAgentCreate}
-        onAgentUpdate={handleAgentUpdate}
-        onAgentDelete={handleAgentDelete}
-        onAgentsRetry={handleAgentsRetry}
-        onLogout={onLogout}
-        onNavigateToConversation={handleNavigateToConversation}
-        onStartNewConversation={handleStartNewConversation}
-        onEditMessage={
-          chatActions
-            ? async (blockId: string, content: string) => {
-                await chatActions.editMessage(
-                  blockId.replace(/^hub-message-/, ''),
-                  content,
-                );
-              }
-            : undefined
-        }
-        /* #2154: Desktop already owns these Hub mutations
-           (useDesktopWorkbenchModel → DesktopChatActions) but never forwarded
-           them, while the shared menu gate only checked the session id —
-           `activeConversationId` doubles as one — so Desktop rendered
-           pin/unpin/recall entries whose clicks the effect dispatcher dropped
-           without a word. Forwarding the ports makes those entries real.
-           #2241: forward is wired too — `useHubForwardMessage` above wraps the
-           shared hubClient.forwardMessage, so the forward entry renders again
-           and dispatches for real. regenerate/reaction stay undefined: Desktop
-           has no verified port for them (`regenerateAgentTask` semantics under
-           the DesktopHubTaskBridge path are unproven, and no reaction port
-           exists), and the menu is fail-closed per handler, so those entries
-           stay hidden instead of offering a dead click. */
-        onPinMessage={
-          chatActions
-            ? async (messageId: string, sessionId: string) => {
-                await chatActions.pinMessage(
-                  messageId.replace(/^hub-message-/, ''),
-                  sessionId,
-                );
-              }
-            : undefined
-        }
-        onUnpinMessage={
-          chatActions
-            ? async (messageId: string, sessionId: string) => {
-                await chatActions.unpinMessage(
-                  messageId.replace(/^hub-message-/, ''),
-                  sessionId,
-                );
-              }
-            : undefined
-        }
-        onRecallMessage={
-          chatActions
-            ? async (messageId: string) => {
-                await chatActions.recallMessage(
-                  messageId.replace(/^hub-message-/, ''),
-                );
-              }
-            : undefined
-        }
-        onForwardMessage={
-          chatActions
-            ? async (messageId: string, targetSessionIds: string[]) => {
-                // Identical contract to pin/unpin/recall above: the chrome
-                // hands over the raw transcript block id (`hub-message-<uuid>`)
-                // and the Hub REST port takes the bare message id. Gated on
-                // chatActions like the other three so demo / Hub-not-ready
-                // shells keep the entry hidden (#2154 fail-closed).
-                await forwardMessageMutation.mutateAsync({
-                  messageId: messageId.replace(/^hub-message-/, ''),
-                  targetSessionIds,
-                });
-              }
-            : undefined
-        }
-        onProjectCreate={workbench.projectsActions?.create}
-        onProjectUpdate={workbench.projectsActions?.update}
-        onApprovalDecision={handleApprovalDecision}
-        isAgentRunning={isAgentRunning}
-        onCancelRun={liveEdgeEnabled ? handleCancelRun : undefined}
-        connectionStatus={connectionStatus}
-        activeProjectId={workbench.activeProjectId}
-        onActiveProjectChange={handleActiveProjectChange}
-          modelCatalog={modelCatalog?.items}
-          ccSwitchStatus={ccSwitchStatus ? {
+        shell={{
+          onLogout,
+          connectionStatus,
+          platform: desktopPlatform,
+          runtimeEvidence,
+          showMainchainStatus: false,
+          userDisplayName: currentUser?.displayName,
+          userAvatarUrl: currentUser?.avatarUrl,
+          workbenchStatus,
+        }}
+        sidebar={{
+          activeConversationId: workbench.activeConversationId,
+          conversations: workbench.conversations,
+          onActiveConversationChange: setSelectedConversationId,
+          onNavigateToConversation: handleNavigateToConversation,
+          onStartNewConversation: handleStartNewConversation,
+        }}
+        conversation={{
+          isAgentRunning,
+          onCancelRun: edgeOnline ? handleCancelRun : undefined,
+          showComposerAgentPicker: false,
+          showComposerStatus: false,
+          transcript: workbench.transcript,
+          transcriptUnreadDivider,
+          transcriptLoading: workbench.itemsLoading,
+        }}
+        actions={{
+          onApprovalDecision: handleApprovalDecision,
+          ...(chatActions && {
+            onEditMessage: async (blockId, content) => {
+              await chatActions.editMessage(blockId.replace(/^hub-message-/, ''), content);
+            },
+            onPinMessage: async (blockId, sessionId) => {
+              await chatActions.pinMessage(blockId.replace(/^hub-message-/, ''), sessionId);
+            },
+            onUnpinMessage: async (blockId, sessionId) => {
+              await chatActions.unpinMessage(blockId.replace(/^hub-message-/, ''), sessionId);
+            },
+            onRecallMessage: async (blockId) => {
+              await chatActions.recallMessage(blockId.replace(/^hub-message-/, ''));
+            },
+            onForwardMessage: async (blockId, targetSessionIds) => {
+              await forwardMessageMutation.mutateAsync({
+                messageId: blockId.replace(/^hub-message-/, ''),
+                targetSessionIds,
+              });
+            },
+          }),
+        }}
+        routes={{
+          agents,
+          agentProfilesStatus,
+          contacts: workbench.contacts,
+          contactsError: workbench.contactsError,
+          contactsActions: workbench.contactsActions,
+          documents,
+          documentsError,
+          documentsActions,
+          onAgentCreate: handleAgentCreate,
+          onAgentUpdate: handleAgentUpdate,
+          onAgentDelete: handleAgentDelete,
+          onAgentsRetry: handleAgentsRetry,
+          onProjectCreate: workbench.projectsActions?.create,
+          onProjectUpdate: workbench.projectsActions?.update,
+          activeProjectId: workbench.activeProjectId,
+          onActiveProjectChange: handleActiveProjectChange,
+          modelCatalog: modelCatalog?.items,
+          ccSwitchStatus: ccSwitchStatus ? {
             installed: ccSwitchStatus.installed,
             routingActive: ccSwitchStatus.routingActive,
             ...(ccSwitchStatus.proxyPort != null ? { proxyPort: ccSwitchStatus.proxyPort } : {}),
             ...(ccSwitchStatus.activeAppTypes ? { activeAppTypes: ccSwitchStatus.activeAppTypes } : {}),
-          } : undefined}
-          ccSwitchProviders={ccSwitchProviders?.map((p) => ({
+          } : undefined,
+          ccSwitchProviders: ccSwitchProviders?.map((p) => ({
             providerId: p.providerId,
             providerName: p.providerName,
             appType: p.appType,
             isCurrent: p.isCurrent,
             isActive: p.isActive,
             ...(p.modelAliases ? { modelAliases: p.modelAliases } : {}),
-          }))}
-        platform={desktopPlatform}
-        projects={workbench.projects}
-        projectsStatus={workbench.projectsStatus}
-        runtimeEvidence={runtimeEvidence}
-        showComposerAgentPicker={false}
-        showComposerStatus={false}
-        showMainchainStatus={false}
-        transcript={workbench.transcript}
-        transcriptUnreadDivider={transcriptUnreadDivider}
-        transcriptLoading={workbench.itemsLoading}
-        userDisplayName={currentUser?.displayName}
-        userAvatarUrl={currentUser?.avatarUrl}
-        skillMarketItems={skillMarketItems}
-        skillMarketLoading={hubReady && skillMarketQuery.isFetching}
-        {...(hubReady && skillMarketQuery.error
-          ? { skillMarketError: desktopMarketErrorMessage(skillMarketQuery.error, tIm('market.skillLoadFailed')) }
-          : {})}
-        mcpMarketItems={mcpMarketItems}
-        mcpMarketLoading={hubReady && mcpMarketQuery.isFetching}
-        {...(hubReady && mcpMarketQuery.error
-          ? { mcpMarketError: desktopMarketErrorMessage(mcpMarketQuery.error, tIm('market.mcpLoadFailed')) }
-          : {})}
-        devicesTargets={devicesTargets}
-        devicesLoading={devicesTargetsQuery.isFetching && !devicesTargetsQuery.data}
-        devicesError={
-          devicesTargetsQuery.error
+          })),
+          projects: workbench.projects,
+          projectsStatus: workbench.projectsStatus,
+          skillMarketItems,
+          skillMarketLoading: hubReady && skillMarketQuery.isFetching,
+          ...(hubReady && skillMarketQuery.error
+            ? { skillMarketError: desktopMarketErrorMessage(skillMarketQuery.error, tIm('market.skillLoadFailed')) }
+            : {}),
+          mcpMarketItems,
+          mcpMarketLoading: hubReady && mcpMarketQuery.isFetching,
+          ...(hubReady && mcpMarketQuery.error
+            ? { mcpMarketError: desktopMarketErrorMessage(mcpMarketQuery.error, tIm('market.mcpLoadFailed')) }
+            : {}),
+          devicesTargets,
+          devicesLoading: devicesTargetsQuery.isFetching && !devicesTargetsQuery.data,
+          devicesError: devicesTargetsQuery.error
             ? (devicesTargetsQuery.error instanceof Error ? devicesTargetsQuery.error.message : String(devicesTargetsQuery.error))
-            : null
-        }
-        onDevicesRetry={() => { void devicesTargetsQuery.refetch(); }}
-        devicesPingingId={pingExecutionTarget.isPending ? (pingExecutionTarget.variables ?? null) : null}
-        onDevicePing={handleDevicePing}
-        usageTeams={usageTeams}
-        usageLoading={usageBoard.isFetching && !usageBoard.data}
-        usageError={
-          usageBoard.error
+            : null,
+          onDevicesRetry: () => { void devicesTargetsQuery.refetch(); },
+          devicesPingingId: pingExecutionTarget.isPending ? (pingExecutionTarget.variables ?? null) : null,
+          onDevicePing: handleDevicePing,
+          usageTeams,
+          usageLoading: usageBoard.isFetching && !usageBoard.data,
+          usageError: usageBoard.error
             ? (usageBoard.error instanceof Error ? usageBoard.error.message : String(usageBoard.error))
-            : null
-        }
-        onUsageRetry={() => { void usageBoard.refetch(); }}
-        workbenchStatus={workbenchStatus}
+            : null,
+          onUsageRetry: () => { void usageBoard.refetch(); },
+        }}
       />
     </>
   );

@@ -5,14 +5,13 @@
 // checkpoint seed (Desktop) the overlay fetches through the port; without it
 // (Web, Hub-only) the overlay degrades to the honest surface notice.
 import '@testing-library/jest-dom/vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import React from 'react';
 
-import { createInitialComposerState } from '@shared/composer';
 import { createMockPlatform } from '@shared/platform/createMockPlatform';
 import type { CheckpointPort } from '@shared/platform';
-import type { RowItem } from '@shared/chatview/types';
+import type { TranscriptBlock } from '@shared/transcript';
 import { WORKBENCH_ENGINEERING_PREVIEW_FOCUS_EVENT } from '../workbenchPreviewEvents';
 import { useTestI18nLanguage } from '@shared/testing/i18n';
 
@@ -20,48 +19,42 @@ beforeAll(async () => {
   await useTestI18nLanguage('en');
 });
 
-/** Captured ChatViewBridge props so tests can trigger the checkpoint click. */
-const bridgePropsLog = vi.hoisted(() => ({ last: null as Record<string, unknown> | null }));
-
-vi.mock('@shared/ui/assistant-ui/AssistantConversation', () => ({
-  AssistantConversation: (props: Record<string, unknown>) => {
-    bridgePropsLog.last = props;
-    return <div data-testid="chat-view-bridge" />;
-  },
-}));
-
 vi.mock('../WorkspaceHeader', () => ({
   WorkspaceHeader: () => <div data-testid="workspace-header" />,
-}));
-
-
-vi.mock('../composer/ComposerDispatchQueue', () => ({
-  ComposerDispatchQueue: () => null,
 }));
 
 vi.mock('../MessageSearchPanel', () => ({
   default: () => null,
 }));
 
-vi.mock('../composer/UnifiedComposer', () => ({
-  UnifiedComposer: () => <div data-testid="composer" />,
-}));
-
 // Must import after the mocks.
 import { ConversationHost } from './ConversationHost';
 
-const checkpointRow: RowItem = {
-  id: 'row-cp', type: 'checkpoint', label: '', status: 'ok',
-  collapsible: false, standalone: true,
-  checkpointId: 'cp-run-9', checkpointRunId: 'run-9',
-  checkpointFileCount: 1, checkpointTotalBytes: 128,
-};
+const author = { id: 'edge', name: 'Edge', role: 'agent' as const };
 
-const artifactRow: RowItem = {
-  id: 'row-artifact', type: 'file', label: '', status: 'ok',
-  collapsible: true, fileOp: 'cr', content: 'MD', extra: 'reports/result.md',
-  artifactId: 'artifact-9', artifactRunId: 'run-9', artifactPath: 'reports/result.md',
-};
+const checkpointBlock = {
+  id: 'blk-cp',
+  kind: 'checkpoint',
+  author,
+  createdAt: '2026-08-26T01:00:00.000Z',
+  runId: 'run-9',
+  checkpointId: 'cp-run-9',
+  fileCount: 1,
+  totalBytes: 128,
+} as TranscriptBlock;
+
+const artifactBlock = {
+  id: 'blk-artifact',
+  kind: 'artifact',
+  author,
+  createdAt: '2026-08-26T01:01:00.000Z',
+  title: 'result.md',
+  artifactId: 'artifact-9',
+  artifactKind: 'file',
+  path: 'reports/result.md',
+  action: 'created',
+  evidenceRefs: [{ id: 'run-run-9', kind: 'run', label: 'Run run-9' }],
+} as TranscriptBlock;
 
 function fakePort(): CheckpointPort {
   return {
@@ -76,15 +69,16 @@ function fakePort(): CheckpointPort {
   };
 }
 
-function renderHost(platform: ReturnType<typeof createMockPlatform>) {
+function renderHost(
+  platform: ReturnType<typeof createMockPlatform>,
+  transcript: TranscriptBlock[] = [],
+  currentConversationId = 'conv-1',
+) {
   return render(
     <ConversationHost
-      transcript={[]}
+      transcript={transcript}
       inspectorCollapsed={false}
       onToggleInspector={() => {}}
-      showMainchainStatus={false}
-      mainchainSummary={{ nodes: [], exportEnabled: false, exportLabel: '', exportDetail: '' }}
-      onExportMainchainEvidence={() => {}}
       onAgentClick={() => {}}
       onBlockContextMenu={() => {}}
       onBlockSelect={() => {}}
@@ -103,9 +97,9 @@ function renderHost(platform: ReturnType<typeof createMockPlatform>) {
       showComposerAgentPicker={false}
       showComposerStatus={false}
       composerTargetLabel="Local"
-      currentConversationId="conv-1"
+      currentConversationId={currentConversationId}
       platform={platform}
-      composer={createInitialComposerState('conv-1')}
+      composer={{ mode: 'ask', approvalMode: 'suggest', workDir: '', mentions: [] }}
       dispatchComposer={() => {}}
       composerInputRef={React.createRef<HTMLTextAreaElement>()}
       searchOpen={false}
@@ -114,30 +108,17 @@ function renderHost(platform: ReturnType<typeof createMockPlatform>) {
   );
 }
 
-function triggerCheckpointClick(): void {
-  const onCheckpointClick = bridgePropsLog.last?.onCheckpointClick as
-    | ((item: RowItem) => void)
-    | undefined;
-  expect(onCheckpointClick).toBeDefined();
-  onCheckpointClick!(checkpointRow);
-}
-
-function triggerArtifactClick(): void {
-  const onArtifactClick = bridgePropsLog.last?.onArtifactClick as
-    | ((item: RowItem) => void)
-    | undefined;
-  expect(onArtifactClick).toBeDefined();
-  onArtifactClick!(artifactRow);
+function clickCheckpointCard(): void {
+  fireEvent.click(screen.getByRole('button', { name: 'Checkpoint' }));
 }
 
 describe('ConversationHost artifact Preview focus wiring (#1992)', () => {
-  it('passes onArtifactClick and emits a conversation-scoped focus intent', () => {
+  it('clicking an artifact card emits a conversation-scoped focus intent', () => {
     const events: CustomEvent[] = [];
     const listener = (event: Event) => events.push(event as CustomEvent);
     window.addEventListener(WORKBENCH_ENGINEERING_PREVIEW_FOCUS_EVENT, listener);
-    renderHost(createMockPlatform({ surface: 'desktop' }));
-    expect(typeof bridgePropsLog.last?.onArtifactClick).toBe('function');
-    triggerArtifactClick();
+    renderHost(createMockPlatform({ surface: 'desktop' }), [artifactBlock]);
+    fireEvent.click(screen.getByRole('button', { name: 'result.md' }));
     window.removeEventListener(WORKBENCH_ENGINEERING_PREVIEW_FOCUS_EVENT, listener);
     expect(events).toHaveLength(1);
     expect(events[0]?.detail).toEqual({
@@ -150,17 +131,16 @@ describe('ConversationHost artifact Preview focus wiring (#1992)', () => {
 });
 
 describe('ConversationHost checkpoint preview wiring (#1968)', () => {
-  it('passes onCheckpointClick down to the chat bridge', () => {
-    renderHost(createMockPlatform({ surface: 'desktop' }));
-    expect(bridgePropsLog.last).not.toBeNull();
-    expect(typeof bridgePropsLog.last!.onCheckpointClick).toBe('function');
+  it('renders the checkpoint evidence card in the live transcript', () => {
+    renderHost(createMockPlatform({ surface: 'desktop' }), [checkpointBlock]);
+    expect(screen.getByRole('button', { name: 'Checkpoint' })).toBeInTheDocument();
   });
 
   it('clicking a checkpoint card opens the real preview overlay (Desktop port)', async () => {
     const port = fakePort();
-    renderHost(createMockPlatform({ surface: 'desktop', checkpoint: port }));
+    renderHost(createMockPlatform({ surface: 'desktop', checkpoint: port }), [checkpointBlock]);
     expect(screen.queryByTestId('checkpoint-preview-overlay')).toBeNull();
-    triggerCheckpointClick();
+    clickCheckpointCard();
     expect(await screen.findByTestId('checkpoint-preview-overlay')).toBeInTheDocument();
     // Wait on the fetch OUTCOME (file list renders) before asserting the port
     // call — the overlay fetches in an open effect, so asserting the call
@@ -173,25 +153,22 @@ describe('ConversationHost checkpoint preview wiring (#1968)', () => {
   });
 
   it('degrades to the honest surface notice without a checkpoint port (Web)', async () => {
-    renderHost(createMockPlatform({ surface: 'web' }));
-    triggerCheckpointClick();
+    renderHost(createMockPlatform({ surface: 'web' }), [checkpointBlock]);
+    clickCheckpointCard();
     expect(await screen.findByTestId('checkpoint-surface-unavailable')).toBeInTheDocument();
     expect(screen.getByTestId('checkpoint-restore-notice')).toBeInTheDocument();
   });
 
   it('closes the overlay and does not bleed across conversation switches', async () => {
-    const { rerender } = renderHost(createMockPlatform({ surface: 'desktop', checkpoint: fakePort() }));
-    triggerCheckpointClick();
+    const { rerender } = renderHost(createMockPlatform({ surface: 'desktop', checkpoint: fakePort() }), [checkpointBlock]);
+    clickCheckpointCard();
     expect(await screen.findByTestId('checkpoint-preview-overlay')).toBeInTheDocument();
     // Conversation switch → the overlay must close (bleed guard).
     rerender(
       <ConversationHost
-        transcript={[]}
+        transcript={[checkpointBlock]}
         inspectorCollapsed={false}
         onToggleInspector={() => {}}
-        showMainchainStatus={false}
-        mainchainSummary={{ nodes: [], exportEnabled: false, exportLabel: '', exportDetail: '' }}
-        onExportMainchainEvidence={() => {}}
         onAgentClick={() => {}}
         onBlockContextMenu={() => {}}
         onBlockSelect={() => {}}
@@ -212,7 +189,7 @@ describe('ConversationHost checkpoint preview wiring (#1968)', () => {
         composerTargetLabel="Local"
         currentConversationId="conv-2"
         platform={createMockPlatform({ surface: 'desktop', checkpoint: fakePort() })}
-        composer={createInitialComposerState('conv-2')}
+        composer={{ mode: 'ask', approvalMode: 'suggest', workDir: '', mentions: [] }}
         dispatchComposer={() => {}}
         composerInputRef={React.createRef<HTMLTextAreaElement>()}
         searchOpen={false}

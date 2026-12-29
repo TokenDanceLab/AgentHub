@@ -15,7 +15,6 @@ type profileOwnershipBackend struct {
 func profileOwnershipBackends() []profileOwnershipBackend {
 	return []profileOwnershipBackend{
 		{"memory", func(string) (Repository, error) { return New(), nil }},
-		{"file", func(path string) (Repository, error) { return NewFile(path) }},
 		{"sqlite", func(path string) (Repository, error) { return NewSQLite(path) }},
 	}
 }

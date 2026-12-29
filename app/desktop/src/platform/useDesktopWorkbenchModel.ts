@@ -1,13 +1,4 @@
-import { useMemo, useSyncExternalStore, useEffect, useState, useCallback, useRef } from 'react';
-import {
-  demoWorkbenchAgents,
-  getWorkbenchDataModeContract,
-  getWorkbenchDataModeOverrideSnapshot,
-  resolveWorkbenchDataMode,
-  subscribeWorkbenchDataModeOverride,
-  workbenchDemoRuntimeStore,
-  type WorkbenchDataMode,
-} from '@shared/demo';
+import { useMemo, useSyncExternalStore, useEffect } from 'react';
 import { normalizeThreadItemsToTranscript } from '@shared/transcript';
 import { errorMessage } from '@shared/errors';
 import { appDateLocaleTag } from '@shared/i18n/locale';
@@ -18,7 +9,7 @@ import { orderTranscriptBlocks } from '@shared/transcript';
 import { getPinMapStore, withPinnedState } from '@shared/transcript';
 import { getAgentActivityStore, type AgentActivitySnapshot } from '@shared/transcript/agentActivity';
 import { computeTranscriptUnreadMarker, type TranscriptUnreadMarker } from '@/components/IM/transcriptUnreadMarker';
-import type { WorkbenchAgent, WorkbenchConversation } from '@shared/platform';
+import type { WorkbenchConversation } from '@shared/platform';
 import type { ThreadInfo, ThreadItemInfo, ThreadPinInfo } from '@shared/types';
 import type { ProjectDraft, ProjectInfo } from '@agenthub/workbench';
 import type { WorkbenchContactsData } from '@agenthub/workbench';
@@ -49,8 +40,6 @@ import {
 import { getAccessToken } from '@/hooks/useAuth';
 import { useHubStore } from '@/stores/hubStore';
 import { useDesktopEdgeEvents } from './useDesktopEdgeEvents';
-import { fetchHealth } from '@/api/edgeClient';
-import { HEALTH_POLL_MS } from '@/config';
 
 export interface DesktopChatActions {
   sendMessage: (sessionId: string, content: string, contentType?: string) => Promise<unknown>;
@@ -65,16 +54,12 @@ export interface DesktopWorkbenchModel {
   activeConversationId: string;
   activeProjectId?: string;
   activeThreadId?: string;
-  agents: WorkbenchAgent[];
+  hubReady: boolean;
   conversations: WorkbenchConversation[];
   contacts?: WorkbenchContactsData;
   contactsError?: string;
   contactsActions?: WorkbenchContactsActions;
   chatActions?: DesktopChatActions;
-  dataMode: string;
-  isDemo: boolean;
-  /** When isDemo=true, indicates whether auto mode is using Local Edge fallback data. */
-  edgeDemoData?: boolean;
   projects?: ProjectInfo[];
   projectsStatus?: {
     loading?: boolean;
@@ -106,51 +91,6 @@ export interface DesktopWorkbenchModel {
 }
 
 const EMPTY_TRANSCRIPT: ReturnType<typeof normalizeThreadItemsToTranscript> = [];
-const DESKTOP_DEMO_DEFAULT_CONVERSATION_ID = 'agent-collab';
-
-/**
- * Lightweight Edge health check for auto mode.
- * Polls /v1/health only when auto mode allows Local Edge fallback.
- */
-function useEdgeAvailableForDemo(enabled: boolean): boolean {
-  const [available, setAvailable] = useState(false);
-  const mountedRef = useRef(true);
-
-  const poll = useCallback(async () => {
-    try {
-      await fetchHealth();
-      if (mountedRef.current) setAvailable(true);
-    } catch {
-      if (mountedRef.current) setAvailable(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    if (!enabled) {
-      // State reset for the disabled branch happens via the render-time
-      // adjustment below; the effect only manages polling lifecycle.
-      return;
-    }
-    queueMicrotask(() => { void poll(); });
-    const id = setInterval(poll, HEALTH_POLL_MS);
-    return () => {
-      mountedRef.current = false;
-      clearInterval(id);
-    };
-  }, [enabled, poll]);
-
-  // Adjust state during render when the enabled flag flips (sanctioned
-  // "adjusting state when a prop changes" pattern) so the poll result cannot
-  // be stale after re-enabling.
-  const [prevEnabled, setPrevEnabled] = useState(enabled);
-  if (prevEnabled !== enabled) {
-    setPrevEnabled(enabled);
-    if (!enabled) setAvailable(false);
-  }
-
-  return enabled && available;
-}
 
 /**
  * Stable conversation id for one Hub session (#1972). Real REST
@@ -168,26 +108,8 @@ export function useDesktopWorkbenchModel(
   t?: (key: string) => string,
   tApp?: TFunction,
 ): DesktopWorkbenchModel {
-  const dataModeOverride = useSyncExternalStore(
-    subscribeWorkbenchDataModeOverride,
-    getWorkbenchDataModeOverrideSnapshot,
-    getWorkbenchDataModeOverrideSnapshot,
-  );
-  const dataMode = getWorkbenchDataMode(dataModeOverride);
-  const demoSnapshot = useSyncExternalStore(
-    workbenchDemoRuntimeStore.subscribe,
-    workbenchDemoRuntimeStore.getSnapshot,
-    workbenchDemoRuntimeStore.getSnapshot,
-  );
-  const dataModeContract = getWorkbenchDataModeContract(dataMode);
-  const useDemo = !dataModeContract.isRealDataMode;
-  // In auto mode, detect whether Edge is available. Explicit mock/fixture modes
-  // do not probe Local Edge or fall through to real API data.
-  const edgeAvailableForDemo = useEdgeAvailableForDemo(useDemo && dataModeContract.allowsLocalEdgeAutoFallback);
-  // When auto mode + Edge available, load data from Edge API.
-  const useEdgeDemoData = useDemo && dataModeContract.allowsLocalEdgeAutoFallback && edgeAvailableForDemo;
   const hubAuthenticated = useHubStore((state) => state.authenticated);
-  const hubReady = !useDemo && hubAuthenticated && Boolean(getAccessToken());
+  const hubReady = hubAuthenticated && Boolean(getAccessToken());
 
   // Subscribe to agent activity changes for the streaming status bar.
   const agentActivity = useSyncExternalStore(
@@ -238,12 +160,10 @@ export function useDesktopWorkbenchModel(
   const unpinMessageMutation = useHubUnpinMessage();
   const markReadMutation = useHubMarkRead();
 
-  // Enable Edge queries in demo mode when Edge is available.
-  const edgeEnabled = !useDemo || useEdgeDemoData;
-  const threadsQuery = useThreads(undefined, { enabled: edgeEnabled });
+  const threadsQuery = useThreads();
   const threads = useMemo(
-    () => (edgeEnabled ? (threadsQuery.data?.items ?? []) : []),
-    [edgeEnabled, threadsQuery.data?.items],
+    () => threadsQuery.data?.items ?? [],
+    [threadsQuery.data?.items],
   );
 
   // Determine whether to use Hub sessions as the primary conversation source.
@@ -253,29 +173,27 @@ export function useDesktopWorkbenchModel(
   // Active conversation: match explicit selection first.
   // Never fall back to hubSessions[0] when the user is on an Edge thread (or any
   // non-Hub id) — that steals Edge selection whenever any Hub session exists (#1010).
+  const matchedThread = threads.find((thread) => thread.threadId === selectedConversationId);
   const matchedHubSession = useHubConversations
     ? hubSessions.find((s) => hubSessionMatchId(s) === selectedConversationId)
-    : undefined;
-  const matchedThread = edgeEnabled
-    ? threads.find((thread) => thread.threadId === selectedConversationId)
     : undefined;
   // Default only when there is no intentional selection id.
   const activeHubSession = matchedHubSession
     ?? (!selectedConversationId && useHubConversations ? hubSessions[0] : undefined);
   const activeThread = matchedThread
-    ?? (!selectedConversationId && !activeHubSession && edgeEnabled ? threads[0] : undefined);
+    ?? (!selectedConversationId && !activeHubSession ? threads[0] : undefined);
   // Conversation id derivation aligned with hubSessionToConversation (#1972):
   // real REST sessions only carry snake_case session_id.
   const activeHubSessionId = activeHubSession ? hubSessionMatchId(activeHubSession) : undefined;
   const activeConversationId = activeHubSessionId ?? activeThread?.threadId ?? selectedConversationId ?? '';
 
   // Edge thread messages (execution path).
-  const threadItemsQuery = useThreadMessages(edgeEnabled ? activeThread?.threadId ?? null : null);
-  const threadPinsQuery = useThreadPins(edgeEnabled ? activeThread?.threadId ?? null : null);
+  const threadItemsQuery = useThreadMessages(activeThread?.threadId ?? null);
+  const threadPinsQuery = useThreadPins(activeThread?.threadId ?? null);
   const threadItems = threadItemsQuery.data?.items;
   const threadPins = threadPinsQuery.data?.items;
   const persistedUntilMs = useMemo(() => latestThreadItemTimestampMs(threadItems), [threadItems]);
-  const liveTranscript = useDesktopEdgeEvents(edgeEnabled ? activeThread?.threadId : undefined, persistedUntilMs);
+  const liveTranscript = useDesktopEdgeEvents(activeThread?.threadId, persistedUntilMs);
 
   // Hub session messages (IM path) — only when a Hub session is active.
   const hubMessagesQuery = useHubMessages(activeHubSessionId ?? '', { enabled: hubReady && !!activeHubSessionId });
@@ -298,60 +216,6 @@ export function useDesktopWorkbenchModel(
       getPinMapStore().setActiveSession(null);
     }
   }, [activeHubSessionId, hubPinsQuery.data]);
-
-  const demoModel = useMemo(() => {
-    // When auto mode can use Local Edge fallback, use Edge API data for
-    // conversations and transcript so the right sidebar gets real evidence.
-    if (useEdgeDemoData && threads.length > 0) {
-      const edgeConversations = threads.map((thread) =>
-        threadToConversation(
-          thread,
-          thread.threadId === activeThread?.threadId ? threadPins : undefined,
-          tApp,
-        ),
-      );
-      const selectedDemoConversation = selectedConversationId && edgeConversations.some((c) => c.id === selectedConversationId)
-        ? selectedConversationId
-        : edgeConversations[0]?.id ?? DESKTOP_DEMO_DEFAULT_CONVERSATION_ID;
-      // Use the already-fetched threadItems from the active thread query.
-      const items = threadItems ?? [];
-      const edgeTranscript = normalizeThreadItemsToTranscript(items, t);
-      return {
-        activeConversationId: selectedDemoConversation,
-        agents: demoWorkbenchAgents,
-        conversations: edgeConversations,
-        dataMode: dataModeContract.mode,
-        edgeDemoData: true as const,
-        isDemo: true,
-        transcript: edgeTranscript.length > 0 ? edgeTranscript : EMPTY_TRANSCRIPT,
-        agentActivity,
-        ...(activeThread?.projectId ? { activeProjectId: activeThread.projectId } : {}),
-        ...(activeThread?.threadId ? { activeThreadId: activeThread.threadId } : {}),
-        threadsLoading: threadsQuery.isLoading,
-        itemsLoading: threadItemsQuery.isLoading,
-        ...(threadsQuery.error ? { threadsError: errorMessage(threadsQuery.error, tApp?.('threads.loadFailed') ?? 'Threads 加载失败') } : {}),
-        ...(threadItemsQuery.error ? { itemsError: errorMessage(threadItemsQuery.error, tApp?.('items.loadFailed') ?? '消息加载失败') } : {}),
-      };
-    }
-    // Fallback: JS mock store when Edge is unavailable.
-    const selectedDemoConversation = selectedConversationId && demoSnapshot.conversations.some((conversation) => conversation.id === selectedConversationId)
-      ? selectedConversationId
-      : DESKTOP_DEMO_DEFAULT_CONVERSATION_ID;
-
-    return {
-      activeConversationId: selectedDemoConversation,
-      agents: demoWorkbenchAgents,
-      conversations: demoSnapshot.conversations,
-      dataMode: dataModeContract.mode,
-      isDemo: true,
-      transcript: workbenchDemoRuntimeStore.resolveTranscript(selectedDemoConversation),
-      agentActivity,
-      threadsLoading: false,
-      itemsLoading: false,
-      ...(threadsQuery.error ? { threadsError: errorMessage(threadsQuery.error, tApp?.('threads.loadFailed') ?? 'Threads 加载失败') } : {}),
-      ...(threadItemsQuery.error ? { itemsError: errorMessage(threadItemsQuery.error, tApp?.('items.loadFailed') ?? '消息加载失败') } : {}),
-    };
-  }, [dataModeContract.mode, demoSnapshot, selectedConversationId, useEdgeDemoData, threads, activeThread, threadPins, threadItems, threadItemsQuery.error, threadItemsQuery.isLoading, threadsQuery.error, threadsQuery.isLoading, agentActivity]);
 
   const conversations = useMemo(() => {
     // Merge Hub sessions + Edge threads into a unified conversation list.
@@ -406,12 +270,11 @@ export function useDesktopWorkbenchModel(
     () => resolveHubContacts(
       contactsQuery.data as HubContactLike[] | undefined,
       hubReady,
-      dataMode,
       contactsQuery.error
         ? (contactsQuery.error instanceof Error ? contactsQuery.error.message : String(contactsQuery.error))
         : undefined,
     ),
-    [contactsQuery.data, contactsQuery.error, hubReady, dataMode],
+    [contactsQuery.data, contactsQuery.error, hubReady],
   );
 
   // Resolve Hub workspace projects for the workbench projects page.
@@ -419,10 +282,9 @@ export function useDesktopWorkbenchModel(
     () => resolveHubProjects(
       projectsQuery.data?.items,
       hubReady,
-      dataMode,
       (project) => workspaceProjectToProjectInfo(project, tApp),
     ),
-    [projectsQuery.data?.items, hubReady, dataMode, tApp],
+    [projectsQuery.data?.items, hubReady, tApp],
   );
 
   const resolvedProjectsStatus = hubReady ? {
@@ -487,11 +349,11 @@ export function useDesktopWorkbenchModel(
       markReadMutation.mutateAsync({ sessionId, lastReadSeq }),
   } : undefined;
 
-  const liveModel = {
+  return {
     activeConversationId,
     ...(activeThread?.projectId ? { activeProjectId: activeThread.projectId } : {}),
     ...(activeThread?.threadId ? { activeThreadId: activeThread.threadId } : {}),
-    agents: [],
+    hubReady,
     ...(resolvedContacts != null ? { contacts: resolvedContacts } : {}),
     ...(contactsQuery.error
       ? { contactsError: contactsQuery.error instanceof Error ? contactsQuery.error.message : String(contactsQuery.error) }
@@ -499,12 +361,9 @@ export function useDesktopWorkbenchModel(
     ...(resolvedContactsActions != null ? { contactsActions: resolvedContactsActions } : {}),
     ...(resolvedChatActions != null ? { chatActions: resolvedChatActions } : {}),
     conversations,
-    dataMode: dataModeContract.mode,
-    isDemo: false,
     ...(resolvedProjects != null ? { projects: resolvedProjects } : {}),
     ...(resolvedProjectsStatus != null ? { projectsStatus: resolvedProjectsStatus } : {}),
     ...(resolvedProjectsActions != null ? { projectsActions: resolvedProjectsActions } : {}),
-    ...(resolvedChatActions != null ? { chatActions: resolvedChatActions } : {}),
     transcript,
     ...(transcriptUnread ? { transcriptUnread } : {}),
     agentActivity,
@@ -527,12 +386,6 @@ export function useDesktopWorkbenchModel(
         }
       : {}),
   };
-
-  return useDemo ? demoModel : liveModel;
-}
-
-function getWorkbenchDataMode(override: WorkbenchDataMode | undefined): WorkbenchDataMode {
-  return resolveWorkbenchDataMode(import.meta.env.VITE_AGENTHUB_DATA_MODE, override);
 }
 
 function threadToConversation(thread: ThreadInfo, pins?: ThreadPinInfo[], tApp?: TFunction): WorkbenchConversation {

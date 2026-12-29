@@ -7,6 +7,7 @@ const (
 // AgentControlPayload is a Hub-to-Desktop/Edge control command. It is delivered
 // over the agent.control WebSocket frame and is scoped to one Edge device.
 type AgentControlPayload struct {
+	ControlID     string                   `json:"control_id,omitempty"`
 	Kind          string                   `json:"kind"`
 	AgentTaskID   string                   `json:"agent_task_id,omitempty"`
 	TargetID      string                   `json:"target_id,omitempty"`

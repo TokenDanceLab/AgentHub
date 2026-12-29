@@ -62,7 +62,7 @@ export type {
 } from './workbenchPanelLayoutHelpers';
 
 // ── Inspector layout persistence (localStorage, best-effort) ────────────────
-// Follows the ConversationSidebar conversationSort pattern: load in the
+// Follows the AssistantThreadList list-sort pattern: load in the
 // useState initializer, write in a useEffect on change.
 
 function loadStoredInspectorWidth(): number {

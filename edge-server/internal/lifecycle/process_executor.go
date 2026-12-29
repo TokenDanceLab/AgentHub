@@ -2,7 +2,6 @@ package lifecycle
 
 import (
 	"context"
-	"io"
 	"os"
 	"sync"
 	"time"
@@ -13,6 +12,7 @@ import (
 	"github.com/agenthub/edge-server/internal/metrics"
 	"github.com/agenthub/edge-server/internal/runnerctx"
 	"github.com/agenthub/edge-server/internal/store"
+	"github.com/agenthub/edge-server/internal/surfacing"
 )
 
 type ProcessExecutor struct {
@@ -49,16 +49,15 @@ type ProcessExecutor struct {
 
 	mu          sync.Mutex
 	running     map[string]context.CancelFunc
-	stdins      map[string]io.Writer                 // runID to stdin (for adapter-aware interrupt)
-	processes   map[string]*os.Process               // runID to os.Process (for graceful shutdown)
-	runOutputs  map[string]*runnerctx.RunOutputStore // runID to temp log for output persistence and replay
-	runToAgent  map[string]string                    // runID to agentInstanceID for result aggregation
-	hubTasks    map[string]string                    // runID to Hub taskID (for Edge→Hub callbacks)
-	hubOutputs  map[string]*hubOutputCollector       // runID to bounded final response collector
-	workDirs    map[string]string                    // runID to workDir (for post-finish surfacing)
-	surfacers   map[string]*adapters.WorkdirSnapshot // runID to pre-run snapshot (for auto-surface detection)
-	cancelDone  map[string]chan struct{}             // runID to done channel for graceful shutdown goroutines
-	callbackSem chan struct{}                        // bounds concurrent hub callbacks (max 10); stream acquires non-blocking, terminal blocks
+	processes   map[string]*os.Process                // runID to os.Process (for graceful shutdown)
+	runOutputs  map[string]*runnerctx.RunOutputStore  // runID to temp log for output persistence and replay
+	runToAgent  map[string]string                     // runID to agentInstanceID for result aggregation
+	hubTasks    map[string]string                     // runID to Hub taskID (for Edge→Hub callbacks)
+	hubOutputs  map[string]*hubOutputCollector        // runID to bounded final response collector
+	workDirs    map[string]string                     // runID to workDir (for post-finish surfacing)
+	surfacers   map[string]*surfacing.WorkdirSnapshot // runID to pre-run snapshot (for auto-surface detection)
+	cancelDone  map[string]chan struct{}              // runID to done channel for graceful shutdown goroutines
+	callbackSem chan struct{}                         // bounds concurrent hub callbacks (max 10); stream acquires non-blocking, terminal blocks
 
 	// pendingParentFinish holds parent runs whose terminal finish is deferred
 	// until all of their sub-agents complete (orchestration). Keyed by parent
