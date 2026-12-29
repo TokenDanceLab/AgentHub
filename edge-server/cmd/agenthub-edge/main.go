@@ -14,7 +14,6 @@ import (
 	"github.com/agenthub/edge-server/internal/edgehttp"
 	"github.com/agenthub/edge-server/internal/httpserver"
 	"github.com/agenthub/edge-server/internal/lifecycle"
-	"github.com/agenthub/edge-server/internal/store"
 )
 
 func main() {
@@ -51,15 +50,6 @@ func main() {
 		slog.Error("failed to initialize store", "err", err)
 		os.Exit(1)
 	}
-	// Demo seed is OFF by default to keep production stores clean. Set
-	// AGENTHUB_DEMO_SEED=1 (or any non-empty value) to inject the demo
-	// dataset into an empty store during local/dev runs.
-	if os.Getenv("AGENTHUB_DEMO_SEED") != "" {
-		if seedErr := store.SeedIfEmpty(repository); seedErr != nil {
-			slog.Warn("seed failed", "error", seedErr)
-		}
-	}
-
 	adapterReg := buildAdapterRegistry(cfg)
 
 	// Start MCP config syncer if configured. The syncer fetches MCP server

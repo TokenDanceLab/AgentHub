@@ -11,7 +11,6 @@ import (
 	"github.com/agenthub/edge-server/internal/errcode"
 	"github.com/agenthub/edge-server/internal/jwtutil"
 	"github.com/agenthub/edge-server/internal/lifecycle"
-	"github.com/agenthub/edge-server/internal/router"
 	"github.com/agenthub/edge-server/internal/runcontrol"
 	"github.com/agenthub/edge-server/internal/runnerctx"
 	"github.com/agenthub/edge-server/internal/store"
@@ -357,13 +356,6 @@ func (h *Handler) PostRuns(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	slog.Debug("run.create", "agentId", req.AgentID, "threadId", req.ThreadID, "model", req.Model, "adapterResolved", resolvedAdapterID, "hasExecutor", h.Executor != nil)
-
-	// Classify prompt complexity for execution strategy selection.
-	// Complex tasks may benefit from orchestration/TeamRun; Simple tasks
-	// can dispatch directly to a single agent.
-	promptComplexity := router.ClassifyComplexity(req.Prompt)
-	slog.Debug("run.complexity", "complexity", promptComplexity,
-		"promptLen", len(req.Prompt), "agentId", req.AgentID)
 
 	// The shared run-creation core (internal/runcontrol) owns validation,
 	// active-run guarding, run record creation, run.queued publication, and

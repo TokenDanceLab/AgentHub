@@ -23,7 +23,6 @@ type config struct {
 	DeviceJournalPath    string
 	DeviceCredential     *device.Credential
 	Addr                 string
-	StoreFile            string
 	StoreBackend         string
 	StoreDB              string
 	StoreReadiness       bool
@@ -166,8 +165,7 @@ func buildConfig(args []string) (config, error) {
 	cfg := config{}
 	cfg.deviceFlags(fs)
 	fs.StringVar(&cfg.Addr, "addr", getEnv("AGENTHUB_ADDR", "127.0.0.1:3210"), "listen address")
-	fs.StringVar(&cfg.StoreFile, "store-file", getEnv("AGENTHUB_STORE_FILE", ""), "JSON store snapshot file path")
-	fs.StringVar(&cfg.StoreBackend, "store-backend", getEnv("AGENTHUB_STORE_BACKEND", ""), "store backend; empty = legacy auto, supported: memory, file, sqlite")
+	fs.StringVar(&cfg.StoreBackend, "store-backend", getEnv("AGENTHUB_STORE_BACKEND", ""), "store backend; empty = in-memory, supported: memory, sqlite")
 	fs.StringVar(&cfg.StoreDB, "store-db", getEnv("AGENTHUB_STORE_DB", ""), "SQLite store database path; requires --store-backend sqlite")
 	fs.BoolVar(&cfg.StoreReadiness, "store-readiness", false, "print store readiness JSON and exit; currently supports --store-backend sqlite")
 	fs.StringVar(&cfg.RunnerProfile, "runner-profile", getEnv("AGENTHUB_RUNNER_PROFILE", ""), "runner profile preset; supported: agenthub-runner-mock, claude-code, codex, opencode")
@@ -219,7 +217,6 @@ func buildConfig(args []string) (config, error) {
 		return config{}, err
 	}
 	cfg.Addr = strings.TrimSpace(cfg.Addr)
-	cfg.StoreFile = strings.TrimSpace(cfg.StoreFile)
 	cfg.StoreBackend = strings.ToLower(strings.TrimSpace(cfg.StoreBackend))
 	cfg.StoreDB = strings.TrimSpace(cfg.StoreDB)
 	cfg.LocalAuthToken = strings.TrimSpace(cfg.LocalAuthToken)
@@ -240,8 +237,7 @@ func buildConfig(args []string) (config, error) {
 	return cfg, nil
 }
 
-// validateStoreBackend cross-checks --store-backend against the --store-file
-// and --store-db combinations.
+// validateStoreBackend cross-checks --store-backend against --store-db.
 func (cfg *config) validateStoreBackend() error {
 	switch cfg.StoreBackend {
 	case "":
@@ -249,28 +245,15 @@ func (cfg *config) validateStoreBackend() error {
 			return fmt.Errorf("--store-db requires --store-backend sqlite")
 		}
 	case "memory":
-		if cfg.StoreFile != "" {
-			return fmt.Errorf("--store-file cannot be combined with --store-backend memory")
-		}
 		if cfg.StoreDB != "" {
 			return fmt.Errorf("--store-db cannot be combined with --store-backend memory")
-		}
-	case "file":
-		if cfg.StoreFile == "" {
-			return fmt.Errorf("--store-backend file requires --store-file")
-		}
-		if cfg.StoreDB != "" {
-			return fmt.Errorf("--store-db cannot be combined with --store-backend file")
 		}
 	case "sqlite":
 		if cfg.StoreDB == "" {
 			return fmt.Errorf("--store-backend sqlite requires --store-db")
 		}
-		if cfg.StoreFile != "" {
-			return fmt.Errorf("--store-file cannot be combined with --store-backend sqlite")
-		}
 	default:
-		return fmt.Errorf("unknown --store-backend %q; supported values: memory, file, sqlite", cfg.StoreBackend)
+		return fmt.Errorf("unknown --store-backend %q; supported values: memory, sqlite", cfg.StoreBackend)
 	}
 	if cfg.StoreReadiness && cfg.StoreBackend != "sqlite" {
 		return fmt.Errorf("--store-readiness requires --store-backend sqlite")

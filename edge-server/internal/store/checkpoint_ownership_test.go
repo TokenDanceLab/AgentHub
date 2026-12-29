@@ -13,7 +13,6 @@ func TestRunCheckpointWriteOwnsFiles(t *testing.T) {
 		open func(string) (Repository, error)
 	}{
 		{"memory", func(string) (Repository, error) { return New(), nil }},
-		{"file", func(path string) (Repository, error) { return NewFile(path) }},
 		{"sqlite", func(path string) (Repository, error) { return NewSQLite(path) }},
 	} {
 		t.Run(backend.name, func(t *testing.T) {

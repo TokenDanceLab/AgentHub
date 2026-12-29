@@ -2,9 +2,7 @@ package store
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
-	"os"
 	"path/filepath"
 	"testing"
 )
@@ -191,58 +189,57 @@ func TestCreateRunAdmissionDoesNotResetExistingFinalOrLegacy(t *testing.T) {
 }
 
 func TestRunAdmissionPhasesSurviveReopen(t *testing.T) {
-	for _, kind := range []string{"file", "sqlite"} {
-		t.Run(kind, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "admission-store.dat")
-			first := openRunAdmissionStore(t, kind, path)
-			project, thread := seedRunAdmissionStore(t, first)
+	t.Run("sqlite", func(t *testing.T) {
+		kind := "sqlite"
+		path := filepath.Join(t.TempDir(), "admission-store.dat")
+		first := openRunAdmissionStore(t, kind, path)
+		project, thread := seedRunAdmissionStore(t, first)
 
-			pending, err := first.CreateRunAdmission("admission_pending", project.ID, thread.ID, "task-pending", "")
-			if err != nil {
-				t.Fatalf("CreateRunAdmission pending returned error: %v", err)
-			}
-			assertDurableRunAdmission(t, first, path, pending.ID, RunAdmissionPending, "task-pending", "")
-			accepted, err := first.CreateRunAdmission("admission_accepted", project.ID, thread.ID, "task-accepted", "")
-			if err != nil {
-				t.Fatalf("CreateRunAdmission accepted returned error: %v", err)
-			}
-			accepted, err = first.RecordRunAdmission(accepted.ID, "")
-			if err != nil {
-				t.Fatalf("RecordRunAdmission accepted returned error: %v", err)
-			}
-			assertDurableRunAdmission(t, first, path, accepted.ID, RunAdmissionAccepted, "task-accepted", "")
-			rejected, err := first.CreateRunAdmission("admission_rejected", project.ID, thread.ID, "task-rejected", "")
-			if err != nil {
-				t.Fatalf("CreateRunAdmission rejected returned error: %v", err)
-			}
-			rejected, err = first.RecordRunAdmission(rejected.ID, "capacity")
-			if err != nil {
-				t.Fatalf("RecordRunAdmission rejected returned error: %v", err)
-			}
-			assertDurableRunAdmission(t, first, path, rejected.ID, RunAdmissionRejected, "task-rejected", "capacity")
-			first.Close()
+		pending, err := first.CreateRunAdmission("admission_pending", project.ID, thread.ID, "task-pending", "")
+		if err != nil {
+			t.Fatalf("CreateRunAdmission pending returned error: %v", err)
+		}
+		assertDurableRunAdmission(t, first, path, pending.ID, RunAdmissionPending, "task-pending", "")
+		accepted, err := first.CreateRunAdmission("admission_accepted", project.ID, thread.ID, "task-accepted", "")
+		if err != nil {
+			t.Fatalf("CreateRunAdmission accepted returned error: %v", err)
+		}
+		accepted, err = first.RecordRunAdmission(accepted.ID, "")
+		if err != nil {
+			t.Fatalf("RecordRunAdmission accepted returned error: %v", err)
+		}
+		assertDurableRunAdmission(t, first, path, accepted.ID, RunAdmissionAccepted, "task-accepted", "")
+		rejected, err := first.CreateRunAdmission("admission_rejected", project.ID, thread.ID, "task-rejected", "")
+		if err != nil {
+			t.Fatalf("CreateRunAdmission rejected returned error: %v", err)
+		}
+		rejected, err = first.RecordRunAdmission(rejected.ID, "capacity")
+		if err != nil {
+			t.Fatalf("RecordRunAdmission rejected returned error: %v", err)
+		}
+		assertDurableRunAdmission(t, first, path, rejected.ID, RunAdmissionRejected, "task-rejected", "capacity")
+		first.Close()
 
-			second := openRunAdmissionStore(t, kind, path)
-			defer second.Close()
+		second := openRunAdmissionStore(t, kind, path)
+		defer second.Close()
 
-			gotPending, ok := second.GetRun(pending.ID)
-			if !ok || gotPending.HubTaskID != pending.HubTaskID || gotPending.AdmissionState != RunAdmissionPending || gotPending.AdmissionErrorCode != "" {
-				t.Fatalf("reopen pending = %#v, %v", gotPending, ok)
-			}
-			gotAccepted, ok := second.GetRun(accepted.ID)
-			if !ok || gotAccepted.HubTaskID != accepted.HubTaskID || gotAccepted.AdmissionState != RunAdmissionAccepted || gotAccepted.AdmissionErrorCode != "" {
-				t.Fatalf("reopen accepted = %#v, %v", gotAccepted, ok)
-			}
-			gotRejected, ok := second.GetRun(rejected.ID)
-			if !ok || gotRejected.HubTaskID != rejected.HubTaskID || gotRejected.AdmissionState != RunAdmissionRejected || gotRejected.AdmissionErrorCode != "capacity" {
-				t.Fatalf("reopen rejected = %#v, %v", gotRejected, ok)
-			}
-		})
-	}
+		gotPending, ok := second.GetRun(pending.ID)
+		if !ok || gotPending.HubTaskID != pending.HubTaskID || gotPending.AdmissionState != RunAdmissionPending || gotPending.AdmissionErrorCode != "" {
+			t.Fatalf("reopen pending = %#v, %v", gotPending, ok)
+		}
+		gotAccepted, ok := second.GetRun(accepted.ID)
+		if !ok || gotAccepted.HubTaskID != accepted.HubTaskID || gotAccepted.AdmissionState != RunAdmissionAccepted || gotAccepted.AdmissionErrorCode != "" {
+			t.Fatalf("reopen accepted = %#v, %v", gotAccepted, ok)
+		}
+		gotRejected, ok := second.GetRun(rejected.ID)
+		if !ok || gotRejected.HubTaskID != rejected.HubTaskID || gotRejected.AdmissionState != RunAdmissionRejected || gotRejected.AdmissionErrorCode != "capacity" {
+			t.Fatalf("reopen rejected = %#v, %v", gotRejected, ok)
+		}
+	})
 }
 
 func TestRunAdmissionLatestAttempt(t *testing.T) {
-	for _, kind := range []string{"memory", "file", "sqlite"} {
+	for _, kind := range []string{"memory", "sqlite"} {
 		t.Run(kind, func(t *testing.T) {
 			var repo Repository
 			var path string
@@ -289,55 +286,53 @@ func TestRunAdmissionLatestAttempt(t *testing.T) {
 }
 
 func TestRunAdmissionPersistenceFailureRetry(t *testing.T) {
-	for _, kind := range []string{"file", "sqlite"} {
-		t.Run(kind, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "admission-persist.dat")
-			repo := openRunAdmissionStore(t, kind, path)
-			project, thread := seedRunAdmissionStore(t, repo)
+	t.Run("sqlite", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "admission-persist.dat")
+		repo := openRunAdmissionStore(t, "sqlite", path)
+		project, thread := seedRunAdmissionStore(t, repo)
 
-			block, unblock := blockRunAdmissionPersistence(t, repo)
+		block, unblock := blockRunAdmissionPersistence(t, repo)
 
-			block()
-			run, err := repo.CreateRunAdmission("admission_persist_retry", project.ID, thread.ID, "hub-task-persist", "")
-			if err == nil {
-				t.Fatal("CreateRunAdmission with blocked persistence returned nil error")
-			}
-			if run.HubTaskID != "hub-task-persist" || run.AdmissionState != RunAdmissionPending {
-				t.Fatalf("CreateRunAdmission on persist failure run = %#v, want pending marker", run)
-			}
-			unblock()
+		block()
+		run, err := repo.CreateRunAdmission("admission_persist_retry", project.ID, thread.ID, "hub-task-persist", "")
+		if err == nil {
+			t.Fatal("CreateRunAdmission with blocked persistence returned nil error")
+		}
+		if run.HubTaskID != "hub-task-persist" || run.AdmissionState != RunAdmissionPending {
+			t.Fatalf("CreateRunAdmission on persist failure run = %#v, want pending marker", run)
+		}
+		unblock()
 
-			accepted, err := repo.RecordRunAdmission(run.ID, "")
-			if err != nil {
-				t.Fatalf("RecordRunAdmission after recovery returned error: %v", err)
-			}
-			if accepted.AdmissionState != RunAdmissionAccepted {
-				t.Fatalf("RecordRunAdmission after recovery = %#v, want accepted", accepted)
-			}
+		accepted, err := repo.RecordRunAdmission(run.ID, "")
+		if err != nil {
+			t.Fatalf("RecordRunAdmission after recovery returned error: %v", err)
+		}
+		if accepted.AdmissionState != RunAdmissionAccepted {
+			t.Fatalf("RecordRunAdmission after recovery = %#v, want accepted", accepted)
+		}
 
-			block()
-			if _, err := repo.RecordRunAdmission(run.ID, ""); err == nil {
-				t.Fatal("duplicate RecordRunAdmission with blocked persistence returned nil error")
-			}
-			unblock()
-			retried, err := repo.RecordRunAdmission(run.ID, "")
-			if err != nil {
-				t.Fatalf("duplicate RecordRunAdmission after recovery returned error: %v", err)
-			}
-			if retried.AdmissionState != RunAdmissionAccepted || retried.AdmissionErrorCode != "" {
-				t.Fatalf("duplicate retry run = %#v", retried)
-			}
+		block()
+		if _, err := repo.RecordRunAdmission(run.ID, ""); err == nil {
+			t.Fatal("duplicate RecordRunAdmission with blocked persistence returned nil error")
+		}
+		unblock()
+		retried, err := repo.RecordRunAdmission(run.ID, "")
+		if err != nil {
+			t.Fatalf("duplicate RecordRunAdmission after recovery returned error: %v", err)
+		}
+		if retried.AdmissionState != RunAdmissionAccepted || retried.AdmissionErrorCode != "" {
+			t.Fatalf("duplicate retry run = %#v", retried)
+		}
 
-			persistErr, ok := repo.(interface{ LastPersistError() error })
-			if !ok {
-				t.Fatal("Repository does not expose LastPersistError")
-			}
-			if err := persistErr.LastPersistError(); err != nil {
-				t.Fatalf("LastPersistError after successful retry = %v, want nil", err)
-			}
-			repo.Close()
-		})
-	}
+		persistErr, ok := repo.(interface{ LastPersistError() error })
+		if !ok {
+			t.Fatal("Repository does not expose LastPersistError")
+		}
+		if err := persistErr.LastPersistError(); err != nil {
+			t.Fatalf("LastPersistError after successful retry = %v, want nil", err)
+		}
+		repo.Close()
+	})
 }
 
 func seedRunAdmissionStore(t *testing.T, repo Repository) (Project, Thread) {
@@ -356,13 +351,6 @@ func seedRunAdmissionStore(t *testing.T, repo Repository) (Project, Thread) {
 func openRunAdmissionStore(t *testing.T, kind, path string) Repository {
 	t.Helper()
 	switch kind {
-	case "file":
-		store, err := NewFile(path)
-		if err != nil {
-			t.Fatalf("NewFile returned error: %v", err)
-		}
-		t.Cleanup(store.Close)
-		return store
 	case "sqlite":
 		store, err := NewSQLite(path)
 		if err != nil {
@@ -381,8 +369,6 @@ func assertDurableRunAdmission(t *testing.T, repo Repository, path, runID, state
 	var run Run
 	var ok bool
 	switch r := repo.(type) {
-	case *FileStore:
-		run, ok = readFileSnapshotRun(t, path, runID)
 	case *SQLiteStore:
 		run, ok = readSQLiteRunMetadata(t, r, runID)
 	default:
@@ -396,22 +382,6 @@ func assertDurableRunAdmission(t *testing.T, repo Repository, path, runID, state
 	}
 }
 
-func readFileSnapshotRun(t *testing.T, path, runID string) (Run, bool) {
-	t.Helper()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read file snapshot %s: %v", path, err)
-	}
-	var snapshot fileSnapshot
-	if err := json.Unmarshal(data, &snapshot); err != nil {
-		t.Fatalf("decode file snapshot %s: %v", path, err)
-	}
-	run, ok := snapshot.Runs[runID]
-	return run, ok
-}
-
-// SQLite keeps run admission metadata in the durable row payload. The edge_runs
-// relational projection is a separate view and does not carry these fields.
 func readSQLiteRunMetadata(t *testing.T, r *SQLiteStore, runID string) (Run, bool) {
 	t.Helper()
 	var payload string
@@ -432,23 +402,6 @@ func readSQLiteRunMetadata(t *testing.T, r *SQLiteStore, runID string) (Run, boo
 func blockRunAdmissionPersistence(t *testing.T, repo Repository) (func(), func()) {
 	t.Helper()
 	switch r := repo.(type) {
-	case *FileStore:
-		return func() {
-				r.persistMu.Lock()
-				defer r.persistMu.Unlock()
-				if err := os.Remove(r.path); err != nil && !errors.Is(err, os.ErrNotExist) {
-					t.Fatalf("remove file snapshot before block: %v", err)
-				}
-				if err := os.Mkdir(r.path, 0o750); err != nil {
-					t.Fatalf("mkdir snapshot path to block rename: %v", err)
-				}
-			}, func() {
-				r.persistMu.Lock()
-				defer r.persistMu.Unlock()
-				if err := os.Remove(r.path); err != nil {
-					t.Fatalf("remove snapshot path block: %v", err)
-				}
-			}
 	case *SQLiteStore:
 		return func() {
 				if _, err := r.db.Exec(`PRAGMA query_only = ON`); err != nil {

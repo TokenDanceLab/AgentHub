@@ -62,7 +62,6 @@ func TestHubAdmission_PersistenceFailuresNeverAcknowledgeOrDuplicate(t *testing.
 
 func TestHubAdmission_ReopenKeepsIdentityWithoutRestarting(t *testing.T) {
 	constructors := map[string]func(string) (store.Repository, error){
-		"file":   func(p string) (store.Repository, error) { return store.NewFile(p) },
 		"sqlite": func(p string) (store.Repository, error) { return store.NewSQLite(p) },
 	}
 	for backend, open := range constructors {

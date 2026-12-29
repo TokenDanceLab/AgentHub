@@ -5,6 +5,8 @@ import (
 	"math"
 	"math/bits"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -136,6 +138,71 @@ func BenchmarkSQLiteFacadeContention(b *testing.B) {
 				b.Cleanup(restored.Close)
 				checkPersistenceBenchmarkSnapshot(b, restored.store.snapshot(), want)
 			})
+		}
+	}
+}
+
+// persistenceBenchmarkStore builds a fixed resident-size fixture: ten queued
+// runs per thread, ten 512-byte items, two artifact metadata records, and one
+// checkpoint containing a 256-byte file per run. All paths/content below are
+// generated metadata; no user workspace is read.
+func persistenceBenchmarkStore(b *testing.B, runs int) *Store {
+	b.Helper()
+	s := New()
+	if _, err := s.CreateProject("project", "Benchmark", "owner"); err != nil {
+		b.Fatal(err)
+	}
+	content := strings.Repeat("x", 512)
+	for i := 0; i < runs; i++ {
+		threadID := fmt.Sprintf("thread-%04d", i/10)
+		if i%10 == 0 {
+			if _, err := s.CreateThread(threadID, "project", "Benchmark", "", "", ""); err != nil {
+				b.Fatal(err)
+			}
+		}
+		runID := fmt.Sprintf("run-%06d", i)
+		if _, err := s.CreateRun(runID, "project", threadID); err != nil {
+			b.Fatal(err)
+		}
+		for j := 0; j < 10; j++ {
+			_, err := s.CreateItem(Item{
+				ID: fmt.Sprintf("item-%06d-%02d", i, j), ProjectID: "project",
+				ThreadID: threadID, RunID: runID, Type: "message", Role: "assistant",
+				Status: "completed", Content: content,
+			})
+			if err != nil {
+				b.Fatal(err)
+			}
+		}
+		for j := 0; j < 2; j++ {
+			path := fmt.Sprintf("output/result-%02d.txt", j)
+			_, err := s.UpsertArtifact(Artifact{
+				ID: fmt.Sprintf("artifact-%06d-%02d", i, j), RunID: runID,
+				ThreadID: threadID, Kind: "file", Path: path, SizeBytes: 512,
+				ContentSource: &ArtifactContentSource{Kind: "edge_file", Path: path, Readable: true},
+			})
+			if err != nil {
+				b.Fatal(err)
+			}
+		}
+		_, err := s.UpsertRunCheckpoint(RunCheckpoint{
+			ID: fmt.Sprintf("checkpoint-%06d", i), RunID: runID, WorkDir: "fixture",
+			FileCount: 1, TotalBytes: 256,
+			Files: []CheckpointFile{{Path: "src/input.txt", Size: 256, Content: content[:256]}},
+		})
+		if err != nil {
+			b.Fatal(err)
+		}
+	}
+	return s
+}
+
+func checkPersistenceBenchmarkSnapshot(b *testing.B, got, want fileSnapshot) {
+	b.Helper()
+	g, w := reflect.ValueOf(got), reflect.ValueOf(want)
+	for i := 0; i < g.NumField(); i++ {
+		if !reflect.DeepEqual(g.Field(i).Interface(), w.Field(i).Interface()) {
+			b.Fatalf("restored snapshot differs in %s", g.Type().Field(i).Name)
 		}
 	}
 }

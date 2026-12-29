@@ -22,9 +22,6 @@ func TestBuildConfigDefaultsToMemoryStore(t *testing.T) {
 	if cfg.Addr != "127.0.0.1:3210" {
 		t.Fatalf("Addr = %q, want default listen address", cfg.Addr)
 	}
-	if cfg.StoreFile != "" {
-		t.Fatalf("StoreFile = %q, want empty", cfg.StoreFile)
-	}
 	if cfg.StoreBackend != "" {
 		t.Fatalf("StoreBackend = %q, want empty", cfg.StoreBackend)
 	}
@@ -54,10 +51,9 @@ func TestBuildConfigDefaultsToMemoryStore(t *testing.T) {
 	}
 }
 
-func TestBuildConfigParsesStoreFile(t *testing.T) {
+func TestBuildConfigParsesRunnerCommand(t *testing.T) {
 	cfg, err := buildConfig([]string{
 		"--addr", "127.0.0.1:4321",
-		"--store-file", "edge-store.json",
 		"--runner-command", "claude",
 		"--runner-workdir", "workspace",
 		"--runner-arg", "--mock",
@@ -71,9 +67,6 @@ func TestBuildConfigParsesStoreFile(t *testing.T) {
 
 	if cfg.Addr != "127.0.0.1:4321" {
 		t.Fatalf("Addr = %q, want parsed address", cfg.Addr)
-	}
-	if cfg.StoreFile != "edge-store.json" {
-		t.Fatalf("StoreFile = %q, want parsed path", cfg.StoreFile)
 	}
 	if cfg.RunnerCommand != "claude" {
 		t.Fatalf("RunnerCommand = %q, want parsed command", cfg.RunnerCommand)
@@ -97,23 +90,6 @@ func TestBuildConfigParsesMemoryStoreBackend(t *testing.T) {
 
 	if cfg.StoreBackend != "memory" {
 		t.Fatalf("StoreBackend = %q, want memory", cfg.StoreBackend)
-	}
-}
-
-func TestBuildConfigParsesFileStoreBackend(t *testing.T) {
-	cfg, err := buildConfig([]string{
-		"--store-backend", "file",
-		"--store-file", "edge-store.json",
-	})
-	if err != nil {
-		t.Fatalf("buildConfig returned error: %v", err)
-	}
-
-	if cfg.StoreBackend != "file" {
-		t.Fatalf("StoreBackend = %q, want file", cfg.StoreBackend)
-	}
-	if cfg.StoreFile != "edge-store.json" {
-		t.Fatalf("StoreFile = %q, want edge-store.json", cfg.StoreFile)
 	}
 }
 
@@ -161,18 +137,8 @@ func TestBuildConfigRejectsStoreReadinessWithoutSQLite(t *testing.T) {
 
 func TestBuildConfigRejectsInvalidStoreBackend(t *testing.T) {
 	_, err := buildConfig([]string{"--store-backend", "postgres"})
-	if err == nil || !strings.Contains(err.Error(), "supported values: memory, file, sqlite") {
+	if err == nil || !strings.Contains(err.Error(), "supported values: memory, sqlite") {
 		t.Fatalf("buildConfig error = %v, want supported backend list", err)
-	}
-}
-
-func TestBuildConfigRejectsMemoryStoreWithFile(t *testing.T) {
-	_, err := buildConfig([]string{
-		"--store-backend", "memory",
-		"--store-file", "edge-store.json",
-	})
-	if err == nil || !strings.Contains(err.Error(), "--store-file cannot be combined with --store-backend memory") {
-		t.Fatalf("buildConfig error = %v, want memory/file conflict", err)
 	}
 }
 
@@ -183,24 +149,6 @@ func TestBuildConfigRejectsMemoryStoreWithDB(t *testing.T) {
 	})
 	if err == nil || !strings.Contains(err.Error(), "--store-db cannot be combined with --store-backend memory") {
 		t.Fatalf("buildConfig error = %v, want memory/db conflict", err)
-	}
-}
-
-func TestBuildConfigRejectsFileStoreWithoutFile(t *testing.T) {
-	_, err := buildConfig([]string{"--store-backend", "file"})
-	if err == nil || !strings.Contains(err.Error(), "--store-backend file requires --store-file") {
-		t.Fatalf("buildConfig error = %v, want file path requirement", err)
-	}
-}
-
-func TestBuildConfigRejectsFileStoreWithDB(t *testing.T) {
-	_, err := buildConfig([]string{
-		"--store-backend", "file",
-		"--store-file", "edge-store.json",
-		"--store-db", "edge-store.db",
-	})
-	if err == nil || !strings.Contains(err.Error(), "--store-db cannot be combined with --store-backend file") {
-		t.Fatalf("buildConfig error = %v, want file/db conflict", err)
 	}
 }
 
@@ -215,17 +163,6 @@ func TestBuildConfigRejectsStoreDBWithoutSQLiteBackend(t *testing.T) {
 	_, err := buildConfig([]string{"--store-db", "edge-store.db"})
 	if err == nil || !strings.Contains(err.Error(), "--store-db requires --store-backend sqlite") {
 		t.Fatalf("buildConfig error = %v, want sqlite backend requirement", err)
-	}
-}
-
-func TestBuildConfigRejectsStoreFileWithSQLiteStore(t *testing.T) {
-	_, err := buildConfig([]string{
-		"--store-file", "edge-store.json",
-		"--store-backend", "sqlite",
-		"--store-db", "edge-store.db",
-	})
-	if err == nil || !strings.Contains(err.Error(), "--store-file cannot be combined with --store-backend sqlite") {
-		t.Fatalf("buildConfig error = %v, want store backend conflict", err)
 	}
 }
 
@@ -440,31 +377,6 @@ func TestNewStoreFromConfigUsesMemoryStore(t *testing.T) {
 	}
 	if _, ok := repository.(*store.Store); !ok {
 		t.Fatalf("repository type = %T, want *store.Store", repository)
-	}
-}
-
-func TestNewStoreFromConfigUsesFileStore(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "edge-store.json")
-
-	repository, err := newStoreFromConfig(config{StoreFile: path})
-	if err != nil {
-		t.Fatalf("newStoreFromConfig returned error: %v", err)
-	}
-	fileStore, ok := repository.(*store.FileStore)
-	if !ok {
-		t.Fatalf("repository type = %T, want *store.FileStore", repository)
-	}
-
-	_, _ = fileStore.CreateProject("proj_test", "Test Project", "")
-	if _, err := os.Stat(path); err != nil {
-		t.Fatalf("store file was not written: %v", err)
-	}
-}
-
-func TestNewStoreFromConfigRejectsFileStoreWithoutFile(t *testing.T) {
-	_, err := newStoreFromConfig(config{StoreBackend: "file"})
-	if err == nil || !strings.Contains(err.Error(), "--store-backend file requires --store-file") {
-		t.Fatalf("newStoreFromConfig error = %v, want file path requirement", err)
 	}
 }
 
@@ -754,21 +666,6 @@ func TestNewStoreFromConfigReturnsSQLiteStoreErrors(t *testing.T) {
 	}
 }
 
-func TestNewStoreFromConfigReturnsFileStoreErrors(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "edge-store.json")
-	if err := os.WriteFile(path, []byte("{not json"), 0o644); err != nil {
-		t.Fatalf("WriteFile returned error: %v", err)
-	}
-
-	_, err := newStoreFromConfig(config{StoreFile: path})
-	if err == nil {
-		t.Fatal("newStoreFromConfig returned nil error for invalid file store")
-	}
-	if !strings.Contains(err.Error(), "open store file") || !strings.Contains(err.Error(), "decode store snapshot") {
-		t.Fatalf("newStoreFromConfig error = %v, want clear store file decode error", err)
-	}
-}
-
 // --- buildAdapterRegistry tests ---
 
 func TestBuildAdapterRegistryEmpty(t *testing.T) {
@@ -1008,17 +905,6 @@ func TestBuildConfigRejectsNonLoopbackAddr(t *testing.T) {
 	}
 }
 
-func TestBuildConfigEnvVarStoreFile(t *testing.T) {
-	t.Setenv("AGENTHUB_STORE_FILE", "env-store.json")
-	cfg, err := buildConfig(nil)
-	if err != nil {
-		t.Fatalf("buildConfig returned error: %v", err)
-	}
-	if cfg.StoreFile != "env-store.json" {
-		t.Fatalf("StoreFile = %q, want env-store.json from env", cfg.StoreFile)
-	}
-}
-
 func TestBuildConfigEnvVarMemoryStore(t *testing.T) {
 	t.Setenv("AGENTHUB_STORE_BACKEND", "memory")
 	cfg, err := buildConfig(nil)
@@ -1027,21 +913,6 @@ func TestBuildConfigEnvVarMemoryStore(t *testing.T) {
 	}
 	if cfg.StoreBackend != "memory" {
 		t.Fatalf("StoreBackend = %q, want memory from env", cfg.StoreBackend)
-	}
-}
-
-func TestBuildConfigEnvVarFileStore(t *testing.T) {
-	t.Setenv("AGENTHUB_STORE_BACKEND", "file")
-	t.Setenv("AGENTHUB_STORE_FILE", "env-store.json")
-	cfg, err := buildConfig(nil)
-	if err != nil {
-		t.Fatalf("buildConfig returned error: %v", err)
-	}
-	if cfg.StoreBackend != "file" {
-		t.Fatalf("StoreBackend = %q, want file from env", cfg.StoreBackend)
-	}
-	if cfg.StoreFile != "env-store.json" {
-		t.Fatalf("StoreFile = %q, want env-store.json from env", cfg.StoreFile)
 	}
 }
 
@@ -1248,16 +1119,12 @@ func TestBuildConfigEnvVarDefaultWhenNotSet(t *testing.T) {
 func TestBuildConfigEnvVarEmptyStringNotUsed(t *testing.T) {
 	// Empty env var should fall through to default
 	t.Setenv("AGENTHUB_ADDR", "")
-	t.Setenv("AGENTHUB_STORE_FILE", "")
 	cfg, err := buildConfig(nil)
 	if err != nil {
 		t.Fatalf("buildConfig returned error: %v", err)
 	}
 	if cfg.Addr != "127.0.0.1:3210" {
 		t.Fatalf("Addr = %q, want default when env is empty", cfg.Addr)
-	}
-	if cfg.StoreFile != "" {
-		t.Fatalf("StoreFile = %q, want empty when env is empty", cfg.StoreFile)
 	}
 }
 
