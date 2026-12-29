@@ -78,6 +78,13 @@ Docker Compose 宿主机端口默认只绑 `127.0.0.1`（裸机直接运行 `age
 - `validate` 与安全门禁 fail-closed，禁用 `continue-on-error` 或 `|| true`。
 - 单元车道不自动重试；浏览器 E2E 仅允许有限重试吸收环境抖动。
 
+## 版本、Tag 与发布纪律
+
+- **代际名与发布号分离**：架构演进代际统一沿用 **AgentHub v2**；代码与制品发布严格走 SemVer `v0.x.y`（预发布 `v0.x.y-rc.N`）。在 `1.0.0` 之前，`0.MINOR.0` 承载新能力与允许的破坏性变更（提交须带 `!` 或 `BREAKING CHANGE:`），`0.MINOR.PATCH` 严格仅含向后兼容修复与安全补丁。禁止把代际名作为 Git Tag。
+- **单一版本源**：发布前使用 `python scripts/release/bump-version.py <X.Y.Z[-rc.N]>` 一次性同步 `app/` 下全部 5 个 `package.json`；`scripts/release/verify-release-gate.py` 与 `.github/workflows/release.yml` 均强制校验 5 个包版本一致且与发布 Tag 对齐。
+- **Annotated Tag 与审批门禁**：正式与 RC 发布一律在 `origin/master` 祖先链上创建 annotated tag（`git tag -a vX.Y.Z -m "Release vX.Y.Z"`），拒绝 lightweight tag 与非 SemVer `v*` tag；发布需经受保护 `release` environment 审批并设置 tag 级 `RELEASE_RISK_REVIEWED=vX.Y.Z`。
+- **分支与热修策略**：单主干 `master`（Trunk-Based，Squash-only，无常驻 `develop`）。线上旧版紧急热修时，先将修复合入 `master`，再按需从目标 tag 切短命 `release/v0.X` 分支并用 `git cherry-pick -x` 同步修复后打补丁 tag（`v0.X.Y+1`）。
+
 ## 镜像与发布边界
 
 - `cd-server.yml` 与 `cd-web.yml` 按路径过滤构建并推送多架构 GHCR 镜像；不自动变更生产运行环境。

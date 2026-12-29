@@ -1,6 +1,6 @@
 {
   "name": "@agenthub/shared",
-  "version": "0.5.0",
+  "version": "0.7.1",
   "private": true,
   "type": "module",
   "exports": {

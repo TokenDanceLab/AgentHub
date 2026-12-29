@@ -23,6 +23,13 @@ import yaml
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(os.path.dirname(SCRIPT_DIR))
+WORKSPACE_PACKAGE_FILES = (
+    "app/package.json",
+    "app/desktop-ui/package.json",
+    "app/shared/package.json",
+    "app/web/package.json",
+    "app/workbench/package.json",
+)
 
 ready = []
 warnings = []
@@ -215,6 +222,31 @@ def get_desktop_version(repo_root: str) -> str:
     return package_version
 
 
+def assert_workspace_versions_aligned(repo_root: str, expected_version: str, release_tag: str = "") -> None:
+    step("workspace version alignment")
+    mismatches = []
+    for relative in WORKSPACE_PACKAGE_FILES:
+        full_path = os.path.join(repo_root, relative.replace("/", os.sep))
+        if not os.path.isfile(full_path):
+            blocker(f"required workspace package manifest is missing: {relative}")
+            continue
+        package_json = read_json(relative)
+        package_version = str(package_json.get("version", "")).strip()
+        if package_version != expected_version:
+            mismatches.append(f"{relative}={package_version!r}")
+    if mismatches:
+        blocker(
+            f"workspace package versions drift from desktop version {expected_version}: {', '.join(mismatches)}; "
+            f"run python scripts/release/bump-version.py {expected_version}"
+        )
+    else:
+        ready_check(f"all {len(WORKSPACE_PACKAGE_FILES)} app workspace packages are aligned at {expected_version}")
+
+    tag = (release_tag or os.environ.get("RELEASE_TAG", "")).strip()
+    if tag and tag != f"v{expected_version}":
+        blocker(f"release tag {tag} does not match workspace version v{expected_version}")
+
+
 def assert_rc_tag_policy(version: str) -> None:
     step("RC and tag policy")
     if re.fullmatch(r"\d+\.\d+\.\d+-rc\.\d+", version):
@@ -242,6 +274,7 @@ def main() -> int:
     assert_release_refs(REPO_ROOT, args.BaseRef, args.DevRef, args.SkipRefCheck)
     assert_workflow_policy(REPO_ROOT)
     version = get_desktop_version(REPO_ROOT)
+    assert_workspace_versions_aligned(REPO_ROOT, version, args.ReleaseTag)
     assert_rc_tag_policy(version)
 
     step("blocking external approvals")

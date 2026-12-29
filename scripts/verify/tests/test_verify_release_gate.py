@@ -11,6 +11,7 @@ import importlib.util
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -156,6 +157,64 @@ class ReleaseGatePolicyTests(unittest.TestCase):
         GATE.assert_release_refs(tempfile.gettempdir(), "base", "dev", True)
         self.assertEqual(GATE.blockers, [])
         self.assertTrue(GATE.warnings)
+
+    def test_workspace_version_alignment_blocks_drift_and_tag_mismatch(self):
+        aligned_files = {
+            path: '{"name": "pkg", "version": "0.7.1"}\n' for path in GATE.WORKSPACE_PACKAGE_FILES
+        }
+        GATE.REPO_ROOT = self.fixture(aligned_files)
+        GATE.assert_workspace_versions_aligned(GATE.REPO_ROOT, "0.7.1", "v0.7.1")
+        self.assertEqual(GATE.blockers, [])
+
+        GATE.blockers.clear()
+        GATE.assert_workspace_versions_aligned(GATE.REPO_ROOT, "0.7.1", "v0.8.0")
+        self.assert_blocked(GATE.blockers, "does not match workspace version")
+
+        drifted_files = dict(aligned_files)
+        drifted_files["app/web/package.json"] = '{"name": "@agenthub/web", "version": "0.5.0"}\n'
+        GATE.blockers.clear()
+        GATE.REPO_ROOT = self.fixture(drifted_files)
+        GATE.assert_workspace_versions_aligned(GATE.REPO_ROOT, "0.7.1", "v0.7.1")
+        self.assert_blocked(GATE.blockers, "app/web/package.json")
+
+    def test_bump_version_script_syncs_and_rejects_invalid_semver(self):
+        bump_script = os.path.join(REPO_ROOT, "scripts", "release", "bump-version.py")
+        root = self.fixture(
+            {
+                "app/package.json": '{"name": "root", "version": "0.5.0"}\n',
+                "app/desktop-ui/package.json": '{"name": "desktop", "version": "0.7.1"}\n',
+                "app/shared/package.json": '{"name": "shared", "version": "0.5.0"}\n',
+                "app/web/package.json": '{"name": "web", "version": "0.5.0"}\n',
+                "app/workbench/package.json": '{"name": "workbench", "version": "0.5.0"}\n',
+            }
+        )
+        drifted = subprocess.run(
+            [sys.executable, bump_script, "--repo-root", root, "--check"],
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(drifted.returncode, 0)
+
+        invalid = subprocess.run(
+            [sys.executable, bump_script, "--repo-root", root, "v2"],
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(invalid.returncode, 0)
+
+        bumped = subprocess.run(
+            [sys.executable, bump_script, "--repo-root", root, "0.8.0-rc.1"],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(bumped.returncode, 0, bumped.stderr)
+
+        checked = subprocess.run(
+            [sys.executable, bump_script, "--repo-root", root, "--check", "--expected", "0.8.0-rc.1"],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(checked.returncode, 0, checked.stderr)
 
 
 if __name__ == "__main__":
