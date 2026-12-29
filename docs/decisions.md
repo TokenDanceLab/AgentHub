@@ -36,3 +36,8 @@
 | ADR-038 | 桌面宿主迁移：Tauri 2 / Rust → MyGo v1.0.0-beta.18（纯 Go，`CGO_ENABLED=0`）。原生 WebView + typed Go↔TS IPC 承担 Edge 生命周期、OIDC loopback（`127.0.0.1:53682`）、OS keyring、allowlist 文件访问与托盘；Rust/Tauri 不再属于构建栈。 |
 | ADR-039 | 退役 Expo / React Native 移动端车道：产品端收敛为 MyGo Desktop + Web；移动端相关包、依赖、CI lane 与发布路径全部移除，不再作为 fixture/边界验证 lane 存在。 |
 | ADR-040 | CI 与 verifier 收敛到高杠杆契约：保留 7 个 required checks 与 `docs/governance/verifier-map.md` 登记的门禁；Tauri/Mobile/真实 E2E/性能泄漏等重 verifier 与遗留 lane 退休，证据改由实际运行命令与运维/发布流程单独记录。 |
+| ADR-041 | Local-First 同进程内嵌 Edge：MyGo `desktop-shell` 通过公开包 `edge-server/embedded` 同进程运行本地 Edge，彻底淘汰外部 sidecar 子进程监管与打包；独立 `agenthub-edge` 二进制仅用于远端/无头节点。 |
+| ADR-042 | 并发 Agent 一等公民 Git Worktree 隔离：`edge-server/internal/worktree` 提供 fail-closed allowlist、严格 `ThreadID` 与主仓防删保护，避免多 Agent 同目录互踩。 |
+| ADR-043 | 单一聊天面与生产单一真实模式：`assistant-ui` ExternalStore 是唯一聊天表面，彻底清除 `UnifiedComposer`/`ConversationSidebar`/`ChatViewBridge` 死轨；生产 Web/Desktop 恒为真实数据模式，demo/mock 不进入生产回退路径。 |
+| ADR-044 | Runtime 与流式原语收敛：数据面 Adapter 向 `ACP + Direct SDK + 可选 Codex App-Server` 收敛，逐步淘汰手搓 CLI stdout 解析器；内部执行流向 `Thread → Turn → Item` 与确定性审批回执收敛。 |
+| ADR-045 | 倒金字塔工程治理（Poteto Pyramid + Harness Engineering）：优先用强类型、自愈 `architecture_test.go`、标准 GC 工具（`knip` / Go `deadcode`）与协议代码生成替代散文规则和手写正则门禁；退役双轨同批次删净。 |
