@@ -3,17 +3,9 @@ package host
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 )
-
-// hideConsoleWindow suppresses the console popup on Windows when spawning
-// helper processes (edge sidecar, CLI --version probes).
-func hideConsoleWindow(cmd *exec.Cmd) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-}
 
 // validatePathWithinAllowlist resolves path (canonicalizing existing
 // ancestors for not-yet-created paths) and checks it is inside one of the
