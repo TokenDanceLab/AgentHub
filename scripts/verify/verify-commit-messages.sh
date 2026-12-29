@@ -6,7 +6,7 @@ set -euo pipefail
 BASE_REF="${1:-}"
 HEAD_REF="${2:-HEAD}"
 TYPES="init|feat|fix|docs|refactor|chore|test|perf|ci|revert"
-PATTERN="^(${TYPES})(\([a-z0-9._-]+\))?: .+"
+PATTERN="^(${TYPES})(\([a-z0-9._-]+\))?!?: .+"
 
 fail() {
   printf '::error::commit message gate: %s\n' "$*" >&2
