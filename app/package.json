@@ -19,7 +19,6 @@
     "test:watch": "vitest --config vitest.config.ts",
     "test:coverage": "vitest run --config vitest.config.ts --coverage",
     "test:e2e": "pnpm --filter @agenthub/web test:e2e",
-    "test:e2e:web": "pnpm --filter @agenthub/web test:e2e",
     "test:e2e:desktop": "pnpm --filter @agenthub/desktop test:e2e",
     "test:e2e:real": "pnpm --filter @agenthub/web test:e2e:real",
     "lint:css": "stylelint \"**/*.css\" --ignore-path .stylelintignore",
