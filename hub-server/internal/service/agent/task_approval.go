@@ -57,56 +57,9 @@ func (s *RunEventService) DecideTaskApproval(ctx context.Context, userID, taskID
 	var intent *model.TaskApprovalIntent
 	var created bool
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		task, err := repository.LockApprovalTask(tx, taskID)
-		if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && (userID == "" || task.TriggeredByUserID != userID)) {
-			return errcode.AgentTaskNotFound
-		}
-		if err != nil {
-			return err
-		}
-		approval, err = approvalForDecision(tx, task, approvalID)
-		if err != nil {
-			return err
-		}
-		intent, err = repository.TaskApprovalIntent(tx, taskID, approval.RequestID)
-		if err != nil {
-			return err
-		}
-		if intent != nil {
-			if !intent.MatchesTask(task) || intent.Decision != decision.Decision || intent.Reason != decision.Reason {
-				return errcode.ApprovalConflict
-			}
-			if intent.State == model.ApprovalApplied {
-				return nil
-			}
-		}
-		if !task.CanReceiveApproval(time.Now()) || !agentevent.PendingApprovalStatus(approval.Status) {
-			return errcode.ErrBadRequest
-		}
-		if intent != nil {
-			return nil
-		}
-		if task.TargetID == "" {
-			owned, err := repository.DirectCallbackDeviceMatchesTask(tx, task.ID, task.EdgeDeviceID)
-			if err != nil {
-				return err
-			}
-			if !owned {
-				return errcode.AuthDeviceMismatch
-			}
-		}
-		id, err := uuidv7.New()
-		if err != nil {
-			return err
-		}
-		intent = &model.TaskApprovalIntent{
-			TaskID: task.ID, RequestID: approval.RequestID, ControlID: id,
-			EdgeRunID: task.EdgeRunID, EdgeDeviceID: task.EdgeDeviceID, TargetID: task.TargetID,
-			DecidedBy: userID, Decision: decision.Decision, Reason: decision.Reason,
-			State: model.ApprovalPending, DecidedAt: time.Now().UTC(),
-		}
-		created = true
-		return repository.CreateTaskApprovalIntent(tx, intent)
+		var txErr error
+		approval, intent, created, txErr = reserveApprovalIntentTx(tx, userID, taskID, approvalID, decision)
+		return txErr
 	})
 	if err != nil {
 		if errors.Is(err, errcode.AgentTaskNotFound) || errors.Is(err, errcode.ApprovalConflict) {
@@ -121,6 +74,90 @@ func (s *RunEventService) DecideTaskApproval(ctx context.Context, userID, taskID
 		}
 	}
 	return s.deliverApproval(ctx, approval, intent)
+}
+
+func reserveApprovalIntentTx(tx *gorm.DB, userID, taskID, approvalID string, decision model.TeamApprovalDecision) (*model.AgentTaskApproval, *model.TaskApprovalIntent, bool, error) {
+	task, err := lockOwnedApprovalTask(tx, userID, taskID)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	approval, err := approvalForDecision(tx, task, approvalID)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	intent, err := repository.TaskApprovalIntent(tx, taskID, approval.RequestID)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	if intent != nil {
+		if err := validateExistingApprovalIntent(task, approval, intent, decision); err != nil {
+			return nil, nil, false, err
+		}
+		return approval, intent, false, nil
+	}
+	if !task.CanReceiveApproval(time.Now()) || !agentevent.PendingApprovalStatus(approval.Status) {
+		return nil, nil, false, errcode.ErrBadRequest
+	}
+	if err := ensureDirectApprovalDeviceOwnership(tx, task); err != nil {
+		return nil, nil, false, err
+	}
+	intent, err = createApprovalIntentTx(tx, task, approval, userID, decision)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	return approval, intent, true, nil
+}
+
+func lockOwnedApprovalTask(tx *gorm.DB, userID, taskID string) (*model.PendingAgentTask, error) {
+	task, err := repository.LockApprovalTask(tx, taskID)
+	if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && (userID == "" || task.TriggeredByUserID != userID)) {
+		return nil, errcode.AgentTaskNotFound
+	}
+	return task, err
+}
+
+func validateExistingApprovalIntent(task *model.PendingAgentTask, approval *model.AgentTaskApproval, intent *model.TaskApprovalIntent, decision model.TeamApprovalDecision) error {
+	if !intent.MatchesTask(task) || intent.Decision != decision.Decision || intent.Reason != decision.Reason {
+		return errcode.ApprovalConflict
+	}
+	if intent.State == model.ApprovalApplied {
+		return nil
+	}
+	if !task.CanReceiveApproval(time.Now()) || !agentevent.PendingApprovalStatus(approval.Status) {
+		return errcode.ErrBadRequest
+	}
+	return nil
+}
+
+func ensureDirectApprovalDeviceOwnership(tx *gorm.DB, task *model.PendingAgentTask) error {
+	if task.TargetID != "" {
+		return nil
+	}
+	owned, err := repository.DirectCallbackDeviceMatchesTask(tx, task.ID, task.EdgeDeviceID)
+	if err != nil {
+		return err
+	}
+	if !owned {
+		return errcode.AuthDeviceMismatch
+	}
+	return nil
+}
+
+func createApprovalIntentTx(tx *gorm.DB, task *model.PendingAgentTask, approval *model.AgentTaskApproval, userID string, decision model.TeamApprovalDecision) (*model.TaskApprovalIntent, error) {
+	id, err := uuidv7.New()
+	if err != nil {
+		return nil, err
+	}
+	intent := &model.TaskApprovalIntent{
+		TaskID: task.ID, RequestID: approval.RequestID, ControlID: id,
+		EdgeRunID: task.EdgeRunID, EdgeDeviceID: task.EdgeDeviceID, TargetID: task.TargetID,
+		DecidedBy: userID, Decision: decision.Decision, Reason: decision.Reason,
+		State: model.ApprovalPending, DecidedAt: time.Now().UTC(),
+	}
+	if err := repository.CreateTaskApprovalIntent(tx, intent); err != nil {
+		return nil, err
+	}
+	return intent, nil
 }
 
 func (s *RunEventService) deliverApproval(ctx context.Context, approval *model.AgentTaskApproval, intent *model.TaskApprovalIntent) (*model.AgentTaskApproval, error) {

@@ -120,7 +120,7 @@ func (s *Server) watchContext(ctx context.Context) {
 		if budget <= 0 {
 			budget = DefaultShutdownTimeout
 		}
-		closeCtx, cancel := context.WithTimeout(context.Background(), budget)
+		closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), budget)
 		defer cancel()
 		_ = s.inner.Close(closeCtx)
 	case <-s.inner.Done():

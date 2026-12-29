@@ -42,7 +42,7 @@
 - **文档基线重置**：收口冗余文档，统一根 `ROADMAP.md`，并在 `scripts/verify/verify-doc-ssot.py` 固化路径存在性自检。
 
 ### Wave 2 — 推翻结构性屎山与深度模块收敛（Milestone 1 收口中）
-- **W2-1 同进程内嵌 Edge 与真实内嵌打包（ADR-041，已完成）**：导出 `edge-server/embedded` 并接入 `desktop-shell/`，消灭桌面端外部 sidecar 子进程监管；`release.yml` 与 `Makefile` 构建桌面端前强制同步 `app/desktop/dist` 至 `desktop-shell/internal/frontend/dist` 并通过 `release_bundle` 校验（缺失或占位即失败）。
+- **W2-1 同进程内嵌 Edge 与真实内嵌打包（ADR-041，已完成）**：导出 `edge-server/embedded` 并接入 `desktop-shell/`，消灭桌面端外部 sidecar 子进程监管；`release.yml` 与 `Makefile` 构建桌面端前强制同步 `app/desktop` 构建产物至 `desktop-shell/internal/frontend/dist` 并通过 `release_bundle` 校验（缺失或占位即失败）。
 - **W2-2 一等公民 Git Worktree 管理器与 Run 隔离（ADR-042，已完成）**：落地 `edge-server/internal/worktree`、Edge `/v1/worktrees` REST API 与 `POST /v1/runs` 的 opt-in `worktreeIsolation`。
 - **W2-3 直连 SDK 组装统一与无审批方必拒（已完成）**：统一 `edge-server/cmd/agenthub-edge/adapter_registry.go` 与 `edge-server/embedded/embedded.go` 至 `httpserver.BuildAdapterRegistry`；修复 ACP 无 permission broker 默认放行缺口为 fail-closed 拒绝；以受控上游验证流式首段、取消释放后同会话重入、终态与防重（在尚无真实工具循环前不作工具循环承诺）。
 - **W2-4 清除旧版聊天死轨（ADR-043，已完成）**：已删除零生产渲染的 `UnifiedComposer`、旧 composer 子树、`ConversationSidebar` 与 `ChatViewBridge`，并将 `SplitConversationPane` 迁至只读 `AssistantConversation`。

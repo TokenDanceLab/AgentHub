@@ -176,7 +176,7 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (WorktreeInfo, 
 	if branchExists(ctx, repoRoot, branch) {
 		return WorktreeInfo{}, fmt.Errorf("%w: branch %s", ErrAlreadyExists, branch)
 	}
-	if err := os.MkdirAll(baseDir, 0o755); err != nil {
+	if err := os.MkdirAll(baseDir, 0o750); err != nil {
 		return WorktreeInfo{}, fmt.Errorf("worktree: create base dir %s: %w", baseDir, err)
 	}
 

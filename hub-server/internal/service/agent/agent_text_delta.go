@@ -25,42 +25,9 @@ func (s *EdgeCallbackService) handleRuntimeEvent(ctx context.Context, task *mode
 	event := &model.AgentRunEvent{ID: id.String(), TaskID: task.ID, EdgeRunID: agentevent.FirstNonEmpty(runID, task.EdgeRunID), SessionID: ai.SessionID, AgentInstanceID: ai.ID, EventType: eventType, Payload: payload}
 	created := false
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var locked model.PendingAgentTask
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&locked, "id = ?", task.ID).Error; err != nil {
-			return err
-		}
-		if locked.Status != model.TaskStatusRunning && locked.Status != model.TaskStatusDispatched {
-			return errcode.ErrBadRequest
-		}
-		if locked.AgentInstanceID != task.AgentInstanceID || locked.EdgeDeviceID != task.EdgeDeviceID || locked.EdgeRunID != task.EdgeRunID {
-			return errcode.ErrBadRequest.WithMessage("runtime task binding changed")
-		}
-		var existing model.AgentRunEvent
-		if err := tx.First(&existing, "id = ?", event.ID).Error; err == nil {
-			if !sameRuntimeEvent(&existing, event) {
-				return errcode.ErrBadRequest.WithMessage("runtime event identity conflict")
-			}
-			return nil
-		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
-			return err
-		}
-		if locked.Status == model.TaskStatusDispatched {
-			rows, err := repository.UpdatePendingTaskStatusAtomic(tx, task.ID, locked.Status, model.TaskStatusRunning, "")
-			if err != nil {
-				return err
-			}
-			if rows != 1 {
-				return errcode.ErrBadRequest
-			}
-		}
-		if err := checkLocalApproval(tx, event); err != nil {
-			return err
-		}
-		if err := repository.CreateAgentRunEventWithNextSeqLimited(tx, event, config.MaxRunEventsPerTask); err != nil {
-			return err
-		}
-		created = true
-		return nil
+		var txErr error
+		created, txErr = persistRuntimeEventTx(tx, task, event)
+		return txErr
 	})
 	if errors.Is(err, repository.ErrRunEventLimitExceeded) {
 		return errcode.ErrBadRequest.WithMessage("agent callback event limit exceeded")
@@ -72,6 +39,62 @@ func (s *EdgeCallbackService) handleRuntimeEvent(ctx context.Context, task *mode
 	s.autoAckOnce(ctx, task.ID)
 	s.touchSessionLastMessageThrottled(ai.SessionID)
 	s.publishStreamEvents(ctx, ai, task.ID, nil, event)
+	return nil
+}
+
+func persistRuntimeEventTx(tx *gorm.DB, task *model.PendingAgentTask, event *model.AgentRunEvent) (bool, error) {
+	var locked model.PendingAgentTask
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&locked, "id = ?", task.ID).Error; err != nil {
+		return false, err
+	}
+	if locked.Status != model.TaskStatusRunning && locked.Status != model.TaskStatusDispatched {
+		return false, errcode.ErrBadRequest
+	}
+	if locked.AgentInstanceID != task.AgentInstanceID || locked.EdgeDeviceID != task.EdgeDeviceID || locked.EdgeRunID != task.EdgeRunID {
+		return false, errcode.ErrBadRequest.WithMessage("runtime task binding changed")
+	}
+	replayed, err := checkExistingRuntimeEvent(tx, event)
+	if err != nil || replayed {
+		return false, err
+	}
+	if err := promoteDispatchedTaskTx(tx, task.ID, locked.Status); err != nil {
+		return false, err
+	}
+	if err := checkLocalApproval(tx, event); err != nil {
+		return false, err
+	}
+	if err := repository.CreateAgentRunEventWithNextSeqLimited(tx, event, config.MaxRunEventsPerTask); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func checkExistingRuntimeEvent(tx *gorm.DB, event *model.AgentRunEvent) (bool, error) {
+	var existing model.AgentRunEvent
+	err := tx.First(&existing, "id = ?", event.ID).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !sameRuntimeEvent(&existing, event) {
+		return false, errcode.ErrBadRequest.WithMessage("runtime event identity conflict")
+	}
+	return true, nil
+}
+
+func promoteDispatchedTaskTx(tx *gorm.DB, taskID, status string) error {
+	if status != model.TaskStatusDispatched {
+		return nil
+	}
+	rows, err := repository.UpdatePendingTaskStatusAtomic(tx, taskID, status, model.TaskStatusRunning, "")
+	if err != nil {
+		return err
+	}
+	if rows != 1 {
+		return errcode.ErrBadRequest
+	}
 	return nil
 }
 

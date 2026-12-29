@@ -228,6 +228,10 @@ export function callHost<T = unknown>(method: string, ...args: unknown[]): Promi
   return runtime.call<T>(method, ...args);
 }
 
+function callHostVoid(method: string, ...args: unknown[]): Promise<void> {
+  return callHost<unknown>(method, ...args).then(() => undefined);
+}
+
 /**
  * Subscribes to a host event. Returns an unsubscribe function; a no-op when
  * no MyGo runtime is present.
@@ -260,10 +264,10 @@ export const desktopHost = {
     return callHost<string>(HOST_METHODS.edgeGetAuthToken);
   },
   startEdge(): Promise<void> {
-    return callHost<void>(HOST_METHODS.edgeStart);
+    return callHostVoid(HOST_METHODS.edgeStart);
   },
   stopEdge(): Promise<void> {
-    return callHost<void>(HOST_METHODS.edgeStop);
+    return callHostVoid(HOST_METHODS.edgeStop);
   },
 
   // OIDC loopback + Hub proxy
@@ -276,22 +280,22 @@ export const desktopHost = {
 
   // Credential store
   storeHubAccessToken(token: string): Promise<void> {
-    return callHost<void>(HOST_METHODS.authStoreAccessToken, token);
+    return callHostVoid(HOST_METHODS.authStoreAccessToken, token);
   },
   readHubAccessToken(): Promise<string | null> {
     return callHost<string | null>(HOST_METHODS.authReadAccessToken);
   },
   clearHubAccessToken(): Promise<void> {
-    return callHost<void>(HOST_METHODS.authClearAccessToken);
+    return callHostVoid(HOST_METHODS.authClearAccessToken);
   },
   storeHubRefreshToken(token: string): Promise<void> {
-    return callHost<void>(HOST_METHODS.authStoreRefreshToken, token);
+    return callHostVoid(HOST_METHODS.authStoreRefreshToken, token);
   },
   readHubRefreshToken(): Promise<string | null> {
     return callHost<string | null>(HOST_METHODS.authReadRefreshToken);
   },
   clearHubRefreshToken(): Promise<void> {
-    return callHost<void>(HOST_METHODS.authClearRefreshToken);
+    return callHostVoid(HOST_METHODS.authClearRefreshToken);
   },
 
   // Workspace file access
@@ -307,7 +311,7 @@ export const desktopHost = {
 
   // Shell / window
   openExternalURL(url: string): Promise<void> {
-    return callHost<void>(HOST_METHODS.shellOpenExternalURL, url);
+    return callHostVoid(HOST_METHODS.shellOpenExternalURL, url);
   },
   confirmDialog(options: ConfirmDialogOptions): Promise<boolean> {
     return callHost<boolean>(HOST_METHODS.shellConfirmDialog, {
@@ -316,19 +320,19 @@ export const desktopHost = {
     });
   },
   setTrayLabels(labels: TrayLabelsPayload): Promise<void> {
-    return callHost<void>(HOST_METHODS.shellSetTrayLabels, labels);
+    return callHostVoid(HOST_METHODS.shellSetTrayLabels, labels);
   },
   minimizeWindow(): Promise<void> {
-    return callHost<void>(HOST_METHODS.shellMinimizeWindow);
+    return callHostVoid(HOST_METHODS.shellMinimizeWindow);
   },
   toggleMaximizeWindow(): Promise<void> {
-    return callHost<void>(HOST_METHODS.shellToggleMaximizeWindow);
+    return callHostVoid(HOST_METHODS.shellToggleMaximizeWindow);
   },
   closeWindow(): Promise<void> {
-    return callHost<void>(HOST_METHODS.shellCloseWindow);
+    return callHostVoid(HOST_METHODS.shellCloseWindow);
   },
   focusWindow(): Promise<void> {
-    return callHost<void>(HOST_METHODS.shellFocusWindow);
+    return callHostVoid(HOST_METHODS.shellFocusWindow);
   },
 
   // Updater
@@ -336,6 +340,6 @@ export const desktopHost = {
     return callHost<string | null>(HOST_METHODS.updaterCheckForUpdate);
   },
   installUpdate(): Promise<void> {
-    return callHost<void>(HOST_METHODS.updaterInstallUpdate);
+    return callHostVoid(HOST_METHODS.updaterInstallUpdate);
   },
 } as const;

@@ -212,7 +212,7 @@ func TestApprovalDirectHTTP(t *testing.T) {
 			posted := make(chan model.TeamApprovalEdgeControl, 1)
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Header.Get("Authorization") != "Bearer fixture" {
-					http.Error(w, "missing bearer", 401)
+					http.Error(w, "missing bearer", http.StatusUnauthorized)
 					return
 				}
 				if r.Method == "GET" && r.URL.Path == "/v1/health" {
