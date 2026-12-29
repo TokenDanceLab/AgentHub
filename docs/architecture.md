@@ -1,6 +1,6 @@
 # AgentHub 架构
 
-> 主入口。规则见 [../AGENTS.md](../AGENTS.md)；演进路线见 [roadmap.md](roadmap.md)；身份与安全见 [architecture/auth-identity.md](architecture/auth-identity.md)；部署与 CI 见 [architecture/deployment-and-ci.md](architecture/deployment-and-ci.md)。
+> 主入口。规则见 [../AGENTS.md](../AGENTS.md)；长期路线图见 [../ROADMAP.md](../ROADMAP.md)；身份与安全见 [architecture/auth-identity.md](architecture/auth-identity.md)；部署与 CI 见 [architecture/deployment-and-ci.md](architecture/deployment-and-ci.md)。
 
 ## 产品定位
 

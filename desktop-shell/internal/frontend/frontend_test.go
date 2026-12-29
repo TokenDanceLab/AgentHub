@@ -6,8 +6,11 @@ import (
 )
 
 func TestValidateBundleRejectsPlaceholderAndMissingAssets(t *testing.T) {
-	if err := ValidateBundle(FS()); err == nil {
-		t.Fatalf("expected tracked placeholder dist/ to fail ValidateBundle")
+	placeholder := fstest.MapFS{
+		"index.html": {Data: []byte("<!doctype html><p>" + PlaceholderMarker + "</p>")},
+	}
+	if err := ValidateBundle(placeholder); err == nil {
+		t.Fatalf("expected placeholder index.html to fail ValidateBundle")
 	}
 
 	missingAssets := fstest.MapFS{

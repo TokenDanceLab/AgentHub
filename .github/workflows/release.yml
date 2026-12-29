@@ -196,15 +196,17 @@ jobs:
         working-directory: app
         run: pnpm --filter agenthub-web --filter agenthub-desktop build
 
-      - name: Sync desktop renderer bundle into desktop-shell embed dir
+      - name: Sync and verify desktop renderer bundle in desktop-shell embed dir
         shell: bash
         run: |
-          if [ ! -f app/desktop/dist/index.html ]; then
-            echo "::error::app/desktop/dist/index.html missing; renderer build produced no bundle"
+          if [ ! -f app/desktop/dist/index.html ] || [ ! -d app/desktop/dist/assets ]; then
+            echo "::error::app/desktop/dist/index.html or assets/ missing; renderer build produced no real bundle"
             exit 1
           fi
+          rm -rf desktop-shell/internal/frontend/dist
           mkdir -p desktop-shell/internal/frontend/dist
           cp -r app/desktop/dist/. desktop-shell/internal/frontend/dist/
+          (cd desktop-shell && CGO_ENABLED=0 go test -tags release_bundle ./internal/frontend/... -count=1 -v)
 
       - name: Resolve release version
         shell: bash
@@ -231,8 +233,12 @@ jobs:
       - name: Package web assets
         shell: bash
         run: |
+          if [ ! -f app/web/dist/index.html ]; then
+            echo "::error::app/web/dist/index.html missing; web build produced no bundle"
+            exit 1
+          fi
           mkdir -p dist/web
-          if [ -d app/web/dist ]; then cp -r app/web/dist/. dist/web/; fi
+          cp -r app/web/dist/. dist/web/
 
       - name: Upload Desktop + web artifacts
         uses: actions/upload-artifact@v7

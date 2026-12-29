@@ -27,7 +27,7 @@ while not os.path.isfile(os.path.join(ROOT, "AGENTS.md")):
 
 MAX_AGENTS_LINES = 300
 MAX_DOC_LINES = 1500
-ROOT_RULE_FILES = ("CLAUDE.md", "CODEX.md", "GEMINI.md", "CURSOR.md", "PROGRESS.md", "STATE.md", "ROADMAP.md")
+ROOT_RULE_FILES = ("CLAUDE.md", "CODEX.md", "GEMINI.md", "CURSOR.md", "PROGRESS.md", "STATE.md")
 README_ENTRYPOINTS = ("docs/developer-quickstart.md", "docs/architecture.md", "AGENTS.md")
 VERIFIER_MAP = "docs/governance/verifier-map.md"
 LINK = re.compile(r"\[[^\]]+\]\(([^)]+)\)")

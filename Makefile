@@ -141,6 +141,9 @@ test-desktop:
 	cd desktop-shell && CGO_ENABLED=0 go test ./...
 
 build-desktop:
+	@test -f app/desktop/dist/index.html || (echo "ERROR: app/desktop/dist/index.html missing; run 'make fe-build' first" >&2; exit 1)
+	rm -rf desktop-shell/internal/frontend/dist && mkdir -p desktop-shell/internal/frontend/dist && cp -r app/desktop/dist/. desktop-shell/internal/frontend/dist/
+	cd desktop-shell && CGO_ENABLED=0 go test -tags release_bundle ./internal/frontend/... -count=1
 	cd desktop-shell && CGO_ENABLED=0 go build -o ../bin/agenthub-desktop ./cmd/agenthub-desktop
 
 # ── GC check (periodic repository garbage collection) ──

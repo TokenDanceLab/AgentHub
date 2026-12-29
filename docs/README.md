@@ -8,7 +8,7 @@
 |---|---|
 | [developer-quickstart.md](developer-quickstart.md) | 如何本地启动、测试与提交 |
 | [architecture.md](architecture.md) | 系统如何分层：Hub 控制面 / Edge 数据面 / MyGo Desktop / Web |
-| [roadmap.md](roadmap.md) | v2 演进路线图、2026 竞品对标与工程宪法 |
+| [../ROADMAP.md](../ROADMAP.md) | 长期演进路线图、2026 竞品对标与工程宪法 |
 | [architecture/auth-identity.md](architecture/auth-identity.md) | 登录、会话、设备凭据与安全不变量 |
 | [architecture/deployment-and-ci.md](architecture/deployment-and-ci.md) | 端口、环境变量、Docker 与 CI 必过检查 |
 | [decisions.md](decisions.md) | 当前仍约束实现的架构裁决（ADR） |
