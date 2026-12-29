@@ -38,11 +38,18 @@ func TestMain(m *testing.M) {
 }
 
 func runSyntheticReadinessPeer(protocolVersion acp.ProtocolVersion, dumpEnvironment bool) int {
+	executable, err := os.Executable()
+	if err != nil {
+		return 1
+	}
+	args, err := json.Marshal(os.Args[1:])
+	if err != nil {
+		return 1
+	}
+	if err := os.WriteFile(executable+".args", args, 0o600); err != nil {
+		return 1
+	}
 	if dumpEnvironment {
-		executable, err := os.Executable()
-		if err != nil {
-			return 1
-		}
 		if err := os.WriteFile(executable+".env", []byte(strings.Join(os.Environ(), "\n")), 0o600); err != nil {
 			return 1
 		}
@@ -204,6 +211,7 @@ func TestInspectReadinessExplicitInitializeCompatibleIsSanitized(t *testing.T) {
 	if claude.Authentication != "unknown" || claude.Session != "unknown" {
 		t.Fatalf("auth/session = %q/%q, want unknown", claude.Authentication, claude.Session)
 	}
+	assertPeerArgs(t, peer, nil)
 
 	encoded, err := json.Marshal(report)
 	if err != nil {
@@ -274,22 +282,22 @@ func TestInspectReadinessExplicitInitializeIncompatible(t *testing.T) {
 	peer := readinessPeerExecutable(t, "incompatible")
 
 	report := InspectReadiness(t.Context(), ReadinessConfig{
-		CodexACPPath: "missing-codex-acp",
 		InitializePaths: map[string]string{
-			"codex-acp": peer,
+			"opencode-acp": peer,
 		},
 		ProbeTimeout: 10 * time.Second,
 	})
-	codex := runtimeByID(t, report, "codex-acp")
-	if codex.Adapter.Status != "blocked" || codex.Adapter.Reason != "protocol_version_mismatch" {
-		t.Fatalf("adapter = %+v, want blocked protocol mismatch", codex.Adapter)
+	opencode := runtimeByID(t, report, "opencode-acp")
+	if opencode.Adapter.Status != "blocked" || opencode.Adapter.Reason != "protocol_version_mismatch" {
+		t.Fatalf("adapter = %+v, want blocked protocol mismatch", opencode.Adapter)
 	}
-	if codex.Protocol.Status != "incompatible" || codex.Protocol.Reason != "protocol_version_mismatch" {
-		t.Fatalf("protocol = %+v, want incompatible", codex.Protocol)
+	if opencode.Protocol.Status != "incompatible" || opencode.Protocol.Reason != "protocol_version_mismatch" {
+		t.Fatalf("protocol = %+v, want incompatible", opencode.Protocol)
 	}
-	if codex.Protocol.AgentVersion == nil || *codex.Protocol.AgentVersion != 999 {
-		t.Fatalf("agent version = %v, want 999", codex.Protocol.AgentVersion)
+	if opencode.Protocol.AgentVersion == nil || *opencode.Protocol.AgentVersion != 999 {
+		t.Fatalf("agent version = %v, want 999", opencode.Protocol.AgentVersion)
 	}
+	assertPeerArgs(t, peer, []string{"acp"})
 }
 
 func TestInspectReadinessExplicitInitializeTimeoutIsBounded(t *testing.T) {
@@ -366,6 +374,66 @@ func TestInspectReadinessRejectsPackageRunnerAndMissingExplicitPaths(t *testing.
 	}
 }
 
+func TestInspectReadinessValidatesResolvedSymlinkTarget(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	peer := readinessPeerExecutable(t, "compatible")
+	link := filepath.Join(t.TempDir(), "trusted-acp-link")
+	if runtime.GOOS == "windows" {
+		link += ".exe"
+	}
+	if err := os.Symlink(peer, link); err != nil {
+		t.Skipf("symlink creation unavailable on this host: %v", err)
+	}
+
+	report := InspectReadiness(t.Context(), ReadinessConfig{
+		InitializePaths: map[string]string{"claude-acp": link},
+		ProbeTimeout:    10 * time.Second,
+	})
+	claude := runtimeByID(t, report, "claude-acp")
+	if claude.Adapter.Status != "verified" || claude.Protocol.Status != "compatible" {
+		t.Fatalf("symlinked executable = adapter %+v protocol %+v, want compatible", claude.Adapter, claude.Protocol)
+	}
+	assertPeerArgs(t, peer, nil)
+}
+
+func TestInspectReadinessRejectsPackageRunnerAfterSymlinkResolution(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	dir := t.TempDir()
+	target := filepath.Join(dir, "npx")
+	link := filepath.Join(dir, "trusted-adapter")
+	if runtime.GOOS == "windows" {
+		target += ".exe"
+		link += ".exe"
+	}
+	if err := os.WriteFile(target, []byte("not executed"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symlink creation unavailable on this host: %v", err)
+	}
+
+	report := InspectReadiness(t.Context(), ReadinessConfig{
+		InitializePaths: map[string]string{"codex-acp": link},
+	})
+	codex := runtimeByID(t, report, "codex-acp")
+	if codex.Adapter.Status != "blocked" || codex.Adapter.Reason != "explicit_path_package_runner" {
+		t.Fatalf("adapter = %+v, want package-runner rejection after EvalSymlinks", codex.Adapter)
+	}
+}
+
+func TestValidateStandaloneExecutableRejectsNonExecutableRegularFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows executable checks use platform resolution rather than Unix mode bits")
+	}
+	path := filepath.Join(t.TempDir(), "non-executable-adapter")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\nexit 0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if resolved, reason := validateStandaloneExecutable(path); resolved != "" || reason != "explicit_path_not_executable" {
+		t.Fatalf("validateStandaloneExecutable() = (%q, %q), want not-executable rejection", resolved, reason)
+	}
+}
+
 func runtimeByID(t *testing.T, report ReadinessReport, id string) RuntimeReadiness {
 	t.Helper()
 	for _, runtimeReport := range report.Runtimes {
@@ -421,4 +489,24 @@ func readinessPeerExecutable(t *testing.T, kind string) string {
 		t.Fatalf("close peer executable: %v", err)
 	}
 	return destination
+}
+
+func assertPeerArgs(t *testing.T, peer string, want []string) {
+	t.Helper()
+	data, err := os.ReadFile(peer + ".args")
+	if err != nil {
+		t.Fatalf("read peer arguments: %v", err)
+	}
+	var got []string
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatalf("decode peer arguments: %v", err)
+	}
+	if len(got) != len(want) {
+		t.Fatalf("peer args = %#v, want %#v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("peer args = %#v, want %#v", got, want)
+		}
+	}
 }

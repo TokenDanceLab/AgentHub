@@ -148,14 +148,15 @@ func inspectRuntimeReadiness(
 		return report
 	}
 	explicitPath = strings.TrimSpace(explicitPath)
-	if reason := explicitExecutableIssue(explicitPath); reason != "" {
+	resolvedPath, reason := validateStandaloneExecutable(explicitPath)
+	if reason != "" {
 		report.Adapter = AdapterReadiness{Status: "blocked", Reason: reason}
 		report.Protocol.Status = "unverified"
 		report.Protocol.Reason = reason
 		return report
 	}
 
-	outcome := runInitializeProbe(ctx, explicitPath, standaloneProbeArgs(profile.ID), timeout)
+	outcome := runInitializeProbe(ctx, resolvedPath, profile.ID, timeout)
 	report.Protocol.Status = outcome.status
 	report.Protocol.Reason = outcome.reason
 	report.Protocol.AgentVersion = outcome.agentVersion
@@ -224,31 +225,45 @@ func isPackageRunnerCommand(command string) bool {
 	}
 }
 
-func standaloneProbeArgs(adapterID string) []string {
-	if adapterID == "opencode-acp" {
-		return []string{"acp"}
-	}
-	return nil
-}
-
-func explicitExecutableIssue(path string) string {
+func validateStandaloneExecutable(path string) (string, string) {
 	switch {
 	case path == "" || !filepath.IsAbs(path):
-		return "explicit_path_invalid"
+		return "", "explicit_path_invalid"
 	case isPackageRunnerCommand(path):
-		return "explicit_path_package_runner"
+		return "", "explicit_path_package_runner"
 	}
-	info, err := os.Stat(path)
+	resolvedPath, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return "explicit_path_not_found"
+			return "", "explicit_path_not_found"
 		}
-		return "explicit_path_unavailable"
+		return "", "explicit_path_unavailable"
 	}
-	if info.IsDir() {
-		return "explicit_path_not_file"
+	if !filepath.IsAbs(resolvedPath) {
+		return "", "explicit_path_invalid"
 	}
-	return ""
+	if isPackageRunnerCommand(resolvedPath) {
+		return "", "explicit_path_package_runner"
+	}
+
+	info, err := os.Stat(resolvedPath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return "", "explicit_path_not_found"
+		}
+		return "", "explicit_path_unavailable"
+	}
+	if !info.Mode().IsRegular() {
+		return "", "explicit_path_not_file"
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm()&0o111 == 0 {
+		return "", "explicit_path_not_executable"
+	}
+	validatedPath, err := exec.LookPath(resolvedPath)
+	if err != nil {
+		return "", "explicit_path_not_executable"
+	}
+	return filepath.Clean(validatedPath), ""
 }
 
 type readinessInitializeOutcome struct {
@@ -258,7 +273,7 @@ type readinessInitializeOutcome struct {
 	timeoutMs    int64
 }
 
-func runInitializeProbe(ctx context.Context, path string, args []string, timeout time.Duration) readinessInitializeOutcome {
+func runInitializeProbe(ctx context.Context, executablePath, adapterID string, timeout time.Duration) readinessInitializeOutcome {
 	outcome := readinessInitializeOutcome{
 		status:    "failed",
 		reason:    "initialize_failed",
@@ -275,7 +290,7 @@ func runInitializeProbe(ctx context.Context, path string, args []string, timeout
 	probeCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(probeCtx, path, append([]string{}, args...)...)
+	cmd := newReadinessCommand(probeCtx, executablePath, adapterID)
 	cmd.Dir = workDir
 	cmd.Env = readinessEnvironment(workDir)
 	cmd.Stderr = io.Discard
@@ -344,6 +359,13 @@ func runInitializeProbe(ctx context.Context, path string, args []string, timeout
 	outcome.status = "compatible"
 	outcome.reason = "protocol_compatible"
 	return outcome
+}
+
+func newReadinessCommand(ctx context.Context, executablePath, adapterID string) *exec.Cmd {
+	if adapterID == "opencode-acp" {
+		return exec.CommandContext(ctx, executablePath, "acp")
+	}
+	return exec.CommandContext(ctx, executablePath)
 }
 
 func readinessEnvironment(workDir string) []string {
