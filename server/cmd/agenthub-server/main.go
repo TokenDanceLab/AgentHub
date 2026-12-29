@@ -66,19 +66,19 @@ func normalizeWorkingDirectory() error {
 		return err
 	}
 
-	if hasHubServerLayout(cwd) {
+	if hasServerLayout(cwd) {
 		return nil
 	}
 
-	hubServerDir := filepath.Join(cwd, "hub-server")
-	if hasHubServerLayout(hubServerDir) {
-		return os.Chdir(hubServerDir)
+	serverDir := filepath.Join(cwd, "server")
+	if hasServerLayout(serverDir) {
+		return os.Chdir(serverDir)
 	}
 
 	return nil
 }
 
-func hasHubServerLayout(dir string) bool {
+func hasServerLayout(dir string) bool {
 	if _, err := os.Stat(filepath.Join(dir, "configs", "config.yaml")); err != nil {
 		return false
 	}

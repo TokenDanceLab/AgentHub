@@ -10,14 +10,14 @@ info:
     ## Implementation status
 
     Each operation carries `x-agenthub-status: implemented|planned`.
-    Implemented Hub entries mirror `hub-server/internal/router/router.go`;
+    Implemented Server entries mirror `server/internal/router/router.go`;
     planned entries are not callable routes. New architecture language uses
     Agent Runtime, Agent Profile, and Execution Target.
 
     ## Hub success envelope code
 
     Hub Server success responses use `{"code":"ok","data":...}` with lowercase
-    `ok` (`hub-server/internal/errcode.OK.Code` via `handler.OK`). This is not
+    `ok` (`server/internal/errcode.OK.Code` via `handler.OK`). This is not
     HTTP status text and is not the Edge success shape (Edge returns bare JSON).
     See `api/conventions.md` for the normative client rule.
 
@@ -2413,8 +2413,8 @@ paths:
         parameter is deliberately rejected (fail closed) because query strings
         leak into proxy logs, browser history, and Referer headers — see
         middleware.extractWSToken. Query-string auth is therefore not part of
-        this contract. TokenDance Account OIDC ID/access/refresh tokens and
-        TokenDance API keys are not Hub WebSocket credentials. Hub WebSocket
+        this contract. Upstream OIDC ID/access/refresh tokens and
+        third-party API keys are not Hub WebSocket credentials. Hub WebSocket
         also accepts a host-only HttpOnly browserSession cookie when browser
         sessions are configured. Cookie upgrades require the exact Web Origin
         and send no bearer subprotocol. Native access credentials carry an
@@ -3068,9 +3068,9 @@ paths:
     post:
       tags: [HubSyncRelay]
       operationId: hubOidcAuthorize
-      summary: Start TokenDance Account OIDC login with Authorization Code + PKCE.
+      summary: Start OIDC login with Authorization Code + PKCE.
       description: >
-        Public login-start endpoint for TokenDance Account OIDC. The client
+        Public login-start endpoint for OIDC. The client
         generates a PKCE verifier/challenge, sends the S256 challenge plus its Hub
         device identity, and opens the returned public Account authorization URL
         in a browser. The response pins the configured Account issuer so the
@@ -3111,7 +3111,7 @@ paths:
     post:
       tags: [HubSyncRelay]
       operationId: hubOidcCallback
-      summary: Exchange a TokenDance Account OIDC authorization code for a Hub session.
+      summary: Exchange an OIDC authorization code for a server session.
       description: >
         Public Hub session exchange endpoint. The client posts the Account
         authorization response `code`, `state`, RFC 9207 `iss`, its PKCE verifier,
@@ -4031,9 +4031,9 @@ paths:
       summary: List Hub-owned Agent Profiles for the signed-in user.
       description: >
         Returns user-managed Agent Profiles from Hub. Web clients use this
-        endpoint after TokenDance Account OIDC login and Hub session exchange; it is not an
+        endpoint after OIDC login and server session exchange; it is not an
         Edge runtime inventory endpoint and must not be used with raw
-        TokenDance Account OIDC ID/access/refresh tokens.
+        Upstream OIDC ID/access/refresh tokens.
       x-agenthub-status: implemented
       x-agenthub-owner: Hub
       security: [{ bearerAuth: [] }]
@@ -7339,7 +7339,7 @@ paths:
     post:
       tags: [HubSyncRelay]
       operationId: login
-      summary: Legacy password login; superseded by TokenDance Account OIDC.
+      summary: Legacy password login; superseded by OIDC login.
       x-agenthub-superseded-by: "POST /client/auth/oidc/authorize"
       x-agenthub-owner: Hub
       x-agenthub-status: planned
@@ -8476,9 +8476,9 @@ components:
       scheme: bearer
       bearerFormat: Hub HS256 access token
       description: >
-        Hub-issued HS256 access token minted only after TokenDance Account OIDC
+        Hub-issued HS256 access token minted only after OIDC
         login completes and Hub maps the external identity to a local user.
-        TokenDance Account ID/access/refresh tokens and Relay API keys are not
+        Upstream OIDC ID/access/refresh tokens and Relay API keys are not
         Hub REST or WebSocket credentials.
     edgeBearerAuth:
       type: http
@@ -8487,7 +8487,7 @@ components:
       description: >
         Optional Local Edge token configured by AGENTHUB_DAEMON_AUTH_TOKEN or
         --local-auth-token. This is only the loopback Edge process boundary and
-        is not a Hub session, TokenDance Account OIDC token, or Relay API key.
+        is not a Hub session, upstream OIDC token, or Relay API key.
     edgeDeviceCredential:
       type: http
       scheme: bearer
@@ -8531,7 +8531,7 @@ components:
       # reached by following the cursor (limit/offset endpoints: by advancing
       # offset). It never falls back to `default`, which would shorten the page
       # a second time. See api/conventions.md §Pagination and
-      # hub-server/internal/config/paging.go (ADR-031 / #2243).
+      # server/internal/config/paging.go (ADR-031 / #2243).
       description: >-
         Page size. Defaults to 50. Values above the endpoint's declared maximum
         are clamped to that maximum (not rejected, and not reduced to the
@@ -8997,12 +8997,12 @@ components:
             authorization_url:
               type: string
               format: uri
-              description: Public TokenDance Account authorization URL discovered from the configured issuer.
+              description: Public OIDC authorization URL discovered from the configured issuer.
             issuer:
               type: string
               format: uri
               description: >
-                Configured TokenDance Account issuer pinned by Hub. The client
+                Configured OIDC issuer pinned by the server. The client
                 must compare this value with the RFC 9207 `iss` returned on
                 callback before exchanging the code.
     HubOIDCCallbackRequest:
@@ -9011,7 +9011,7 @@ components:
       properties:
         code:
           type: string
-          description: Authorization code returned by TokenDance Account.
+          description: Authorization code returned by the OIDC provider.
         state:
           type: string
           description: Hub state returned from /client/auth/oidc/authorize.
@@ -9019,9 +9019,9 @@ components:
           type: string
           format: uri
           description: >
-            RFC 9207 authorization-response issuer returned by TokenDance
-            Account. It must exactly match the issuer pinned by the authorize
-            response and the configured Account issuer.
+            RFC 9207 authorization-response issuer returned by the OIDC
+            provider. It must exactly match the issuer pinned by the authorize
+            response and the configured issuer.
         code_verifier:
           type: string
           minLength: 43
@@ -9058,7 +9058,7 @@ components:
               description: Hub-local HS256 access token for REST and WebSocket auth.
             refresh_token:
               type: string
-              description: Hub-local opaque refresh token; not a TokenDance Account refresh token.
+              description: Hub-local opaque refresh token; not an upstream OIDC refresh token.
             expires_in:
               type: integer
               format: int64
@@ -9871,7 +9871,7 @@ components:
           description: Raw text, or JSON text payload with optional metadata for im_kind, mentions and orchestrator_queue.
     Attachment:
       type: object
-      description: File attachment metadata (aligned to hub-server model.Attachment json tags).
+      description: File attachment metadata (aligned to server model.Attachment json tags).
       required: [id, hash, size, mime_type, uploader_user_id, created_at]
       properties:
         id:

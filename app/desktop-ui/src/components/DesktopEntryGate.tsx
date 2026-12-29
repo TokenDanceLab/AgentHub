@@ -89,8 +89,8 @@ export function DesktopEntryGate({ onLoginSuccess, onConnectEdge, onToggleTheme,
             />
             <span>
               {loginPending
-                ? t('desktopEntry.redirecting', { defaultValue: '正在跳转 TokenDance Account…' })
-                : t('desktopEntry.continueWithAccount', { defaultValue: '使用 TokenDance Account 继续' })}
+                ? t('desktopEntry.redirecting', { defaultValue: '正在跳转登录…' })
+                : t('desktopEntry.continueWithAccount', { defaultValue: '使用 OIDC 登录' })}
             </span>
           </button>
           <button
@@ -98,21 +98,21 @@ export function DesktopEntryGate({ onLoginSuccess, onConnectEdge, onToggleTheme,
             disabled={!edgeOnline}
             onClick={onConnectEdge}
             title={edgeOnline
-              ? t('desktopEntry.edgeOnlineHint', { defaultValue: '连接本地 Edge Server，读取真实数据' })
-              : t('desktopEntry.edgeOffline', { defaultValue: 'Local Edge 未运行' })}
+              ? t('desktopEntry.edgeOnlineHint', { defaultValue: '连接本地 Daemon，直接开始本地协作' })
+              : t('desktopEntry.edgeOffline', { defaultValue: '本地 Daemon 未运行' })}
             type="button"
           >
             <DesignNavIcon name="laptop" size={16} />
             <span>
               {edgeOnline
-                ? t('desktopEntry.connectEdge', { defaultValue: '连接 Local Edge' })
-                : t('desktopEntry.edgeOffline', { defaultValue: 'Local Edge 未运行' })}
+                ? t('desktopEntry.connectEdge', { defaultValue: '连接本地 Daemon' })
+                : t('desktopEntry.edgeOffline', { defaultValue: '本地 Daemon 未运行' })}
             </span>
           </button>
         </div>
         {loginPending ? (
           <p className={styles.status} role="status">
-            {t('desktopEntry.waitingForLogin', { defaultValue: '正在等待 TokenDance Account 登录…' })}
+            {t('desktopEntry.waitingForLogin', { defaultValue: '正在等待完成登录…' })}
           </p>
         ) : null}
         {loginError ? (

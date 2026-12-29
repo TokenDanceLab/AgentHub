@@ -1,4 +1,3 @@
-// real_tested=true
 import { describe, expect, it } from 'vitest';
 
 import { CHATVIEW_I18N_NAMESPACE, chatviewResources } from './resources';

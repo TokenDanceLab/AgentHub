@@ -36,7 +36,7 @@ test.describe('Web stubbed Hub replay smoke', () => {
     await installBrowserSessionFixture(page);
     await page.goto('/');
 
-    await expect(page.getByRole('button', { name: /TokenDance Account/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Continue with OIDC|使用 OIDC 登录/ })).toBeVisible();
     await expect(page.getByTestId('agenthub-workbench')).toHaveCount(0);
     await expect(page.getByText('Builder')).toHaveCount(0);
     buildE2ERequestManifest(WEB_HUB_SMOKE_SCENARIO, requests.requests, {

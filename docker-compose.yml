@@ -138,7 +138,7 @@ services:
       AGENTHUB_SERVER_ADMIN_PORT: "6060"
       AGENTHUB_UPLOAD_DIR: ${AGENTHUB_UPLOAD_DIR:-./uploads}
       AGENTHUB_UPLOAD_MAX_SIZE: ${AGENTHUB_UPLOAD_MAX_SIZE:-10485760}
-      # TokenDance Account OIDC. Empty by default; local Account clients are
+      # OIDC Provider (confidential client). Empty by default; local OIDC clients are
       # operator-supplied and never embedded in this repository.
       AGENTHUB_ACCOUNT_OIDC_ISSUER_URL: ${AGENTHUB_ACCOUNT_OIDC_ISSUER_URL:-}
       AGENTHUB_ACCOUNT_OIDC_CLIENT_ID: ${AGENTHUB_ACCOUNT_OIDC_CLIENT_ID:-}

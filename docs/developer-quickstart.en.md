@@ -6,7 +6,7 @@
 
 | Tool | Purpose |
 |---|---|
-| Go 1.27.3+ | `server` (Hub control plane), `daemon` (ADE data plane), `desktop` (pure-Go MyGo host) |
+| Go 1.27+ | `server` (collaboration control plane), `daemon` (ADE data plane), `desktop` (pure-Go MyGo host) |
 | Node.js 24+ + corepack | `app/` pnpm workspace (`@agenthub/web`, `@agenthub/desktop`, `@agenthub/workbench`, `@agenthub/shared`) |
 | PostgreSQL 18.6 | `server` database |
 | Redis 7+ | `server` cache / session / rate-limit store |
@@ -51,7 +51,7 @@ Key variables (full reference in [architecture/deployment-and-ci.md](architectur
 - `AGENTHUB_DB_HOST` / `_PORT` / `_USER` / `_PASSWORD` / `_NAME`
 - `AGENTHUB_REDIS_HOST` / `_PORT`
 - `AGENTHUB_JWT_SECRET` (random, ≥32 chars; documented placeholders are rejected)
-- Account OIDC (for real user login): `AGENTHUB_ACCOUNT_OIDC_ISSUER_URL`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_REDIRECT_URI`, `_ALLOWED_REDIRECT_URIS`
+- OIDC Provider (optional, for team sign-in): `AGENTHUB_ACCOUNT_OIDC_ISSUER_URL`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_REDIRECT_URI`, `_ALLOWED_REDIRECT_URIS`
 - Frontend endpoints: `VITE_DAEMON_URL`, `VITE_SERVER_URL` (see `.env.example`)
 
 Start local infrastructure (bound to `127.0.0.1` by default):
@@ -92,7 +92,7 @@ corepack pnpm dev        # Desktop UI renderer at http://127.0.0.1:5173
 
 ## Package the Single-Binary Pure-Go Desktop App
 
-`desktop/` embeds `daemon/embedded` in-process with zero external sidecar and `CGO_ENABLED=0`. Running Vite alone is renderer development, not a packaged desktop build. To build the real embedded desktop binary (`bin/agenthub-desktop`):
+`desktop/` embeds `daemon/embedded` in-process with zero external sidecar and `CGO_ENABLED=0`. To package the standalone desktop binary (`bin/agenthub-desktop`):
 
 ```bash
 make fe-build && make build-desktop
@@ -102,7 +102,7 @@ make fe-build && make build-desktop
 
 ## Authentication (OIDC)
 
-Hub login uses standard OIDC (for example, TokenDance Account public OIDC endpoints): `server` performs the authorization-code exchange, validates the RS256 ID token and UserInfo, and issues a Hub session. **Upstream OIDC tokens are never accepted as Hub REST/WS bearers.**
+Server sign-in uses standard OIDC (Authorization Code + PKCE): `server/` exchanges the authorization code, validates the RS256 ID token and UserInfo, and issues an AgentHub session. **Upstream OIDC tokens are never accepted as REST/WS bearers.**
 
 ```bash
 AGENTHUB_ACCOUNT_OIDC_ISSUER_URL=https://account.example
@@ -135,7 +135,7 @@ PostgreSQL + Redis integration tests run separately via `make test-server-integr
 |---|---|
 | `server` fails to connect to PostgreSQL | Confirm `docker compose ps` shows healthy `postgres`, and `.env` DB variables match |
 | Port `3210` already in use | Check owning process (`netstat -ano \| findstr :3210` on Windows, `lsof -i :3210` on macOS, `ss -ltnp` on Linux) and stop stale `agenthub-daemon` |
-| Account OIDC `redirect_uri not allowed` | `AGENTHUB_ACCOUNT_OIDC_REDIRECT_URI` / `_ALLOWED_REDIRECT_URIS` must match registered callbacks verbatim |
+| OIDC `redirect_uri not allowed` | `AGENTHUB_ACCOUNT_OIDC_REDIRECT_URI` / `_ALLOWED_REDIRECT_URIS` must match registered provider callbacks verbatim |
 | Startup rejects JWT secret | Replace placeholder with a random ≥32-char secret outside the weak-secret blocklist |
 | ACP runtime produces no output | Verify CLI availability in the same shell (`claude --version`, `codex --version`, `opencode --version`) and confirm the workspace is inside the daemon allowlist |
 | Web cannot access local files | Expected by design: `@agenthub/web` is Hub-only and never talks directly to Local Daemon; use Desktop or paired remote targets |

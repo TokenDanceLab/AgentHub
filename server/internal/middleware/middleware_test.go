@@ -40,12 +40,12 @@ func TestDefaultCORSOrigins(t *testing.T) {
 		env  string
 		want string
 	}{
-		{name: "production", env: "production", want: "https://tauri.localhost"},
-		{name: "prod alias", env: "prod", want: "https://tauri.localhost"},
-		{name: "release alias", env: "release", want: "https://tauri.localhost"},
-		{name: "development", env: "development", want: "http://localhost:3000,http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174,https://tauri.localhost"},
-		{name: "staging", env: "staging", want: "http://localhost:3000,http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174,https://tauri.localhost"},
-		{name: "empty env", env: "", want: "http://localhost:3000,http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174,https://tauri.localhost"},
+		{name: "production", env: "production", want: "https://mygo.localhost"},
+		{name: "prod alias", env: "prod", want: "https://mygo.localhost"},
+		{name: "release alias", env: "release", want: "https://mygo.localhost"},
+		{name: "development", env: "development", want: "http://localhost:3000,http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174,http://mygo.localhost,https://mygo.localhost"},
+		{name: "staging", env: "staging", want: "http://localhost:3000,http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174,http://mygo.localhost,https://mygo.localhost"},
+		{name: "empty env", env: "", want: "http://localhost:3000,http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174,http://mygo.localhost,https://mygo.localhost"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

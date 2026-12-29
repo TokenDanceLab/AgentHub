@@ -7,9 +7,9 @@
 | 文档 | 回答什么 |
 |---|---|
 | [developer-quickstart.md](developer-quickstart.md) · [English](developer-quickstart.en.md) | 如何本地启动、打包纯 Go 桌面端、测试、排障与提交 |
-| [architecture.md](architecture.md) | 系统如何分层：Hub 控制面 / Daemon 数据面 / MyGo Desktop / Web |
+| [architecture.md](architecture.md) | 系统分层：Server 控制面 / Daemon 数据面 / MyGo Desktop / Web |
 | [runtime-adapters.md](runtime-adapters.md) | ACP / Direct SDK 双接缝、Git Worktree 隔离、Run 生命周期与确定性审批 |
-| [../ROADMAP.md](../ROADMAP.md) | 长期演进路线图、2026 竞品对标与工程宪法 |
+| [../ROADMAP.md](../ROADMAP.md) | 产品路线图与演进方向 |
 | [architecture/auth-identity.md](architecture/auth-identity.md) | 登录、会话、设备凭据与安全不变量 |
 | [architecture/deployment-and-ci.md](architecture/deployment-and-ci.md) | 端口、环境变量、自托管 Docker 与 CI 必过检查 |
 | [decisions.md](decisions.md) | 当前仍约束实现的架构裁决（ADR） |

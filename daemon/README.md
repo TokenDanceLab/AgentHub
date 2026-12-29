@@ -1,14 +1,12 @@
-# AgentHub Edge Server
+# AgentHub Daemon (`daemon/`)
 
-最后更新：2026-10-29
+AgentHub Daemon 是贴近本地工作区与 Coding Agent Runtime 的执行引擎，既可通过 `daemon/embedded` 同进程内嵌在 MyGo Desktop 中，也可作为独立守护进程运行在本地或远端主机。
 
-Edge Server 是靠近 workspace 和 Agent Runtime 的执行控制节点，可运行在 Desktop 内、本机后台、远程机器或 headless Cloud Edge。
-
-Runtime: Go 1.27.3.
+Runtime: Go 1.27+.
 
 ## Boundary
 
-Edge 是本地执行权威；Hub 是账号、云端 IM、多端同步、远程中继和审计权威。本地执行不依赖 Hub 登录。完整职责/Boundary 见 [docs/architecture.md](../docs/architecture.md)（SSOT）；执行生命周期在 `internal/lifecycle/`，Runtime 协议适配在 `internal/adapters/`。
+Daemon 负责本地执行、Git Worktree 隔离、Runtime 适配与持久化事件存储；Server 负责账号、云端 IM、多端同步、远程中继与审计。本地执行不依赖 Server 登录。完整架构见 [docs/architecture.md](../docs/architecture.md) 与 [docs/runtime-adapters.md](../docs/runtime-adapters.md)。
 
 ## Source Map
 
@@ -22,15 +20,10 @@ Edge 是本地执行权威；Hub 是账号、云端 IM、多端同步、远程�
 | Run lifecycle | `internal/lifecycle/` |
 | Runtime adapters | `internal/adapters/` |
 | Agent registry/queue | `internal/agents/` |
+| Worktree isolation | `internal/worktree/` |
 | Run context/metrics | `internal/runnerctx/`, `internal/metrics/` |
 
 ## Run Locally
-
-Mock/local health profile:
-
-```powershell
-go run ./daemon/cmd/agenthub-daemon --addr 127.0.0.1:3210 --runner-profile agenthub-runner-mock
-```
 
 Runtime presets（ACP 为默认 runtime，三个 `*-acp` 适配器默认注册，空 `--*-acp-path` 回退平台原生 `npx`/`opencode`）：
 
@@ -48,7 +41,7 @@ Run `go run ./daemon/cmd/agenthub-daemon --help` from the repository root for th
 
 ## Paired text execution
 
-独立 Edge 可通过 `--enroll` 向 HTTPS Hub 发起配对，展示短码；用户在已登录 Hub 中确认设备名、`openai-sdk` runtime 和 workspace 后，Edge 将专用 opaque credential 原子保存到新的私有文件。此流程不使用 Account token 作为设备或模型凭据。完整设备端点、7 天凭据和撤销语义以 [身份设计](../docs/architecture/auth-identity.md)、[dispatch 契约](../api/dispatch.md) 为准。
+独立 Daemon 可通过 `--enroll` 向 HTTPS Server 发起配对，展示短码；用户在已登录服务端确认设备名、`openai-sdk` runtime 和 workspace 后，Daemon 将专用 opaque credential 原子保存到私有文件。此流程不复用 OIDC 登录 token 作为设备或模型凭据。完整设备端点、7 天凭据和撤销语义以 [身份设计](../docs/architecture/auth-identity.md) 与 [dispatch 契约](../api/dispatch.md) 为准。
 
 此首版独立配对执行器要求 POSIX workspace 与私有文件权限／目录 fsync；Windows 在签发配对请求或读写凭据／journal 前明确拒绝。普通 Windows Local Edge／Desktop 模式不受影响。Windows 原生 ACL、持久存储与 workspace wire 支持完成独立验收前，不宣称支持该配对模式。
 
@@ -56,7 +49,7 @@ Run `go run ./daemon/cmd/agenthub-daemon --help` from the repository root for th
 
 重新配对同一设备时，传入原 UUID 的 `--edge-device-id` 并将新凭据保存到新的私有文件路径；确认后保留原 target。省略此参数会登记新设备并占用新的云设备配额。重配对需要在前次凭据签发或撤销后重新显式确认，不能通过重放旧确认续期。
 
-模型凭据仅由操作者通过专用 `OPENAI_API_KEY` 注入，兼容 endpoint 可由本地 `OPENAI_BASE_URL` 配置；不得复用 Account 登录 token、传入浏览器或包含在远程任务参数中。配对本身不要求模型 key。已配对模式仅注册文本 `openai-sdk`，Hub 历史消息是多轮上下文来源；不启用工具、CLI/runtime/profile 覆写、MCP 同步、技能/cc-switch 发现、工作区快照、项目验收脚本或自动 fault-retry。HTTP API 保持有鉴权的 loopback，浏览器仍只连 Hub。
+模型凭据仅由操作者通过专用 `OPENAI_API_KEY` 注入，兼容 endpoint 可由本地 `OPENAI_BASE_URL` 配置；不复用 OIDC 登录 token，也不透传到浏览器或远程任务参数中。配对本身不要求模型 key。已配对模式仅注册文本 `openai-sdk`，历史消息是多轮上下文来源；HTTP API 保持有鉴权的 loopback，浏览器只连 Server。
 
 出站 long poll 复用 Hub delivery/task identity。SQLite admission journal 跨重启防重复；只有明确的执行前拒绝可释放 intent，结果不明时停止接收并要求人工核对。取消先落持久 tombstone，再核实原 executor 终态；模型连接确实结束前不发 `applied`，原 run 丢失不等于已停止。
 
@@ -67,12 +60,10 @@ Run `go run ./daemon/cmd/agenthub-daemon --help` from the repository root for th
 ## Verification
 
 ```powershell
-go test ./daemon/... -short            # 复用 Go test cache
-go test ./daemon/... -short -count=1   # 需要干净结果时
+go test ./daemon/... -short
+go test ./daemon/... -short -count=1
 go test ./daemon/internal/device ./daemon/internal/httpserver -run 'Test(Worker|Enrolled|Enrollment|Client|Workspace|Journal)' -count=1
 ```
-
-Performance/leak claims follow [../docs/developer-quickstart.md](../docs/developer-quickstart.md) (`make bench`) and [../docs/governance/verifier-map.md](../docs/governance/verifier-map.md); Edge lifecycle/store/adapters behavior tests and microbenchmarks are not production capacity proof.
 
 ## Links
 

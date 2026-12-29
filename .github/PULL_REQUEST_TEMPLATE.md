@@ -1,27 +1,24 @@
 <!--
-标题格式：feat(desktop): 中文变更说明 / fix(hub): 中文变更说明 / docs(api): 中文变更说明
-正文中文为主；代码标识、路径、协议字段、命令保持英文。
-如果使用 squash merge，最终 commit 标题仍按 `type(scope): 中文摘要` 改写。
+标题格式：feat(desktop): 简明变更说明 / fix(server): ... / fix(daemon): ... / docs(api): ...
+支持 Conventional Commits（中英文皆可）。
 -->
 
 ## 摘要
 
 - TODO
 
-## 关联 issue
+## 关联 Issue
 
 Closes #
 
-## 验证
+## 检查清单
 
-- [ ] 已运行必要检查，或说明暂时无法运行的原因
-- [ ] 已检查没有提交密钥、token、真实服务器信息、生产数据或敏感日志
-- [ ] 已写明验证证据等级（unit / fixture / Playwright / Visual QA / packaged / approved-real），未跑项已标注
-- [ ] 如改了 API/架构/分工，已同步 `api/`、`AGENTS.md`、`docs/architecture.md` 或对应模块文档
+- [ ] 已运行与本次改动相关的本地测试 / 检查，并在下方列出实际命令与未覆盖范围
+- [ ] 确认未提交密钥、token、凭据或敏感日志
+- [ ] 如变更了 API、架构或配置，已同步更新 `api/` 或 `docs/`
 
-## 检查命令
+## 验证命令
 
-```powershell
+```bash
 git diff --check
-git status --short --branch
 ```

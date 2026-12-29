@@ -1,22 +1,19 @@
-# AgentHub Web
+# AgentHub Web (`app/web/`)
 
-最后更新：2026-10-24
-
-`app/web/` 是 AgentHub 浏览器端工作台。它负责 Hub 登录后的远程查看、审批、IM、项目视图、Agent/Profile 展示和 Web 预览；真实执行仍由 Edge Server 完成。
+`app/web/` 是 AgentHub 浏览器端工作台，负责登录后的团队 IM、项目视图、远程查看/审批、Agent/Profile 展示和 Web 预览；实际代码执行由配对的 `daemon/` 完成。
 
 ## Boundary
 
 ```text
-Web UI -> Hub Server -> Edge relay / sync -> Edge Server -> Agent Runtime adapter
+Web UI -> AgentHub Server (server/) -> Device Relay -> AgentHub Daemon (daemon/) -> Runtime Adapter
 ```
 
-- Web 不直接启动 Codex/OpenCode/Claude Code，也不直连 Local Edge。
-- Web 生产路径只通过 Hub session、Hub REST/WS、Edge target routing 访问执行能力。
-- 开发与生产构建均使用 Hub 数据。自动登录检查完成后，无会话时展示 Account 登录页。
+- Web 不直接启动 Codex/OpenCode/Claude Code，也不直连本机 Daemon。
+- Web 只通过 Server session、REST/WS 与设备路由访问执行能力；无会话时展示 OIDC 登录页。
 - 默认 CSP 的 `img-src` 仅放行 `'self' data: blob:`；若自托管部署使用独立外部头像域，可在部署层 `nginx.conf` 中按精确 origin 追加。
-- Web 使用 Hub 的同源 HttpOnly browser session（`__Host-agenthub_session`）与 `X-Hub-CSRF`，不把 Hub token 存进 `sessionStorage`；旧 token 存储只做清理。
-- TokenDance Account 只作为 Hub 的公共 OIDC provider。Web 不直接调用 Account 管理 API，不持有 Account access/ID token；登录成功后只使用 Hub session。
-- Hub 认证状态机（browser-session authorize/callback/session、CSRF、logout 清理）共享自 `../shared/src/api/auth/`；`src/api/hubAuth.ts` 只注入 Web Port（`/auth/account/callback` 浏览器 callback 路由、当前窗口跳转）。
+- Web 使用同源 HttpOnly browser session（`__Host-agenthub_session`）与 `X-Hub-CSRF`，不把 session token 存进 `sessionStorage`。
+- OIDC Provider 只由 `server/` 在服务端对接；Web 不持有上游 OIDC token，登录成功后只使用服务端会话。
+- 认证状态机共享自 `../shared/src/api/auth/`；`src/api/hubAuth.ts` 只注入 Web Port（`/auth/account/callback` 回调路由与浏览器跳转）。
 
 ## Source Map
 
@@ -53,14 +50,6 @@ corepack pnpm --dir app/web build
 corepack pnpm --dir app/web test:e2e:stubbed-hub
 corepack pnpm --dir app lint
 ```
-
-Visual QA:
-
-```bash
-corepack pnpm --dir app/web visual:qa:shell
-```
-
-Evidence from fixture/stub/visual runs must not claim real login, real model/API execution, packaged Desktop, or production behavior. Real Account L3 requires a real Account issuer and browser authorization-code flow; fixture or stubbed-hub runs cannot replace it. Evidence labels must be stated in PRs and reports; fixture/stub runs do not satisfy L3.
 
 ## Links
 

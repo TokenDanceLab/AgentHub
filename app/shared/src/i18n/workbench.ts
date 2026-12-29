@@ -269,7 +269,7 @@ export const sharedWorkbenchResources = {
     },
     contacts: {
       recentContacts: '最近联系人',
-      tokenDanceGroups: 'TokenDance 群组',
+      tokenDanceGroups: 'AgentHub 群组',
       openGroupChat: '打开群聊',
       enter: '进入',
       loadMore: '加载更多',
@@ -295,7 +295,7 @@ export const sharedWorkbenchResources = {
         inviteTitle: '邀请企业成员',
         inviteDesc: '生成二维码、链接、邀请码或手机号邀请。',
         memberTitle: '企业成员',
-        memberDesc: '通过二维码、链接或手机号邀请同事加入 TokenDance',
+        memberDesc: '通过二维码、链接或手机号邀请同事加入 AgentHub',
         addExternalTitle: '添加外部联系人',
         addExternalDesc: '适合客户、合作方和临时项目协作者。',
         externalTitle: '外部联系人',
@@ -311,7 +311,7 @@ export const sharedWorkbenchResources = {
       requests: { received: '收到的好友请求', sent: '已发送的请求' },
       pending: '待处理',
       section: {
-        external: { title: '外部联系人', subtitle: '客户、合作方和临时项目协作者，不进入 TokenDance 组织架构。' },
+        external: { title: '外部联系人', subtitle: '客户、合作方和临时项目协作者，不进入 AgentHub 组织架构。' },
         starred: { title: '星标联系人', subtitle: '常用联系人会固定在这里，便于快速发起会话和项目协作。' },
         internal: { title: '组织内联系人' },
         myGroups: { title: '我的群组', subtitle: '项目群、评审群和协作群统一管理，按最新消息排序。' },
@@ -422,7 +422,7 @@ export const sharedWorkbenchResources = {
       },
       market: {
         title: 'Agent 市场',
-        subcopy: '从 TokenDance 模板库安装可复用 Agent，不影响已安装配置。',
+        subcopy: '从 AgentHub 模板库安装可复用 Agent，不影响已安装配置。',
         publish: '发布模板',
         skillSubcopy: '浏览公共 Skill，一键安装到当前 Agent Profile。已安装的 Skill 可随时卸载。',
         mcpSubcopy: '浏览公共 MCP Server，安装到 Agent Profile 以扩展工具能力。支持 stdio、HTTP、SSE 传输。',
@@ -1053,7 +1053,7 @@ export const sharedWorkbenchResources = {
     },
     contacts: {
       recentContacts: 'Recent contacts',
-      tokenDanceGroups: 'TokenDance groups',
+      tokenDanceGroups: 'AgentHub groups',
       openGroupChat: 'Open group chat',
       enter: 'Open',
       loadMore: 'Load more',
@@ -1079,7 +1079,7 @@ export const sharedWorkbenchResources = {
         inviteTitle: 'Invite org members',
         inviteDesc: 'Generate a QR code, link, invite code or phone invite.',
         memberTitle: 'Org members',
-        memberDesc: 'Invite colleagues to TokenDance via QR code, link or phone number',
+        memberDesc: 'Invite colleagues to AgentHub via QR code, link or phone number',
         addExternalTitle: 'Add external contact',
         addExternalDesc: 'For customers, partners and temporary project collaborators.',
         externalTitle: 'External contacts',
@@ -1095,7 +1095,7 @@ export const sharedWorkbenchResources = {
       requests: { received: 'Received friend requests', sent: 'Sent requests' },
       pending: 'Pending',
       section: {
-        external: { title: 'External contacts', subtitle: 'Clients, partners and temporary collaborators, not part of the TokenDance organization.' },
+        external: { title: 'External contacts', subtitle: 'Clients, partners and temporary collaborators, not part of the AgentHub organization.' },
         starred: { title: 'Starred contacts', subtitle: 'Frequent contacts are pinned here for quick access to conversations and projects.' },
         internal: { title: 'Internal contacts' },
         myGroups: { title: 'My groups', subtitle: 'Project, review and collaboration groups managed together, sorted by latest message.' },
@@ -1206,7 +1206,7 @@ export const sharedWorkbenchResources = {
       },
       market: {
         title: 'Agent marketplace',
-        subcopy: 'Install reusable agents from the TokenDance template library without affecting installed configurations.',
+        subcopy: 'Install reusable agents from the AgentHub template library without affecting installed configurations.',
         publish: 'Publish template',
         skillSubcopy: 'Browse public skills and install them to the current agent profile with one click. Installed skills can be uninstalled at any time.',
         mcpSubcopy: 'Browse public MCP servers and install them to an agent profile to extend tool capabilities. Supports stdio, HTTP, and SSE transports.',

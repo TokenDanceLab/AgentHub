@@ -37,6 +37,10 @@ help:
 	@echo "    ci            全量 CI: test + lint + sec"
 	@echo "    clean         清理测试缓存和覆盖率文件"
 	@echo ""
+	@echo "  Desktop (pure Go, CGO_ENABLED=0):"
+	@echo "    test-desktop  桌面宿主单元测试"
+	@echo "    build-desktop 构建单二进制桌面应用（需先 make fe-build）"
+	@echo ""
 	@echo "  Frontend:"
 	@echo "    fe-install    pnpm install"
 	@echo "    fe-dev        pnpm dev (desktop-ui :5173)"
@@ -44,7 +48,7 @@ help:
 	@echo "    fe-test       Vitest 单进程跑全部前端包（比 pnpm -r 更快）"
 	@echo "    fe-test-changed  只跑受 git 变更影响的 Vitest 用例"
 	@echo "    fe-lint       eslint + stylelint"
-	@echo "    fe-typecheck  tsc --noEmit (desktop-ui + web)"
+	@echo "    fe-typecheck  tsc --noEmit (全部前端包)"
 	@echo ""
 	@echo "  Release:"
 	@echo "    release              发布 = git push tag（触发 release.yml）"
@@ -116,6 +120,8 @@ lint:
 fmt:
 	cd daemon && gofmt -w .
 	cd server && gofmt -w .
+	cd desktop && gofmt -w .
+	cd pkg && gofmt -w .
 
 # ── Coverage ─────────────────────────────────────
 
@@ -198,5 +204,4 @@ fe-lint:
 	cd app && pnpm lint:css
 
 fe-typecheck:
-	cd app && pnpm --filter @agenthub/desktop typecheck
-	cd app && pnpm --filter @agenthub/web typecheck
+	cd app && pnpm -r typecheck

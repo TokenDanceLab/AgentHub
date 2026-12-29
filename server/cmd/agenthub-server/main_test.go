@@ -8,9 +8,9 @@ import (
 
 func TestNormalizeWorkingDirectoryFromRepoRoot(t *testing.T) {
 	root := t.TempDir()
-	hubDir := filepath.Join(root, "hub-server")
-	mustCreateFile(t, filepath.Join(hubDir, "configs", "config.yaml"))
-	mustMkdir(t, filepath.Join(hubDir, "migrations"))
+	serverDir := filepath.Join(root, "server")
+	mustCreateFile(t, filepath.Join(serverDir, "configs", "config.yaml"))
+	mustMkdir(t, filepath.Join(serverDir, "migrations"))
 
 	t.Chdir(root)
 
@@ -22,12 +22,12 @@ func TestNormalizeWorkingDirectoryFromRepoRoot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("os.Getwd() error = %v", err)
 	}
-	if cwd != hubDir {
-		t.Fatalf("cwd = %q, want %q", cwd, hubDir)
+	if cwd != serverDir {
+		t.Fatalf("cwd = %q, want %q", cwd, serverDir)
 	}
 }
 
-func TestNormalizeWorkingDirectoryFromHubServer(t *testing.T) {
+func TestNormalizeWorkingDirectoryFromServerDir(t *testing.T) {
 	hubDir := t.TempDir()
 	mustCreateFile(t, filepath.Join(hubDir, "configs", "config.yaml"))
 	mustMkdir(t, filepath.Join(hubDir, "migrations"))

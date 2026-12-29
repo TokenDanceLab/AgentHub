@@ -36,7 +36,7 @@ func IsTrustedLocalHost(host string) bool {
 		host = h
 	}
 	switch host {
-	case "localhost", "127.0.0.1", "::1", "tauri.localhost":
+	case "localhost", "127.0.0.1", "::1", "mygo.localhost":
 		return true
 	default:
 		ip := net.ParseIP(host)
@@ -75,11 +75,11 @@ func IsAllowedOrigin(origin string, remoteMode bool, allowedOrigins []string) bo
 	scheme := strings.ToLower(u.Scheme)
 	host := strings.ToLower(u.Hostname())
 
-	if scheme == "tauri" {
+	if scheme == "mygo" {
 		if remoteMode {
 			return false
 		}
-		return host == "" || host == "localhost" || host == "tauri.localhost"
+		return host == "" || host == "localhost" || host == "mygo.localhost"
 	}
 
 	if scheme != "http" && scheme != "https" {
@@ -88,7 +88,7 @@ func IsAllowedOrigin(origin string, remoteMode bool, allowedOrigins []string) bo
 
 	if !remoteMode {
 		switch host {
-		case "localhost", "127.0.0.1", "::1", "tauri.localhost":
+		case "localhost", "127.0.0.1", "::1", "mygo.localhost":
 			return true
 		}
 		return false
@@ -157,7 +157,7 @@ func validateListenAddr(addr string, remoteMode bool) error {
 		}
 		return fmt.Errorf("listen address %q uses a wildcard host; use 127.0.0.1, ::1, or localhost", addr)
 	}
-	if host == "localhost" || host == "tauri.localhost" {
+	if host == "localhost" || host == "mygo.localhost" {
 		return nil
 	}
 

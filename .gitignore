@@ -222,6 +222,6 @@ app/desktop-ui/stats.html
 
 *.local
 
-# L3 真实测试证据（scripts/e2e/run-real-e2e-lane.sh 输出）；README.md 保留
+# Local real-stack E2E artifacts (README.md kept)
 tests/artifacts/*
 !tests/artifacts/README.md

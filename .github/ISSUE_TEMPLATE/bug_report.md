@@ -9,7 +9,7 @@ assignees: ""
 ## 环境
 
 - 版本 / commit：
-- 客户端：Desktop / Web / Mobile（勾选或说明）
+- 组件：Desktop / Web / Daemon / Server（勾选或说明）
 - 操作系统：
 
 ## 复现步骤
@@ -24,4 +24,4 @@ assignees: ""
 
 ## 附加信息
 
-- 截图 / 日志（请脱敏，不要包含 token、API key、服务器地址）：
+- 截图 / 日志（请脱敏，不要包含 token、API key、密码或私有地址）：

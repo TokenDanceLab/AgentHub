@@ -157,7 +157,7 @@ test.describe('OIDC Login — Desktop', () => {
     await page.goto('/');
 
     const loginBtn = page.getByRole('button', {
-      name: /Continue with TokenDance Account|使用 TokenDance Account 继续/i,
+      name: /Continue with OIDC|使用 OIDC 登录/i,
     });
     if (await loginBtn.isVisible({ timeout: 5000 }).catch(() => false)) {
       await loginBtn.click();

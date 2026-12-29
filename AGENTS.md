@@ -16,18 +16,17 @@
 
 AgentHub 是 IM 优先的多 Agent 协作工作台：真人与 AI Agent 在共享会话/群聊中协作，围绕 Diff、Preview、Approval、Artifact 完成工作。
 
-- **Go 1.27.3 后端与桌面宿主**
+- **Go 1.27+ 后端与桌面宿主**
   - `server`: 控制面（OIDC、会话、IM、路由 outbox、审批、审计），**永不执行模型 Turn**。
-  - `daemon`: 数据面（本地项目、Thread、Run、CLI/SDK adapter、SQLite 事件存储、产物）；本地执行不依赖 Hub。
-  - `pkg`: Hub/Edge 共享 Go 包，经 go.work 联编。
-  - `desktop`: MyGo v1.0.0-beta.18 纯 Go（CGO_ENABLED=0）桌面宿主，替代 Tauri/Rust；原生 WebView + typed Go↔TS IPC 承担 Edge 生命周期、OIDC loopback（127.0.0.1:53682）、OS keyring、白名单文件访问与托盘。
-- **React 19 + TypeScript + Vite（app）**
-  - `app/web`: Hub-only 浏览器工作台；不直连 Local Edge/raw runtime。
+  - `daemon`: 数据面（本地项目、Thread、Run、CLI/SDK adapter、Git Worktree 隔离、SQLite 事件存储、产物）；本地执行不依赖 `server`。
+  - `pkg`: `server`/`daemon` 共享 Go 包，经 `go.work` 联编。
+  - `desktop`: MyGo 纯 Go（`CGO_ENABLED=0`）桌面宿主，同进程内嵌 `daemon/embedded`；原生 WebView + typed Go↔TS IPC 承担 OIDC loopback（`127.0.0.1:53682`）、OS keyring、白名单文件访问与托盘。
+- **React 19 + TypeScript + Vite（`app/`）**
+  - `app/web`: Server-only 浏览器工作台；不直连本地 Daemon 或 raw runtime。
   - `app/desktop-ui`: MyGo 桌面前端（Vite :5173）。
   - `app/shared` 与 `app/workbench`: 共享 UI/契约与端级壳；依赖方向仅 workbench → shared（由 `app/eslint.boundaries.config.mjs` 阻塞）。
-  - 无 Mobile app；Expo/RN 移动端已退役。
-  - 通用 UI 只在 `app/shared/src/ui`；`app/shared/src/hub/hubClient.ts` 是 Hub REST/WS 唯一 SSOT，平台 hubClient 只能做薄胶水；shared 禁止 import workbench。
-  - Desktop renderer 不获得 raw process 权限；本地执行走 `desktop` typed IPC + Local Edge。
+  - 通用 UI 只在 `app/shared/src/ui`；`app/shared/src/hub/hubClient.ts` 是 Server REST/WS 唯一 SSOT，平台 hubClient 只能做薄胶水；shared 禁止 import workbench。
+  - Desktop renderer 不获得 raw process 权限；本地执行走 `desktop` typed IPC + 本地 `daemon`。
 - **契约（`api`，SSOT）**：`api/openapi.yaml`、`api/events.md`、`api/dispatch.md`、`api/conventions.md`。自有 REST JSON + typed WebSocket 是产品契约；MCP/A2A/AG-UI 只做 capability mapping。
 
 ## 硬边界
@@ -35,8 +34,8 @@ AgentHub 是 IM 优先的多 Agent 协作工作台：真人与 AI Agent 在共�
 - Hub 是控制面、不执行模型 Turn；Edge 是数据面并产生证据；调度/审批/重试由确定性状态机承担。
 - Hub→Edge 交付走 outbox：可重试、幂等、可审计（ack/retry/dead-letter）；重复投递不产生第二个 run owner。
 - 授权遵循 task-scoped / per-action 最小代理权；secret 不进入 agent context/sandbox/日志；出站 HTTP 统一 timeout、拒 redirect、TLS 校验、正文上限。
-- 登录只接 TokenDance Account OIDC；Account 证明身份，Hub 本地 membership/resource/action 授权。TokenDance ID 已退役。
-- Account token/ID token/client secret 只留在 Hub OIDC service；**Account token 不能作为 Hub REST/WS bearer**。
+- 登录通过标准 OIDC Provider（`AGENTHUB_ACCOUNT_OIDC_*`）接入：OIDC 只证明身份，业务授权由 `server` 本地 membership/resource/action 决定。
+- 上游 OIDC token / ID token / client secret 只留在 `server` OIDC service；**上游 OIDC token 不能作为服务端 REST/WS bearer**。
 - Hub REST/WS 只接受 Hub HS256 native session 或同源 HttpOnly browser session；浏览器用 X-Hub-CSRF，Desktop 用 native token + OS keyring。
 - 已配对 Edge 使用独立设备凭据（仅 `/edge/device/*` middleware）；产品 session 与 Edge API JWT 不可互换。
 - 禁止提交 .env、token、cookie、私钥、证书、真实服务器/内网信息、用户数据或敏感日志；示例只用占位符。

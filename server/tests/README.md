@@ -1,12 +1,10 @@
-# Hub Server Integration Tests
+# Server Integration Tests
 
-最后更新：2026-10-19
-
-`server/tests/integration/` contains Hub integration tests that exercise API behavior against PostgreSQL and Redis.
+`server/tests/integration/` contains integration tests that exercise API behavior against PostgreSQL and Redis.
 
 ## Commands
 
-The lane is `//go:build integration` (mechanical lane manifest): the default `-short` lanes never compile it, so the suite cannot silently vanish. Run it explicitly:
+The suite uses the `//go:build integration` build tag so `go test -short` skips it by default. Run it explicitly:
 
 ```powershell
 # Integration lane; requires configured PostgreSQL and Redis.

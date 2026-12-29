@@ -1,7 +1,5 @@
 # WebSocket Events
 
-最后更新：2026-10-29
-
 WebSocket 事件合同入口：协议边界、源码 owner、**重复投递/幂等语义**、验收命令。
 
 ## Owner
@@ -68,7 +66,7 @@ Hub/Edge 实时面均为 **at-least-once**：重连、离线队列、outbox、�
 {"type":"message.new","seq_id":42,"payload":{"id":"<message-uuid>","session_id":"<session-uuid>","client_msg_id":"<client-uuid>","seq_id":7}}
 ```
 
-- `/client/ws` 接受 Hub-issued HS256 native access token，或已配置的同源 HttpOnly browser session cookie；TokenDance Account 的 ID/access token 不能当 WS session。cookie upgrade 必须带精确 Origin，并省略 bearer subprotocol。
+- `/client/ws` 接受服务端签发的 HS256 native access token，或已配置的同源 HttpOnly browser session cookie；上游 OIDC ID/access token 不能当 WS session。cookie upgrade 必须带精确 Origin，并省略 bearer subprotocol。
 - `seq_id` 服务端保留、单连接投递序；**不能**替代下表业务幂等键；客户端不得写入。
 - 与 Edge envelope 不同；进 transcript 须经 Hub normalizer。多数 bridge 用 RQ invalidation；直写 store 路径须遵守下表。
 
@@ -139,10 +137,6 @@ Edge workbench 默认：`*.created`/`*.updated`/run 态 **UPSERT** + `seq` **水
 
 已配对文本Edge的typed stream仅持久化为run events，并通过`agent.stream`广播；`run.agent.text_delta`保留原始空白，重试按稳定UUID identity与task/run/payload精确去重。完成答案由done callback单独生成一条`message.new`，其`agent_task.status=done`表明聊天历史已接管该task的实时文本。思考/结果等runtime metadata不进入第二轮聊天上下文；详见[dispatch契约](dispatch.md)。
 
-## Fixture And Real-Evidence Boundary
-
-Adapter fixture 是 no-spend 合同：可证 parser/redaction/replay/transcript，不能证真实登录、CLI/模型执行、生产部署或 packaged Desktop。证据标签在 PR/报告中显式标注；stub 须 `real_tested=false`。
-
 ## Verification
 
 ```powershell
@@ -151,5 +145,3 @@ python -c "import yaml, pathlib; yaml.safe_load(pathlib.Path('api/openapi.yaml')
 # shared：HUB_EVENTS ↔ frame.go ↔ events.md（app/shared 下）
 # pnpm exec vitest run src/hubEvents.test.ts
 ```
-
-按触达 owner 与主张补 Go / Vitest / Playwright / Visual QA / perf / packaged-release gates。

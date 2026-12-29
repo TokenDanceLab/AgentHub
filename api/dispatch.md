@@ -1,6 +1,6 @@
-# Hub→Edge 任务投递契约
+# Server→Daemon 任务投递契约
 
-> 最后更新：2026-10-29。事件索引见 [events.md](events.md)，REST 字段见 [openapi.yaml](openapi.yaml)。
+> 事件索引见 [events.md](events.md)，REST 字段见 [openapi.yaml](openapi.yaml)。
 
 本页定义跨通道执行输入、admission 回执和结果回传方。
 
@@ -47,6 +47,6 @@ Hub 的 WS `agent.dispatch`、outbox HTTP POST `/v1/runs` 与已配对 Edge 的�
 - **凭据失效**：过期、设备撤销、精确 Account identity 的 auth generation 推进或 OIDC client 变更，均拒绝 heartbeat、poll、控制 ACK 与任务回调。全局退出不自动终止本机已执行的进程；凭据失效后 Hub 不能把无法取得的终态当作已停止。重新配对恢复的是设备访问权，不是重新执行旧 task 的授权。
 - **首版能力**：`openai-sdk` 用 Hub 持久历史支持多轮文本与流式输出，取消必须结束真实模型请求。此路径不承诺工具执行、coding task、任意 runtime、Team 控制或 permission broker。解析到 tool-call delta 不能证明拥有工具执行循环。
 
-验收覆盖：用户配对、真实文本输出落库、刷新后第二轮上下文、取消请求到真实停止回执、重复 poll/重连不重复执行、错误 owner/device/task/run、过期与重放 enrollment、撤销后所有设备端点拒绝，以及模型认证失败。fixture 只能证明协议与状态机；真实 Account/模型证据另行记录。
+验收覆盖：用户配对、真实文本输出落库、刷新后第二轮上下文、取消请求到真实停止回执、重复 poll/重连不重复执行、错误 owner/device/task/run、过期与重放 enrollment、撤销后所有设备端点拒绝，以及模型认证失败。
 
 部署/回退边界：迁移 0080 保留凭据撤销 marker、outbox transport/credential 绑定与取消证据。旧 Hub worker 不识别 `transport=edge_poll`，启用配对后不得直接回退旧应用并恢复 worker；优先前滚修复。必须降级时先隔离停用旧 worker，并将 `edge_poll` 行在有审计与可恢复备份的维护流程中 quarantine，确认旧 worker 无法领取后才可恢复旧应用。仅撤销 credential 或执行 down migration 不能阻止旧 worker 误投；不能通过整库恢复抹掉已发生的身份撤销、任务与取消事实。

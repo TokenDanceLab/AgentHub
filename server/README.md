@@ -1,8 +1,6 @@
-# AgentHub Hub Server
+# AgentHub Server (`server/`)
 
-最后更新：2026-10-23
-
-Hub Server 是 AgentHub 的云端控制面：TokenDance Account 公共 OIDC → Hub session、Hub-local 授权、IM、多端同步、设备路由、Edge 中继、Profile catalog 和审计。它不直接启动 Agent CLI；实际执行由 Edge Server 完成。完整 Boundaries 见 [docs/architecture.md](../docs/architecture.md)（SSOT）。
+AgentHub Server 是可自托管的协作控制面：标准 OIDC 登录 → 本地会话与授权、多人 IM、多端同步、设备路由、Daemon 中继、确定性审批与审计。它不直接启动 Agent CLI；实际执行由 `daemon/` 完成。完整边界见 [docs/architecture.md](../docs/architecture.md)。
 
 ## 运行
 
@@ -29,8 +27,6 @@ go test ./... -short            # 复用 Go test cache
 go test ./... -short -count=1   # 需要干净结果时
 ```
 
-涉及性能、goroutine、EventBus、outbox、scheduler、Redis TTL 或历史内存泄漏路径时，不要只跑功能测试；按 [../docs/developer-quickstart.md](../docs/developer-quickstart.md) 与 [../docs/governance/verifier-map.md](../docs/governance/verifier-map.md) 选择 behavior test、microbenchmark（`make bench`）或 pprof/leak 证据，结论必须绑定实际命令。
-
 ## Source Map
 
 | 主题 | 位置 |
@@ -43,10 +39,8 @@ go test ./... -short -count=1   # 需要干净结果时
 
 ## Auth Boundary
 
-Hub 只消费 Account 公开 OIDC endpoint，不持有或调用 Account 管理 API、内部服务或数据库。`(issuer, subject)` 是外部身份键；历史 `tokendance_sub` 只是退役审计数据，不能自动认领 Account user。
+Server 只消费配置的 OIDC Provider 公开端点，不依赖任何私有管理 API 或外部数据库，以 `(issuer, subject)` 映射本地用户。
 
-Account access/ID token 只由 Hub OIDC service 在服务端使用，不能作为 Hub REST/WS bearer。Hub REST 和 `/client/ws` 只接受 Hub-issued HS256 session token；WebSocket 还拒绝非产品 purpose 和 edge device token。
+上游 OIDC access/ID token 只在服务端 code exchange 中使用，不能作为 AgentHub REST/WS bearer。REST 与 `/client/ws` 只接受服务端签发的 HS256 session token 或同源 HttpOnly browser session cookie。
 
-生产环境缺少完整 Account OIDC 配置时 `config.Validate` fail closed。新增登录、session、device、permission 或 Edge callback 行为时，同步 `api/openapi.yaml`、`api/events.md`、`docs/architecture/auth-identity.md` 和相关测试。
-
-access jti 黑名单的 fail-open/fail-closed 行为矩阵（Redis 可达性 × `AGENTHUB_AUTH_FAIL_CLOSED`，补偿控制）由 `internal/middleware/auth_fail_closed_redis_test.go` 按生产接线（`*cache.Client` + 进程内 miniredis，无真实网络）守护。
+生产环境缺少完整 OIDC 配置时 `config.Validate` 启动失败；新增登录、session、device、permission 或回调行为时同步更新 `api/openapi.yaml`、`api/events.md` 与 `docs/architecture/auth-identity.md`。

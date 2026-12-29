@@ -14,7 +14,7 @@ describe('BrowserPreview themed blank', () => {
     expect(isThemedBlankPreviewUrl('about:blank#')).toBe(true);
     expect(isThemedBlankPreviewUrl('')).toBe(true);
     expect(isThemedBlankPreviewUrl('https://example.com')).toBe(false);
-    expect(isThemedBlankPreviewUrl('/demo-preview.html')).toBe(false);
+    expect(isThemedBlankPreviewUrl('/preview.html')).toBe(false);
   });
 
   it('ships host-theme surfaces instead of system Canvas only', () => {
