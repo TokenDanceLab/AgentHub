@@ -44,9 +44,8 @@ import { AssistantConversation } from '@shared/ui/assistant-ui/AssistantConversa
 ## UI 规范
 
 - 通用组件放 `src/ui/`，并从 `src/ui/index.ts` barrel export。
-- 新组件放 `src/ui/`，必须同时提供同目录 `*.test.tsx`、`*.stories.tsx`，并按根 [AGENTS.md](../../AGENTS.md) 的组件验收与验证纪律检查。
+- 新组件放 `src/ui/`，必须同时提供同目录 `*.test.tsx`，并按根 [AGENTS.md](../../AGENTS.md) 的组件验收与验证纪律检查。
 - 样式使用 CSS Modules 和项目 OKLCH token，避免硬编码颜色。
-- Desktop 的 Storybook 读取 shared UI story：`cd app/desktop-ui && pnpm storybook`。
 
 ## 验证和已知限制
 

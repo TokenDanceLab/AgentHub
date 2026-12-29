@@ -27,11 +27,6 @@ beforeAll(async () => {
   await useTestI18nLanguage('en');
 });
 
-// The sidebar thread list needs a layout engine jsdom lacks.
-vi.mock('virtua', () => ({
-  Virtualizer: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
-}));
-
 vi.mock('./GlobalRail', () => ({
   GlobalRail: () => <div data-testid="global-rail" />,
 }));

@@ -27,8 +27,7 @@
   },
   "dependencies": {
     "@agenthub/shared": "workspace:*",
-    "@lobehub/icons": "5.10.0",
-    "virtua": "^0.50.1"
+    "@lobehub/icons": "5.10.0"
   },
   "devDependencies": {
     "@testing-library/jest-dom": "^6.9.1",

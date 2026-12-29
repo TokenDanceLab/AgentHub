@@ -30,17 +30,6 @@ beforeAll(async () => {
   ]);
 });
 
-// jsdom has no layout engine, so virtua cannot measure the viewport/rows and
-// would mount zero rows — breaking content-level queries on transcript cards.
-// These tests cover workbench shell/transcript business logic, not
-// virtualization, so a passthrough Virtualizer (render every child)
-// preserves their semantics. The real Virtualizer is exercised by
-// Transcript.autoscroll.test.tsx (scroll contract) and
-// Transcript.virtualization.test.tsx (handle wiring).
-vi.mock('virtua', () => ({
-  Virtualizer: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
-}));
-
 vi.mock('@lobehub/icons', () => {
   const span = () => null;
   return {

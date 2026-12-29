@@ -1,5 +1,4 @@
 import { vi } from 'vitest';
-import { createElement, Fragment } from 'react';
 
 // Shared test i18next instance (Issue #1717): isolated per-project instance
 // with real chatview + sharedWorkbench resources. The default language is
@@ -17,14 +16,6 @@ import {
 import { installJsdomPolyfills } from '@shared/testing/jsdomPolyfills';
 
 installTestI18n();
-
-// virtua Virtualizer needs a layout engine jsdom lacks — passthrough so
-// transcript row content renders in integration tests (real Virtualizer is
-// exercised by shared Transcript.autoscroll/virtualization tests).
-vi.mock('virtua', () => ({
-  Virtualizer: ({ children }: { children?: unknown }) =>
-    createElement(Fragment, null, children as Parameters<typeof createElement>[2]),
-}));
 
 // Single-source @lobehub/icons mocks (#1678): icon list + mocked deep paths
 // live in @shared/testing/lobehubIcons so web/desktop suites can no longer

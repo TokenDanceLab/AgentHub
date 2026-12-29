@@ -1,4 +1,3 @@
-import React from 'react';
 import '@testing-library/jest-dom/vitest';
 import { vi } from 'vitest';
 
@@ -56,12 +55,3 @@ vi.mock('@lobehub/fluent-emoji', () => ({
 // Shared helper — see @shared/testing/jsdomPolyfills (#1678).
 // ─────────────────────────────────────────────────────────────────────
 installJsdomPolyfills();
-
-// virtua Virtualizer: with a zero-height container it renders no children,
-// so transcript text never mounts in jsdom. Passthrough mock keeps the
-// whole transcript tree renderable in tests (the real Virtualizer is
-// exercised by shared Transcript.autoscroll/virtualization tests).
-vi.mock('virtua', () => ({
-  Virtualizer: ({ children }: { children: React.ReactNode }) =>
-    React.createElement(React.Fragment, null, children),
-}));
