@@ -1,0 +1,14 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import HomePage from "../../react-pages/HomePage";
+import type { Language } from "../../i18n/dictionaries";
+
+export function getStaticPaths() {
+  return [{ params: { lang: undefined } }, { params: { lang: "zh" } }];
+}
+
+const lang = (Astro.params.lang === "zh" ? "zh" : "en") as Language;
+---
+<BaseLayout lang={lang}>
+  <HomePage lang={lang} client:load />
+</BaseLayout>

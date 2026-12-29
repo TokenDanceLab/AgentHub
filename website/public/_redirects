@@ -1,0 +1,6 @@
+/docs /docs/overview 302
+/zh/docs /zh/docs/overview 302
+/en / 301
+/en/ / 301
+/en/docs/* /docs/:splat 301
+/en/* /:splat 301

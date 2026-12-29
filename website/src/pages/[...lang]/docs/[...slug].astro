@@ -1,0 +1,285 @@
+---
+import BaseLayout from "../../../layouts/BaseLayout.astro";
+import { SearchOverlay } from "../../../components/docs/search-overlay";
+import { generateArticleSchema, generateBreadcrumbListSchema } from "@/lib/seo";
+import { getCollection, render } from "astro:content";
+
+export async function getStaticPaths() {
+  const docs = await getCollection("docs");
+  type DocEntry = (typeof docs)[number];
+  return docs.map((entry: DocEntry) => {
+    const [lang, slug] = entry.id.split("/");
+    return { params: { lang: lang === "zh" ? "zh" : undefined, slug } };
+  });
+}
+
+const { lang, slug } = Astro.params;
+const resolvedLang = (lang === "zh" ? "zh" : "en") as "zh" | "en";
+const localePrefix = resolvedLang === "zh" ? "/zh" : "";
+
+const allDocs = await getCollection("docs");
+type DocEntry = (typeof allDocs)[number];
+type NavItem = { slug: string; title: string; order: number };
+type NavGroup = { label: string; items: NavItem[] };
+type TocHeading = { depth: 2 | 3; text: string; id: string };
+
+const entry = allDocs.find((d: DocEntry) => d.id === `${resolvedLang}/${slug}`);
+if (!entry) return new Response("Not found", { status: 404 });
+
+const { Content, headings: rawHeadings } = await render(entry);
+const tocHeadings: TocHeading[] = (rawHeadings ?? [])
+  .filter((h: { depth: number }) => h.depth === 2 || h.depth === 3)
+  .map((h: { depth: number; slug: string; text: string }) => ({
+    depth: h.depth as 2 | 3, text: h.text, id: h.slug,
+  }));
+
+const categories = [
+  { key: "getting-started", label: { zh: "入门", en: "Getting Started" } },
+  { key: "core-concepts", label: { zh: "核心概念", en: "Core Concepts" } },
+  { key: "operations", label: { zh: "运维", en: "Operations" } },
+  { key: "project", label: { zh: "项目", en: "Project" } },
+] as const;
+
+const docsForLang = allDocs.filter((d: DocEntry) => d.id.startsWith(`${resolvedLang}/`));
+const nav: NavGroup[] = categories.map((cat) => ({
+  label: cat.label[resolvedLang],
+  items: docsForLang
+    .filter((d: DocEntry) => d.data.category === cat.key && !d.data.draft)
+    .map((d: DocEntry) => ({ slug: d.id.replace(`${resolvedLang}/`, ""), title: d.data.title, order: d.data.order }))
+    .sort((a: NavItem, b: NavItem) => a.order - b.order),
+})).filter((g: NavGroup) => g.items.length > 0);
+
+const flat = nav.flatMap((g: NavGroup) => g.items.map((i: NavItem) => ({ slug: i.slug, title: i.title })));
+const idx = flat.findIndex((i: Omit<NavItem, "order">) => i.slug === slug);
+const prev = idx > 0 ? flat[idx - 1] : null;
+const next = idx < flat.length - 1 ? flat[idx + 1] : null;
+
+const pageTitle = `${entry.data.title} — AgentHub`;
+if (!Astro.site) throw new Error("Astro.site is required");
+const siteUrl = Astro.site.origin;
+const canonical = `${siteUrl}${localePrefix}/docs/${slug}`;
+const docImage = entry.data.ogImage
+  ? entry.data.ogImage.startsWith("http")
+    ? entry.data.ogImage
+    : `${siteUrl}${entry.data.ogImage.startsWith("/") ? "" : "/"}${entry.data.ogImage}`
+  : `${siteUrl}/og.png`;
+const dateModified = entry.data.updated ? new Date(entry.data.updated).toISOString().slice(0, 10) : undefined;
+const articleModifiedTime = entry.data.updated ? new Date(entry.data.updated).toISOString() : undefined;
+const docStructuredData = [
+  generateArticleSchema({
+    headline: entry.data.title,
+    description: entry.data.description,
+    url: canonical,
+    datePublished: dateModified,
+    dateModified,
+    author: { "@type": "Organization", name: "TokenDance", url: "https://tokendancelab.com" },
+    publisher: { "@type": "Organization", name: "TokenDance", url: "https://tokendancelab.com" },
+    inLanguage: resolvedLang === "zh" ? "zh-CN" : "en",
+    image: docImage,
+  }),
+  generateBreadcrumbListSchema({
+    items: [
+      { name: "AgentHub", url: `${siteUrl}${localePrefix}` },
+      { name: resolvedLang === "zh" ? "文档" : "Docs", url: `${siteUrl}${localePrefix}/docs` },
+      { name: entry.data.title, url: canonical },
+    ],
+  }),
+];
+---
+
+<BaseLayout
+  lang={resolvedLang}
+  path={`docs/${slug}`}
+  title={pageTitle}
+  description={entry.data.description}
+  ogImage={docImage}
+  ogType="article"
+  articleModifiedTime={articleModifiedTime}
+  articleAuthor="https://tokendancelab.com"
+  articleSection={entry.data.category}
+  structuredData={docStructuredData}
+>
+  <div class="mb-4 flex items-center gap-2 lg:hidden">
+    <button id="mobile-menu-btn" type="button" class="inline-flex size-9 shrink-0 items-center justify-center rounded-md border border-line bg-surface text-ink-muted transition-colors duration-[var(--td-dur-fast)] hover:bg-tint hover:text-ink" aria-label={resolvedLang === "zh" ? "打开菜单" : "Open menu"} aria-expanded="false" aria-controls="docs-sidebar">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" class="size-4" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>
+    </button>
+    <span class="text-sm font-semibold text-ink">{resolvedLang === "zh" ? "文档目录" : "Docs menu"}</span>
+  </div>
+
+  <div id="mobile-backdrop" class="fixed inset-0 z-[var(--td-z-overlay)] hidden bg-black/50 lg:hidden"></div>
+
+  <div class="mx-auto max-w-[1440px] px-4 py-6 lg:grid lg:grid-cols-[260px_minmax(0,1fr)] lg:gap-10 lg:px-8 lg:py-8 xl:grid-cols-[260px_minmax(0,1fr)_200px]">
+    <aside id="docs-sidebar" class="docs-drawer fixed inset-y-0 left-0 z-[var(--td-z-modal)] w-72 overflow-y-auto bg-canvas p-4 pb-12 lg:sticky lg:top-20 lg:z-auto lg:max-h-[calc(100vh-6rem)] lg:w-auto lg:bg-transparent lg:p-0">
+      <div class="mb-4 flex items-center justify-between lg:hidden">
+        <span class="text-sm font-semibold text-ink">{resolvedLang === "zh" ? "目录" : "Menu"}</span>
+        <button id="mobile-menu-close" type="button" class="inline-flex size-9 items-center justify-center rounded-md border border-line text-ink-muted transition-colors duration-[var(--td-dur-fast)] hover:bg-tint hover:text-ink" aria-label={resolvedLang === "zh" ? "关闭菜单" : "Close menu"}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" class="size-4" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+        </button>
+      </div>
+      <button
+        type="button"
+        class="docs-search-entry mb-6 flex w-full items-center gap-2.5 rounded-md border border-line bg-surface px-3 py-2.5 text-sm text-ink-muted transition-colors duration-[var(--td-dur-fast)] hover:border-brand-ring hover:bg-tint hover:text-ink"
+        aria-label={resolvedLang === "zh" ? "搜索文档" : "Search documentation"}
+        onclick="window.dispatchEvent(new CustomEvent('docs-search:open'))"
+      >
+        <span class="docs-search-entry-icon shrink-0" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="size-4"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></svg>
+        </span>
+        <span class="truncate">{resolvedLang === "zh" ? "搜索文档" : "Search docs"}</span>
+        <kbd class="ml-auto rounded border border-line bg-surface-3 px-1.5 py-0.5 font-mono text-[0.68rem] leading-none text-ink-subtle">Ctrl+K</kbd>
+      </button>
+      {nav.map((group) => (
+        <div class="mb-6">
+          <div class="mb-2 px-2.5 text-[0.7rem] font-bold uppercase tracking-[0.08em] text-ink-muted">{group.label}</div>
+          <ul class="flex flex-col gap-px">
+            {group.items.map((item: NavItem) => (
+              <li>
+                <a
+                  href={`${localePrefix}/docs/${item.slug}`}
+                  class:list={["block rounded-md px-2.5 py-1.5 text-sm text-ink-muted transition-colors duration-[var(--td-dur-fast)] hover:bg-tint hover:text-ink", { "bg-brand-soft font-medium text-brand": item.slug === slug }]}
+                >
+                  {item.title}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </aside>
+
+    <div class="docs-main min-w-0">
+      <button
+        type="button"
+        class="docs-search-entry mb-6 flex w-full items-center gap-2.5 rounded-md border border-line bg-surface px-3 py-2.5 text-sm text-ink-muted transition-colors duration-[var(--td-dur-fast)] hover:border-brand-ring hover:bg-tint hover:text-ink lg:hidden"
+        aria-label={resolvedLang === "zh" ? "搜索文档" : "Search documentation"}
+        onclick="window.dispatchEvent(new CustomEvent('docs-search:open'))"
+      >
+        <span class="docs-search-entry-icon shrink-0" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="size-4"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></svg>
+        </span>
+        <span class="truncate">{resolvedLang === "zh" ? "搜索文档" : "Search docs"}</span>
+        <kbd class="ml-auto rounded border border-line bg-surface-3 px-1.5 py-0.5 font-mono text-[0.68rem] leading-none text-ink-subtle">Ctrl+K</kbd>
+      </button>
+      <div class="docs-prose">
+        <nav class="docs-breadcrumb mb-6 flex items-center gap-2 text-sm text-ink-muted" aria-label={resolvedLang === "zh" ? "面包屑" : "Breadcrumb"}>
+          <a href={`${localePrefix}/docs`} class="transition-colors duration-[var(--td-dur-fast)] hover:text-brand">{resolvedLang === "zh" ? "文档" : "Docs"}</a>
+          <span class="text-ink-subtle">/</span>
+          <span>{nav.find((g: NavGroup) => g.items.some((i: NavItem) => i.slug === slug))?.label || entry.data.category}</span>
+        </nav>
+        {entry.data.updated && (
+          <div class="docs-meta mb-6 text-xs text-ink-subtle">{resolvedLang === "zh" ? "更新于 " : "Updated "}{new Date(entry.data.updated).toISOString().slice(0, 10)}</div>
+        )}
+        <Content />
+
+        {entry.data.relatedDocs && entry.data.relatedDocs.length > 0 && (
+          <div class="docs-related mt-10 rounded-lg border border-line bg-surface p-4">
+            <div class="docs-related-label mb-3 text-xs font-semibold uppercase tracking-wide text-ink-muted">{resolvedLang === "zh" ? "相关文档" : "Related"}</div>
+            <div class="docs-related-links flex flex-wrap gap-2">
+              {entry.data.relatedDocs.map((rd: string) => {
+                const rel = flat.find((f: {slug: string}) => f.slug === rd);
+                return rel ? <a href={`${localePrefix}/docs/${rd}`} class="docs-related-link rounded-full border border-line px-3 py-1 text-sm text-ink-muted transition-colors duration-[var(--td-dur-fast)] hover:border-brand-ring hover:bg-tint hover:text-ink">{rel.title}</a> : null;
+              }).filter(Boolean)}
+            </div>
+          </div>
+        )}
+
+        {flat.length > 1 && (
+          <nav class="docs-prev-next mt-10 grid gap-3 border-t border-line pt-6 sm:grid-cols-2" aria-label={resolvedLang === "zh" ? "上一篇和下一篇" : "Previous and next pages"}>
+            <div>{prev && <a href={`${localePrefix}/docs/${prev.slug}`} class="docs-prev-next-link group block rounded-lg border border-line p-4 transition-colors duration-[var(--td-dur-fast)] hover:border-brand-ring hover:bg-tint"><span class="docs-prev-next-direction block text-xs text-ink-subtle">← {resolvedLang === "zh" ? "上一篇" : "Previous"}</span><span class="docs-prev-next-title mt-1 block text-sm font-medium text-ink group-hover:text-brand">{prev.title}</span></a>}</div>
+            <div>{next && <a href={`${localePrefix}/docs/${next.slug}`} class="docs-prev-next-link group block rounded-lg border border-line p-4 text-right transition-colors duration-[var(--td-dur-fast)] hover:border-brand-ring hover:bg-tint"><span class="docs-prev-next-direction block text-xs text-ink-subtle">{resolvedLang === "zh" ? "下一篇" : "Next"} →</span><span class="docs-prev-next-title mt-1 block text-sm font-medium text-ink group-hover:text-brand">{next.title}</span></a>}</div>
+          </nav>
+        )}
+
+        <a class="docs-edit-link mt-8 inline-block text-sm text-ink-muted transition-colors duration-[var(--td-dur-fast)] hover:text-brand" href={`https://github.com/TokenDanceLab/tokendance-hub-web/edit/main/src/content/docs/${resolvedLang}/${slug}.md`} target="_blank" rel="noopener noreferrer">
+          {resolvedLang === "zh" ? "在 GitHub 编辑此页" : "Edit this page on GitHub"}
+        </a>
+      </div>
+    </div>
+
+    {tocHeadings.length > 0 && (
+      <aside class="docs-toc hidden xl:block">
+        <div class="docs-toc-sticky sticky top-20 max-h-[calc(100vh-6rem)] overflow-y-auto">
+          <div class="docs-toc-label mb-2 text-xs font-semibold uppercase tracking-wide text-ink-muted">{resolvedLang === "zh" ? "本页目录" : "On this page"}</div>
+          <ul class="docs-toc-list flex flex-col border-l border-line">
+            {tocHeadings.map((h: TocHeading) => (<li class={`docs-toc-item-depth-${h.depth} ${h.depth === 3 ? "pl-6" : "pl-3"}`}><a href={`#${h.id}`} class="docs-toc-link -ml-px block border-l-2 border-transparent py-1 text-sm text-ink-muted transition-colors duration-[var(--td-dur-fast)] hover:text-ink">{h.text}</a></li>))}
+          </ul>
+        </div>
+      </aside>
+    )}
+  </div>
+  <SearchOverlay client:load />
+</BaseLayout>
+<script>
+  (function () {
+    var btn = document.getElementById('mobile-menu-btn');
+    var close = document.getElementById('mobile-menu-close');
+    var backdrop = document.getElementById('mobile-backdrop');
+    var sidebar = document.getElementById('docs-sidebar');
+    if (!btn || !close || !backdrop || !sidebar) return;
+    function open() {
+      sidebar!.classList.add('docs-drawer-open');
+      backdrop!.classList.remove('hidden');
+      document.body.style.overflow = 'hidden';
+      btn!.setAttribute('aria-expanded', 'true');
+      close!.focus();
+    }
+    function closeMenu() {
+      sidebar!.classList.remove('docs-drawer-open');
+      backdrop!.classList.add('hidden');
+      document.body.style.overflow = '';
+      btn!.setAttribute('aria-expanded', 'false');
+    }
+    btn.addEventListener('click', open);
+    close.addEventListener('click', closeMenu);
+    backdrop.addEventListener('click', closeMenu);
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeMenu(); });
+    document.querySelectorAll('#docs-sidebar a').forEach(function (a) {
+      a.addEventListener('click', function () { if (window.innerWidth < 1024) closeMenu(); });
+    });
+  })();
+</script>
+<script>
+  (function(){
+    var links = document.querySelectorAll('.docs-toc-link');
+    var headings = document.querySelectorAll('.docs-prose h2[id], .docs-prose h3[id]');
+    if (!links.length || !headings.length) return;
+    var obs = new IntersectionObserver(function(entries) {
+      for (var i = 0; i < entries.length; i++) {
+        if (entries[i].isIntersecting) {
+          links.forEach(function(l) { l.classList.remove('active'); });
+          var match = document.querySelector('.docs-toc-link[href="#' + entries[i].target.id + '"]');
+          if (match) match.classList.add('active');
+          break;
+        }
+      }
+    }, { rootMargin: '-80px 0px -80% 0px' });
+    headings.forEach(function(h) { obs.observe(h); });
+  })();
+</script>
+<script>
+  document.querySelectorAll('.docs-prose pre').forEach(pre => {
+    const wrapper = document.createElement('div');
+    wrapper.className = 'docs-code-block';
+    const header = document.createElement('div');
+    header.className = 'docs-code-header';
+    const lang = pre.querySelector('code')?.className?.match(/language-(\w+)/)?.[1] || pre.getAttribute('data-language') || '';
+    const langLabel = document.createElement('span');
+    langLabel.className = 'docs-code-lang-label';
+    langLabel.textContent = lang;
+    header.appendChild(langLabel);
+    const btn = document.createElement('button');
+    btn.className = 'docs-code-copy-btn';
+    btn.textContent = 'Copy';
+    btn.addEventListener('click', async () => {
+      const code = pre.querySelector('code')?.textContent || '';
+      await navigator.clipboard.writeText(code);
+      btn.textContent = 'Copied!';
+      btn.classList.add('copied');
+      setTimeout(() => { btn.textContent = 'Copy'; btn.classList.remove('copied'); }, 2000);
+    });
+    header.appendChild(btn);
+    pre.parentNode?.insertBefore(wrapper, pre);
+    wrapper.appendChild(header);
+    wrapper.appendChild(pre);
+  });
+</script>

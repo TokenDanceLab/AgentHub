@@ -1,0 +1,175 @@
+---
+import "@/styles/globals.css";
+import { Nav } from "../components/nav";
+import { Footer } from "../components/footer";
+import type { Language } from "../i18n/dictionaries";
+import { themeInitScript } from "@/lib/theme-init";
+import { localeInitScript } from "@/lib/locale-init";
+import { isIndexableSite } from "@/lib/seo";
+
+interface Props {
+  lang: Language;
+  title?: string;
+  description?: string;
+  noindex?: boolean;
+  ogImage?: string;
+  ogType?: "website" | "article";
+  articleModifiedTime?: string;
+  articleAuthor?: string;
+  articleSection?: string;
+  path?: string;
+  structuredData?: Array<Record<string, unknown>>;
+}
+
+const {
+  lang,
+  title,
+  description,
+  noindex = false,
+  ogImage,
+  ogType = "website",
+  articleModifiedTime,
+  articleAuthor,
+  articleSection,
+  path: pathProp,
+  structuredData: extraStructuredData = [],
+} = Astro.props;
+
+// Derive canonical from Astro.url when pages don't pass path prop.
+// Astro.url.pathname is the SSR path; at build time for static output we use the prop.
+const derivedPath = pathProp ?? Astro.url?.pathname?.replace(/^\/(?:zh|en)\/?/, "") ?? "";
+const pathSuffix = derivedPath && derivedPath !== "/"
+  ? derivedPath.replace(/^\/+|\/+$/gu, "")
+  : "";
+
+const htmlLang = lang === "zh" ? "zh-CN" : "en";
+if (!Astro.site) throw new Error("Astro.site is required");
+const siteUrl = Astro.site.origin;
+const indexable = isIndexableSite(siteUrl);
+const siteName = "AgentHub";
+const defaultTitle = lang === "zh"
+  ? "AgentHub — 和会写代码的 AI 智能体对话"
+  : "AgentHub — Chat with AI agents that code";
+const defaultDescription = lang === "zh"
+  ? "AgentHub 是 TokenDance 的多智能体协作项目，在会话中组织 Agent、查看任务和结果，并通过授权的 Edge 执行本地工作。"
+  : "AgentHub is TokenDance's multi-agent collaboration project for conversations, agent tasks and reviews, with authorized Edge services for local execution.";
+const pageTitle = title ?? defaultTitle;
+const pageDescription = description ?? defaultDescription;
+const pageImage = ogImage || `${siteUrl}/og.png`;
+const socialImageAlt = `${siteName} social preview image: ${pageTitle}`;
+const iconVersion = "20260609-logo-governance";
+const zhPath = pathSuffix ? `/zh/${pathSuffix}` : "/zh";
+const enPath = pathSuffix ? `/${pathSuffix}` : "/";
+const canonicalPath = lang === "zh" ? zhPath : enPath;
+const canonical = `${siteUrl}${canonicalPath}`;
+const ogLocale = lang === "zh" ? "zh_CN" : "en_US";
+const ogLocaleAlternate = lang === "zh" ? "en_US" : "zh_CN";
+
+const structuredData = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": "https://tokendancelab.com/#organization",
+      name: "TokenDance",
+      url: "https://tokendancelab.com",
+      sameAs: ["https://github.com/TokenDanceLab"],
+    },
+    {
+      "@type": "SoftwareApplication",
+      "@id": `${siteUrl}/#product`,
+      name: "AgentHub",
+      url: siteUrl,
+      description: pageDescription,
+      provider: { "@id": "https://tokendancelab.com/#organization" },
+      sameAs: ["https://github.com/TokenDanceLab/AgentHub"],
+    },
+    {
+      "@type": "WebSite",
+      "@id": `${siteUrl}/#website`,
+      url: siteUrl,
+      name: siteName,
+      inLanguage: htmlLang,
+      publisher: { "@id": "https://tokendancelab.com/#organization" },
+    },
+    {
+      "@type": "WebPage",
+      "@id": `${canonical}#webpage`,
+      url: canonical,
+      name: pageTitle,
+      description: pageDescription,
+      inLanguage: htmlLang,
+      isPartOf: { "@id": `${siteUrl}/#website` },
+      about: { "@id": `${siteUrl}/#product` },
+      primaryImageOfPage: pageImage,
+    },
+    ...extraStructuredData,
+  ],
+};
+---
+
+<!doctype html>
+<html lang={htmlLang} data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{pageTitle}</title>
+    <meta name="description" content={pageDescription} />
+    <meta name="theme-color" content="#0071bc" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <meta name="robots" content={noindex || !indexable ? "noindex,nofollow" : "max-image-preview:large"} />
+    <link rel="canonical" href={canonical} />
+    <link rel="llms" href={`${siteUrl}/llms.txt`} type="text/plain" />
+    <link rel="alternate" hreflang="x-default" href={`${siteUrl}${enPath}`} />
+    <link rel="alternate" hreflang="en" href={`${siteUrl}${enPath}`} />
+    <link rel="alternate" hreflang="zh-CN" href={`${siteUrl}${zhPath}`} />
+    <meta property="og:title" content={pageTitle} />
+    <meta property="og:description" content={pageDescription} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={pageImage} />
+    <meta property="og:image:secure_url" content={pageImage} />
+    <meta property="og:image:alt" content={socialImageAlt} />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:type" content={ogType} />
+    <meta property="og:site_name" content={siteName} />
+    <meta property="og:locale" content={ogLocale} />
+    <meta property="og:locale:alternate" content={ogLocaleAlternate} />
+    {ogType === "article" && articleModifiedTime && <meta property="article:modified_time" content={articleModifiedTime} />}
+    {ogType === "article" && articleAuthor && <meta property="article:author" content={articleAuthor} />}
+    {ogType === "article" && articleSection && <meta property="article:section" content={articleSection} />}
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={pageTitle} />
+    <meta name="twitter:description" content={pageDescription} />
+    <meta name="twitter:image" content={pageImage} />
+    <meta name="twitter:image:alt" content={socialImageAlt} />
+    <link rel="icon" href={`/favicon.ico?v=${iconVersion}`} sizes="any" />
+    <link rel="icon" href={`/agenthub-icon-rounded.svg?v=${iconVersion}`} type="image/svg+xml" />
+    <link rel="icon" href={`/favicon-16x16.png?v=${iconVersion}`} sizes="16x16" type="image/png" />
+    <link rel="icon" href={`/favicon-32x32.png?v=${iconVersion}`} sizes="32x32" type="image/png" />
+    <link rel="icon" href={`/favicon-48x48.png?v=${iconVersion}`} sizes="48x48" type="image/png" />
+    <link rel="icon" href={`/agenthub-icon-rounded-192.png?v=${iconVersion}`} sizes="192x192" type="image/png" />
+    <link rel="icon" href={`/agenthub-icon-rounded-512.png?v=${iconVersion}`} sizes="512x512" type="image/png" />
+    <link rel="apple-touch-icon" href={`/apple-touch-icon.png?v=${iconVersion}`} sizes="192x192" type="image/png" />
+    <link rel="manifest" href={`/site.webmanifest?v=${iconVersion}`} />
+    {import.meta.env.PUBLIC_GOOGLE_SITE_VERIFICATION && (
+      <meta name="google-site-verification" content={import.meta.env.PUBLIC_GOOGLE_SITE_VERIFICATION} />
+    )}
+    <script is:inline type="application/ld+json" set:html={JSON.stringify(structuredData).replace(/</g, '\\u003c')} />
+    <script is:inline set:html={themeInitScript} />
+    <script is:inline set:html={localeInitScript} />
+    <slot name="head" />
+
+
+  </head>
+  <body class="font-sans antialiased min-h-screen flex flex-col">
+    <a class="skip-link" href="#main-content">{lang === "zh" ? "跳到主要内容" : "Skip to main content"}</a>
+    <Nav initialLanguage={lang} client:load />
+    <main id="main-content" class="flex-1 pt-14 sm:pt-16">
+      <slot />
+    </main>
+    <Footer initialLanguage={lang} client:load />
+  </body>
+</html>
