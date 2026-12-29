@@ -4,12 +4,14 @@
 #        make lint        (golangci-lint)
 #        make coverage    (HTML coverage report)
 #        make fe-lint     (frontend eslint + stylelint)
-#        make fe-build    (build all frontend packages)
+#        make fe-build    (build frontend web + desktop packages)
+#        make test-desktop (pure-Go desktop-shell unit tests, if present)
+#        make build-desktop (pure-Go CGO_ENABLED=0 desktop binary, if present)
 
 #        make release  (via git push tag -> release.yml, not built here)
 #        make help        (show this help)
 .PHONY: test test-ci test-all test-edge test-edge-full test-hub test-hub-full test-edge-e2e test-teamrun test-oidc test-hub-integration e2e-local lint coverage sec bench ci release clean fmt \
-        fe-install fe-dev fe-build fe-test fe-test-changed fe-lint fe-typecheck help
+        test-desktop build-desktop fe-install fe-dev fe-build fe-test fe-test-changed fe-lint fe-typecheck help
 
 # ── Help ───────────────────────────────────────────
 
@@ -37,7 +39,7 @@ help:
 	@echo "  Frontend:"
 	@echo "    fe-install    pnpm install"
 	@echo "    fe-dev        pnpm dev (desktop :5173)"
-	@echo "    fe-build      build web + desktop（mobile 为 Expo，无产物构建）"
+	@echo "    fe-build      build web + desktop"
 	@echo "    fe-test       Vitest 单进程跑全部前端包（比 pnpm -r 更快）"
 	@echo "    fe-test-changed  只跑受 git 变更影响的 Vitest 用例"
 	@echo "    fe-lint       eslint + stylelint"
@@ -129,6 +131,14 @@ sec:
 
 ci: test lint sec
 
+# ── Desktop shell (pure Go, CGO_ENABLED=0) ──────
+
+test-desktop:
+	@if [ -f desktop-shell/go.mod ]; then cd desktop-shell && CGO_ENABLED=0 go test ./...; else echo "desktop-shell/go.mod not present; skipping"; fi
+
+build-desktop:
+	@if [ -f desktop-shell/go.mod ]; then cd desktop-shell && CGO_ENABLED=0 go build -o ../bin/agenthub-desktop ./cmd/agenthub-desktop; else echo "desktop-shell/go.mod not present; skipping"; fi
+
 # ── Release ─────────────────────────────────────
 
 # 唯一发布入口：git tag vX.Y.Z[-rc.N] → push → release.yml。
@@ -153,7 +163,6 @@ fe-dev:
 	cd app && pnpm dev
 
 fe-build:
-	# mobile-rn 是 Expo 开发构建（无产物 build script），只 build 有产物的 web/desktop
 	cd app && pnpm --filter agenthub-web --filter agenthub-desktop build
 
 # 单个 Vitest 进程调度全部 project，避免 pnpm -r 为每个包各起一套 worker。

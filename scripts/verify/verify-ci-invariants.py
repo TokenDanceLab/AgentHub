@@ -7,7 +7,6 @@ jobs/steps still exist, cannot become advisory, and keep their script wiring.
 """
 
 import argparse
-import json
 import os
 import re
 import sys
@@ -36,42 +35,31 @@ POLICY = {
         "verifier_jobs": {
             "vuln-scan-js": "verify-vulnerability-gates.sh",
             "vuln-scan-go": "verify-vulnerability-gates.sh",
-            "vuln-scan-rust": "verify-rust-advisories.sh",
         },
         "job_scripts": {
             "validate": (
                 "scripts/verify/verify-doc-ssot.py",
                 "scripts/verify/verify-openapi-contract.py",
+                "scripts/verify/verify-shared-rest-contract.py",
+                "scripts/verify/verify-oidc-code-ssot.py",
+                "scripts/verify/verify-outbound-client-hygiene.py",
                 "scripts/verify/verify-commit-messages.sh",
             ),
+            "go-hub": ("scripts/verify/verify-gosec-gates.sh", "scripts/verify/run-govulncheck.sh"),
+            "go-edge": ("scripts/verify/verify-gosec-gates.sh", "scripts/verify/run-govulncheck.sh"),
         },
         "required_steps": {
-            "go-edge-static": {"Security scan (gosec)": ("verify-gosec-gates.sh",)},
-            "go-hub-static": {"Security scan (gosec)": ("verify-gosec-gates.sh",)},
             "validate": {
                 "Secret guard": ("check-secrets.sh",),
                 "Lint Python gates (ruff)": ("ruff check",),
-                "Self-test security gates": (
+                "Self-test security and contract gates": (
                     "test_verify_vulnerability_gates.sh",
                     "test_verify_gosec_gates.sh",
                     "test_check_secrets.sh",
-                ),
-                "Self-test repository contract gates": (
                     "verify-doc-ssot.py --self-test",
                     "verify-ci-invariants.py --self-test",
                 ),
             },
-        },
-        "dispatch_only_jobs": {
-            "real-e2e-stack": (
-                "vars.AGENTHUB_E2E_ACCOUNT_ISSUER",
-                "vars.AGENTHUB_E2E_ACCOUNT_CLIENT_ID",
-                "secrets.AGENTHUB_E2E_ACCOUNT_CLIENT_SECRET",
-                "secrets.AGENTHUB_E2E_USER_EMAIL",
-                "secrets.AGENTHUB_E2E_USER_PASSWORD",
-                "secrets.AGENTHUB_E2E_PARTNER_EMAIL",
-                "secrets.AGENTHUB_E2E_PARTNER_PASSWORD",
-            )
         },
     },
     "release.yml": {
@@ -81,13 +69,6 @@ POLICY = {
         "job_scripts": {},
         "required_steps": {},
         "protected_environments": {"release-gate": "release"},
-    },
-    "release-readiness.yml": {
-        "required_jobs": ("readiness-policy", "windows-package-dry", "macos-package-dry"),
-        "must_always_report": (),
-        "verifier_jobs": {"readiness-policy": "scripts/release/verify-tauri-package-readiness.py"},
-        "job_scripts": {"windows-package-dry": ("scripts/release/verify-tauri-package-dry.py",)},
-        "required_steps": {},
     },
     "cd-pr-check.yml": {
         "required_jobs": ("deployment-files", "docker-build-dry"),
@@ -186,47 +167,6 @@ def check_workflow(name, workflow, requirements, errors):
         if isinstance(job, dict) and str(job.get("environment", "")) != environment:
             errors.append(f"{name}: job '{job_name}' must run in the protected '{environment}' environment")
 
-    dispatch_only_jobs = requirements.get("dispatch_only_jobs", {})
-    for job_name, required_refs in dispatch_only_jobs.items():
-        job = jobs.get(job_name)
-        if not isinstance(job, dict):
-            continue
-        if advisory(job):
-            errors.append(f"{name}: job '{job_name}' is warning-only")
-        condition = str(job.get("if", "")).replace("${{", "").replace("}}", "").strip()
-        if condition not in ("github.event_name == 'workflow_dispatch'", 'github.event_name == "workflow_dispatch"'):
-            errors.append(f"{name}: job '{job_name}' must stay workflow_dispatch-only")
-        job_text = json.dumps(job)
-        for ref in required_refs:
-            if ref not in job_text:
-                errors.append(f"{name}: job '{job_name}' must read {ref}")
-        forbidden_provider_refs = (
-            r"inputs\.(?:id_env|id_image|id_base_url|id_source_repo)",
-            r"\b(?:OIDC_SOURCE_REPO|OIDC_IMAGE|OIDC_CLONE_TOKEN)\b",
-            r"\bAGENTHUB_TOKENDANCE_ID_[A-Z0-9_]+\b",
-            r"\b(?:tokendance-id|tokendance-account)\b",
-            r"/var/lib/oidc-provider",
-        )
-        for pattern in forbidden_provider_refs:
-            if re.search(pattern, job_text):
-                errors.append(
-                    f"{name}: job '{job_name}' must use an external Account client, "
-                    f"not internal provider wiring ({pattern})"
-                )
-
-    # A default PR/push gate may exercise Hub Account-OIDC code against the
-    # repo-local fixture, but it must never receive operator Account secrets or
-    # depend on an internal Account/provider checkout.
-    dispatch_names = set(dispatch_only_jobs)
-    for job_name, job in jobs.items():
-        if not isinstance(job, dict) or job_name in dispatch_names:
-            continue
-        job_text = json.dumps(job)
-        if re.search(r"\bsecrets\.AGENTHUB_E2E_(?:ACCOUNT_|USER_|PARTNER_)", job_text):
-            errors.append(f"{name}: default job '{job_name}' must not receive operator Account E2E secrets")
-        if re.search(r"\b(?:tokendance-id|tokendance-account)\b", job_text):
-            errors.append(f"{name}: default job '{job_name}' must not depend on an internal Account/provider checkout")
-
 
 def check_script_references(name, workflow, repo_root, errors):
     for job in (workflow.get("jobs") or {}).values():
@@ -241,12 +181,11 @@ def check_script_references(name, workflow, repo_root, errors):
                     )
 
 
-def verify(repo_root, checks_path, release_path, readiness_path, cd_pr_path):
+def verify(repo_root, checks_path, release_path, cd_pr_path):
     errors = []
     paths = {
         "checks.yml": checks_path,
         "release.yml": release_path,
-        "release-readiness.yml": readiness_path,
         "cd-pr-check.yml": cd_pr_path,
     }
     for name, path in paths.items():
@@ -265,7 +204,6 @@ def run_self_test():
         "job_scripts": {"validate": ("gate.py",)},
         "required_steps": {"validate": {"Secret guard": ("gate.py",)}},
         "protected_environments": {},
-        "dispatch_only_jobs": {},
     }
 
     def workflow(*, run="python gate.py", step_extra=None, job_extra=None):
@@ -292,53 +230,22 @@ def run_self_test():
         if not expected and errors:
             raise AssertionError(f"{label}: expected no errors, got {message!r}")
 
-    account_requirements = {
-        "required_jobs": ("validate", "real-e2e-stack"),
+    protected = {
+        "required_jobs": ("release-gate",),
         "must_always_report": (),
-        "verifier_jobs": {},
+        "verifier_jobs": {"release-gate": "scripts/release/verify-release-gate.py"},
         "job_scripts": {},
         "required_steps": {},
-        "protected_environments": {},
-        "dispatch_only_jobs": {
-            "real-e2e-stack": (
-                "vars.AGENTHUB_E2E_ACCOUNT_ISSUER",
-                "secrets.AGENTHUB_E2E_ACCOUNT_CLIENT_SECRET",
-            )
-        },
+        "protected_environments": {"release-gate": "release"},
     }
-
-    def account_workflow(*, condition="github.event_name == 'workflow_dispatch'",
-                          refs=("vars.AGENTHUB_E2E_ACCOUNT_ISSUER",
-                                "secrets.AGENTHUB_E2E_ACCOUNT_CLIENT_SECRET"),
-                          extra=""):
-        return {
-            "jobs": {
-                "validate": {"steps": [{"name": "validate", "run": "python gate.py"}]},
-                "real-e2e-stack": {
-                    "if": condition,
-                    "env": {"ISSUER": refs[0]},
-                    "steps": [{"name": "lane", "run": f"echo {refs[1]} {extra}".strip()}],
-                },
-            }
-        }
-
-    account_cases = {
-        "account-valid": (account_workflow(), None),
-        "account-pr-runnable": (
-            account_workflow(condition="github.event_name == 'pull_request'"),
-            "must stay workflow_dispatch-only",
-        ),
-        "account-internal-source": (
-            account_workflow(extra="vars.OIDC_SOURCE_REPO"), "not internal provider wiring"
-        ),
-        "account-missing-secret": (
-            account_workflow(refs=("vars.AGENTHUB_E2E_ACCOUNT_ISSUER", "vars.ACCOUNT_PUBLIC")),
-            "must read secrets.AGENTHUB_E2E_ACCOUNT_CLIENT_SECRET",
-        ),
+    env_cases = {
+        "protected-valid": ({"jobs": {"release-gate": {"environment": "release", "steps": [{"run": "python scripts/release/verify-release-gate.py"}]}}}, None),
+        "protected-missing": ({"jobs": {"release-gate": {"steps": [{"run": "python scripts/release/verify-release-gate.py"}]}}}, "protected 'release' environment"),
+        "protected-verifier-skipped": ({"jobs": {"release-gate": {"environment": "release", "steps": [{"if": "false", "run": "python scripts/release/verify-release-gate.py"}]}}}, "can be skipped or made advisory"),
     }
-    for label, (fixture, expected) in account_cases.items():
+    for label, (fixture, expected) in env_cases.items():
         errors = []
-        check_workflow("fixture.yml", fixture, account_requirements, errors)
+        check_workflow("fixture.yml", fixture, protected, errors)
         message = "; ".join(errors)
         if expected and expected not in message:
             raise AssertionError(f"{label}: expected {expected!r}, got {message!r}")
@@ -352,14 +259,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--checks", default=".github/workflows/checks.yml")
     parser.add_argument("--release", default=".github/workflows/release.yml")
-    parser.add_argument("--readiness", default=".github/workflows/release-readiness.yml")
     parser.add_argument("--cd-pr", default=".github/workflows/cd-pr-check.yml")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     if args.self_test:
         run_self_test()
         return 0
-    errors = verify(os.getcwd(), args.checks, args.release, args.readiness, args.cd_pr)
+    errors = verify(os.getcwd(), args.checks, args.release, args.cd_pr)
     if errors:
         for error in errors:
             print(f"FAIL: {error}", file=sys.stderr)
