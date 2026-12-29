@@ -98,7 +98,7 @@ corepack pnpm dev        # Desktop UI renderer at http://127.0.0.1:5173
 make fe-build && make build-desktop
 ```
 
-`make build-desktop` copies `app/desktop-ui/dist` into `desktop/internal/frontend/dist`, enforces the `-tags release_bundle` embed check (failing closed on placeholder pages), and compiles `bin/agenthub-desktop`.
+`make build-desktop` copies the built desktop UI bundle into `desktop/internal/frontend/dist`, enforces the `-tags release_bundle` embed check (failing closed on placeholder pages), and compiles `bin/agenthub-desktop`.
 
 ## Authentication (OIDC)
 
