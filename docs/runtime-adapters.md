@@ -27,7 +27,19 @@ When an ACP runtime requests a sensitive tool or filesystem/shell permission, th
 
 A resolved `npx`/package-runner launcher remains `unverified` (`npx_launcher_only`); it never proves that an adapter is installed or compatible. The default report does not execute the CLI or launcher, download packages, submit prompts, call a model, or run repository scripts.
 
-To run one bounded `initialize` handshake against an operator-supplied standalone ACP executable, add a repeatable `--acp-initialize <adapter-id>=<absolute-path>` argument and optionally `--acp-probe-timeout` (default `5s`, maximum `30s`). Before execution the path is resolved, checked for package-runner names before and after resolution, restricted to a regular executable file, and validated by `exec.LookPath`; OpenCode receives only the fixed `acp` argument and other adapters receive no arguments. The probe uses the existing `acp-go-sdk`, a temporary working/home directory, a credential-free environment, discarded stderr/SDK logs, and a bounded process cleanup. Only the JSON status (`compatible`, `incompatible`, `timeout`, `failed`, or `unverified`), numeric protocol versions, and fixed reason codes are emitted; raw protocol frames, stderr, credentials, and host paths are not included. The command exits `0` once a report is emitted; readiness is encoded in each runtime's status and reason.
+To check protocol compatibility, supply a trusted local adapter with `--acp-initialize <adapter-id>=<absolute-path>`. Repeat the flag for additional adapters. Each handshake has its own `--acp-probe-timeout` (default 5 seconds, maximum 30 seconds). The daemon checks the executable path and rejects package-runner names before and after resolving links. OpenCode receives the fixed `acp` argument. Claude and Codex receive no arguments.
+
+The probe uses a temporary working and home directory, a filtered environment, and the ACP SDK. After `initialize` it closes stdin and allows up to two seconds for the command to exit within the probe deadline. On Windows a Job Object also reclaims descendants of the launcher before directory cleanup. Other platforms manage the direct child.
+
+Exit code 0 means the report was written. Check the protocol status (`compatible`, `incompatible`, `timeout`, `failed`, or `unverified`) and reason for each runtime. Raw frames, logs, credentials and host paths are excluded.
+
+On Windows, pass the absolute `.cmd` shim paths from the operator's isolated adapter installation:
+
+```powershell
+.\agenthub-daemon.exe --acp-readiness --acp-probe-timeout 15s `
+  --acp-initialize "claude-acp=C:\path\to\node_modules\.bin\claude-agent-acp.cmd" `
+  --acp-initialize "codex-acp=C:\path\to\node_modules\.bin\codex-acp.cmd"
+```
 
 ## 2. First-Class Git Worktree Isolation
 

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -17,19 +18,24 @@ import (
 )
 
 const (
-	readinessPeerLeakSentinel = "SECRET_PROTOCOL_PAYLOAD_MUST_NOT_APPEAR"
-	readinessEnvSecret        = "SECRET_ENV_MUST_NOT_REACH_PROBE_CHILD"
+	readinessPeerLeakSentinel  = "SECRET_PROTOCOL_PAYLOAD_MUST_NOT_APPEAR"
+	readinessEnvSecret         = "SECRET_ENV_MUST_NOT_REACH_PROBE_CHILD"
+	readinessLingeringDeadline = 15 * time.Second
 )
 
 func TestMain(m *testing.M) {
 	base := strings.ToLower(filepath.Base(os.Args[0]))
 	switch {
 	case strings.Contains(base, "agenthub-acp-probe-compatible"):
-		os.Exit(runSyntheticReadinessPeer(acp.ProtocolVersionNumber, false))
+		os.Exit(runSyntheticReadinessPeer(acp.ProtocolVersionNumber, false, false, false))
 	case strings.Contains(base, "agenthub-acp-probe-incompatible"):
-		os.Exit(runSyntheticReadinessPeer(999, false))
+		os.Exit(runSyntheticReadinessPeer(999, false, false, false))
 	case strings.Contains(base, "agenthub-acp-probe-env"):
-		os.Exit(runSyntheticReadinessPeer(acp.ProtocolVersionNumber, true))
+		os.Exit(runSyntheticReadinessPeer(acp.ProtocolVersionNumber, true, false, false))
+	case strings.Contains(base, "agenthub-acp-probe-eof"):
+		os.Exit(runSyntheticReadinessPeer(acp.ProtocolVersionNumber, false, true, false))
+	case strings.Contains(base, "agenthub-acp-probe-lingering"):
+		os.Exit(runSyntheticReadinessPeer(acp.ProtocolVersionNumber, false, false, true))
 	case strings.Contains(base, "agenthub-acp-probe-silent"):
 		os.Exit(runSyntheticSilentPeer())
 	default:
@@ -37,7 +43,7 @@ func TestMain(m *testing.M) {
 	}
 }
 
-func runSyntheticReadinessPeer(protocolVersion acp.ProtocolVersion, dumpEnvironment bool) int {
+func runSyntheticReadinessPeer(protocolVersion acp.ProtocolVersion, dumpEnvironment, writeEOFMarker, lingerAfterResponse bool) int {
 	executable, err := os.Executable()
 	if err != nil {
 		return 1
@@ -73,6 +79,20 @@ func runSyntheticReadinessPeer(protocolVersion acp.ProtocolVersion, dumpEnvironm
 		return 1
 	}
 
+	var listener net.Listener
+	if lingerAfterResponse {
+		listener, err = net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			return 1
+		}
+		if err := os.WriteFile(executable+".addr", []byte(listener.Addr().String()), 0o600); err != nil {
+			return 1
+		}
+		if err := listener.(*net.TCPListener).SetDeadline(time.Now().Add(readinessLingeringDeadline)); err != nil {
+			return 1
+		}
+	}
+
 	response := map[string]any{
 		"jsonrpc": "2.0",
 		"id":      request.ID,
@@ -90,7 +110,21 @@ func runSyntheticReadinessPeer(protocolVersion acp.ProtocolVersion, dumpEnvironm
 	if err := json.NewEncoder(os.Stdout).Encode(response); err != nil {
 		return 1
 	}
+	if lingerAfterResponse {
+		for {
+			connection, acceptErr := listener.Accept()
+			if acceptErr != nil {
+				return 0
+			}
+			_ = connection.Close()
+		}
+	}
 	_, _ = io.Copy(io.Discard, reader)
+	if writeEOFMarker {
+		if err := os.WriteFile(executable+".eof", []byte("eof\n"), 0o600); err != nil {
+			return 1
+		}
+	}
 	return 0
 }
 
@@ -330,6 +364,91 @@ func TestInspectReadinessExplicitInitializeTimeoutIsBounded(t *testing.T) {
 	}
 }
 
+func TestInspectReadinessWindowsCmdWrapperCleansWorkDirAfterEOF(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows .cmd wrapper regression")
+	}
+	tempRoot := t.TempDir()
+	t.Setenv("TEMP", tempRoot)
+	t.Setenv("TMP", tempRoot)
+	peer := readinessPeerExecutable(t, "eof")
+	wrapper := readinessCmdWrapper(t, "claude-acp.cmd", peer)
+
+	report := InspectReadiness(t.Context(), ReadinessConfig{
+		InitializePaths: map[string]string{"claude-acp": wrapper},
+		ProbeTimeout:    10 * time.Second,
+	})
+	claude := runtimeByID(t, report, "claude-acp")
+	if claude.Adapter.Status != "verified" || claude.Protocol.Status != "compatible" {
+		t.Fatalf("cmd wrapper = adapter %+v protocol %+v, want compatible", claude.Adapter, claude.Protocol)
+	}
+	assertPeerArgs(t, peer, nil)
+	eofMarker, err := os.ReadFile(peer + ".eof")
+	if err != nil {
+		t.Fatalf("read EOF confirmation marker: %v", err)
+	}
+	if string(eofMarker) != "eof\n" {
+		t.Fatalf("EOF confirmation marker = %q, want %q", eofMarker, "eof\n")
+	}
+
+	leftovers, err := filepath.Glob(filepath.Join(tempRoot, "agenthub-acp-probe-*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(leftovers) != 0 {
+		t.Fatalf("probe work directories remained after cmd wrapper exited: %v", leftovers)
+	}
+}
+
+func TestInspectReadinessWindowsCmdWrapperKillsLingeringChild(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows .cmd wrapper regression")
+	}
+	tempRoot := t.TempDir()
+	t.Setenv("TEMP", tempRoot)
+	t.Setenv("TMP", tempRoot)
+	peer := readinessPeerExecutable(t, "lingering")
+	wrapper := readinessCmdWrapper(t, "codex-acp.cmd", peer)
+
+	started := time.Now()
+	report := InspectReadiness(t.Context(), ReadinessConfig{
+		InitializePaths: map[string]string{"codex-acp": wrapper},
+		ProbeTimeout:    10 * time.Second,
+	})
+	elapsed := time.Since(started)
+
+	codex := runtimeByID(t, report, "codex-acp")
+	if codex.Adapter.Status != "verified" || codex.Protocol.Status != "compatible" {
+		t.Fatalf("cmd wrapper = adapter %+v protocol %+v, want compatible", codex.Adapter, codex.Protocol)
+	}
+	if elapsed >= 10*time.Second {
+		t.Fatalf("probe elapsed %s, want forced child-tree shutdown after the EOF grace", elapsed)
+	}
+	assertPeerArgs(t, peer, nil)
+	addressBytes, err := os.ReadFile(peer + ".addr")
+	if err != nil {
+		t.Fatalf("read lingering child address: %v", err)
+	}
+	address := strings.TrimSpace(string(addressBytes))
+	rebindCtx, cancelRebind := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancelRebind()
+	rebound, err := (&net.ListenConfig{}).Listen(rebindCtx, "tcp", address)
+	if err != nil {
+		t.Fatalf("lingering child still holds %s after probe returned: %v", address, err)
+	}
+	if err := rebound.Close(); err != nil {
+		t.Fatalf("close rebound listener: %v", err)
+	}
+
+	leftovers, err := filepath.Glob(filepath.Join(tempRoot, "agenthub-acp-probe-*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(leftovers) != 0 {
+		t.Fatalf("lingering child retained probe work directories: %v", leftovers)
+	}
+}
+
 func TestInspectReadinessRejectsPackageRunnerAndMissingExplicitPaths(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	dir := t.TempDir()
@@ -509,4 +628,14 @@ func assertPeerArgs(t *testing.T, peer string, want []string) {
 			t.Fatalf("peer args = %#v, want %#v", got, want)
 		}
 	}
+}
+
+func readinessCmdWrapper(t *testing.T, name, peer string) string {
+	t.Helper()
+	wrapper := filepath.Join(t.TempDir(), name)
+	contents := fmt.Sprintf("@echo off\r\n\"%s\" %%*\r\n", peer)
+	if err := os.WriteFile(wrapper, []byte(contents), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return wrapper
 }

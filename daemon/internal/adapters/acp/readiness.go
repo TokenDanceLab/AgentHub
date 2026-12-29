@@ -26,6 +26,7 @@ const (
 
 	readinessMaxProtocolData = 1 << 20
 	readinessCleanupGrace    = 250 * time.Millisecond
+	readinessShutdownGrace   = 2 * time.Second
 )
 
 // ReadinessConfig selects the existing ACP launch paths plus optional,
@@ -307,7 +308,8 @@ func runInitializeProbe(ctx context.Context, executablePath, adapterID string, t
 		outcome.reason = "initialize_start_failed"
 		return outcome
 	}
-	if err := cmd.Start(); err != nil {
+	waitReleased, err := startReadinessProcess(cmd)
+	if err != nil {
 		_ = stdin.Close()
 		if closer, ok := stdout.(io.Closer); ok {
 			_ = closer.Close()
@@ -337,8 +339,11 @@ func runInitializeProbe(ctx context.Context, executablePath, adapterID string, t
 	deadlineExceeded := errors.Is(callErr, context.DeadlineExceeded) || errors.Is(probeCtx.Err(), context.DeadlineExceeded)
 
 	_ = stdin.Close()
-	cancel()
+	shutdownTimer := time.AfterFunc(readinessShutdownGrace, cancel)
 	_ = cmd.Wait()
+	shutdownTimer.Stop()
+	cancel()
+	waitReleased()
 
 	if deadlineExceeded {
 		outcome.status = "timeout"
