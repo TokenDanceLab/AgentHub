@@ -122,8 +122,10 @@ class ReleaseGatePolicyTests(unittest.TestCase):
         self.assertEqual(GATE.blockers, [])
         GATE.assert_rc_tag_policy("0.6.1")
         self.assertEqual(GATE.blockers, [])
-        GATE.assert_rc_tag_policy("0.6")
-        self.assertTrue(any("semver" in blocker for blocker in GATE.blockers))
+        for bad in ("0.6", "0.08.0", "0.8.0-rc.01"):
+            GATE.blockers.clear()
+            GATE.assert_rc_tag_policy(bad)
+            self.assertTrue(any("semver" in blocker for blocker in GATE.blockers), f"expected blocker for {bad}")
 
     def test_risk_review_gate_requires_release_scoped_approval(self):
         os.environ.pop("RELEASE_RISK_REVIEWED", None)
@@ -195,12 +197,13 @@ class ReleaseGatePolicyTests(unittest.TestCase):
         )
         self.assertNotEqual(drifted.returncode, 0)
 
-        invalid = subprocess.run(
-            [sys.executable, bump_script, "--repo-root", root, "v2"],
-            capture_output=True,
-            text=True,
-        )
-        self.assertNotEqual(invalid.returncode, 0)
+        for bad in ("v2", "0.08.0", "0.8.0-rc.01"):
+            invalid = subprocess.run(
+                [sys.executable, bump_script, "--repo-root", root, bad],
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(invalid.returncode, 0, f"expected failure for {bad}")
 
         bumped = subprocess.run(
             [sys.executable, bump_script, "--repo-root", root, "0.8.0-rc.1"],
@@ -215,6 +218,26 @@ class ReleaseGatePolicyTests(unittest.TestCase):
             text=True,
         )
         self.assertEqual(checked.returncode, 0, checked.stderr)
+
+    def test_bump_version_preflights_all_manifests_before_writing(self):
+        bump_script = os.path.join(REPO_ROOT, "scripts", "release", "bump-version.py")
+        root = self.fixture(
+            {
+                "app/package.json": '{"name": "root", "version": "0.7.1"}\n',
+                "app/desktop-ui/package.json": '{"name": "desktop", "version": "0.7.1"}\n',
+                "app/shared/package.json": '{"name": "shared", "version": "0.7.1"}\n',
+                "app/web/package.json": '{"name": "web", "version": "0.7.1"}\n',
+                "app/workbench/package.json": "{not-valid-json\n",
+            }
+        )
+        result = subprocess.run(
+            [sys.executable, bump_script, "--repo-root", root, "0.8.0"],
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        with open(os.path.join(root, "app", "package.json"), encoding="utf-8") as handle:
+            self.assertIn('"0.7.1"', handle.read())
 
 
 if __name__ == "__main__":

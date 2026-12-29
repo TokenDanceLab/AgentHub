@@ -29,8 +29,8 @@ jobs:
       - name: Assert tag matches release convention
         shell: bash
         run: |
-          if ! [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]; then
-            echo "::error::tag '$GITHUB_REF_NAME' 不符合发布规范 ^vX.Y.Z[-rc.N]$，发布规则见 docs/architecture/deployment-and-ci.md"
+          if ! [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.(0|[1-9][0-9]*))?$ ]]; then
+            echo "::error::tag '$GITHUB_REF_NAME' 不符合发布规范 ^vX.Y.Z[-rc.N]$（禁止前导零），发布规则见 docs/architecture/deployment-and-ci.md"
             exit 1
           fi
           echo "tag format ok: $GITHUB_REF_NAME"

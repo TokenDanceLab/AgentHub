@@ -13,7 +13,7 @@ import os
 import re
 import sys
 
-SEMVER_PATTERN = re.compile(r"^\d+\.\d+\.\d+(-rc\.\d+)?$")
+SEMVER_PATTERN = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-rc\.(0|[1-9]\d*))?$")
 WORKSPACE_PACKAGE_FILES = (
     "app/package.json",
     "app/desktop-ui/package.json",
@@ -70,13 +70,19 @@ def check_versions(repo_root: str, expected: str = "") -> int:
 
 def bump_versions(repo_root: str, target_version: str) -> int:
     target = validate_semver(target_version)
+    staged: list[tuple[str, str, dict]] = []
     for rel in WORKSPACE_PACKAGE_FILES:
         full_path = os.path.join(repo_root, rel.replace("/", os.sep))
         if not os.path.isfile(full_path):
             raise FileNotFoundError(f"missing workspace package manifest: {rel}")
         with open(full_path, encoding="utf-8") as handle:
             data = json.load(handle)
+        if not isinstance(data, dict):
+            raise ValueError(f"workspace package manifest must be a JSON object: {rel}")
         data["version"] = target
+        staged.append((rel, full_path, data))
+
+    for rel, full_path, data in staged:
         tmp_path = f"{full_path}.tmp"
         with open(tmp_path, "w", encoding="utf-8", newline="\n") as handle:
             json.dump(data, handle, indent=2, ensure_ascii=False)

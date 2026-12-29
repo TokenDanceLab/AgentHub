@@ -249,10 +249,10 @@ def assert_workspace_versions_aligned(repo_root: str, expected_version: str, rel
 
 def assert_rc_tag_policy(version: str) -> None:
     step("RC and tag policy")
-    if re.fullmatch(r"\d+\.\d+\.\d+-rc\.\d+", version):
+    if re.fullmatch(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-rc\.(0|[1-9]\d*)", version):
         ready_check(f"current desktop version is an RC semver: {version}")
         ready_check(f"next RC tag convention: v{version}")
-    elif re.fullmatch(r"\d+\.\d+\.\d+", version):
+    elif re.fullmatch(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", version):
         warn(f"current desktop version is stable semver: {version}; use only after release blockers are closed")
     else:
         blocker(f"desktop version is not an accepted stable or rc semver: {version}")
