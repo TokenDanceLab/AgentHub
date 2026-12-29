@@ -60,26 +60,25 @@
 
 ## CI：7 个 required checks
 
-`.github/workflows/checks.yml` 由路径过滤驱动、矩阵并行分片，`concurrency` 取消同一 PR 旧运行。`master` 分支保护要求以下 7 个稳定 required check 全绿（`verify-ci-invariants.py` 机器守护）：
+`.github/workflows/checks.yml` 由路径过滤驱动，`concurrency` 取消同一 PR 旧运行。`master` 分支保护要求以下 7 个稳定 required check 全绿（`verify-ci-invariants.py` 机器守护）：
 
 | required check | 作用 |
 |---|---|
-| `validate` | 提交消息、Python lint、doc SSOT、OpenAPI 合同、secret 门禁、安全 verifier 自测 |
-| `go-edge` | 聚合 Edge 单元分片与静态门禁，产出覆盖率结果 |
-| `go-hub` | 聚合 Hub 单元分片与静态门禁，产出覆盖率结果 |
-| `windows-go` | Windows 原生 Go 单元矩阵 |
-| `windows-frontend` | Windows 原生前端（Desktop typecheck/test/build）矩阵 |
-| `backend-required` | 聚合后端 L0/L1/L2（单元、fixture E2E、PostgreSQL+Redis 集成） |
-| `frontend-required` | 聚合前端 L0（typecheck / lint / test / boundary） |
+| `validate` | whitespace、actionlint、提交消息（PR）、ruff、secret 门禁、doc SSOT、OpenAPI/shared REST/outbound HTTP/OIDC 契约、安全/合同门禁自测 |
+| `go-edge` | 路径过滤的 Edge gosec+vet、race 单元测试、govulncheck、desktop-shell 纯 Go 测试 |
+| `go-hub` | 路径过滤的 Hub golangci-lint、gosec+vet、race 单元测试、govulncheck |
+| `windows-go` | Windows 原生 Go 单元（edge/hub + desktop-shell） |
+| `windows-frontend` | Windows 原生前端（Desktop typecheck/test/build） |
+| `backend-required` | 聚合 `go-edge`、`go-hub`、`backend-integration`（PostgreSQL+Redis 集成 + e2e-local） |
+| `frontend-required` | 聚合 `frontend-check`（lint/boundaries/CSS、web+desktop typecheck、单元测试、build） |
 
 规则：
 
-- 各聚合 job 用 `if: always()` 汇总矩阵结果；路径未触发时作受控 no-op success 并明确标注，任一路径失败即染红 required check。
+- 聚合/承载 job 用 `if: always()` 或 `!cancelled()` 汇总结果；路径未选中时报告受控 no-op success 并明确标注，changes 失败时 fail-closed。
 - `validate` 与安全门禁 fail-closed；禁止 `continue-on-error`、`|| true`、空测试或降低 baseline 制造假绿。
-- 静态门禁、Visual QA、漏洞扫描等按路径运行，失败不可被忽略；不是 required check 但不得静默跳过。
-- 单元车道不重试；浏览器车道仅允许显式声明的有限重试吸收抖动，retry 后通过仍须在报告可见。
-- 重任务（性能/泄漏、真实栈、镜像构建）只在显式 dispatch 或 tag/相关 workflow 触发，不阻塞普通 PR。
-- 证据边界：success 只代表步骤实际通过；受控 no-op 只代表未触发；fixture / observed / approved-real / packaged-release 以 `scripts/verify/verify-real-e2e-contract.py` 标注。
+- 单元车道不重试；浏览器 lane 仅允许显式声明的有限重试吸收抖动，retry 后通过仍须在报告可见。
+- 没有阻塞 PR 的真实栈、性能/泄漏或安装包 job；这些验收走运维或发布 workflow 单独取证。
+- 证据边界：success 只代表步骤实际通过；受控 no-op 只代表未触发；fixture / stub 不得冒充真实登录、真实模型执行或打包发布。
 
 ## 镜像与发布边界
 

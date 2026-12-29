@@ -68,7 +68,7 @@ Invoke-RestMethod http://127.0.0.1:3210/v1/health
 Invoke-RestMethod http://127.0.0.1:3210/v1/agents
 ```
 
-Real E2E, Visual QA, observed-local, approved-real, and packaged-release evidence rules are enforced by `scripts/verify/verify-real-e2e-contract.py`.
+Real E2E, Visual QA, observed-local, approved-real, and packaged-release evidence must be labelled by actual command and `real_tested`; fixture/stub runs cannot claim real login or packaged output.
 
 ## Links
 

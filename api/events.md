@@ -141,14 +141,13 @@ Edge workbench 默认：`*.created`/`*.updated`/run 态 **UPSERT** + `seq` **水
 
 ## Fixture And Real-Evidence Boundary
 
-Adapter fixture 是 no-spend 合同：可证 parser/redaction/replay/transcript，不能证真实登录、CLI/模型执行、生产部署或 packaged Desktop。证据标签由 `scripts/verify/verify-real-e2e-contract.py` 内嵌规范维护；stub 须 `real_tested=false`。
+Adapter fixture 是 no-spend 合同：可证 parser/redaction/replay/transcript，不能证真实登录、CLI/模型执行、生产部署或 packaged Desktop。证据标签在 PR/报告中显式标注；stub 须 `real_tested=false`。
 
 ## Verification
 
 ```powershell
 git diff --check
 python -c "import yaml, pathlib; yaml.safe_load(pathlib.Path('api/openapi.yaml').read_text(encoding='utf-8')); print('yaml ok')"
-python scripts/verify/verify-real-e2e-contract.py
 # shared：HUB_EVENTS ↔ frame.go ↔ events.md（app/shared 下）
 # pnpm exec vitest run src/hubEvents.test.ts
 ```

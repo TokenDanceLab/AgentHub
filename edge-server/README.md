@@ -70,11 +70,9 @@ Run `go run ./edge-server/cmd/agenthub-edge --help` from the repository root for
 go test ./edge-server/... -short            # 复用 Go test cache
 go test ./edge-server/... -short -count=1   # 需要干净结果时
 go test ./edge-server/internal/device ./edge-server/internal/httpserver -run 'Test(Worker|Enrolled|Enrollment|Client|Workspace|Journal)' -count=1
-python ./scripts/smoke/client-smoke.py --EdgeAddr 127.0.0.1:3228 --EdgeAuthToken local-smoke-token
-python ./scripts/verify/verify-backend-perf-leak-gates.py --Benchtime 100ms
 ```
 
-Performance/leak claims follow [../docs/developer-quickstart.md](../docs/developer-quickstart.md) and [../docs/governance/verifier-map.md](../docs/governance/verifier-map.md) (gates enforced by `scripts/verify/verify-backend-perf-leak-gates.py`); Edge lifecycle/store/adapters behavior tests and microbenchmarks are not production capacity proof.
+Performance/leak claims follow [../docs/developer-quickstart.md](../docs/developer-quickstart.md) (`make bench`) and [../docs/governance/verifier-map.md](../docs/governance/verifier-map.md); Edge lifecycle/store/adapters behavior tests and microbenchmarks are not production capacity proof.
 
 ## Links
 

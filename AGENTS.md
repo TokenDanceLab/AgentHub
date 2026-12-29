@@ -47,10 +47,11 @@ AgentHub 是 IM 优先的多 Agent 协作工作台：真人与 AI Agent 在共�
 
 - 后端：`make test`（Edge+Hub，short）；集成 `make test-hub-integration`；fixture E2E `make e2e-local`。
 - 前端：`make fe-typecheck`、`make fe-test`、`make fe-build`；包边界 `pnpm --dir app lint:boundaries`。
+- Desktop（MyGo 纯 Go）：`make test-desktop`、`make build-desktop`。
 - 文档/契约：`python scripts/verify/verify-doc-ssot.py`、`python scripts/verify/verify-openapi-contract.py`；收尾 `git diff --check`。
-- 性能/泄漏路径同时跑对应 behavior test 与 `scripts/verify/verify-backend-perf-leak-gates.py`；结论必须绑定实际命令。
+- 性能/泄漏路径按 behavior test + `make bench` 取证；结论必须绑定实际命令。
 - 异步测试用项目等待工具/测试框架，不用裸 sleep；禁止无保护力测试（复制实现 switch、只测常量、mock 被测函数本身）。
-- 未跑到的层级标注 pending/skipped；证据边界以 `scripts/verify/verify-real-e2e-contract.py` 为准。
+- 未跑到的层级标注 pending/skipped；fixture/stub 不得冒充真实登录、真实模型执行或打包结果。
 - 完整映射见 `docs/governance/verifier-map.md`。
 
 ## Git / PR

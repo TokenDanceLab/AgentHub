@@ -92,4 +92,4 @@ Web
 
 ## 证据边界
 
-真实 Account 登录（L3）必须走真实 issuer、真实浏览器授权码交换与真实 UserInfo；fixture、stub、自签 Hub JWT 或只验证配置形状不能冒充 L3。证据等级记录以 `scripts/verify/verify-real-e2e-contract.py` 为准。
+真实 Account 登录（L3）必须走真实 issuer、真实浏览器授权码交换与真实 UserInfo；fixture、stub、自签 Hub JWT 或只验证配置形状不能冒充 L3，PR 中必须写明实际命令与 `real_tested`。

@@ -6,6 +6,7 @@ Enforces the documentation invariants stated in AGENTS.md:
 - AGENTS.md is the only root rule surface;
 - README.md links the developer entry points and they exist;
 - paths named in AGENTS.md exist;
+- backticked repo paths in tracked docs exist on disk;
 - docs/governance/verifier-map.md is owned by AGENTS.md and points at real scripts;
 - relative links in tracked docs resolve and stay inside this repository;
 - AGENTS.md is referenced by topic name, not by section number;
@@ -31,6 +32,19 @@ README_ENTRYPOINTS = ("docs/developer-quickstart.md", "docs/architecture.md", "A
 VERIFIER_MAP = "docs/governance/verifier-map.md"
 LINK = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
 SECTION_REFERENCE = re.compile(r"AGENTS\.md[^\n]{0,80}§\s*\d", re.IGNORECASE)
+PATH_TOKEN_PREFIXES = (
+    "scripts/",
+    "docs/",
+    "api/",
+    "app/",
+    "desktop-shell/",
+    "hub-server/",
+    "edge-server/",
+    "pkg/",
+    "deployments/",
+    ".github/",
+)
+PATH_TOKEN_SKIP = re.compile(r"[\s*?<>{}()@,:;]")
 
 
 def fail(message: str) -> None:
@@ -107,6 +121,31 @@ def check_agents_paths() -> None:
     print(f"AGENTS.md path check ok ({checked} paths)")
 
 
+def check_doc_path_tokens() -> None:
+    """Every backticked repo path in tracked docs must exist.
+
+    This catches docs that keep pointing at verifier scripts, workflows or
+    source paths after they were deleted or renamed in a parallel refactor.
+    """
+    checked = 0
+    for document in tracked_markdown():
+        content = re.sub(r"```[\s\S]*?```", "", read(document))
+        document_dir = os.path.dirname(document)
+        for match in re.finditer(r"`([^`\n]+)`", content):
+            token = match.group(1).strip()
+            if "/" not in token or not token.startswith(PATH_TOKEN_PREFIXES):
+                continue
+            if PATH_TOKEN_SKIP.search(token) or re.search(r"\.[A-Z]", token):
+                continue
+            candidate = token.rstrip(".")
+            for path in expand_braces(candidate):
+                if exists(path) or os.path.exists(os.path.normpath(os.path.join(repo_path(document_dir), path))):
+                    checked += 1
+                    continue
+                fail(f"{document} references missing path: {path}")
+    print(f"doc path check ok ({checked} paths)")
+
+
 def check_verifier_map() -> None:
     if not exists(VERIFIER_MAP):
         fail(f"{VERIFIER_MAP} is missing; it is the rule-to-verifier SSOT")
@@ -167,6 +206,7 @@ CHECKS = (
     check_root_rule_surface,
     check_readme_entrypoints,
     check_agents_paths,
+    check_doc_path_tokens,
     check_verifier_map,
     check_links,
     check_agents_references,
@@ -183,6 +223,7 @@ def run_self_test() -> None:
         ("root-rule-file", {"CLAUDE.md": "# duplicate rules\n"}, check_root_rule_surface, "must not exist"),
         ("readme-entrypoint", {"README.md": "# no entry points\n"}, check_readme_entrypoints, "entry point"),
         ("broken-link", {"README.md": "[missing](docs/gone.md)\n"}, check_links, "missing target"),
+        ("missing-doc-path", {"README.md": "see `scripts/verify/gone.py`\n"}, check_doc_path_tokens, "missing path"),
         ("out-of-repo-link", {"README.md": "[sibling](../outside.md)\n"}, check_links, "outside the standalone"),
         ("numbered-reference", {"README.md": "rules: AGENTS.md §6\n"}, check_agents_references, "topic name"),
         ("size-budget", {"AGENTS.md": "line\n" * (MAX_AGENTS_LINES + 1)}, check_size_budget, "limit is"),

@@ -12,13 +12,13 @@
 | CI 安全/合同门禁保持接线 | `scripts/verify/verify-ci-invariants.py` | checks.yml → validate |
 | 仓库不得提交 secret | `scripts/verify/check-secrets.sh` | checks.yml → validate |
 | 依赖无未登记漏洞 | `scripts/verify/verify-vulnerability-gates.sh` | checks.yml → vuln-scan-js / vuln-scan-go |
-| Go 安全扫描 fail-closed | `scripts/verify/verify-gosec-gates.sh` | checks.yml → go-*-static |
-| 文档入口、链接、行数预算 | `scripts/verify/verify-doc-ssot.py` | checks.yml → validate |
+| Go 安全扫描 fail-closed | `scripts/verify/verify-gosec-gates.sh` | checks.yml → go-hub / go-edge |
+| 文档入口、链接、反引号路径存在性、行数预算 | `scripts/verify/verify-doc-ssot.py` | checks.yml → validate |
 | OpenAPI 与 Hub router 一致 | `scripts/verify/verify-openapi-contract.py` | checks.yml → validate |
-| Hub 纯包依赖方向与 handler 不直连 repository | `hub-server/internal/architecture/architecture_test.go` | checks.yml → go-hub-test |
-| 前端包依赖方向（`pnpm lint:boundaries`） | `app/eslint.boundaries.config.mjs` | checks.yml → frontend lint |
+| Hub 纯包依赖方向与 handler 不直连 repository | `hub-server/internal/architecture/architecture_test.go` | checks.yml → go-hub |
+| 前端包依赖方向（`pnpm lint:boundaries`） | `app/eslint.boundaries.config.mjs` | checks.yml → frontend-check |
 | shared REST 客户端与 Hub router 合同一致 | `scripts/verify/verify-shared-rest-contract.py` | checks.yml → validate |
-| Design token 唯一来源与 surface 薄 re-export | `app/shared/src/styles/surfaceStyles.test.ts` | checks.yml → frontend-desktop |
+| Design token 唯一来源与 surface 薄 re-export | `app/shared/src/styles/surfaceStyles.test.ts` | checks.yml → frontend-check |
 | 出站 HTTP client 收敛与安全合同 | `scripts/verify/verify-outbound-client-hygiene.py` | checks.yml → validate |
 | OIDC 常量后端/前端一致 | `scripts/verify/verify-oidc-code-ssot.py` | checks.yml → validate |
 | 部署形状 SSOT（compose 唯一模板） | `scripts/verify/verify-deployment-shape.py` | cd-pr-check.yml → deployment-files |

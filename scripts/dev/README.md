@@ -3,7 +3,7 @@
 ## devserver.sh（远程 dev 服务器测试平台，L3 真实测试面）
 
 面向维护者的远程测试入口。外部贡献者用本地 `dev-up.sh` + `make test`，或
-`scripts/e2e/wsl-full-stack-e2e.sh` 跑全栈；远程目标、仓库路径和 `.env`
+本地全栈可用 `scripts/dev/dev-up.sh` + `make test` 或 `dev-start.sh`；远程目标、仓库路径和 `.env`
 由维护者在本地配置，仓库不提供默认值。
 
 统一入口：`scripts/dev/devserver.sh <sync|start|stop|status|test|integration>`。

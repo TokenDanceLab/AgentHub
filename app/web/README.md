@@ -60,7 +60,7 @@ Visual QA:
 corepack pnpm --dir app/web visual:qa:shell
 ```
 
-Evidence from fixture/stub/visual runs must not claim real login, real model/API execution, packaged Desktop, or production behavior. Real Account L3 requires a real Account issuer and browser authorization-code flow; fixture or stubbed-hub runs cannot replace it. Evidence labels are enforced by `scripts/verify/verify-real-e2e-contract.py`.
+Evidence from fixture/stub/visual runs must not claim real login, real model/API execution, packaged Desktop, or production behavior. Real Account L3 requires a real Account issuer and browser authorization-code flow; fixture or stubbed-hub runs cannot replace it. Evidence labels must be stated in PRs and reports; fixture/stub runs do not satisfy L3.
 
 ## Links
 

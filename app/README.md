@@ -13,7 +13,7 @@ AgentHub 的全部前端代码，pnpm workspace 管理。Go 后端在 `../hub-se
 | `shared/` | `@agenthub/shared` SSOT：通用 UI、`hubClient`、transcript/composer/inspector、platform contract、design token |
 | `workbench/` | `@agenthub/workbench`：端级工作台壳；依赖方向 workbench → shared 单向 |
 | `test-config/` | 前端 coverage 契约 factory |
-| `e2e/` | 真实全栈 E2E（需 live Hub+Edge） |
+| `e2e/` | 真实栈 E2E spec（需 live Hub+Edge；非 PR required） |
 
 ## 常用命令
 

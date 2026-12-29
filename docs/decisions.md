@@ -27,7 +27,7 @@
 | ADR-028 | secret 门禁由 `gitleaks` 默认规则集承担，仓库只维护 `.gitleaks.toml`；夹具只允许 `condition = "AND"` 的精确 `(path, literal)` 放行，禁止目录/glob 包级豁免（`.gitleaks.toml` / `.github/workflows` 依赖此约束）。 |
 | ADR-030 | 对外契约：`x-agenthub-owner` 只用 Hub/Edge；端点级 `x-agenthub-status` 只取 implemented/planned，schema 级另允许 contract-draft（`api/conventions.md` 依赖此约定）。 |
 | ADR-031 | 分页超过声明上限时夹到上限并回传 `nextCursor`/`hasMore`，不返回 400；被夹短的页仍可续取。 |
-| ADR-032 | CI 测试按路径矩阵并行分片；Windows 原生 Go 与前端合同必须保留。 |
+| ADR-032 | CI 保留 Windows 原生 Go/前端合同；`go-hub`/`go-edge` 为单 lane（lint/gosec+vet/race 单测/govulncheck），不再分片或维护覆盖率合并。 |
 | ADR-033 | regenerate 的 identity 是 task id；不从 message id / client_msg_id 猜 task id；demo 与未登录端 fail-closed、零请求。 |
 | ADR-034 | Project lifecycle 只由服务端契约定义；后端没有 status 字段时，前端不发明筛选或状态标签。 |
 | ADR-029/035 | Web 的 Query key 唯一产出点是 `app/shared/src/stores/queryKeys.ts`；键工厂必须有消费者，失效只引用工厂；Web 使用 `webQueryKeys`，Desktop 的 Hub query keys 按同一规则收敛。 |
@@ -35,4 +35,4 @@
 | ADR-037 | 授权/会话撤销世代是持久安全事实：browser session 绑定 subject epoch，Account back-channel logout 推进 epoch 并可拒绝旧 callback；不可回退到不检查 generation/client 的旧代码。 |
 | ADR-038 | 桌面宿主迁移：Tauri 2 / Rust → MyGo v1.0.0-beta.18（纯 Go，`CGO_ENABLED=0`）。原生 WebView + typed Go↔TS IPC 承担 Edge 生命周期、OIDC loopback（`127.0.0.1:53682`）、OS keyring、allowlist 文件访问与托盘；Rust/Tauri 不再属于构建栈。 |
 | ADR-039 | 退役 Expo / React Native 移动端车道：产品端收敛为 MyGo Desktop + Web；移动端相关包、依赖、CI lane 与发布路径全部移除，不再作为 fixture/边界验证 lane 存在。 |
-| ADR-040 | CI 与 verifier 收敛到高杠杆契约：保留 7 个 required checks 与 `docs/governance/verifier-map.md` 登记的门禁；不承载架构约束的重复门禁与平台遗留 lane 退休。 |
+| ADR-040 | CI 与 verifier 收敛到高杠杆契约：保留 7 个 required checks 与 `docs/governance/verifier-map.md` 登记的门禁；Tauri/Mobile/真实 E2E/性能泄漏等重 verifier 与遗留 lane 退休，证据改由实际运行命令与运维/发布流程单独记录。 |

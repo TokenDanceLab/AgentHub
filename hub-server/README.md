@@ -29,7 +29,7 @@ go test ./... -short            # 复用 Go test cache
 go test ./... -short -count=1   # 需要干净结果时
 ```
 
-涉及性能、goroutine、EventBus、outbox、scheduler、Redis TTL 或历史内存泄漏路径时，不要只跑功能测试；按 [../docs/developer-quickstart.md](../docs/developer-quickstart.md) 与 [../docs/governance/verifier-map.md](../docs/governance/verifier-map.md)（门禁矩阵由 `scripts/verify/verify-backend-perf-leak-gates.py` 执行）选择 behavior gate、microbenchmark、load smoke 或 pprof/leak 证据。
+涉及性能、goroutine、EventBus、outbox、scheduler、Redis TTL 或历史内存泄漏路径时，不要只跑功能测试；按 [../docs/developer-quickstart.md](../docs/developer-quickstart.md) 与 [../docs/governance/verifier-map.md](../docs/governance/verifier-map.md) 选择 behavior test、microbenchmark（`make bench`）或 pprof/leak 证据，结论必须绑定实际命令。
 
 ## Source Map
 
