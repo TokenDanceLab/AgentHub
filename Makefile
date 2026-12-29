@@ -157,6 +157,7 @@ gc-check:
 	python scripts/verify/verify-outbound-client-hygiene.py
 	cd edge-server && go test ./internal/architecture/... -count=1
 	cd hub-server && go test ./internal/architecture/... -count=1
+	cd desktop-shell && CGO_ENABLED=0 go test ./internal/architecture/... -count=1
 
 # ── Release ─────────────────────────────────────
 

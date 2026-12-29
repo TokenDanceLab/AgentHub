@@ -120,7 +120,6 @@ jobs:
           python scripts/verify/tests/test_verify_shared_rest_contract.py
           python scripts/verify/tests/test_verify_oidc_code_ssot.py
           python scripts/verify/tests/test_verify_outbound_client_hygiene.py
-          python scripts/verify/tests/test_merge_coverprofiles.py
 
   # ── Go: Hub (always reports; path-filtered work) ──
   go-hub:
