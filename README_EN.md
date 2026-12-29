@@ -1,127 +1,81 @@
 <div align="center">
-  <img src="app/desktop-ui/src/assets/agenthub-product-icon-rounded.svg" width="96" alt="AgentHub" />
+  <img src="app/desktop-ui/src/assets/agenthub-product-icon-rounded.svg" width="88" alt="AgentHub" />
 
   # AgentHub
 
-  Invite AI agents as teammates into your group chat. Real people and multiple AI agents collaborate in one IM workbench around code, diffs, previews, approvals, and artifacts — messages are your task stream, chat is your workbench.
+  **Invite AI coding agents into your group chat.** Collaborate with teammates and multiple agents in one workspace around code, diffs, previews, approvals, and artifacts.
 
-  [中文](README.md) · [Website](https://hub.tokendancelab.com/) · [Quickstart](docs/developer-quickstart.md) · [Promo video](#promo-video) · [Architecture](docs/architecture.md) · [Roadmap](ROADMAP.md) · [API](api/) · [Contributing](CONTRIBUTING.md)
+  [中文](README.md) · [Website](https://hub.tokendancelab.com/) · [Quickstart](docs/developer-quickstart.en.md) · [Docs](docs/README.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md)
 
   [![CI](https://img.shields.io/github/actions/workflow/status/TokenDanceLab/AgentHub/checks.yml?branch=master&style=flat-square&label=CI)](https://github.com/TokenDanceLab/AgentHub/actions/workflows/checks.yml)
-  [![release](https://img.shields.io/github/v/release/TokenDanceLab/AgentHub?style=flat-square)](https://github.com/TokenDanceLab/AgentHub/releases)
-  [![stars](https://img.shields.io/github/stars/TokenDanceLab/AgentHub?style=flat-square)](https://github.com/TokenDanceLab/AgentHub/stargazers)
-  ![go](https://img.shields.io/badge/go-1.27.3-00ADD8?style=flat-square&logo=go)
-  ![react](https://img.shields.io/badge/react-19-61DAFB?style=flat-square&logo=react)
-  ![mygo](https://img.shields.io/badge/mygo-pure%20go%20desktop-00ADD8?style=flat-square&logo=go)
-  [![license](https://img.shields.io/badge/license-Apache--2.0-lightgrey?style=flat-square)](https://github.com/TokenDanceLab/AgentHub/blob/master/LICENSE)
+  [![Release](https://img.shields.io/github/v/release/TokenDanceLab/AgentHub?style=flat-square)](https://github.com/TokenDanceLab/AgentHub/releases)
+  [![Stars](https://img.shields.io/github/stars/TokenDanceLab/AgentHub?style=flat-square)](https://github.com/TokenDanceLab/AgentHub/stargazers)
+  [![License](https://img.shields.io/badge/license-Apache--2.0-lightgrey?style=flat-square)](LICENSE)
 </div>
 
-## What is AgentHub?
+<br />
 
-AgentHub is an **IM-first multi-agent collaboration workbench backed by an ADE (Agent Development Environment) data plane**. Human teammates and AI Builder, Reviewer, Researcher, and Deployer agents collaborate inside shared threads, while the local-first Edge engine handles concurrent Git worktree isolation, unified runtime adapters, deterministic approvals, and durable event streams.
+[![AgentHub Demo Video](https://github.com/TokenDanceLab/AgentHub/releases/download/promo-v1/agenthub-promo-cover.png)](https://github.com/TokenDanceLab/AgentHub/releases/tag/promo-v1)
 
-## Promo video
+> 42-second demo: [Watch / download with BGM (1080p)](https://github.com/TokenDanceLab/AgentHub/releases/download/promo-v1/agenthub-promo.mp4) · [Without BGM (1080p)](https://github.com/TokenDanceLab/AgentHub/releases/download/promo-v1/agenthub-promo-nobgm.mp4)
 
-[![AgentHub promo video](https://github.com/TokenDanceLab/AgentHub/releases/download/promo-v1/agenthub-promo-cover.png)](https://github.com/TokenDanceLab/AgentHub/releases/tag/promo-v1)
+## Highlights
 
-42-second product film: from `@Agent` group chat and multi-agent collaboration to unified runtimes, batch approval, and artifact preview.
-
-- [Watch / download with BGM (1080p)](https://github.com/TokenDanceLab/AgentHub/releases/download/promo-v1/agenthub-promo.mp4)
-- [Watch / download without BGM (SFX kept, 1080p)](https://github.com/TokenDanceLab/AgentHub/releases/download/promo-v1/agenthub-promo-nobgm.mp4)
-
-> Footage was recorded on an earlier v1 preview build with fixture data; the v2 baseline removes production Demo mode and runs strictly on live data paths.
-
-## Key Features
-
-- **IM-native multi-agent collaboration** — DMs, group chats, and `@Agent` mentions around diffs, previews, deterministic approvals, and artifacts in one task stream
-- **ADE data plane & Git worktree isolation** — first-class Git worktree manager and opt-in per-run worktree isolation so parallel agents never clobber each other, plus normalized `Thread → Turn → Item` event projection
-- **Two deep runtime seams** — **ACP** for Claude Code, Codex, and OpenCode plus **Direct SDK** (OpenAI / Anthropic), with no brittle CLI stdout/NDJSON scrapers
-- **Zero-sidecar pure-Go Desktop + Web** — MyGo (`CGO_ENABLED=0`) embeds `daemon/embedded` directly in-process for single-binary delivery; Web provides a same-origin HttpOnly session workbench
-- **Self-hostable Hub control plane** — `server` owns Account OIDC identity, multi-user IM, cross-device sync, device relay routing, deterministic approval intent/receipt state, and audit, without ever executing model turns; local runs require no Hub
-- **Clear identity & permission boundaries** — Account identity is separated from product sessions, and ACP permission requests fail closed when no broker is attached. See [identity contract](docs/architecture/auth-identity.md)
-
-## Architecture at a Glance
-
-```text
-┌──────────────────────────────────────────────────────────────────────┐
-│  Thin UI Surface (React 19 + assistant-ui + TanStack Query)          │
-│  • Desktop: MyGo pure-Go host (CGO_ENABLED=0, in-process Edge)       │
-│  • Web: browser workbench (same-origin HttpOnly Hub session)         │
-└──────────────────────────┬──────────────────────────┬────────────────┘
-                           │                          │
-                           ▼                          ▼
-┌────────────────────────────────────┐  ┌────────────────────────────────────┐
-│  Edge Server (ADE Data Plane, Go)  │◄─┤  Hub Server (Control Plane, Go)    │
-│  • In-process in desktop or daemon │  │  • Account OIDC / Multi-user IM    │
-│  • Git Worktree run isolation      │  │  • Device pairing & relay outbox   │
-│  • 2 seams: ACP + Direct SDK       │  │  • Deterministic approval state    │
-│  • SQLite event log & Item stream  │  │  • Audit (never runs model turns)  │
-└────────────────────────────────────┘  └────────────────────────────────────┘
-```
-
-## Tech Stack
-
-| Layer | Technology |
-|---|---|
-| Desktop | MyGo (pure Go, `CGO_ENABLED=0`) · embedded `daemon/embedded` · React 19 · TypeScript · Vite |
-| Web | React 19 · TypeScript · Vite · `assistant-ui` · TanStack Query |
-| Backend | Go 1.27.3 · PostgreSQL 18.6 · Redis 7 · SQLite |
-
-## Repository Structure
-
-| Directory | Description |
-|---|---|
-| `desktop` | MyGo pure-Go desktop host: WebView + typed IPC, in-process embedded Edge, OIDC loopback, OS keyring |
-| `daemon` | Local ADE execution engine: `embedded` facade, Git worktree isolation, ACP/SDK seams, SQLite event log & `Item` normalizer |
-| `server` | Hub control plane API: OIDC, sessions, IM, projects, tasks, routing outbox, deterministic approval state machine, audit |
-| `app/desktop-ui` | MyGo Desktop frontend renderer (single `desktopHost.ts` bridge) |
-| `app/web` | Hub-only browser workbench |
-| `app/workbench` | Domain-scoped workbench shell (`@agenthub/workbench`, one-way dependency on `shared`) |
-| `app/shared` | Shared UI components, types, Hub REST client, and shared Hub event reactor |
-| `pkg` | Go packages shared by Hub/Edge (`errcode`, `jwtutil`, `testkit`, ...; joined via root `go.work`) |
-| `api` | OpenAPI, WebSocket events, and dispatch contracts (SSOT) |
-| `docs` | Architecture, identity contracts, deployment/CI policy, and ADRs |
+- **Chat-native multi-agent workbench** — Mention `@Agent` in DMs or group threads to run tasks, review diffs, inspect previews, approve sensitive actions, and share artifacts in one timeline.
+- **Git worktree isolation** — The local execution daemon (`daemon`) isolates parallel agent runs in dedicated Git worktrees with durable, replayable event streams.
+- **Unified runtime adapters** — Drive **Claude Code**, **Codex**, and **OpenCode** natively over ACP, or connect directly to **OpenAI** and **Anthropic** APIs.
+- **Single-binary pure-Go Desktop + self-hostable Server** — The desktop app embeds the local daemon in-process with zero sidecars; self-host the collaboration server with Docker and standard OIDC when working as a team.
 
 ## Quick Start
 
-Minimal local bootstrap (5 steps). Requires OpenSSL, Docker, Go 1.27.3, Node 24+/corepack, pnpm 10+.
-
-Terminal A (infrastructure + Hub):
+Prerequisites: Go 1.27+, Node.js 24+ (`corepack` / `pnpm`), and Docker (for local PostgreSQL & Redis).
 
 ```bash
-cp .env.example .env
-secret="$(openssl rand -hex 32)"
-sed -i.bak "s/^AGENTHUB_JWT_SECRET=.*/AGENTHUB_JWT_SECRET=$secret/" .env && rm -f .env.bak
-set -a; . ./.env; set +a                   # 1. Copy config, generate a dev secret, export it to Hub
-docker compose up -d postgres redis         # 2. Start infra (PostgreSQL 18.6 + Redis 7, 127.0.0.1 only)
-cd server && go run ./cmd/agenthub-server   # 3. Start Hub Server (auto-migrates; API on :8080)
+# 1. Start local PostgreSQL & Redis
+cp .env.example .env            # Set a random AGENTHUB_JWT_SECRET (≥32 chars) in .env
+docker compose up -d postgres redis
+
+# 2. Start the collaboration server (:8080)
+cd server && go run ./cmd/agenthub-server
 ```
 
-Terminal B (frontend & desktop build):
+In another terminal, start the frontend dev server or build the desktop app:
 
 ```bash
-cd app && corepack pnpm install             # 4. Install frontend deps
-corepack pnpm dev                           # 5. Start Desktop Vite (:5173); Web uses corepack pnpm dev:web
+# 3. Start frontend dev server (Desktop UI :5173; Web uses pnpm dev:web :5174)
+cd app && corepack pnpm install
+corepack pnpm dev
+
+# Optional: package the single-binary desktop app (outputs bin/agenthub-desktop)
+make fe-build && make build-desktop
 ```
 
-To package the single-binary pure-Go desktop app, run `make fe-build && make build-desktop` (syncs the built desktop assets, verifies the `release_bundle` gate, and builds `bin/agenthub-desktop`).
+See [Developer Quickstart](docs/developer-quickstart.en.md) for Windows PowerShell setup, standalone daemon debugging, OIDC configuration, and self-hosting.
 
-`.env.example` does not ship a reusable JWT secret. See [docs/developer-quickstart.md](docs/developer-quickstart.md) for Windows PowerShell commands, OIDC setup, and standalone Edge debugging. Production deployment and required variables live in [docs/architecture/deployment-and-ci.md](docs/architecture/deployment-and-ci.md).
+## Project Structure
 
-## Development & Docs
-
-| Entry | Description |
+| Directory | Description |
 |---|---|
-| [docs/developer-quickstart.md](docs/developer-quickstart.md) | Shortest local bootstrap path and verification commands |
-| [docs/architecture.md](docs/architecture.md) | System architecture and ADE data-plane design |
-| [ROADMAP.md](ROADMAP.md) | Long-term product and engineering roadmap |
-| [docs/decisions.md](docs/decisions.md) | Architecture Decision Records (ADRs) |
-| [docs/README.md](docs/README.md) | Documentation index |
-| [AGENTS.md](AGENTS.md) | Engineering boundaries, gates, and workflow rules (SSOT) |
+| `desktop/` | Pure-Go desktop host with in-process embedded `daemon` |
+| `daemon/` | Local execution engine: Git worktree isolation, ACP & direct SDK adapters, SQLite event log |
+| `server/` | Self-hostable collaboration server: multi-user IM, device relay, approval state machine, audit |
+| `app/` | React 19 + TypeScript workspace (`web`, `desktop-ui`, `workbench`, `shared`) |
+| `pkg/` | Shared Go foundation packages |
+| `api/` | OpenAPI and WebSocket protocol specifications |
 
-## Contributing & Contributors
+## Documentation
 
-Issues, discussions, and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for workflow, commit conventions, and verification expectations, and [SECURITY.md](SECURITY.md) for private security disclosures.
+| Document | Topic |
+|---|---|
+| [docs/developer-quickstart.en.md](docs/developer-quickstart.en.md) | Local setup, desktop packaging, and troubleshooting ([中文](docs/developer-quickstart.md)) |
+| [docs/architecture.md](docs/architecture.md) | System architecture and module boundaries |
+| [docs/runtime-adapters.md](docs/runtime-adapters.md) | ACP / SDK adapters, Git worktree isolation, and run lifecycle |
+| [docs/architecture/deployment-and-ci.md](docs/architecture/deployment-and-ci.md) | Environment variables, Docker self-hosting, and CI gates |
+| [AGENTS.md](AGENTS.md) | Engineering boundaries and verification rules |
+
+## Contributing
+
+Issues, discussions, and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) to get started, and [SECURITY.md](SECURITY.md) for private security disclosures.
 
 <a href="https://github.com/TokenDanceLab/AgentHub/graphs/contributors">
   <img src="https://contrib.rocks/image?repo=TokenDanceLab/AgentHub" alt="AgentHub Contributors" />
@@ -129,4 +83,4 @@ Issues, discussions, and pull requests are welcome. See [CONTRIBUTING.md](CONTRI
 
 ## License
 
-Apache-2.0. See [LICENSE](LICENSE).
+[Apache-2.0](LICENSE)

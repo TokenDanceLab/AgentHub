@@ -22,9 +22,6 @@ app/shared/package-lock.json
 dist/
 build/
 output/
-website/out/
-website/.astro/
-website/.cloudflare/
 .next/
 .vite/
 storybook-static/
@@ -173,7 +170,6 @@ screenshots/
 
 # Product assets (must be tracked; the raster ignores above target evidence)
 !app/web/public/*.png
-!website/public/**/*.png
 
 # =============================================================================
 # Docs & Local Files

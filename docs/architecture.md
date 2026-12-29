@@ -83,6 +83,7 @@ AgentHub 是 **IM 优先的多 Agent 协作工作台 + ADE（Agent Development E
 
 ## Runtime adapter
 
+- 完整适配边界、Worktree 隔离、Item 归一化与审批状态机见 [runtime-adapters.md](runtime-adapters.md)。
 - Edge adapter registry 将各 Runtime 事件 normalize 为统一 `RunEvent` → EventStore → WebSocket → Transcript。
 - ACP 家族（`claude-acp`、`codex-acp`、`opencode-acp`）共享 ACP 运行时；SDK adapter（`anthropic-sdk`、`openai-sdk`）走 HTTP；新增 runtime 只经 adapter 接口接入。
 - 前端不感知 CLI 差异，只消费规范化后的 transcript blocks。

@@ -1,0 +1,146 @@
+# Developer Quickstart
+
+> Chinese version: [developer-quickstart.md](developer-quickstart.md) · Rules & boundaries: [../AGENTS.md](../AGENTS.md) · Architecture: [architecture.md](architecture.md) · Runtime adapters & lifecycle: [runtime-adapters.md](runtime-adapters.md)
+
+## Prerequisites
+
+| Tool | Purpose |
+|---|---|
+| Go 1.27.3+ | `server` (Hub control plane), `daemon` (ADE data plane), `desktop` (pure-Go MyGo host) |
+| Node.js 24+ + corepack | `app/` pnpm workspace (`@agenthub/web`, `@agenthub/desktop`, `@agenthub/workbench`, `@agenthub/shared`) |
+| PostgreSQL 18.6 | `server` database |
+| Redis 7+ | `server` cache / session / rate-limit store |
+| Python 3.10+ + PyYAML | Doc SSOT, CI invariant, OpenAPI & contract verifiers |
+| Docker | Local PostgreSQL + Redis infrastructure (or self-hosted Compose) |
+| Git 2.40+ & OpenSSL | Worktrees and generating a local random JWT secret |
+
+## Clone & Workspace
+
+```bash
+git clone https://github.com/TokenDanceLab/AgentHub.git && cd AgentHub
+git checkout master && git pull --ff-only
+```
+
+For feature or refactor branches, prefer a dedicated worktree under `.worktrees/`:
+
+```bash
+git worktree add .worktrees/my-topic -b feat/my-topic
+```
+
+## Environment Configuration
+
+Copy `.env.example` to `.env` (kept local, gitignored), generate a random 64-hex-char `AGENTHUB_JWT_SECRET`, and export it to your shell:
+
+POSIX shell (`openssl`):
+
+```bash
+cp .env.example .env
+secret="$(openssl rand -hex 32)" && sed -i.bak "s/^AGENTHUB_JWT_SECRET=.*/AGENTHUB_JWT_SECRET=$secret/" .env && rm -f .env.bak
+set -a; . ./.env; set +a
+```
+
+Windows PowerShell:
+
+```powershell
+Copy-Item .env.example .env; $b=New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); $s=([BitConverter]::ToString($b)).Replace('-','').ToLowerInvariant(); $p=(Resolve-Path .env); $c=[IO.File]::ReadAllText($p); [IO.File]::WriteAllText($p,([regex]::Replace($c,'(?m)^AGENTHUB_JWT_SECRET=.*$',"AGENTHUB_JWT_SECRET=$s")),(New-Object Text.UTF8Encoding($false))); $env:AGENTHUB_JWT_SECRET=$s; Remove-Variable b,s,p,c
+Get-Content .env | ForEach-Object { if ($_ -match '^([^#=]+)=(.*)$') { Set-Item "env:$($matches[1])" $matches[2] } }
+```
+
+Key variables (full reference in [architecture/deployment-and-ci.md](architecture/deployment-and-ci.md)):
+
+- `AGENTHUB_DB_HOST` / `_PORT` / `_USER` / `_PASSWORD` / `_NAME`
+- `AGENTHUB_REDIS_HOST` / `_PORT`
+- `AGENTHUB_JWT_SECRET` (random, ≥32 chars; documented placeholders are rejected)
+- Account OIDC (for real user login): `AGENTHUB_ACCOUNT_OIDC_ISSUER_URL`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_REDIRECT_URI`, `_ALLOWED_REDIRECT_URIS`
+- Frontend endpoints: `VITE_DAEMON_URL`, `VITE_SERVER_URL` (see `.env.example`)
+
+Start local infrastructure (bound to `127.0.0.1` by default):
+
+```bash
+docker compose up -d postgres redis
+```
+
+## Start Local Services
+
+Hub Server (`server/`):
+
+```bash
+cd server && go run ./cmd/agenthub-server
+curl http://127.0.0.1:8080/health
+```
+
+Standalone ADE Daemon (`daemon/` — optional when debugging without the embedded MyGo desktop host):
+
+```bash
+cd daemon && go run ./cmd/agenthub-daemon --addr 127.0.0.1:3210 --agent-default claude-acp
+curl http://127.0.0.1:3210/v1/health
+```
+
+Install frontend workspace dependencies once from `app/`:
+
+```bash
+cd app && corepack enable && corepack pnpm install
+```
+
+Run Vite dev servers:
+
+```bash
+cd app
+corepack pnpm dev:web    # Web workbench at http://127.0.0.1:5174
+corepack pnpm dev        # Desktop UI renderer at http://127.0.0.1:5173
+```
+
+## Package the Single-Binary Pure-Go Desktop App
+
+`desktop/` embeds `daemon/embedded` in-process with zero external sidecar and `CGO_ENABLED=0`. Running Vite alone is renderer development, not a packaged desktop build. To build the real embedded desktop binary (`bin/agenthub-desktop`):
+
+```bash
+make fe-build && make build-desktop
+```
+
+`make build-desktop` copies `app/desktop-ui/dist` into `desktop/internal/frontend/dist`, enforces the `-tags release_bundle` embed check (failing closed on placeholder pages), and compiles `bin/agenthub-desktop`.
+
+## Authentication (OIDC)
+
+Hub login uses standard OIDC (for example, TokenDance Account public OIDC endpoints): `server` performs the authorization-code exchange, validates the RS256 ID token and UserInfo, and issues a Hub session. **Upstream OIDC tokens are never accepted as Hub REST/WS bearers.**
+
+```bash
+AGENTHUB_ACCOUNT_OIDC_ISSUER_URL=https://account.example
+AGENTHUB_ACCOUNT_OIDC_CLIENT_ID=<client-id>
+AGENTHUB_ACCOUNT_OIDC_CLIENT_SECRET=<client-secret>
+AGENTHUB_ACCOUNT_OIDC_REDIRECT_URI=http://127.0.0.1:53682/callback
+AGENTHUB_ACCOUNT_OIDC_ALLOWED_REDIRECT_URIS=http://localhost:5174/workbench/auth/account/callback,http://127.0.0.1:5174/workbench/auth/account/callback
+```
+
+Web uses same-origin HttpOnly browser sessions + `X-Hub-CSRF`; Desktop uses native Hub tokens stored via the MyGo host OS keyring. Full contract: [architecture/auth-identity.md](architecture/auth-identity.md).
+
+## Verification Commands
+
+Run from the repository root (canonical targets live in `Makefile`):
+
+| Layer | Command | Scope |
+|---|---|---|
+| Go unit tests | `make test` / `make test-ci` | `test-daemon` + `test-server` (`go test -short`) |
+| Go fixture E2E | `make test-daemon-e2e` / `make e2e-local` | In-process mock server / in-memory SQLite |
+| Pure-Go desktop | `make test-desktop` | `desktop/` unit & boundary tests (`CGO_ENABLED=0`) |
+| Frontend | `make fe-test` / `make fe-typecheck` / `make fe-build` / `pnpm --dir app lint:boundaries` | Single-process Vitest, `tsc`, Vite builds, package boundary lint |
+| Contracts & GC | `make gc-check` | Doc SSOT, CI invariants, OpenAPI, shared REST, OIDC SSOT, outbound hygiene, 3 Go architecture guards |
+| Whitespace & tree | `git diff --check` / `git status --short` | Clean diff & working tree |
+
+PostgreSQL + Redis integration tests run separately via `make test-server-integration`. Always report untested layers honestly as pending/skipped in PRs.
+
+## Troubleshooting
+
+| Symptom | Check |
+|---|---|
+| `server` fails to connect to PostgreSQL | Confirm `docker compose ps` shows healthy `postgres`, and `.env` DB variables match |
+| Port `3210` already in use | Check owning process (`netstat -ano \| findstr :3210` on Windows, `lsof -i :3210` on macOS, `ss -ltnp` on Linux) and stop stale `agenthub-daemon` |
+| Account OIDC `redirect_uri not allowed` | `AGENTHUB_ACCOUNT_OIDC_REDIRECT_URI` / `_ALLOWED_REDIRECT_URIS` must match registered callbacks verbatim |
+| Startup rejects JWT secret | Replace placeholder with a random ≥32-char secret outside the weak-secret blocklist |
+| ACP runtime produces no output | Verify CLI availability in the same shell (`claude --version`, `codex --version`, `opencode --version`) and confirm the workspace is inside the daemon allowlist |
+| Web cannot access local files | Expected by design: `@agenthub/web` is Hub-only and never talks directly to Local Daemon; use Desktop or paired remote targets |
+
+## Pull Requests & Releases
+
+- All changes land on `master` via Pull Request with **Squash and merge** and Conventional Commits (`type(scope): summary`). See [../CONTRIBUTING.md](../CONTRIBUTING.md) and [../AGENTS.md](../AGENTS.md).
+- Releases are driven strictly by pushing semver tags (`vX.Y.Z[-rc.N]`) through `.github/workflows/release.yml`.
