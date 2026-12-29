@@ -38,15 +38,16 @@ func TestIsTrustedLocalOrigin(t *testing.T) {
 		{"vite default port", "http://localhost:5173", true},
 		{"loopback ip", "http://127.0.0.1:5199", true},
 		{"ipv6 loopback", "http://[::1]:5199", true},
-		{"tauri scheme", "tauri://localhost", true},
-		{"tauri empty host", "tauri://", true},
+		{"mygo scheme", "mygo://localhost", true},
+		{"mygo empty host", "mygo://", true},
 		{"uppercase trusted origin", "HTTP://LOCALHOST:5173", true},
-		{"tauri localhost host", "http://tauri.localhost", true},
+		{"mygo localhost host", "http://mygo.localhost", true},
 		{"remote https", "https://example.com", false},
 		{"remote subdomain", "https://localhost.example.com", false},
 		{"file scheme", "file:///tmp/index.html", false},
 		{"chrome extension scheme", "chrome-extension://abc", false},
-		{"tauri remote host", "tauri://example.com", false},
+		{"mygo remote host", "mygo://example.com", false},
+		{"retired tauri scheme rejected", "tauri://localhost", false},
 		{"invalid url", "://bad", false},
 	}
 
@@ -70,7 +71,7 @@ func TestIsTrustedLocalHost(t *testing.T) {
 		{"localhost with port", "localhost:3210", true},
 		{"ipv4 loopback", "127.0.0.1:3210", true},
 		{"ipv6 loopback", "[::1]:3210", true},
-		{"tauri localhost", "tauri.localhost", true},
+		{"mygo localhost", "mygo.localhost", true},
 		{"uppercase localhost", "LOCALHOST:3210", true},
 		{"lan ip", "192.168.1.20:3210", false},
 		{"remote hostname", "edge.example.com:3210", false},
@@ -98,13 +99,13 @@ func TestIsTrustedOriginRemoteMode(t *testing.T) {
 		{"localhost not trusted by default", "http://localhost:5173", false},
 		{"loopback ip not trusted by default", "http://127.0.0.1:5173", false},
 		{"ipv6 loopback not trusted by default", "http://[::1]:5173", false},
-		{"tauri localhost host not trusted by default", "https://tauri.localhost", false},
+		{"mygo localhost host not trusted by default", "https://mygo.localhost", false},
 		{"empty origin rejected", "", false},
 		{"invalid url rejected", "://bad", false},
 		{"file scheme rejected", "file:///tmp/index.html", false},
 		{"extension scheme rejected", "chrome-extension://abc", false},
-		{"tauri local scheme rejected", "tauri://localhost", false},
-		{"tauri remote host rejected", "tauri://edge.example.com", false},
+		{"mygo local scheme rejected", "mygo://localhost", false},
+		{"mygo remote host rejected", "mygo://edge.example.com", false},
 	}
 
 	for _, tt := range tests {
@@ -118,7 +119,7 @@ func TestIsTrustedOriginRemoteMode(t *testing.T) {
 }
 
 func TestIsAllowedOriginRemoteModeUsesExplicitAllowlist(t *testing.T) {
-	allowed := []string{"https://app.example.com", "http://edge.example.com:3210", "http://localhost:5173", "https://tauri.localhost"}
+	allowed := []string{"https://app.example.com", "http://edge.example.com:3210", "http://localhost:5173", "https://mygo.localhost"}
 	tests := []struct {
 		name   string
 		origin string
@@ -127,14 +128,14 @@ func TestIsAllowedOriginRemoteModeUsesExplicitAllowlist(t *testing.T) {
 		{"listed https origin", "https://app.example.com", true},
 		{"listed http origin", "http://edge.example.com:3210", true},
 		{"listed localhost origin", "http://localhost:5173", true},
-		{"listed tauri localhost http origin", "https://tauri.localhost", true},
+		{"listed mygo localhost http origin", "https://mygo.localhost", true},
 		{"unlisted https origin", "https://evil.example", false},
 		{"unlisted localhost port", "http://localhost:5174", false},
 		{"unlisted loopback ip", "http://127.0.0.1:5173", false},
 		{"unlisted ipv6 loopback", "http://[::1]:5173", false},
 		{"same host different scheme", "http://app.example.com", false},
 		{"same host different port", "http://edge.example.com:3211", false},
-		{"tauri scheme cannot be allowed by remote http allowlist", "tauri://localhost", false},
+		{"mygo scheme cannot be allowed by remote http allowlist", "mygo://localhost", false},
 	}
 
 	for _, tt := range tests {
@@ -168,7 +169,7 @@ func TestValidateLocalListenAddr(t *testing.T) {
 		{"default loopback", "127.0.0.1:3210", false, ""},
 		{"localhost", "localhost:3210", false, ""},
 		{"ipv6 loopback", "[::1]:3210", false, ""},
-		{"tauri localhost", "tauri.localhost:3210", false, ""},
+		{"mygo localhost", "mygo.localhost:3210", false, ""},
 		{"trimmed loopback", " 127.0.0.1:3210 ", false, ""},
 		{"empty addr", "", true, "required"},
 		{"wildcard host", ":3210", true, "wildcard"},

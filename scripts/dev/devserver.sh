@@ -2,7 +2,7 @@
 # ───────────────────────────────────────────────────────────────
 # devserver.sh — 远程 dev 服务器测试平台统一入口
 #
-# 远程服务器 = 真实测试面（L3）：外部 TokenDance Account + hub + edge +
+# 远程开发与集成测试主机：外部 OIDC Provider + server + daemon +
 # web vite 跑在服务器/operator 环境中，本脚本从本地发起同步/启动/测试/回传。
 #
 # 用法:

@@ -20,10 +20,11 @@ assignees: ""
 
 ## 影响范围
 
-- [ ] 前端（Web / Desktop / Mobile）
-- [ ] Hub Server
-- [ ] Edge Server
-- [ ] API / 协议
+- [ ] 前端（`app/web` / `app/desktop-ui` / `app/workbench` / `app/shared`）
+- [ ] 桌面宿主（`desktop/`）
+- [ ] 本地执行守护进程（`daemon/`）
+- [ ] 协作服务端（`server/`）
+- [ ] API / 协议（`api/`）
 
 ## 附加信息
 

@@ -5,7 +5,7 @@
  * - tokens live in the OS credential store via the MyGo host bridge (memory +
  *   sessionStorage fallback in Vite dev mode); token source hint stays in
  *   localStorage
- * - desktop mode: the Go host (`desktop-shell`) starts a local HTTP callback
+ * - desktop mode: the Go host (`desktop/`) starts a local HTTP callback
  *   server on the fixed registered loopback port and emits `oidc-callback` /
  *   `oidc-callback-error` events; the PKCE verifier stays memory-only (never
  *   sessionStorage)

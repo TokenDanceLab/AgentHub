@@ -313,7 +313,7 @@ describe('AgentMarketViews en copy (#2015)', () => {
     );
     expect(
       screen.getByText(
-        'Install reusable agents from the TokenDance template library without affecting installed configurations.',
+        'Install reusable agents from the AgentHub template library without affecting installed configurations.',
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Publish template' })).toBeInTheDocument();

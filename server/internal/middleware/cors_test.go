@@ -116,11 +116,11 @@ func TestValidateCORSOriginsForEnvironmentRejectsPrivateProductionOrigins(t *tes
 	}
 }
 
-func TestValidateCORSOriginsForEnvironmentAllowsTauriCustomProtocol(t *testing.T) {
-	if err := validateCORSOriginsForEnvironment("production", []string{"https://tauri.localhost"}); err != nil {
-		t.Fatalf("Tauri custom-protocol origin must be allowed: %v", err)
+func TestValidateCORSOriginsForEnvironmentAllowsMyGoCustomProtocol(t *testing.T) {
+	if err := validateCORSOriginsForEnvironment("production", []string{"https://mygo.localhost"}); err != nil {
+		t.Fatalf("MyGo custom-protocol origin must be allowed: %v", err)
 	}
 	if err := validateCORSOriginsForEnvironment("production", []string{"https://other.localhost"}); err == nil {
-		t.Fatal("non-Tauri .localhost origin must be rejected in production")
+		t.Fatal("non-MyGo .localhost origin must be rejected in production")
 	}
 }

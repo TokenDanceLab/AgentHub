@@ -22,9 +22,6 @@ app/shared/package-lock.json
 dist/
 build/
 output/
-website/out/
-website/.astro/
-website/.cloudflare/
 .next/
 .vite/
 storybook-static/
@@ -173,7 +170,6 @@ screenshots/
 
 # Product assets (must be tracked; the raster ignores above target evidence)
 !app/web/public/*.png
-!website/public/**/*.png
 
 # =============================================================================
 # Docs & Local Files
@@ -226,6 +222,6 @@ app/desktop-ui/stats.html
 
 *.local
 
-# L3 真实测试证据（scripts/e2e/run-real-e2e-lane.sh 输出）；README.md 保留
+# Local real-stack E2E artifacts (README.md kept)
 tests/artifacts/*
 !tests/artifacts/README.md

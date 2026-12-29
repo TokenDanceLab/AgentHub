@@ -49,7 +49,7 @@ printf '%s\n' '{"GolangVersion":"go1.25","Issues":"nope"}' | bash "$VERIFIER" >/
 check "Issues not array exits !=0" yes $?
 
 echo "=== gosec: package load errors ==="
-printf '%s\n' '{"GolangVersion":"go1.25","Issues":[],"Golang errors":{"edge-server/x":{"err":"build failed"}},"Stats":{"found":0}}' \
+printf '%s\n' '{"GolangVersion":"go1.27","Issues":[],"Golang errors":{"daemon/x":{"err":"build failed"}},"Stats":{"found":0}}' \
   | bash "$VERIFIER" >/dev/null 2>&1
 check "package load errors exit !=0" yes $?
 

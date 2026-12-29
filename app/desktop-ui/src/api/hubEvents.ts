@@ -1,6 +1,6 @@
 // Hub WebSocket wire types.
 // Canonical event type constants live in @shared/hubEvents (which mirrors
-// hub-server/internal/ws/frame.go 1:1 — the SSOT); this module re-exports
+// server/internal/ws/frame.go 1:1 — the SSOT); this module re-exports
 // them and adds desktop-specific payload interfaces.
 
 // ── Re-export canonical constants ────────────────

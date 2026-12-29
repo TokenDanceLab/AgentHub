@@ -19,7 +19,7 @@
 //
 // Run:
 //
-//	cd edge-server && ACP_LIVE=1 go test ./internal/adapters/acp/ \
+//	cd daemon && ACP_LIVE=1 go test ./internal/adapters/acp/ \
 //	  -run TestCodexACPadapterLiveRealRun -v -count=1
 //
 // Evidence record (first live run):

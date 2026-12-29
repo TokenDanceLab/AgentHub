@@ -107,7 +107,7 @@ async function provisionConversation(api: APIRequestContext, web: HubSession, ed
 async function loginInBrowser(page: Page, email: string, password: string): Promise<HubSession> {
   await page.goto(`${WEB}/workbench/`, { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', {
-    name: /Continue with TokenDance Account|使用 TokenDance Account 登录/i,
+    name: /Continue with OIDC|使用 OIDC 登录/i,
   }).first().click();
   const accountOrigin = new URL(ACCOUNT_ISSUER).origin;
   await expect.poll(() => {
@@ -239,7 +239,7 @@ test.describe('AgentHub Golden Flows（真实栈）', () => {
       if (req.url().includes('/regenerate')) regenerateCalls.push(req.url());
     });
     await page.goto(`${WEB}/workbench/`, { waitUntil: 'domcontentloaded' });
-    await expect(page.getByRole('button', { name: /Continue with TokenDance Account|使用 TokenDance Account 登录/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Continue with OIDC|使用 OIDC 登录/i })).toBeVisible();
     expect((await browserHubJson(page, 'get', '/client/auth/browser/session')).status).toBe(401);
     await expect(page.getByTestId('agenthub-workbench')).toHaveCount(0);
     expect(regenerateCalls).toEqual([]);

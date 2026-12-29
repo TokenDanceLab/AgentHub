@@ -98,7 +98,7 @@ services:
       AGENTHUB_CORS_ORIGINS: ${AGENTHUB_CORS_ORIGINS:-}
       AGENTHUB_UPLOAD_DIR: /app/uploads
       AGENTHUB_UPLOAD_MAX_SIZE: "10485760"
-      # TokenDance Account OIDC (public contract only; no internal endpoints).
+      # OIDC Provider (confidential client; public OIDC endpoints only).
       # Production startup fails closed until these values are supplied.
       AGENTHUB_ACCOUNT_OIDC_ISSUER_URL: ${AGENTHUB_ACCOUNT_OIDC_ISSUER_URL:-}
       AGENTHUB_ACCOUNT_OIDC_CLIENT_ID: ${AGENTHUB_ACCOUNT_OIDC_CLIENT_ID:-}

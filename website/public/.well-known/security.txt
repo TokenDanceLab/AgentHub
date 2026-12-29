@@ -1,5 +1,0 @@
-Contact: https://github.com/TokenDanceLab/tokendance-site/issues/new
-Expires: 2027-06-30T00:00:00.000Z
-Preferred-Languages: en, zh
-Canonical: https://hub.tokendancelab.com/.well-known/security.txt
-Policy: https://hub.tokendancelab.com/en/docs/security

@@ -1,20 +1,17 @@
-# AgentHub Desktop
+# AgentHub Desktop UI (`app/desktop-ui/`)
 
-最后更新：2026-10-19
-
-`app/desktop-ui/` 是 AgentHub Desktop（MyGo 纯 Go 桌面壳 + React renderer）的入口，负责本地工作台、Hub 登录、多端 IM、设置、Agent/Profile 管理、Diff/Preview/Approval 和 Local Edge 可见状态。
+`app/desktop-ui/` 是 AgentHub Desktop（MyGo 纯 Go 桌面壳 + React 19 前端）的渲染层入口，负责本地工作台、OIDC 登录、多端 IM、设置、Agent/Profile 管理、Diff/Preview/Approval 与本地 Daemon 状态展示。
 
 ## Boundary
 
 ```text
-Desktop UI -> Local Edge Server -> Agent Runtime adapter -> Claude Code / Codex / OpenCode
+Desktop UI -> MyGo Host (desktop/) -> Embedded Daemon (daemon/embedded) -> Runtime Adapter -> CLI / SDK
 ```
 
-- Desktop renderer 不直接启动 Agent CLI；执行由 Local Edge 和 MyGo host typed API（`src/host/desktopHost.ts` → `desktop/internal/host/`）承担。
-- 本地执行不依赖 Hub 登录；Hub 登录用于云端 IM、多端同步、远程查看/审批、设备路由和中继。
-- Hub 认证状态机（OIDC PKCE、token 生命周期、refresh fallback、logout 清理）共享自 `../shared/src/api/auth/`；`src/api/hubAuth.ts` 只注入 Desktop Port（OS credential store、本地 loopback callback server、系统浏览器跳转）。
-- Desktop/Web 共享工作台、chat、transcript、composer、inspector 和 design contract；不要复制 shared UI。
-- Vite renderer 证据不等于 packaged Desktop。sidecar、sqlite、icon、installer、WebView2 等打包结论必须走 packaged-release 或 approved-real 证据。
+- Desktop renderer 不直接启动 Agent CLI；执行由本地 `daemon` 和 MyGo host typed IPC（`src/host/desktopHost.ts` → `desktop/internal/host/`）承担。
+- 本地执行不依赖远端 Server 登录；登录 Server 用于团队 IM、多端同步、远程查看/审批与设备中继。
+- 认证状态机共享自 `../shared/src/api/auth/`；`src/api/hubAuth.ts` 只注入 Desktop Port（OS keyring、本地 loopback callback、系统浏览器跳转）。
+- Desktop 与 Web 共享工作台、chat、transcript、composer、inspector 和 design tokens；不要在端内复制共享 UI。
 
 ## Source Map
 
@@ -58,29 +55,19 @@ cd desktop && CGO_ENABLED=0 go build ./cmd/agenthub-desktop
 #    or run the binary that embeds the built dist/.
 ```
 
-`pnpm build` only builds the renderer. The native shell lives in repository-root `desktop/` (Go bindings in `desktop/internal/host/`). Packaged-release claims require separate packaging evidence.
+`pnpm build` 仅构建前端资源；在仓库根目录运行 `make fe-build && make build-desktop` 可构建内嵌前端与 `daemon/embedded` 的纯 Go 单二进制桌面应用。
 
 ## Verification
 
 ```bash
 corepack pnpm --dir app/desktop-ui typecheck
 corepack pnpm --dir app/desktop-ui test:ci
-corepack pnpm --dir app/desktop-ui test:e2e:chat-flow
 ```
-
-Local Edge smoke:
-
-```powershell
-Invoke-RestMethod http://127.0.0.1:3210/v1/health
-Invoke-RestMethod http://127.0.0.1:3210/v1/agents
-```
-
-Real E2E, Visual QA, observed-local, approved-real, and packaged-release evidence must be labelled by actual command and `real_tested`; fixture/stub runs cannot claim real login or packaged output.
 
 ## Links
 
 - Root README: [../../README.md](../../README.md)
 - API contract: [../../api/README.md](../../api/README.md)
-- Edge Server: [../../daemon/README.md](../../daemon/README.md)
-- Hub Server: [../../server/README.md](../../server/README.md)
+- AgentHub Daemon: [../../daemon/README.md](../../daemon/README.md)
+- AgentHub Server: [../../server/README.md](../../server/README.md)
 - Architecture: [../../docs/architecture.md](../../docs/architecture.md)

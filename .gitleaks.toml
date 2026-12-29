@@ -14,25 +14,6 @@ title = "AgentHub"
 useDefault = true
 
 [[allowlists]]
-description = "Fixture literals registered for daemon/internal/adapters/claude/claude_adapter_integration_test.go"
-condition = "AND"
-paths = ['''^daemon/internal/adapters/claude/claude_adapter_integration_test\.go$''']
-regexes = [
-  '''sk\-claude\-key\-456''',
-]
-
-[[allowlists]]
-description = "Fixture literals registered for daemon/internal/adapters/sdk/sdk_fixture_mapper_test.go"
-condition = "AND"
-paths = ['''^daemon/internal/adapters/sdk/sdk_fixture_mapper_test\.go$''']
-regexes = [
-  '''attachment\-secret\-123456''',
-  '''sk\-direct\-secret\-123456''',
-  '''sk\-reason\-secret\-123456''',
-  '''trace\-ref\-secret\-123456''',
-]
-
-[[allowlists]]
 description = "Fixture literals registered for daemon/internal/api/delivery_admission_test.go"
 condition = "AND"
 paths = ['''^daemon/internal/api/delivery_admission_test\.go$''']
@@ -124,12 +105,4 @@ condition = "AND"
 paths = ['''^server/tests/integration/handlers_integration_test\.go$''']
 regexes = [
   '''sk\-very\-secret\-key\-12345''',
-]
-
-[[allowlists]]
-description = "Fixture literals registered for scripts/verify/tests/test_verify_real_e2e_artifacts.py"
-condition = "AND"
-paths = ['''^scripts/verify/tests/test_verify_real_e2e_artifacts\.py$''']
-regexes = [
-  '''eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiIxMjM0NTY3ODkwIn0\.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U''',
 ]

@@ -161,7 +161,7 @@ async function performRealOidcLogin(
   await composer.press('Enter');
 
   const loginButton = page.getByRole('button', {
-    name: /Continue with TokenDance Account|使用 TokenDance Account 登录/i,
+    name: /Continue with OIDC|使用 OIDC 登录/i,
   }).first();
   await expect(loginButton).toBeVisible({ timeout: 10_000 });
   await loginButton.click();

@@ -432,7 +432,7 @@ describe('Desktop App v4 root', () => {
     expect(screen.getByRole('heading', { name: '登录 AgentHub' })).toBeInTheDocument();
     expect(screen.getByAltText('AgentHub')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '切换主题' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '使用 TokenDance Account 继续' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '使用 OIDC 登录' })).toBeInTheDocument();
     expect(screen.getByTestId('account-logo')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '使用 Demo 模式继续' })).not.toBeInTheDocument();
     expect(screen.queryByRole('navigation', { name: globalRailLabel })).not.toBeInTheDocument();
@@ -441,7 +441,7 @@ describe('Desktop App v4 root', () => {
   it('enters a Desktop workbench from the login card', () => {
     renderWithProviders(<App />);
 
-    fireEvent.click(screen.getByRole('button', { name: '连接 Local Edge' }));
+    fireEvent.click(screen.getByRole('button', { name: '连接本地 Daemon' }));
 
     const desktopNavigation = screen.getByRole('group', { name: navControlsLabel });
     expect(desktopNavigation).toBeInTheDocument();
@@ -476,7 +476,7 @@ describe('Desktop App v4 root', () => {
     renderWithProviders(<App />);
 
     // The "连接 Local Edge" button should be enabled since edgeOnline is true in mock
-    const edgeButton = screen.getByRole('button', { name: '连接 Local Edge' });
+    const edgeButton = screen.getByRole('button', { name: '连接本地 Daemon' });
     expect(edgeButton).toBeEnabled();
 
     fireEvent.click(edgeButton);
@@ -496,7 +496,7 @@ describe('Desktop App v4 root', () => {
 
     renderWithProviders(<App />);
 
-    const edgeButton = screen.getByRole('button', { name: 'Local Edge 未运行' });
+    const edgeButton = screen.getByRole('button', { name: '本地 Daemon 未运行' });
     expect(edgeButton).toBeDisabled();
   });
 

@@ -65,8 +65,7 @@ const { t } = useTranslation('common');
 ```
 Agent / Agents          AgentHub
 AgentRun                Token / Tokens
-Edge / Edge Server
-Hub / Hub Server        Diff
+Daemon / Server         Diff
 WebSocket / WS          MCP
 Claude Code / Codex / OpenCode
 REST / API / SSE / RPC
