@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { desktopHost } from '@/host/desktopHost';
 import { formatComposerPromptWithContext } from '@shared/composer';
 import type { AttachmentRef, ComposerIntent, ComposerSubmitResult } from '@shared/composer';
 import { computeFileHash } from '@shared/composer';
@@ -127,7 +127,7 @@ interface DesktopPlatform extends AgentHubPlatform {
 }
 
 export function createDesktopPlatform(options: DesktopPlatformOptions = {}): DesktopPlatform {
-  // No real Tauri PTY adapter exists yet; declare the capability false so the
+  // No real desktop PTY adapter exists yet; declare the capability false so the
   // terminal dock is not advertised with a mock host. The renderer has no raw
   // process access either way.
   // #1938: let the shared transcript reach the desktop attachment-image
@@ -142,7 +142,7 @@ export function createDesktopPlatform(options: DesktopPlatformOptions = {}): Des
       localEdge: true,
       localFiles: true,
       browserPreview: true,
-      // #2154: no real PTY / Tauri host adapter yet (#1174 foundation +
+      // #2154: no real PTY / desktop host adapter yet (#1174 foundation +
       // #1193 mock only). Declared false so the terminal dock stays hidden
       // instead of advertising a mock host as connected; UI gates on this flag
       // plus the presence of a port.
@@ -258,15 +258,15 @@ export function createDesktopPlatform(options: DesktopPlatformOptions = {}): Des
 }
 
 function readEdgeHostReadiness(): Promise<DesktopEdgeHostReadiness> {
-  return invoke<DesktopEdgeHostReadiness>('get_edge_host_readiness');
+  return desktopHost.getEdgeHostReadiness() as Promise<DesktopEdgeHostReadiness>;
 }
 
 function readLocalEdgeDiagnostics(): Promise<DesktopLocalEdgeDiagnostics> {
-  return invoke<DesktopLocalEdgeDiagnostics>('get_local_edge_diagnostics');
+  return desktopHost.getLocalEdgeDiagnostics() as Promise<DesktopLocalEdgeDiagnostics>;
 }
 
 function readLocalCliDiscovery(): Promise<LocalCliDiscoveryManifest> {
-  return invoke<LocalCliDiscoveryManifest>('get_local_cli_discovery');
+  return desktopHost.getLocalCliDiscovery() as unknown as Promise<LocalCliDiscoveryManifest>;
 }
 
 /** Desktop host: Edge GET /v1/runtime-sessions via typed fetch (no foreign store). */

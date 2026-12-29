@@ -1,33 +1,58 @@
 // Desktop platform-port tests for the shared Hub auth state machine (#1537).
-// These cover the Tauri-specific branches of desktopPorts.ts (local callback
+// These cover the desktop-host branches of desktopPorts.ts (local callback
 // server, credential-store token flows, system-browser redirect) that the
-// browser-dev fixtures in hubAuth.test.ts cannot reach.
+// browser-dev fixtures in hubAuth.test.ts cannot reach. They drive the single
+// `desktopHost` bridge by installing a fake MyGo runtime on `window.mygo`.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDesktopHubAuthPorts } from './desktopPorts';
 import type { BrowserOIDCPending } from '@shared/api/auth';
 import { OidcError } from '@shared/api/auth';
+import { HOST_METHODS, type MyGoRuntime } from '@/host/desktopHost';
 
-// ── Tauri module mocks (dynamic imports inside desktopPorts) ──
+// ── Fake MyGo runtime (host bridge) ──
 
-const { invokeMock, listenMock, shellOpenMock, windowOpenMock } = vi.hoisted(() => ({
+const { invokeMock, listeners, windowOpenMock } = vi.hoisted(() => ({
   invokeMock: vi.fn(),
-  listenMock: vi.fn(),
-  shellOpenMock: vi.fn(),
+  listeners: new Map<string, Set<(payload: unknown) => void>>(),
   windowOpenMock: vi.fn(),
 }));
 
-vi.mock('@tauri-apps/api/core', () => ({
-  invoke: (...args: unknown[]) => invokeMock(...args),
-}));
+// The renderer calls window.mygo.call(method, ...args) for every host method.
+// The fake runtime records calls in invokeMock and dispatches window.mygo.on.
+function installFakeMyGoRuntime(): void {
+  listeners.clear();
+  const runtime: MyGoRuntime = {
+    call: ((method: string, ...args: unknown[]) => invokeMock(method, ...args)) as MyGoRuntime['call'],
+    on: (event, listener) => {
+      let set = listeners.get(event);
+      if (!set) {
+        set = new Set();
+        listeners.set(event, set);
+      }
+      set.add(listener as (payload: unknown) => void);
+      return () => {
+        set?.delete(listener as (payload: unknown) => void);
+      };
+    },
+    once: (event, listener) => {
+      const off = runtime.on<unknown>(event, (payload) => {
+        off();
+        (listener as (value: unknown) => void)(payload);
+      });
+      return off;
+    },
+  };
+  Object.defineProperty(window, 'mygo', {
+    configurable: true,
+    value: runtime,
+  });
+}
 
-vi.mock('@tauri-apps/api/event', () => ({
-  listen: (...args: unknown[]) => listenMock(...args),
-}));
-
-vi.mock('@tauri-apps/plugin-shell', () => ({
-  open: (...args: unknown[]) => shellOpenMock(...args),
-}));
+function uninstallFakeMyGoRuntime(): void {
+  delete (window as Window & { mygo?: unknown }).mygo;
+  listeners.clear();
+}
 
 // ── Helpers ───────────────────────────────────────
 
@@ -43,49 +68,47 @@ const pending: BrowserOIDCPending = {
   createdAt: 1_700_000_000_000,
 };
 
-function enableTauriMode(): void {
-  Object.defineProperty(window, '__TAURI_INTERNALS__', {
-    configurable: true,
-    value: {},
-  });
+/** Emits a host event to every listener registered through window.mygo.on. */
+function emitHostEvent(eventName: string, payload: unknown): void {
+  const handlers = listeners.get(eventName);
+  if (!handlers || handlers.size === 0) {
+    throw new Error(`no listener registered for ${eventName}`);
+  }
+  handlers.forEach((handler) => handler(payload));
 }
 
-function disableTauriMode(): void {
-  delete (window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
-}
-
-/** Captures the `listen` handlers registered by startCallbackServer. */
-function captureListeners(): Record<string, (event: { payload: unknown }) => void> {
-  const captured: Record<string, (event: { payload: unknown }) => void> = {};
-  listenMock.mockImplementation(
-    (eventName: string, handler: (event: { payload: unknown }) => void) => {
+/** Captures the registered host-event listeners (window.mygo.on). */
+function captureListeners(): Record<string, (payload: unknown) => void> {
+  const captured: Record<string, (payload: unknown) => void> = {};
+  const runtime = (window as Window & { mygo?: MyGoRuntime }).mygo;
+  if (runtime) {
+    const originalOn = runtime.on.bind(runtime);
+    runtime.on = ((eventName: string, handler: (payload: unknown) => void) => {
       captured[eventName] = handler;
-      return Promise.resolve(() => {});
-    },
-  );
+      return originalOn(eventName, handler);
+    }) as MyGoRuntime['on'];
+  }
   return captured;
 }
 
-describe('desktopPorts (Tauri mode)', () => {
+describe('desktopPorts (desktop host mode)', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     invokeMock.mockReset();
-    listenMock.mockReset();
-    shellOpenMock.mockReset();
+    invokeMock.mockResolvedValue(undefined);
     sessionStorage.clear();
     localStorage.clear();
-    enableTauriMode();
-    shellOpenMock.mockResolvedValue(undefined);
+    installFakeMyGoRuntime();
     windowOpenMock.mockImplementation(() => null);
     vi.spyOn(window, 'open').mockImplementation(windowOpenMock);
     window.history.replaceState({}, '', '/');
   });
 
   afterEach(() => {
-    disableTauriMode();
+    uninstallFakeMyGoRuntime();
   });
 
-  it('keeps the PKCE verifier out of sessionStorage in Tauri mode', () => {
+  it('keeps the PKCE verifier out of sessionStorage in desktop host mode', () => {
     const ports = createDesktopHubAuthPorts();
     ports.pendingStorage.save(pending);
     expect(sessionStorage.getItem(PENDING_KEY)).toBeNull();
@@ -98,12 +121,14 @@ describe('desktopPorts (Tauri mode)', () => {
     const ports = createDesktopHubAuthPorts();
     const { redirectUri, callback } = await ports.callbackChannel.start();
 
-    expect(invokeMock).toHaveBeenCalledWith('start_oidc_callback_server');
+    expect(invokeMock).toHaveBeenCalledWith(HOST_METHODS.oidcStartCallbackServer);
     expect(redirectUri).toBe('http://127.0.0.1:53682/callback');
 
     const resultPromise = callback.catch((err: unknown) => err);
     captured['oidc-callback']!({
-      payload: { code: 'code-1', state: 'server-state', iss: ACCOUNT_ISSUER },
+      code: 'code-1',
+      state: 'server-state',
+      iss: ACCOUNT_ISSUER,
     });
     await expect(resultPromise).resolves.toEqual({
       code: 'code-1',
@@ -121,7 +146,8 @@ describe('desktopPorts (Tauri mode)', () => {
 
     const resultPromise = callback.catch((err: unknown) => err);
     captured['oidc-callback-error']!({
-      payload: { error: 'access_denied', description: 'user declined' },
+      error: 'access_denied',
+      description: 'user declined',
     });
     const err = await resultPromise;
     expect(err).toBeInstanceOf(OidcError);
@@ -158,24 +184,23 @@ describe('desktopPorts (Tauri mode)', () => {
     expect(err).toMatchObject({ code: 'listenFailed', detail: 'loopback refused' });
   });
 
-  it('opens the system browser in Tauri mode and falls back to window.open', async () => {
+  it('opens the system browser via the host and falls back to window.open', async () => {
     const ports = createDesktopHubAuthPorts();
     await ports.redirectOpener.open('https://id.example/authorize');
-    expect(shellOpenMock).toHaveBeenCalledWith('https://id.example/authorize');
+    expect(invokeMock).toHaveBeenCalledWith(HOST_METHODS.shellOpenExternalURL, 'https://id.example/authorize');
 
-    shellOpenMock.mockRejectedValueOnce(new Error('no shell'));
+    invokeMock.mockRejectedValueOnce(new Error('no shell'));
     await ports.redirectOpener.open('https://id.example/authorize?retry=1');
     expect(windowOpenMock).toHaveBeenCalledWith('https://id.example/authorize?retry=1', '_blank');
   });
 
-  it('completes the full Tauri OIDC login flow via the shared state machine', async () => {
+  it('completes the full desktop-host OIDC login flow via the shared state machine', async () => {
     invokeMock.mockImplementation(async (command: string) => {
-      if (command === 'start_oidc_callback_server') return 53682;
-      if (command === 'read_hub_access_token' || command === 'read_hub_refresh_token') return null;
+      if (command === HOST_METHODS.oidcStartCallbackServer) return 53682;
+      if (command === HOST_METHODS.authReadAccessToken || command === HOST_METHODS.authReadRefreshToken) return null;
       return undefined;
     });
     const captured = captureListeners();
-    shellOpenMock.mockResolvedValue(undefined);
 
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
@@ -246,7 +271,9 @@ describe('desktopPorts (Tauri mode)', () => {
     const loginPromise = auth.loginWithAccount();
     await vi.waitFor(() => expect(captured['oidc-callback']).toBeDefined());
     captured['oidc-callback']!({
-      payload: { code: 'code-1', state: 'server-state', iss: ACCOUNT_ISSUER },
+      code: 'code-1',
+      state: 'server-state',
+      iss: ACCOUNT_ISSUER,
     });
     await expect(loginPromise).resolves.toBeUndefined();
 
@@ -257,20 +284,20 @@ describe('desktopPorts (Tauri mode)', () => {
       tokenSource: 'account',
       user: { username: 'tauri-user' },
     });
-    // Tauri mode persists tokens via the OS credential store, never
+    // Desktop host mode persists tokens via the OS credential store, never
     // sessionStorage, and the PKCE verifier never touches storage.
     expect(sessionStorage.getItem('agenthub_hub_token')).toBeNull();
     expect(sessionStorage.getItem('agenthub_hub_refresh_token')).toBeNull();
     expect(sessionStorage.getItem(PENDING_KEY)).toBeNull();
-    expect(invokeMock).toHaveBeenCalledWith('store_hub_access_token', { token: 'access-tauri' });
-    expect(invokeMock).toHaveBeenCalledWith('store_hub_refresh_token', { token: 'refresh-tauri' });
-    expect(shellOpenMock).toHaveBeenCalledWith('https://id.example/authorize?state=server-state');
+    expect(invokeMock).toHaveBeenCalledWith(HOST_METHODS.authStoreAccessToken, 'access-tauri');
+    expect(invokeMock).toHaveBeenCalledWith(HOST_METHODS.authStoreRefreshToken, 'refresh-tauri');
+    expect(invokeMock).toHaveBeenCalledWith(HOST_METHODS.shellOpenExternalURL, 'https://id.example/authorize?state=server-state');
   });
 
-  it('restores a Tauri credential-store session on tryAutoLogin', async () => {
+  it('restores a desktop credential-store session on tryAutoLogin', async () => {
     invokeMock.mockImplementation(async (command: string) => {
-      if (command === 'read_hub_access_token') return 'access-stored';
-      if (command === 'read_hub_refresh_token') return null;
+      if (command === HOST_METHODS.authReadAccessToken) return 'access-stored';
+      if (command === HOST_METHODS.authReadRefreshToken) return null;
       return undefined;
     });
 

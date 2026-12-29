@@ -75,7 +75,7 @@ const hostReadiness = {
 };
 
 describe('edgeCapabilityMapper', () => {
-  it('maps Edge agents and model catalog into shared workbench agents without Hub or Tauri details', () => {
+  it('maps Edge agents and model catalog into shared workbench agents without Hub or host-bridge details', () => {
     const agents = mapEdgeAgentsToWorkbenchAgents(
       [
         {
@@ -123,7 +123,7 @@ describe('edgeCapabilityMapper', () => {
         ]),
       }),
     ]);
-    expect(JSON.stringify(agents)).not.toMatch(/https?:|tauri|access_token|bearer/i);
+    expect(JSON.stringify(agents)).not.toMatch(/https?:|mygo|tauri|access_token|bearer/i);
   });
 
   it('summarizes the Local Edge execution target from Runtime inventory (agents/models/health)', () => {

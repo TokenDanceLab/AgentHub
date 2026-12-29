@@ -66,7 +66,7 @@ function envOrDev(key: string, devDefault: string): string {
 
 // Development defaults point at the local stack. Packaged builds must provide
 // VITE_HUB_URL / VITE_HUB_WS_URL; the fallback is a fail-closed sentinel.
-// Release builds must keep the packaged CSP and Tauri proxy allowlist aligned
+// Release builds must keep the packaged CSP and host proxy allowlist aligned
 // with the same Hub origin.
 export const HUB_URL = envOrDev(
   'VITE_HUB_URL',

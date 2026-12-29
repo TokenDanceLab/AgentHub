@@ -290,10 +290,7 @@ describe('Desktop App v4 root', () => {
     // events; clear it so a previous test's streaming agents cannot leak
     // into the composer running/stop-button state of the next test.
     getAgentActivityStore().reset();
-    Object.defineProperty(window, '__TAURI_INTERNALS__', {
-      value: {},
-      configurable: true,
-    });
+    delete (window as Window & { mygo?: unknown }).mygo;
     eventHandlers.length = 0;
     mockedCreateEventStream.mockReturnValue(createMockEventStream());
     mockedUseHealth.mockReturnValue({

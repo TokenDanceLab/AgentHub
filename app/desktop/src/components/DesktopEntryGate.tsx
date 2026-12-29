@@ -48,7 +48,7 @@ export function DesktopEntryGate({ onLoginSuccess, onContinueDemo, onConnectEdge
       // In Vite dev mode, loginWithAccount() does window.location.assign()
       // which unloads the page. The callback page reload will trigger the
       // tryAutoLogin → user check → onLoginSuccess path above.
-      // In Tauri mode, we reach this point after the callback is processed.
+      // In desktop host mode, we reach this point after the callback is processed.
     } catch (err: unknown) {
       setLoginPending(false);
       if (err instanceof OidcError) {

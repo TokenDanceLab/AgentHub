@@ -35,8 +35,8 @@ export function getEdgeAuthToken(): string {
 
 /**
  * Refresh the Edge auth token from the Vite dev server middleware (`/__edge_token`).
- * This is only useful in dev mode — in production Tauri the token is always
- * available via the `invoke('get_edge_auth_token')` bridge.
+ * This is only useful in dev mode — in the packaged desktop shell the token is always
+ * available via the `desktopHost.getEdgeAuthToken()` MyGo bridge.
  *
  * Returns the new token, or empty string if unavailable.
  */

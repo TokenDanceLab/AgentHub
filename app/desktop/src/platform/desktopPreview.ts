@@ -1,4 +1,4 @@
-import { open } from '@tauri-apps/plugin-shell';
+import { desktopHost } from '@/host/desktopHost';
 import {
   createAttachmentImageUrlResolver,
   createAttachmentMediaUrlResolver,
@@ -27,7 +27,7 @@ export async function openDesktopEvidencePreview(evidence: EvidenceRef): Promise
     throw new Error(`No preview target for evidence: ${evidence.label}`);
   }
 
-  await open(target);
+  await desktopHost.openExternalURL(target);
 }
 
 /**

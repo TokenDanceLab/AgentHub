@@ -1,7 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { invoke } from '@tauri-apps/api/core';
+import { desktopHost } from '@/host/desktopHost';
 import { queryClient } from '@/api/queryClient';
 import { setEdgeAuthToken } from '@/api/edgeAuth';
 import ErrorBoundary from '@/components/ErrorBoundary';
@@ -23,9 +23,9 @@ const rootElement = root;
 
 async function hydrateEdgeAuthToken(): Promise<void> {
   try {
-    setEdgeAuthToken(await invoke<string>('get_edge_auth_token'));
+    setEdgeAuthToken(await desktopHost.getEdgeAuthToken());
   } catch {
-    // Browser preview or older Tauri shell: Edge auth remains disabled/externally configured.
+    // Browser preview or shell without a local Edge: Edge auth remains disabled/externally configured.
   }
 }
 

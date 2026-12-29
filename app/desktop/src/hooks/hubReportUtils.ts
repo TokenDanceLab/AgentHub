@@ -27,7 +27,7 @@ export function formatHubError(err: unknown): string {
 /**
  * Log a Hub report failure without rethrowing.
  * Uses the desktop console logger (console.error) so failures surface in
- * DevTools / Tauri logs while the bridge stays non-blocking.
+ * DevTools / desktop host logs while the bridge stays non-blocking.
  */
 export function logHubError(op: string, err: unknown): void {
   const message = formatHubError(err);

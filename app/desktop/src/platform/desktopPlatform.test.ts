@@ -12,7 +12,7 @@ describe('createDesktopPlatform', () => {
     // the capability rendered a permanently "host port connected" panel. It is
     // now false (aligned with webPlatform) and no port is injected; the dock
     // gate (shouldRenderTerminalDock) keeps the panel hidden until a real
-    // Tauri PTY adapter exists.
+    // desktop PTY adapter exists.
     expect(platform.capabilities.localTerminal).toBe(false);
     expect(platform.terminal).toBeUndefined();
   });
@@ -20,7 +20,7 @@ describe('createDesktopPlatform', () => {
   it('keeps the mock TerminalPort builder usable for tests/dev surfaces (#1193)', async () => {
     const terminal = createMockTerminalPort();
 
-    // In-memory mock only — no Tauri PTY / process spawn.
+    // In-memory mock only — no desktop PTY / process spawn.
     const session = await terminal.spawn({ title: 'Desktop mock' });
     expect(session.id).toMatch(/^mock-term-/);
     expect(session.title).toBe('Desktop mock');
@@ -150,7 +150,7 @@ describe('createDesktopPlatform', () => {
     expect(submitRun.mock.calls[0]?.[0]).not.toHaveProperty('cliPath');
   });
 
-  it('exposes Tauri host readiness without granting UI process spawn inputs', async () => {
+  it('exposes desktop host readiness without granting UI process spawn inputs', async () => {
     const platform = createDesktopPlatform({
       getEdgeHostReadiness: vi.fn().mockResolvedValue({
         running: false,

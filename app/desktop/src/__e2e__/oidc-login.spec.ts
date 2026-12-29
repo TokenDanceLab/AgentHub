@@ -19,7 +19,7 @@ test.use({ bypassCSP: true });
  * us to test the full OIDC login flow without depending on the real
  * TokenDance Account or Hub server.
  *
- * The Desktop app uses a local Tauri callback server (http://127.0.0.1:{port}/callback)
+ * The Desktop app uses a local Go-host (MyGo) callback server (http://127.0.0.1:{port}/callback)
  * in production, but in Vite dev mode it falls back to redirect-based flow
  * similar to the Web app.
  */
@@ -407,7 +407,7 @@ test.describe('OIDC Login — Session Persistence', () => {
 
     await page.goto(buildCallbackUrl('test-state-mock-12345', 'test-auth-code-67890'));
     console.log('[desktop runtime]', await page.evaluate(() => ({
-      tauri: '__TAURI_INTERNALS__' in window,
+      desktopHost: 'mygo' in window && typeof (window as { mygo?: { call?: unknown } }).mygo?.call === 'function',
       href: window.location.href,
     })));
     await expect.poll(() => tokenCalls.length).toBe(1);

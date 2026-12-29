@@ -81,10 +81,7 @@ describe('useDesktopWorkbenchModel', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     window.localStorage.clear();
-    Object.defineProperty(window, '__TAURI_INTERNALS__', {
-      value: {},
-      configurable: true,
-    });
+    delete (window as Window & { mygo?: unknown }).mygo;
     mockedUseThreads.mockReturnValue({
       data: undefined,
     } as ReturnType<typeof useThreads>);
