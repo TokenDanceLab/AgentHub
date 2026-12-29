@@ -4,6 +4,7 @@ package lifecycle
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"net"
 	"os"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/TokenDanceLab/AgentHub/daemon/internal/events"
 	"github.com/TokenDanceLab/AgentHub/daemon/internal/store"
+	"github.com/TokenDanceLab/AgentHub/daemon/internal/winjob"
 	"github.com/TokenDanceLab/AgentHub/pkg/testkit"
 )
 
@@ -25,6 +27,9 @@ const (
 	windowsJobHelperRunFlag  = "-test.run=^TestWindowsProcessJobTreeHelper$"
 	windowsJobTestTimeout    = 10 * time.Second
 	windowsJobHelperTTL      = 15 * time.Second
+	// Keep enough headroom for CreateProcess on loaded Windows runners so the
+	// timeout test always reaches the post-start watcher path.
+	windowsJobRunTimeout = 5 * time.Second
 )
 
 // TestWindowsProcessJobTreeHelper is the direct child/grandchild executable
@@ -120,10 +125,11 @@ func readWindowsJobAddress(reader *os.File) (string, error) {
 }
 
 func TestProcessExecutorWindowsCancelTerminatesTreeAndReleasesPort(t *testing.T) {
-	executor, run, readyPath, eventsCh := newWindowsJobTreeExecutor(t, "wait")
+	executor, run, readyPath, eventsCh := newWindowsJobTreeExecutor(t, "wait", 30*time.Second)
 	if err := executor.Start(run, RunProcessContext{}); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
+	waitWindowsJobStarted(t, executor, run.ID)
 	address := waitWindowsJobReadyAddress(t, readyPath)
 
 	if windowsJobLoopbackBindable(address) {
@@ -142,7 +148,7 @@ func TestProcessExecutorWindowsCancelTerminatesTreeAndReleasesPort(t *testing.T)
 }
 
 func TestProcessExecutorWindowsNormalExitReclaimsDescendants(t *testing.T) {
-	executor, run, readyPath, eventsCh := newWindowsJobTreeExecutor(t, "exit")
+	executor, run, readyPath, eventsCh := newWindowsJobTreeExecutor(t, "exit", 30*time.Second)
 	if err := executor.Start(run, RunProcessContext{}); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -160,7 +166,118 @@ func TestProcessExecutorWindowsNormalExitReclaimsDescendants(t *testing.T) {
 	})
 }
 
-func newWindowsJobTreeExecutor(t *testing.T, mode string) (*ProcessExecutor, store.Run, string, <-chan events.EventEnvelope) {
+func TestProcessExecutorWindowsRunTimeoutReclaimsDescendants(t *testing.T) {
+	executor, run, readyPath, eventsCh := newWindowsJobTreeExecutor(t, "wait", windowsJobRunTimeout)
+	if err := executor.Start(run, RunProcessContext{}); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	waitWindowsJobStarted(t, executor, run.ID)
+	address := waitWindowsJobReadyAddress(t, readyPath)
+
+	if windowsJobLoopbackBindable(address) {
+		t.Fatalf("grandchild listener %s should be holding the loopback port before the run timeout", address)
+	}
+	waitWindowsJobTerminalEvent(t, eventsCh, run.ID, "run.cancelled")
+	stored, ok := executor.store.GetRun(run.ID)
+	if !ok || stored.Status != "cancelled" {
+		t.Fatalf("stored run = %#v, found=%v; want cancelled", stored, ok)
+	}
+	testkit.Eventually(t, windowsJobTestTimeout, func() bool {
+		return windowsJobLoopbackBindable(address)
+	}, "run timeout should reclaim the grandchild and release its loopback port", func() string {
+		return fmt.Sprintf("listener address %s is still occupied", address)
+	})
+}
+
+func TestProcessExecutorWindowsCancelAllReclaimsDescendantsAndReleasesPort(t *testing.T) {
+	executor, run, readyPath, _ := newWindowsJobTreeExecutor(t, "wait", 30*time.Second)
+	if err := executor.Start(run, RunProcessContext{}); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	waitWindowsJobStarted(t, executor, run.ID)
+	address := waitWindowsJobReadyAddress(t, readyPath)
+
+	if windowsJobLoopbackBindable(address) {
+		t.Fatalf("grandchild listener %s should be holding the loopback port before CancelAll", address)
+	}
+	executor.CancelAll(context.Background())
+	testkit.Eventually(t, windowsJobTestTimeout, func() bool {
+		executor.mu.Lock()
+		idle := len(executor.running) == 0 && len(executor.processes) == 0
+		executor.mu.Unlock()
+		return idle && windowsJobLoopbackBindable(address)
+	}, "CancelAll should reclaim the grandchild, finish the run, and release its loopback port", func() string {
+		executor.mu.Lock()
+		defer executor.mu.Unlock()
+		return fmt.Sprintf(
+			"listener address %s; running=%d processes=%d",
+			address,
+			len(executor.running),
+			len(executor.processes),
+		)
+	})
+	stored, ok := executor.store.GetRun(run.ID)
+	if !ok || stored.Status != "cancelled" {
+		t.Fatalf("stored run = %#v, found=%v; want cancelled", stored, ok)
+	}
+}
+
+func TestWindowsJobStartCompatibleWithCommandContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	readyPath := filepath.Join(t.TempDir(), "listener-address.txt")
+	env := withoutEnvKey(os.Environ(), windowsJobHelperRoleEnv)
+	env = append(env,
+		windowsJobHelperRoleEnv+"=spawn",
+		windowsJobHelperReadyEnv+"="+readyPath,
+		windowsJobHelperModeEnv+"=wait",
+	)
+	cmd := exec.CommandContext(ctx, os.Args[0], windowsJobHelperRunFlag)
+	cmd.Env = env
+	proc, err := winjob.Start(cmd)
+	if err != nil {
+		t.Fatalf("winjob.Start: %v", err)
+	}
+	if proc.OSProcess() == nil {
+		t.Fatal("winjob.Process.OSProcess returned nil")
+	}
+
+	waitDone := make(chan error, 1)
+	go func() { waitDone <- cmd.Wait() }()
+	waited := false
+	t.Cleanup(func() {
+		if waited {
+			return
+		}
+		cancel()
+		_ = proc.Kill()
+		<-waitDone
+		proc.WaitReleased()
+	})
+
+	address := waitWindowsJobReadyAddress(t, readyPath)
+	if windowsJobLoopbackBindable(address) {
+		t.Fatalf("grandchild listener %s should be holding the loopback port before CommandContext cancellation", address)
+	}
+	cancel()
+	select {
+	case <-waitDone:
+	case <-time.After(windowsJobTestTimeout):
+		t.Fatal("CommandContext cancellation should let cmd.Wait return after job cleanup")
+	}
+	waited = true
+	proc.WaitReleased()
+	testkit.Eventually(t, windowsJobTestTimeout, func() bool {
+		return windowsJobLoopbackBindable(address)
+	}, "CommandContext cancellation should reclaim the grandchild and release its loopback port", func() string {
+		return fmt.Sprintf("listener address %s is still occupied", address)
+	})
+}
+
+func newWindowsJobTreeExecutor(
+	t *testing.T,
+	mode string,
+	runTimeout time.Duration,
+) (*ProcessExecutor, store.Run, string, <-chan events.EventEnvelope) {
 	t.Helper()
 	bus := events.NewBus(100)
 	runStore := store.New()
@@ -178,7 +295,7 @@ func newWindowsJobTreeExecutor(t *testing.T, mode string) (*ProcessExecutor, sto
 		Command:              os.Args[0],
 		Args:                 []string{windowsJobHelperRunFlag},
 		Env:                  env,
-		RunTimeout:           30 * time.Second,
+		RunTimeout:           runTimeout,
 		ShutdownGracePeriod:  100 * time.Millisecond,
 		ShutdownForceTimeout: 100 * time.Millisecond,
 	}, nil, nil)
@@ -188,6 +305,33 @@ func newWindowsJobTreeExecutor(t *testing.T, mode string) (*ProcessExecutor, sto
 	executor.faultEscalationCfg = FaultEscalationConfig{Enabled: false}
 	cleanupTestExecutor(t, executor)
 	return executor, run, readyPath, eventsCh
+}
+
+func waitWindowsJobStarted(t *testing.T, executor *ProcessExecutor, runID string) {
+	t.Helper()
+	var status string
+	var processTracked, cancelTracked bool
+	testkit.Eventually(t, windowsJobTestTimeout, func() bool {
+		stored, found := executor.store.GetRun(runID)
+		if found {
+			status = stored.Status
+		}
+		executor.mu.Lock()
+		processTracked = executor.processes[runID] != nil
+		_, cancelTracked = executor.running[runID]
+		executor.mu.Unlock()
+		return found && status == "started" && processTracked && cancelTracked
+	}, "run and subprocess should be tracked as started", func() string {
+		executor.mu.Lock()
+		defer executor.mu.Unlock()
+		_, hasCancel := executor.running[runID]
+		return fmt.Sprintf(
+			"status=%q processTracked=%v cancelTracked=%v",
+			status,
+			executor.processes[runID] != nil,
+			hasCancel,
+		)
+	})
 }
 
 func waitWindowsJobReadyAddress(t *testing.T, path string) string {
