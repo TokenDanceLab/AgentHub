@@ -52,7 +52,7 @@
 
 ### Wave 3 — 2026 SOTA ADE 数据面与协议跃迁（Milestone 2）
 - **W3-1 ADE 数据面 Runtime Adapter 收敛（ADR-044，已完成）**：已将 `edge-server/internal/adapters/` 从 6 族收口为 **ACP（`profiles.go` 统一 `claude`/`codex`/`opencode`）+ Direct SDK** 两条深度接缝，删除旧 `claude_code.go`、`parser_ndjson*`、控制协议桩与自由文本 `adapters/orchestrator/`（净删 >10,400 LOC），补齐 ACP `Plan`/`SessionInfoUpdate`/`ToolCallUpdate` 映射与防回退架构守卫。
-- **W3-2 统一流式原语与确定性审批（ADR-044）**：内部实时流向 **`Thread → Turn → Item`** 收敛（含 `steer` / `interrupt`）；落地持久化审批意图与执行回执分离（关闭 #2353）。
+- **W3-2 统一流式原语与确定性审批（ADR-044，进行中）**：Edge 侧已落地 `edge-server/internal/events/item_normalizer.go`（`Thread → Turn → Item` 7 类原语 + 3 态生命周期）与 `GET /v1/runs/{id}/items`，并将 `surfacing` / `mcpconfig` 迁出 `adapters/`、删净 `sdk_fixture_mapper`；Hub 侧持久化审批意图与执行回执分离（#2353）收口中。
 - **W3-3 Worktree UI 闭环**：在工作台内联展示并发 Thread 的独立 Git worktree 分支 Diff、审查、应用与清理。
 - **W3-4 前后端事件投影统一**：抽出 Web 与 Desktop 同语义的 Hub 事件响应器到 `app/shared/src/hub/`，消除双端缓存桥重复逻辑。
 - **W3-5 原子目录/概念命名收口（待维护者拍板）**：保留独立品牌 `AgentHub`，按需通过一次原子切换将模糊的内部目录名收敛为清晰角色名，同步 `go.work`、CI 与部署配置，不留双轨别名。
