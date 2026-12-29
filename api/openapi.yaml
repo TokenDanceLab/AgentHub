@@ -897,8 +897,9 @@ paths:
     get:
       tags: [ExecutionRunner]
       operationId: listRunItems
-      summary: List run items.
-      x-agenthub-status: planned
+      summary: List normalized run items.
+      description: Projects retained run events into normalized Thread -> Turn -> Item entries ({runId, threadId, items}) under run ownership checks.
+      x-agenthub-status: implemented
       x-agenthub-owner: Edge
       security:
         - edgeBearerAuth: []
@@ -907,7 +908,9 @@ paths:
         - $ref: "#/components/parameters/RunId"
       responses:
         "200":
-          $ref: "#/components/responses/List"
+          $ref: "#/components/responses/Ok"
+        "404":
+          $ref: "#/components/responses/Error"
 
   /v1/runs/{runId}/logs:
     get:
@@ -924,6 +927,123 @@ paths:
       responses:
         "200":
           $ref: "#/components/responses/Ok"
+
+  /v1/worktrees:
+    get:
+      tags: [ExecutionRunner]
+      operationId: listWorktrees
+      summary: List Git worktrees for an allowlisted repository.
+      x-agenthub-status: implemented
+      x-agenthub-owner: Edge
+      security:
+        - edgeBearerAuth: []
+        - edgeLocalToken: []
+      parameters:
+        - name: repoRoot
+          in: query
+          required: true
+          schema:
+            type: string
+          description: Allowlisted Git repository root path.
+      responses:
+        "200":
+          $ref: "#/components/responses/List"
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+    post:
+      tags: [ExecutionRunner]
+      operationId: createWorktree
+      summary: Create an isolated Git worktree for a thread.
+      x-agenthub-status: implemented
+      x-agenthub-owner: Edge
+      security:
+        - edgeBearerAuth: []
+        - edgeLocalToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [repoRoot]
+              properties:
+                repoRoot:
+                  type: string
+                threadId:
+                  type: string
+                baseRef:
+                  type: string
+      responses:
+        "201":
+          $ref: "#/components/responses/Ok"
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+    delete:
+      tags: [ExecutionRunner]
+      operationId: deleteWorktree
+      summary: Remove a managed linked Git worktree (never removes the main working tree).
+      x-agenthub-status: implemented
+      x-agenthub-owner: Edge
+      security:
+        - edgeBearerAuth: []
+        - edgeLocalToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [repoRoot, worktreePath]
+              properties:
+                repoRoot:
+                  type: string
+                worktreePath:
+                  type: string
+                force:
+                  type: boolean
+      responses:
+        "200":
+          $ref: "#/components/responses/Ok"
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+
+  /v1/worktrees:prune:
+    post:
+      tags: [ExecutionRunner]
+      operationId: pruneWorktrees
+      summary: Prune stale Git worktree administrative records under an allowlisted repository.
+      x-agenthub-status: implemented
+      x-agenthub-owner: Edge
+      security:
+        - edgeBearerAuth: []
+        - edgeLocalToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [repoRoot]
+              properties:
+                repoRoot:
+                  type: string
+      responses:
+        "200":
+          $ref: "#/components/responses/Ok"
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
 
   /v1/runs/{runId}/diff:
     get:
@@ -9597,6 +9717,9 @@ components:
         workDir:
           type: string
           description: Explicit working directory required for a new run; must be within the Edge workspace allowlist.
+        worktreeIsolation:
+          type: boolean
+          description: Opt-in per-run Git worktree isolation. When true, the daemon provisions or reuses an isolated linked worktree under <workDir>/.agenthub-worktrees/<threadId> and fails closed on allowlist or git errors.
         includePartial:
           type: boolean
           description: Include partial stream_event messages for real-time deltas (Claude Code --include-partial-messages).

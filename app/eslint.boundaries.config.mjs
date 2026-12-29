@@ -56,6 +56,28 @@ export default tseslint.config(
         "error",
         {
           patterns: [
+            {
+              group: [
+                "@agenthub/workbench",
+                "@agenthub/workbench/*",
+                "@workbench",
+                "@workbench/*",
+                "**/workbench/**",
+              ],
+              message: "shared must never import workbench — dependency direction is workbench -> shared only.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["shared/src/{ui,chatview}/**/*.{ts,tsx,js,jsx,mjs}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
             ...presentationImports,
             {
               group: [
@@ -118,7 +140,13 @@ export default tseslint.config(
       "workbench/src/**/*.{ts,tsx,js,jsx,mjs}",
       "web/src/**/*.{ts,tsx,js,jsx,mjs}",
     ],
-    ignores: ["**/*.test.*", "**/*.spec.*", "**/__tests__/**"],
+    ignores: [
+      "**/*.test.*",
+      "**/*.spec.*",
+      "**/__tests__/**",
+      "shared/src/eventClient.ts",
+      "shared/src/testing/**",
+    ],
     rules: {
       "no-restricted-syntax": ["error", ...edgeLiterals],
     },

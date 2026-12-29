@@ -20,31 +20,35 @@
 ## 为什么做 AgentHub
 
 - **群聊即工作台** — 在单聊或群聊中直接 `@Agent` 派发任务，围绕代码 Diff、运行预览、敏感操作审批与产物在同一条消息流里协作。
-- **并发 Git Worktree 隔离** — 本地执行守护进程（`daemon`）为并行任务分配独立 Git worktree，多 Agent 同时改代码互不踩踏，全程事件持久化可回放。
+- **并发 Git Worktree 隔离** — 本地执行守护进程（`daemon`）支持按需为并行任务分配独立 Git worktree（`worktreeIsolation: true`），多 Agent 同时改代码互不踩踏，全程事件持久化可回放。
 - **统一接入主流 Coding Agent** — 原生通过 ACP 协议驱动 **Claude Code**、**Codex**、**OpenCode**，同时支持直连 **OpenAI** / **Anthropic** API。
 - **原生纯 Go 桌面端 + 可自托管服务端** — 桌面端基于纯 Go WebView，单二进制内嵌本地执行引擎，开箱即用；需要团队多人协作时，可用 Docker 一键自托管协作服务端（支持标准 OIDC 登录）。
 
 ## 快速开始
 
-环境要求：Go 1.27+、Node.js 24+（`corepack` / `pnpm`）、Docker（启动本地 PostgreSQL 与 Redis）。
+环境要求：Go 1.27.3+、Node.js 24+（`corepack` / `pnpm`）、Docker（启动本地 PostgreSQL 与 Redis）。
 
 ```bash
-# 1. 启动本地数据库与缓存
-cp .env.example .env            # 在 .env 中填入随机 AGENTHUB_JWT_SECRET（≥32 字符）
+# 1. 配置本地环境并启动数据库与缓存
+cp .env.example .env            # 在 .env 中填入随机 AGENTHUB_JWT_SECRET（≥32 字符，可用 openssl rand -hex 32）
+set -a; . ./.env; set +a        # PowerShell 命令见 docs/developer-quickstart.md
 docker compose up -d postgres redis
 
-# 2. 启动协作服务端（默认 :8080）
+# 2. 启动协作服务端（默认 :8080，未配 OIDC 时以无登录 API 模式启动）
 cd server && go run ./cmd/agenthub-server
 ```
 
-另开终端启动前端开发服务或打包桌面端：
+另开终端启动前端开发服务：
 
 ```bash
-# 3. 启动前端开发服务（Desktop :5173，Web 用 pnpm dev:web :5174）
-cd app && corepack pnpm install
+# 3. 启动前端开发服务（Desktop :5173，Web 用 corepack pnpm dev:web :5174）
+cd app && corepack enable && corepack pnpm install
 corepack pnpm dev
+```
 
-# 可选：在仓库根目录构建单二进制桌面应用（输出 bin/agenthub-desktop）
+可选：在**仓库根目录**构建单二进制桌面应用（输出 `bin/agenthub-desktop`，纯本地内嵌 `daemon` 运行；连接自托管 Server 需按快速上手配置地址与 OIDC）：
+
+```bash
 make fe-build && make build-desktop
 ```
 

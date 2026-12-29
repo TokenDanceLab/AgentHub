@@ -25,7 +25,7 @@ When an ACP runtime requests a sensitive tool or filesystem/shell permission, th
 
 Parallel agents operating on the same repository must not clobber each other's working tree. `daemon/internal/worktree/` provides a pure Git CLI worktree manager (verified free of HTTP/store dependencies by `daemon/internal/architecture/architecture_test.go`):
 
-- **REST management**: `/v1/worktrees` endpoints on `daemon` create, inspect, diff, and clean up isolated worktrees.
+- **REST management**: `/v1/worktrees` (`GET`/`POST`/`DELETE`) and `POST /v1/worktrees:prune` on `daemon` list, create, remove, and prune isolated worktrees (per-run diffs are served separately at `GET /v1/runs/{runId}/diff`).
 - **Per-run opt-in isolation**: `POST /v1/runs` accepts `worktreeIsolation` so a run executes inside its own dedicated branch and checkout without colliding with concurrent threads.
 - **Workspace allowlist**: every requested `workDir` is validated against the daemon's configured allowlist (`--workspace-allowlist` / `AGENTHUB_WORKSPACE_ALLOWLIST`; in MyGo Desktop, scoped to the user's home directory / authorized roots).
 

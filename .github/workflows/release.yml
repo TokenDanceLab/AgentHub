@@ -30,7 +30,7 @@ jobs:
         shell: bash
         run: |
           if ! [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]; then
-            echo "::error::tag '$GITHUB_REF_NAME' 不符合发布规范 ^vX.Y.Z[-rc.N]$，唯一入口见 AGENTS.md 的「发布与依赖」"
+            echo "::error::tag '$GITHUB_REF_NAME' 不符合发布规范 ^vX.Y.Z[-rc.N]$，发布规则见 docs/architecture/deployment-and-ci.md"
             exit 1
           fi
           echo "tag format ok: $GITHUB_REF_NAME"

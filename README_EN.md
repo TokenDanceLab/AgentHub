@@ -20,31 +20,35 @@
 ## Highlights
 
 - **Chat-native multi-agent workbench** — Mention `@Agent` in DMs or group threads to run tasks, review diffs, inspect previews, approve sensitive actions, and share artifacts in one timeline.
-- **Git worktree isolation** — The local execution daemon (`daemon`) isolates parallel agent runs in dedicated Git worktrees with durable, replayable event streams.
+- **Git worktree isolation** — The local execution daemon (`daemon`) supports opt-in per-run Git worktrees (`worktreeIsolation: true`) so parallel runs execute without colliding, with durable, replayable event streams.
 - **Unified runtime adapters** — Drive **Claude Code**, **Codex**, and **OpenCode** natively over ACP, or connect directly to **OpenAI** and **Anthropic** APIs.
 - **Single-binary pure-Go Desktop + self-hostable Server** — The desktop app embeds the local daemon in-process with zero sidecars; self-host the collaboration server with Docker and standard OIDC when working as a team.
 
 ## Quick Start
 
-Prerequisites: Go 1.27+, Node.js 24+ (`corepack` / `pnpm`), and Docker (for local PostgreSQL & Redis).
+Prerequisites: Go 1.27.3+, Node.js 24+ (`corepack` / `pnpm`), and Docker (for local PostgreSQL & Redis).
 
 ```bash
-# 1. Start local PostgreSQL & Redis
-cp .env.example .env            # Set a random AGENTHUB_JWT_SECRET (≥32 chars) in .env
+# 1. Configure local env and start PostgreSQL & Redis
+cp .env.example .env            # Set a random AGENTHUB_JWT_SECRET (≥32 chars, e.g. openssl rand -hex 32)
+set -a; . ./.env; set +a        # PowerShell equivalent in docs/developer-quickstart.en.md
 docker compose up -d postgres redis
 
-# 2. Start the collaboration server (:8080)
+# 2. Start the collaboration server (:8080; starts without login routes if OIDC is unset)
 cd server && go run ./cmd/agenthub-server
 ```
 
-In another terminal, start the frontend dev server or build the desktop app:
+In another terminal, start the frontend dev server:
 
 ```bash
-# 3. Start frontend dev server (Desktop UI :5173; Web uses pnpm dev:web :5174)
-cd app && corepack pnpm install
+# 3. Start frontend dev server (Desktop UI :5173; Web uses corepack pnpm dev:web :5174)
+cd app && corepack enable && corepack pnpm install
 corepack pnpm dev
+```
 
-# Optional: package the single-binary desktop app (outputs bin/agenthub-desktop)
+Optional: from the **repository root**, package the single-binary desktop app (`bin/agenthub-desktop`, runs standalone with embedded `daemon`; see Quickstart to point a packaged build at a self-hosted Server):
+
+```bash
 make fe-build && make build-desktop
 ```
 

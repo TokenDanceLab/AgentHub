@@ -133,13 +133,18 @@ func (h *Handler) PostDeployments(w http.ResponseWriter, r *http.Request) {
 	defer os.Remove(tmpPath)
 
 	if err := buildArtifactArchive(run.WorkDir, artifacts, tmpFile); err != nil {
+		_ = tmpFile.Close()
 		slog.Error("deploy: failed to build archive", "error", err)
 		// Keep the response free of workspace paths (and the OS account name in
 		// them); the detailed error is already in the server log.
 		errcode.Write(w, errcode.ErrInternal.WithMessage("failed to build archive"))
 		return
 	}
-	_ = tmpFile.Close()
+	if err := tmpFile.Close(); err != nil {
+		slog.Error("deploy: failed to flush temp archive", "error", err)
+		errcode.Write(w, errcode.ErrInternal.WithMessage("failed to finalize archive"))
+		return
+	}
 
 	// SCP the archive to the remote host. Both values are required: there is no
 	// meaningful machine-independent default for an SSH target or remote path.
@@ -197,30 +202,29 @@ func (h *Handler) PostDeployments(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// buildArtifactArchive creates a tar.gz archive from the artifacts' content source paths.
-// For artifacts with workspace_relative content sources, it reads the actual files from
-// the run workspace (confined to workDir). For others, it creates placeholder entries.
+// buildArtifactArchive creates a tar.gz archive from the artifacts' readable
+// workspace content source paths (confined to workDir). It fails closed if no
+// real regular file entries are archived so an empty or placeholder archive
+// can never wipe an existing remote deployment.
 func buildArtifactArchive(workDir string, artifacts []store.Artifact, w io.Writer) error {
 	gw := gzip.NewWriter(w)
-	defer gw.Close()
 	tw := tar.NewWriter(gw)
-	defer tw.Close()
+	added := 0
+
+	closeArchive := func() error {
+		if err := tw.Close(); err != nil {
+			_ = gw.Close()
+			return fmt.Errorf("close tar archive: %w", err)
+		}
+		if err := gw.Close(); err != nil {
+			return fmt.Errorf("close gzip archive: %w", err)
+		}
+		return nil
+	}
 
 	for _, artifact := range artifacts {
 		if artifact.ContentSource == nil || !artifact.ContentSource.Readable {
-			// Create a placeholder file entry.
-			name := artifact.Path
-			if name == "" {
-				name = artifact.ID
-			}
-			hdr := &tar.Header{
-				Name: filepath.Base(name),
-				Mode: 0644,
-				Size: 0,
-			}
-			if err := tw.WriteHeader(hdr); err != nil {
-				return fmt.Errorf("write header for %s: %w", name, err)
-			}
+			slog.Warn("deploy: skipping unreadable artifact metadata entry", "artifactId", artifact.ID)
 			continue
 		}
 
@@ -247,9 +251,12 @@ func buildArtifactArchive(workDir string, artifacts []store.Artifact, w io.Write
 		}
 		if info.IsDir() {
 			// Walk and add all regular files; the walk skips symlinks.
-			if err := addDirToArchive(tw, resolved); err != nil {
+			n, err := addDirToArchive(tw, resolved)
+			if err != nil {
+				_ = closeArchive()
 				return fmt.Errorf("artifact directory %q: %w", sourcePath, err)
 			}
+			added += n
 			continue
 		}
 		if !info.Mode().IsRegular() {
@@ -263,6 +270,7 @@ func buildArtifactArchive(workDir string, artifacts []store.Artifact, w io.Write
 		// deployWorkspacePath before the open.
 		f, err := os.Open(resolved)
 		if err != nil {
+			_ = closeArchive()
 			return fmt.Errorf("artifact %q is not readable: %w", sourcePath, err)
 		}
 
@@ -273,13 +281,22 @@ func buildArtifactArchive(workDir string, artifacts []store.Artifact, w io.Write
 		}
 		if err := tw.WriteHeader(hdr); err != nil {
 			_ = f.Close()
+			_ = closeArchive()
 			return fmt.Errorf("write header: %w", err)
 		}
 		if _, err := io.Copy(tw, f); err != nil {
 			_ = f.Close()
+			_ = closeArchive()
 			return fmt.Errorf("copy file content: %w", err)
 		}
 		_ = f.Close()
+		added++
+	}
+	if err := closeArchive(); err != nil {
+		return err
+	}
+	if added == 0 {
+		return fmt.Errorf("no deployable artifact files found")
 	}
 	return nil
 }
@@ -305,11 +322,12 @@ func deployWorkspacePath(workDir, sourcePath string) (string, bool) {
 	return resolved, true
 }
 
-// addDirToArchive recursively adds all files in a directory to the tar archive.
-func addDirToArchive(tw *tar.Writer, dirPath string) error {
+// addDirToArchive recursively adds all regular files in a directory to the tar archive.
+func addDirToArchive(tw *tar.Writer, dirPath string) (int, error) {
+	added := 0
 	// #nosec G122,G304 -- walk reads the user's own workspace artifact dir for
 	// deploy packaging; path originates from edge-recorded run content sources.
-	return filepath.Walk(dirPath, func(path string, info os.FileInfo, err error) error {
+	err := filepath.Walk(dirPath, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			// Fail closed: a partial archive would deploy incomplete run output.
 			return fmt.Errorf("unreadable artifact entry %q: %w", path, err)
@@ -341,9 +359,13 @@ func addDirToArchive(tw *tar.Writer, dirPath string) error {
 		if err := tw.WriteHeader(hdr); err != nil {
 			return err
 		}
-		_, err = io.Copy(tw, f)
-		return err
+		if _, err := io.Copy(tw, f); err != nil {
+			return err
+		}
+		added++
+		return nil
 	})
+	return added, err
 }
 
 // Deploy subprocess timeouts: the REST timeout middleware answers the client
