@@ -11,7 +11,7 @@
   [![release](https://img.shields.io/github/v/release/TokenDanceLab/AgentHub?style=flat-square)](https://github.com/TokenDanceLab/AgentHub/releases)
   ![go](https://img.shields.io/badge/go-1.27.3-00ADD8?style=flat-square&logo=go)
   ![react](https://img.shields.io/badge/react-19-61DAFB?style=flat-square&logo=react)
-  ![tauri](https://img.shields.io/badge/tauri-2-FFC131?style=flat-square&logo=tauri&logoColor=black)
+  ![mygo](https://img.shields.io/badge/mygo-pure%20go%20desktop-00ADD8?style=flat-square&logo=go)
   [![license](https://img.shields.io/badge/license-Apache--2.0-lightgrey?style=flat-square)](https://github.com/TokenDanceLab/AgentHub/blob/master/LICENSE)
 </div>
 
@@ -35,32 +35,32 @@ AgentHub lets you collaborate with human teammates and AI agents in the same gro
 - **IM-native collaboration** — DMs, group chats, @agent mentions — all in one task stream
 - **Multi-runtime dispatch** — Claude Code, Codex, OpenCode through a unified adapter interface
 - **Diff / Preview / Approval** — inline code changes, review workflows
-- **Three clients** — Tauri Desktop + Web + Expo React Native Mobile (Desktop/Web are the mainline; Mobile is an in-assembly fixture/boundary-validation lane, **not a release candidate** — the release pipeline's `build-mobile` job is gated behind `RELEASE_MOBILE_ENABLED` and skipped by default)
-- **Hub-Edge distributed** — local execution does not require the Hub; the Hub adds multi-device sync, remote viewing, and audit
+- **Two clients** — MyGo (pure Go) Desktop + Web; no Mobile client
+- **Hub-Edge distributed** — local execution does not require the Hub; the Hub adds multi-device sync, remote viewing, device routing, approvals, and audit
+- **Separate Account identity and product session** — Web uses a same-origin HttpOnly session with CSRF and local/Account logout; Desktop keeps a native Hub token and OS keyring. See [identity contract](docs/architecture/auth-identity.md)
 
 ## Tech Stack
 
 | Layer | Technology |
 |---|---|
-| Desktop | Tauri 2 · React 19 · TypeScript · Vite |
+| Desktop | MyGo (pure Go, CGO_ENABLED=0) · React 19 · TypeScript · Vite |
 | Web | React 19 · TypeScript · Vite |
-| Mobile | React Native · Expo |
-| Backend | Go · PostgreSQL · Redis · SQLite |
+| Backend | Go 1.27.3 · PostgreSQL 18.6 · Redis 7 · SQLite |
 
 ## Repository Structure
 
 | Directory | Description |
 |---|---|
-| `app/web` | Browser workbench |
-| `app/desktop` | Tauri Desktop workbench |
-| `app/mobile-rn` | Expo / React Native Mobile |
-| `app/shared` | Shared UI components, types, transcript logic |
-| `app/workbench` | Platform workbench shell (`@agenthub/workbench`; one-way dependency workbench → shared) |
-| `hub-server` | Hub API: identity, sessions, projects, tasks, messages, approvals |
-| `edge-server` | Local execution node: CLI adapters, SQLite, event replay |
+| `app/web` | Hub-only browser workbench |
+| `app/desktop` | MyGo Desktop frontend |
+| `app/shared` | Shared UI components, types, transcript logic, Hub client SSOT |
+| `app/workbench` | End-level workbench shell (`@agenthub/workbench`; one-way dependency workbench → shared) |
+| `desktop-shell` | MyGo pure-Go desktop host: WebView + typed IPC, Edge lifecycle, OIDC loopback, OS keyring |
+| `hub-server` | Hub API: identity, sessions, IM, projects, tasks, routing outbox, approvals, audit (never executes model turns) |
+| `edge-server` | Local execution node: CLI/SDK adapters, SQLite event store, artifacts |
 | `pkg` | Go packages shared by Hub/Edge (errcode, jwtutil, testkit, ...; separate module joined via the root `go.work`) |
-| `api` | OpenAPI and WebSocket event contracts |
-| `docs` | Architecture, governance, and design docs (progress and roadmap live in GitHub issues, not `docs/`) |
+| `api` | OpenAPI, WebSocket events, and dispatch contracts (SSOT) |
+| `docs` | Stable architecture, governance, and decision docs |
 
 ## Quick Start
 
@@ -84,16 +84,16 @@ cd app && corepack pnpm install             # 4. Install frontend deps
 corepack pnpm dev                           # 5. Start Desktop Vite (:5173); web uses corepack pnpm dev:web
 ```
 
-`.env.example` does not ship a reusable JWT secret. See [docs/developer-quickstart.md](docs/developer-quickstart.md) for the Windows PowerShell command, full bootstrap, OIDC setup, and Edge Server debugging. Production deployment and required vars: [docs/architecture/05-deployment.md](docs/architecture/05-deployment.md).
+`.env.example` does not ship a reusable JWT secret. See [docs/developer-quickstart.md](docs/developer-quickstart.md) for the Windows PowerShell command, full bootstrap, OIDC setup, and Edge Server debugging. Production deployment and required vars: [docs/architecture/deployment-and-ci.md](docs/architecture/deployment-and-ci.md).
 
 ## Development
 
 | Entry | Description |
 |---|---|
 | [docs/developer-quickstart.md](docs/developer-quickstart.md) | Shortest local bootstrap path |
-| [docs/architecture.md](docs/architecture.md) | Architecture overview and module index |
+| [docs/architecture.md](docs/architecture.md) | Architecture overview |
 | [docs/README.md](docs/README.md) | Docs navigation |
-| [AGENTS.md](AGENTS.md) | Project rules SSOT (branch, red lines, evidence grades) |
+| [AGENTS.md](AGENTS.md) | Project rules SSOT (boundaries, verification, Git discipline) |
 
 ## Contributing
 

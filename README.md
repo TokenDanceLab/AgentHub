@@ -11,7 +11,7 @@
   [![release](https://img.shields.io/github/v/release/TokenDanceLab/AgentHub?style=flat-square)](https://github.com/TokenDanceLab/AgentHub/releases)
   ![go](https://img.shields.io/badge/go-1.27.3-00ADD8?style=flat-square&logo=go)
   ![react](https://img.shields.io/badge/react-19-61DAFB?style=flat-square&logo=react)
-  ![tauri](https://img.shields.io/badge/tauri-2-FFC131?style=flat-square&logo=tauri&logoColor=black)
+  ![mygo](https://img.shields.io/badge/mygo-pure%20go%20desktop-00ADD8?style=flat-square&logo=go)
   [![license](https://img.shields.io/badge/license-Apache--2.0-lightgrey?style=flat-square)](https://github.com/TokenDanceLab/AgentHub/blob/master/LICENSE)
 </div>
 
@@ -35,33 +35,32 @@ AgentHub 让你像在 IM 群聊里协作一样，把真人好友、Builder、Rev
 - **IM 形态协作** — 单聊、群聊、@Agent，在同一条任务流里完成
 - **多 Runtime 调度** — Claude Code、Codex、OpenCode 通过统一 Adapter 接入
 - **Diff / Preview / Approval** — 代码变更内联展示，审批流可控
-- **三端客户端** — Tauri Desktop + Web + Expo React Native Mobile（Desktop/Web 主线；Mobile 是装配中的 fixture/边界验证 lane，**非 release candidate** —— 发布链路的 `build-mobile` 受 `RELEASE_MOBILE_ENABLED` 门控、默认关闭）
-- **Hub-Edge 分布式** — 本地执行不依赖 Hub；Hub 提供多端同步、远程查看和审计
-- **Account 身份与产品会话分离** — Web 同源 HttpOnly 会话、CSRF 和局部/Account 全局退出；Desktop 保留 native Hub token。服务端配置、迁移和撤销边界见 [身份契约](docs/architecture/06-auth-identity.md)，实际运行激活需独立验收。
+- **双端客户端** — 纯 Go（MyGo）Desktop + Web；无 Mobile 端
+- **Hub-Edge 分布式** — 本地执行不依赖 Hub；Hub 提供多端同步、远程查看、设备路由、审批和审计
+- **Account 身份与产品会话分离** — Web 同源 HttpOnly 会话、CSRF 和局部/Account 全局退出；Desktop 保留 native Hub token 与 OS keyring。边界见 [身份契约](docs/architecture/auth-identity.md)
 
 ## 技术栈
 
 | 层 | 技术 |
 |---|---|
-| Desktop | Tauri 2 · React 19 · TypeScript · Vite |
+| Desktop | MyGo (Pure Go, CGO_ENABLED=0) · React 19 · TypeScript · Vite |
 | Web | React 19 · TypeScript · Vite |
-| Mobile | React Native · Expo |
-| 后端 | Go · PostgreSQL · Redis · SQLite |
+| 后端 | Go 1.27.3 · PostgreSQL 18.6 · Redis 7 · SQLite |
 
 ## 仓库结构
 
 | 目录 | 说明 |
 |---|---|
-| `app/web` | 浏览器工作台 |
-| `app/desktop` | Tauri Desktop 工作台 |
-| `app/mobile-rn` | Expo / React Native Mobile |
-| `app/shared` | 共享 UI 组件、类型、transcript 逻辑 |
+| `app/web` | Hub-only 浏览器工作台 |
+| `app/desktop` | MyGo Desktop 前端 |
+| `app/shared` | 共享 UI 组件、类型、transcript 逻辑、Hub client SSOT |
 | `app/workbench` | 端级工作台壳（`@agenthub/workbench`，依赖方向 workbench → shared 单向） |
-| `hub-server` | Hub API：身份、会话、项目、任务、消息、审批 |
-| `edge-server` | 本地执行节点：CLI Adapter、SQLite、事件回放 |
+| `desktop-shell` | MyGo 纯 Go 桌面宿主：WebView + typed IPC、Edge 生命周期、OIDC loopback、OS keyring |
+| `hub-server` | Hub API：身份、会话、IM、项目、任务、路由 outbox、审批、审计（不执行模型 Turn） |
+| `edge-server` | 本地执行节点：CLI/SDK Adapter、SQLite 事件存储、产物 |
 | `pkg` | Hub/Edge 共享的 Go 包（errcode、jwtutil、testkit 等；独立 module，经根 `go.work` 联编） |
-| `api` | OpenAPI 与 WebSocket 事件合同 |
-| `docs` | 稳定架构、治理与设计文档；交付进度与路线图在 GitHub issues |
+| `api` | OpenAPI、WebSocket 事件与 dispatch 契约（SSOT） |
+| `docs` | 稳定架构、治理与决策文档 |
 
 ## 快速开始
 
@@ -85,16 +84,16 @@ cd app && corepack pnpm install             # 4. 装前端依赖
 corepack pnpm dev                           # 5. 起 Desktop Vite（:5173）；web 用 corepack pnpm dev:web
 ```
 
-`.env.example` 不提供可复用 JWT secret；Windows PowerShell 命令、完整启动路径、OIDC 接入和 Edge Server 调试见 [docs/developer-quickstart.md](docs/developer-quickstart.md)。生产部署与必填变量见 [docs/architecture/05-deployment.md](docs/architecture/05-deployment.md)。
+`.env.example` 不提供可复用 JWT secret；Windows PowerShell 命令、完整启动路径、OIDC 接入和 Edge Server 调试见 [docs/developer-quickstart.md](docs/developer-quickstart.md)。生产部署与必填变量见 [docs/architecture/deployment-and-ci.md](docs/architecture/deployment-and-ci.md)。
 
 ## 开发
 
 | 入口 | 说明 |
 |---|---|
 | [docs/developer-quickstart.md](docs/developer-quickstart.md) | 本地最短启动路径 |
-| [docs/architecture.md](docs/architecture.md) | 架构总览与模块索引 |
+| [docs/architecture.md](docs/architecture.md) | 架构总览 |
 | [docs/README.md](docs/README.md) | 文档导航 |
-| [AGENTS.md](AGENTS.md) | 项目规则 SSOT（分支、红线、证据等级） |
+| [AGENTS.md](AGENTS.md) | 项目规则 SSOT（边界、验证、Git 纪律） |
 
 ## 贡献
 

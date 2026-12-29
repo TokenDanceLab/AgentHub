@@ -66,5 +66,5 @@ Evidence from fixture/stub/visual runs must not claim real login, real model/API
 
 - Root README: [../../README.md](../../README.md)
 - API contract: [../../api/README.md](../../api/README.md)
-- Architecture: [../../docs/architecture.md](../../docs/architecture.md), [../../docs/architecture/04-frontend-data-flow.md](../../docs/architecture/04-frontend-data-flow.md)
+- Architecture: [../../docs/architecture.md](../../docs/architecture.md)
 - Shared package: [../shared/README.md](../shared/README.md)

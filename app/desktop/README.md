@@ -76,4 +76,4 @@ Real E2E, Visual QA, observed-local, approved-real, and packaged-release evidenc
 - API contract: [../../api/README.md](../../api/README.md)
 - Edge Server: [../../edge-server/README.md](../../edge-server/README.md)
 - Hub Server: [../../hub-server/README.md](../../hub-server/README.md)
-- Architecture: [../../docs/architecture.md](../../docs/architecture.md), [../../docs/architecture/04-frontend-data-flow.md](../../docs/architecture/04-frontend-data-flow.md)
+- Architecture: [../../docs/architecture.md](../../docs/architecture.md)
