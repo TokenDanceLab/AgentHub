@@ -8,7 +8,7 @@
     "build": "tsc -p tsconfig.app.json && vite build",
     "preview": "vite preview",
     "test": "vitest run --config vitest.desktop-ci.config.ts",
-    "test:ci": "vitest run --config vitest.desktop-ts-ci.config.ts && vitest run --config vitest.desktop-tsx-ci.config.ts && vitest run --config vitest.edge-integration-ci.config.ts && vitest run --config vitest.shared-ci.config.ts",
+    "test:ci": "vitest run --config vitest.desktop-ci.config.ts && vitest run --config vitest.edge-integration-ci.config.ts",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:integration:edge-mock": "vitest run --config vitest.edge-integration-ci.config.ts",

@@ -27,7 +27,6 @@ output/
 storybook-static/
 *.tgz
 *.zip
-app/desktop-ui/app/
 /artifacts/
 
 # =============================================================================
@@ -89,7 +88,6 @@ Thumbs.db
 .env.local
 .env.*
 !.env.example
-!.env.production.example
 .envrc
 *.pem
 *.key
@@ -172,36 +170,9 @@ screenshots/
 !app/web/public/*.png
 
 # =============================================================================
-# Docs & Local Files
+# Local Files
 # =============================================================================
-# Local competition notes: Markdown stays tracked; generated artifacts ignored.
-docs/competition/*
-!docs/competition/
-!docs/competition/**/
-!docs/competition/**/*.md
-docs/competition/**/artifacts/
-docs/competition/**/exports/
-docs/competition/**/screenshots/
-docs/competition/**/videos/
-docs/competitive-gap/
-docs/COMPETITIVE-GAP.md
-
-# Local scratch inbox
-docs/inbox/*
-!docs/inbox/README.md
-
-# Local review outputs
-docs/review/*
-!docs/review/README.md
-
-# Local dev tracking (not for repo)
-docs/GOAL.md
-
-# Local operational notes (not for repo)
 .ops/
-docs/deployment/
-
-/chat-verify/
 
 # =============================================================================
 # Generated Files & Compiler Output
@@ -213,9 +184,10 @@ app/desktop-ui/stats.html
 **/local-secrets/
 **/.config/local-secrets/
 
-# Python bytecode caches
+# Python bytecode & lint caches
 **/__pycache__/
 *.pyc
+.ruff_cache/
 
 # TypeScript build artifacts (tsc -b)
 *.tsbuildinfo

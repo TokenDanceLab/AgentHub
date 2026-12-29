@@ -25,8 +25,6 @@ export type {
 } from './EmptyState';
 export { TokenDanceMark } from './TokenDanceMark';
 export type { TokenDanceMarkProps } from './TokenDanceMark';
-export { CodePreviewCard } from './CodePreviewCard';
-export type { CodePreviewCardProps } from './CodePreviewCard';
 export { StatusNotice } from './StatusNotice';
 export type { StatusNoticeProps } from './StatusNotice';
 export { StatusBadge, getStatusVariantClassName } from './StatusBadge';
@@ -89,7 +87,3 @@ export { CodeBlock } from './CodeBlock';
 export { Icon } from './Icon';
 export { SkeletonBar } from './SkeletonBar';
 export type { SkeletonBarProps, SkeletonBarVariant } from './SkeletonBar';
-
-// ── PermissionModePicker — consumed by the composer approval-mode picker ──
-export { PermissionModePicker } from './PermissionModePicker';
-export type { PermissionModePickerProps, PermissionModeOption } from './PermissionModePicker';
