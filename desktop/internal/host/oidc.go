@@ -2,7 +2,6 @@ package host
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"html"
 	"io"
@@ -514,11 +513,4 @@ func (s *OidcService) DoProxyHTTPPost(ctx context.Context, rawURL, body string, 
 		Body:    string(rawBody),
 		Headers: responseHeaders,
 	}, nil
-}
-
-// MarshalProxyHeaders is a small helper used by tests to build deterministic
-// JSON header maps.
-func MarshalProxyHeaders(h map[string]string) string {
-	b, _ := json.Marshal(h)
-	return string(b)
 }

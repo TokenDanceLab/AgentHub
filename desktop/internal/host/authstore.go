@@ -153,16 +153,6 @@ func credentialStoreReadiness(store SecretStore) CredentialStoreReadiness {
 	return CredentialStoreReadiness{Available: true, Service: DefaultSecretService}
 }
 
-// CredentialStoreReadinessFromResult builds readiness from an err value,
-// mirroring the historical Rust helper.
-func CredentialStoreReadinessFromResult(err error) CredentialStoreReadiness {
-	if err == nil {
-		return CredentialStoreReadiness{Available: true, Service: DefaultSecretService}
-	}
-	msg := err.Error()
-	return CredentialStoreReadiness{Available: false, Service: DefaultSecretService, Error: &msg}
-}
-
 // StoreHubRefreshToken persists a non-empty Hub refresh token.
 func (s *AuthStoreService) StoreHubRefreshToken(token string) error {
 	return s.storeToken(hubRefreshTokenUser, "refresh", token)

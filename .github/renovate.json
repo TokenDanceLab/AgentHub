@@ -40,12 +40,6 @@
       "automerge": false
     },
     {
-      "description": "Exclude Storybook major bumps — 8.x to 10.x migration is deferred.",
-      "matchPackageNames": ["storybook", "@storybook/*"],
-      "matchUpdateTypes": ["major"],
-      "enabled": false
-    },
-    {
       "description": "vite / typescript majors are deferred (vite 6->8, TS 5->7 carry large migration surface).",
       "matchPackageNames": ["vite", "typescript"],
       "matchUpdateTypes": ["major"],

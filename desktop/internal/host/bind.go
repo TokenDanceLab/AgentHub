@@ -2,41 +2,8 @@ package host
 
 import (
 	"context"
-	"errors"
-	"fmt"
 
 	"github.com/egoist/mygo"
-)
-
-// Bound method names. MyGo registers `Service.Method` for each exported
-// method of a bound service; the renderer's desktopHost bridge addresses these
-// exact names (see app/desktop/src/host/desktopHost.ts).
-const (
-	MethodEdgeGetHostReadiness    = "EdgeService.GetHostReadiness"
-	MethodEdgeGetDiagnostics      = "EdgeService.GetLocalEdgeDiagnostics"
-	MethodEdgeGetCLIDiscovery     = "EdgeService.GetLocalCLIDiscovery"
-	MethodEdgeGetAuthToken        = "EdgeService.GetAuthToken"
-	MethodEdgeStart               = "EdgeService.StartEdge"
-	MethodEdgeStop                = "EdgeService.StopEdge"
-	MethodOidcStartCallbackServer = "OidcService.StartOidcCallbackServer"
-	MethodOidcProxyHTTPPost       = "OidcService.ProxyHTTPPost"
-	MethodAuthStoreAccessToken    = "AuthStoreService.StoreHubAccessToken"
-	MethodAuthReadAccessToken     = "AuthStoreService.ReadHubAccessToken"
-	MethodAuthClearAccessToken    = "AuthStoreService.ClearHubAccessToken"
-	MethodAuthStoreRefreshToken   = "AuthStoreService.StoreHubRefreshToken"
-	MethodAuthReadRefreshToken    = "AuthStoreService.ReadHubRefreshToken"
-	MethodAuthClearRefreshToken   = "AuthStoreService.ClearHubRefreshToken"
-	MethodWorkspaceReadDirTree    = "WorkspaceService.ReadDirTree"
-	MethodWorkspaceReadFile       = "WorkspaceService.ReadFile"
-	MethodWorkspacePickFiles      = "WorkspaceService.PickFiles"
-	MethodWorkspaceAuthorizeDir   = "WorkspaceService.AuthorizeWorkspaceDir"
-	MethodShellOpenExternal       = "ShellService.OpenExternalURL"
-	MethodShellConfirmDialog      = "ShellService.ConfirmDialog"
-	MethodShellSetTrayLabels      = "ShellService.SetTrayLabels"
-	MethodShellMinimizeWindow     = "ShellService.MinimizeWindow"
-	MethodShellToggleMaximize     = "ShellService.ToggleMaximizeWindow"
-	MethodShellCloseWindow        = "ShellService.CloseWindow"
-	MethodShellFocusWindow        = "ShellService.FocusWindow"
 )
 
 // UpdaterService exposes update checks/installs through MyGo's signed updater.
@@ -279,14 +246,4 @@ func BindServices(s Services) {
 	mygo.BindAs("WorkspaceService", &WorkspaceBind{Svc: s.Workspace})
 	mygo.BindAs("ShellService", &ShellBind{Svc: s.Shell})
 	mygo.BindAs("UpdaterService", s.Updater)
-}
-
-// ErrUnsupported is returned by stale Tauri-era commands that no longer have
-// a host equivalent. Keeping the name explicit documents the retirement.
-var ErrUnsupported = errors.New("unsupported desktop host command")
-
-// DescribeHost is a diagnostic helper used by tests and startup logs.
-func DescribeHost(edge *EdgeService) string {
-	readiness := edge.GetHostReadiness(context.Background())
-	return fmt.Sprintf("target=%s addr=%s preflight=%s running=%v", readiness.TargetID, readiness.BindAddr, readiness.Preflight.Status, readiness.Running)
 }

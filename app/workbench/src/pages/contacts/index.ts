@@ -1,7 +1,5 @@
 /* ═══ Contacts page subview barrel exports ═══ */
 
-export { AddContactModal } from './AddContactModal';
-
 export {
   MemberRow,
   FriendRequestCard,

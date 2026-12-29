@@ -112,14 +112,3 @@ func TestCredentialStoreReadiness(t *testing.T) {
 		t.Fatalf("error = %q", *unavailable.Error)
 	}
 }
-
-func TestCredentialStoreReadinessFromResult(t *testing.T) {
-	ok := CredentialStoreReadinessFromResult(nil)
-	if !ok.Available || ok.Error != nil {
-		t.Fatalf("ok = %+v", ok)
-	}
-	bad := CredentialStoreReadinessFromResult(errors.New("credential store unavailable"))
-	if bad.Available || bad.Error == nil || *bad.Error != "credential store unavailable" {
-		t.Fatalf("bad = %+v", bad)
-	}
-}
