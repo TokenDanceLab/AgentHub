@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/TokenDanceLab/AgentHub/daemon/internal/adapters/acp"
 	"github.com/TokenDanceLab/AgentHub/daemon/internal/device"
 	"github.com/TokenDanceLab/AgentHub/daemon/internal/lifecycle"
 	"github.com/TokenDanceLab/AgentHub/daemon/internal/security"
@@ -26,6 +27,10 @@ type config struct {
 	StoreBackend         string
 	StoreDB              string
 	StoreReadiness       bool
+	ACPReadiness         bool
+	ACPInitialize        repeatedString
+	ACPInitializeTargets map[string]string
+	ACPProbeTimeout      time.Duration
 	RunnerProfile        string
 	RunnerCommand        string
 	RunnerArgs           repeatedString
@@ -166,6 +171,9 @@ func buildConfig(args []string) (config, error) {
 	fs.StringVar(&cfg.StoreBackend, "store-backend", getEnv("AGENTHUB_STORE_BACKEND", ""), "store backend; empty = in-memory, supported: memory, sqlite")
 	fs.StringVar(&cfg.StoreDB, "store-db", getEnv("AGENTHUB_STORE_DB", ""), "SQLite store database path; requires --store-backend sqlite")
 	fs.BoolVar(&cfg.StoreReadiness, "store-readiness", false, "print store readiness JSON and exit; currently supports --store-backend sqlite")
+	fs.BoolVar(&cfg.ACPReadiness, "acp-readiness", false, "print ACP runtime readiness JSON and exit without starting the daemon")
+	fs.Var(&cfg.ACPInitialize, "acp-initialize", "explicitly run one bounded initialize handshake as adapter-id=/absolute/path to a standalone ACP executable; may be repeated; requires --acp-readiness")
+	fs.DurationVar(&cfg.ACPProbeTimeout, "acp-probe-timeout", acp.DefaultReadinessTimeout, "timeout for each explicit --acp-initialize handshake (maximum 30s)")
 	fs.StringVar(&cfg.RunnerProfile, "runner-profile", getEnv("AGENTHUB_RUNNER_PROFILE", ""), "runner profile preset; supported: agenthub-runner-mock, claude-code, codex, opencode")
 	fs.StringVar(&cfg.RunnerCommand, "runner-command", getEnv("AGENTHUB_RUNNER_COMMAND", ""), "local process executable to run for each run; empty uses the built-in mock executor")
 	fs.StringVar(&cfg.RunnerWorkDir, "runner-workdir", getEnv("AGENTHUB_RUNNER_WORKDIR", ""), "working directory for --runner-command; empty inherits the edge process working directory")
@@ -224,6 +232,9 @@ func buildConfig(args []string) (config, error) {
 		return config{}, err
 	}
 	if err := cfg.validateRunnerAndArgs(fs); err != nil {
+		return config{}, err
+	}
+	if err := cfg.validateACPReadiness(); err != nil {
 		return config{}, err
 	}
 	if err := cfg.validateDeviceMode(); err != nil {

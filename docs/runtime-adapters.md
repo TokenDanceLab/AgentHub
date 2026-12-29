@@ -21,6 +21,14 @@ Both standalone `daemon/cmd/agenthub-daemon` and in-process `daemon/embedded` co
 
 When an ACP runtime requests a sensitive tool or filesystem/shell permission, the adapter delegates to the attached permission broker. If no permission broker is attached, ACP **fails closed** (rejects the request) rather than auto-approving.
 
+### ACP Readiness Diagnostics
+
+`agenthub-daemon --acp-readiness` prints one JSON report (`schema: "agenthub-acp-readiness-v1"`) to stdout and exits without starting the daemon, opening a store, or entering device enrollment/credential mode. It cannot be combined with `--store-readiness`, `--enroll`, or `--device-credential-file`. Each runtime separates CLI discovery, configured launcher kind/status, adapter verification, and protocol compatibility. Authentication and session state are always reported as `unknown`.
+
+A resolved `npx`/package-runner launcher remains `unverified` (`npx_launcher_only`); it never proves that an adapter is installed or compatible. The default report does not execute the CLI or launcher, download packages, submit prompts, call a model, or run repository scripts.
+
+To run one bounded `initialize` handshake against an operator-supplied standalone ACP executable, add a repeatable `--acp-initialize <adapter-id>=<absolute-path>` argument and optionally `--acp-probe-timeout` (default `5s`, maximum `30s`). The probe uses the existing `acp-go-sdk`, a temporary working/home directory, a credential-free environment, discarded stderr/SDK logs, and a bounded process cleanup. Package-manager paths are rejected. Only the JSON status (`compatible`, `incompatible`, `timeout`, `failed`, or `unverified`), numeric protocol versions, and fixed reason codes are emitted; raw protocol frames, stderr, credentials, and host paths are not included. The command exits `0` once a report is emitted; readiness is encoded in each runtime's status and reason.
+
 ## 2. First-Class Git Worktree Isolation
 
 Parallel agents operating on the same repository must not clobber each other's working tree. `daemon/internal/worktree/` provides a pure Git CLI worktree manager (verified free of HTTP/store dependencies by `daemon/internal/architecture/architecture_test.go`):
