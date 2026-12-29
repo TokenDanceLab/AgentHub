@@ -25,6 +25,16 @@ POLICY = {
             "frontend-required",
         ),
         "must_always_report": (
+            "validate",
+            "go-hub",
+            "go-edge",
+            "windows-go",
+            "windows-frontend",
+            "backend-required",
+            "frontend-required",
+        ),
+        "exact_check_names": (
+            "validate",
             "go-hub",
             "go-edge",
             "windows-go",
@@ -111,6 +121,17 @@ def check_workflow(name, workflow, requirements, errors):
     for job_name in requirements["required_jobs"]:
         if not isinstance(jobs.get(job_name), dict):
             errors.append(f"{name}: required job '{job_name}' is missing")
+
+    for job_name in requirements.get("exact_check_names", ()):
+        job = jobs.get(job_name)
+        if not isinstance(job, dict):
+            continue
+        reported_name = str(job.get("name") or job_name).strip()
+        if reported_name != job_name:
+            errors.append(
+                f"{name}: required job '{job_name}' overrides check name to '{reported_name}' "
+                f"(must report exact context '{job_name}')"
+            )
 
     for job_name in requirements.get("must_always_report", ()):
         job = jobs.get(job_name)
@@ -200,6 +221,7 @@ def run_self_test():
     requirements = {
         "required_jobs": ("validate",),
         "must_always_report": ("validate",),
+        "exact_check_names": ("validate",),
         "verifier_jobs": {},
         "job_scripts": {"validate": ("gate.py",)},
         "required_steps": {"validate": {"Secret guard": ("gate.py",)}},
@@ -220,6 +242,7 @@ def run_self_test():
         "missing-script": (workflow(run="echo no gate"), "does not run gate.py"),
         "conditional-step": (workflow(step_extra={"if": "${{ false }}"}), "can be skipped"),
         "skippable-required-job": (workflow(job_extra={"if": "false"}), "can be skipped"),
+        "renamed-required-job": (workflow(job_extra={"name": "Validate repo"}), "must report exact context 'validate'"),
     }
     for label, (fixture, expected) in cases.items():
         errors = []

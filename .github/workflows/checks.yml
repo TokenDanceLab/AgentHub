@@ -59,7 +59,7 @@ jobs:
 
   # ── Validate: always-on repo/security/contract gates ──
   validate:
-    name: Validate repository gates
+    name: validate
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
