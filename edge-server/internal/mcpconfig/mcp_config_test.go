@@ -1,4 +1,4 @@
-package adapters
+package mcpconfig
 
 import (
 	"encoding/json"

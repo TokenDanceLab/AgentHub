@@ -12,6 +12,7 @@ import (
 	"github.com/agenthub/edge-server/internal/adapters"
 	"github.com/agenthub/edge-server/internal/runnerctx"
 	"github.com/agenthub/edge-server/internal/store"
+	"github.com/agenthub/edge-server/internal/surfacing"
 	"github.com/agenthub/pkg/safego"
 )
 
@@ -32,7 +33,7 @@ func (e *ProcessExecutor) snapshotWorkdir(run store.Run, workDir string) {
 	if workDir == "" || e.textOnly {
 		return
 	}
-	snapshot := adapters.TakeWorkdirSnapshot(workDir)
+	snapshot := surfacing.TakeWorkdirSnapshot(workDir)
 	e.mu.Lock()
 	e.workDirs[run.ID] = workDir
 	e.surfacers[run.ID] = snapshot
@@ -464,7 +465,7 @@ func (e *ProcessExecutor) handleFaultEscalation(
 // checkpoint and emits the run.checkpoint event (#1968). Persistence failure
 // degrades to a warning: the run proceeds without checkpoint evidence rather
 // than failing the run (honest absence, same contract as workDir evidence).
-func (e *ProcessExecutor) publishRunCheckpoint(run store.Run, workDir string, snapshot *adapters.WorkdirSnapshot) {
+func (e *ProcessExecutor) publishRunCheckpoint(run store.Run, workDir string, snapshot *surfacing.WorkdirSnapshot) {
 	files, totalBytes := snapshot.CheckpointFiles()
 	cp := store.RunCheckpoint{
 		ID:         "cp-" + run.ID,

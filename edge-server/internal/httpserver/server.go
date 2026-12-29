@@ -27,6 +27,7 @@ import (
 	"github.com/agenthub/edge-server/internal/hub"
 	"github.com/agenthub/edge-server/internal/lifecycle"
 	"github.com/agenthub/edge-server/internal/mcp"
+	"github.com/agenthub/edge-server/internal/mcpconfig"
 	"github.com/agenthub/edge-server/internal/metrics"
 	"github.com/agenthub/edge-server/internal/orchestration"
 	"github.com/agenthub/edge-server/internal/runners"
@@ -52,25 +53,25 @@ type Config struct {
 	Addr                   string
 	Store                  store.Repository
 	ProcessExecutor        lifecycle.ProcessExecutorConfig
-	AdapterRegistry        *adapters.Registry       // agent adapter registry; nil = none registered
-	AgentDefault           string                   // default agent adapter ID; empty = raw stdout capture
-	LocalAuthToken         string                   // optional local bearer token for non-health Edge APIs
-	HubJWTSecret           string                   // shared secret for validating Hub-issued HS256 JWTs
-	EdgeDeviceID           string                   // local Edge device ID expected in Edge-scoped Hub JWTs
-	HubURL                 string                   // Hub server base URL for Edge->Hub direct callbacks
-	HubToken               string                   // JWT bearer token for Hub callback authentication
-	HubRefreshToken        string                   // Hub session refresh token; enables token auto-rotation
-	HubCallbackTimeout     time.Duration            // per-request timeout for Edge→Hub callbacks; 0 = default (30s)
-	HubCallbackBudget      time.Duration            // total wall-clock retry budget for callbacks; 0 = default (10s)
-	HubCallbackMaxAttempts int                      // total attempts per callback; 0 = default (3)
-	RemoteMode             bool                     // allow non-loopback bind + remote origins (requires auth)
-	AllowedOrigins         []string                 // explicit remote-mode browser origins allowed by CORS
-	Dev                    bool                     // dev mode disables auto-generated local auth token
-	WorkspaceAllowlist     []string                 // optional roots allowed for request workDir
-	SkillsDirs             []string                 // optional SKILL.md search dirs; empty = use defaults
-	EventLogPath           string                   // optional append-only event log path for crash recovery and replay; empty = no persistence (events exist only in-memory)
-	EventLogMaxSize        int64                    // event log truncation threshold in bytes; 0 = default (50 MiB)
-	MCPConfigStore         *adapters.MCPConfigStore // optional Hub-synced MCP server configs for injection into runs
+	AdapterRegistry        *adapters.Registry        // agent adapter registry; nil = none registered
+	AgentDefault           string                    // default agent adapter ID; empty = raw stdout capture
+	LocalAuthToken         string                    // optional local bearer token for non-health Edge APIs
+	HubJWTSecret           string                    // shared secret for validating Hub-issued HS256 JWTs
+	EdgeDeviceID           string                    // local Edge device ID expected in Edge-scoped Hub JWTs
+	HubURL                 string                    // Hub server base URL for Edge->Hub direct callbacks
+	HubToken               string                    // JWT bearer token for Hub callback authentication
+	HubRefreshToken        string                    // Hub session refresh token; enables token auto-rotation
+	HubCallbackTimeout     time.Duration             // per-request timeout for Edge→Hub callbacks; 0 = default (30s)
+	HubCallbackBudget      time.Duration             // total wall-clock retry budget for callbacks; 0 = default (10s)
+	HubCallbackMaxAttempts int                       // total attempts per callback; 0 = default (3)
+	RemoteMode             bool                      // allow non-loopback bind + remote origins (requires auth)
+	AllowedOrigins         []string                  // explicit remote-mode browser origins allowed by CORS
+	Dev                    bool                      // dev mode disables auto-generated local auth token
+	WorkspaceAllowlist     []string                  // optional roots allowed for request workDir
+	SkillsDirs             []string                  // optional SKILL.md search dirs; empty = use defaults
+	EventLogPath           string                    // optional append-only event log path for crash recovery and replay; empty = no persistence (events exist only in-memory)
+	EventLogMaxSize        int64                     // event log truncation threshold in bytes; 0 = default (50 MiB)
+	MCPConfigStore         *mcpconfig.MCPConfigStore // optional Hub-synced MCP server configs for injection into runs
 	// ShutdownTimeout overrides the overall graceful-shutdown budget
 	// (default shutdownTotalBudget). <=0 means use the default (#2129).
 	ShutdownTimeout time.Duration

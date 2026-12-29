@@ -1,4 +1,4 @@
-package adapters
+package hub
 
 import (
 	"context"
@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/agenthub/edge-server/internal/edgehttp"
+	"github.com/agenthub/edge-server/internal/mcpconfig"
 )
 
 // newTestMCPClient builds the same policy client the composition root injects
@@ -63,7 +64,7 @@ func TestMCPSyncOnceSuccess(t *testing.T) {
 	}))
 	defer mockHub.Close()
 
-	store := NewMCPConfigStore()
+	store := mcpconfig.NewMCPConfigStore()
 
 	syncer := NewHubMCPSyncer(mockHub.URL, "", store, newTestMCPClient())
 
@@ -117,9 +118,9 @@ func TestMCPSyncOnceServerError(t *testing.T) {
 	}))
 	defer mockHub.Close()
 
-	store := NewMCPConfigStore()
+	store := mcpconfig.NewMCPConfigStore()
 	// Pre-populate store to verify it is not cleared on error.
-	store.Set(map[string]MCPServerConfig{
+	store.Set(map[string]mcpconfig.MCPServerConfig{
 		"existing": {Name: "existing", Transport: "stdio", Command: "echo"},
 	})
 
@@ -148,8 +149,8 @@ func TestMCPSyncOnceInvalidJSON(t *testing.T) {
 	}))
 	defer mockHub.Close()
 
-	store := NewMCPConfigStore()
-	store.Set(map[string]MCPServerConfig{
+	store := mcpconfig.NewMCPConfigStore()
+	store.Set(map[string]mcpconfig.MCPServerConfig{
 		"existing": {Name: "existing", Transport: "stdio", Command: "echo"},
 	})
 
@@ -179,7 +180,7 @@ func TestMCPSyncOnceAuthToken(t *testing.T) {
 	}))
 	defer mockHub.Close()
 
-	store := NewMCPConfigStore()
+	store := mcpconfig.NewMCPConfigStore()
 	syncer := NewHubMCPSyncer(mockHub.URL, "test-secret-token", store, newTestMCPClient())
 
 	ctx := context.Background()
@@ -198,7 +199,7 @@ func TestMCPSyncOnceEmptyItems(t *testing.T) {
 	}))
 	defer mockHub.Close()
 
-	store := NewMCPConfigStore()
+	store := mcpconfig.NewMCPConfigStore()
 	syncer := NewHubMCPSyncer(mockHub.URL, "", store, newTestMCPClient())
 
 	ctx := context.Background()
@@ -226,7 +227,7 @@ func TestMCPSyncOnceSkipEmptyName(t *testing.T) {
 	}))
 	defer mockHub.Close()
 
-	store := NewMCPConfigStore()
+	store := mcpconfig.NewMCPConfigStore()
 	syncer := NewHubMCPSyncer(mockHub.URL, "", store, newTestMCPClient())
 
 	ctx := context.Background()
@@ -249,8 +250,8 @@ func TestMCPSyncOnceContextCancelled(t *testing.T) {
 	}))
 	defer mockHub.Close()
 
-	store := NewMCPConfigStore()
-	store.Set(map[string]MCPServerConfig{
+	store := mcpconfig.NewMCPConfigStore()
+	store.Set(map[string]mcpconfig.MCPServerConfig{
 		"existing": {Name: "existing"},
 	})
 
@@ -278,8 +279,8 @@ func TestMCPSyncOnceRedirectNotFollowed(t *testing.T) {
 	}))
 	defer mockHub.Close()
 
-	store := NewMCPConfigStore()
-	store.Set(map[string]MCPServerConfig{
+	store := mcpconfig.NewMCPConfigStore()
+	store.Set(map[string]mcpconfig.MCPServerConfig{
 		"existing": {Name: "existing"},
 	})
 
@@ -309,8 +310,8 @@ func TestMCPSyncOnceOversizeBodyRejected(t *testing.T) {
 	}))
 	defer mockHub.Close()
 
-	store := NewMCPConfigStore()
-	store.Set(map[string]MCPServerConfig{
+	store := mcpconfig.NewMCPConfigStore()
+	store.Set(map[string]mcpconfig.MCPServerConfig{
 		"existing": {Name: "existing"},
 	})
 

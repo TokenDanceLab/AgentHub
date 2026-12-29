@@ -1,4 +1,4 @@
-package adapters
+package surfacing
 
 import "github.com/agenthub/edge-server/internal/metrics"
 

@@ -6,11 +6,11 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/agenthub/edge-server/internal/adapters"
 	"github.com/agenthub/edge-server/internal/edgeidentity"
 	"github.com/agenthub/edge-server/internal/errcode"
 	"github.com/agenthub/edge-server/internal/jwtutil"
 	"github.com/agenthub/edge-server/internal/lifecycle"
+	"github.com/agenthub/edge-server/internal/mcpconfig"
 	"github.com/agenthub/edge-server/internal/runcontrol"
 	"github.com/agenthub/edge-server/internal/runnerctx"
 	"github.com/agenthub/edge-server/internal/store"
@@ -284,7 +284,7 @@ func (h *Handler) buildRunContext(run store.Run, req *runRequest) lifecycle.RunP
 	// Merge Hub-synced MCP server configs into the run's MCPConfig.
 	// Run-level config wins on key conflicts; Hub configs fill in the gaps.
 	if h.MCPConfigStore != nil {
-		runCtx.MCPConfig = adapters.MergeConfigJSON(runCtx.MCPConfig, h.MCPConfigStore)
+		runCtx.MCPConfig = mcpconfig.MergeConfigJSON(runCtx.MCPConfig, h.MCPConfigStore)
 	}
 	return runCtx
 }

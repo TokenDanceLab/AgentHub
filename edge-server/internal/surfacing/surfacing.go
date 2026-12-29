@@ -1,9 +1,9 @@
-// Package adapters — auto-surface detection for agent run outputs.
+// Package surfacing — auto-surface detection for agent run outputs.
 //
 // When an agent run completes, the Surfacer scans the workdir for new or
 // modified files and emits typed events (surfaced artifact, preview, diff,
 // deploy) so the frontend can render them inline in the chat transcript.
-package adapters
+package surfacing
 
 import (
 	"crypto/sha256"

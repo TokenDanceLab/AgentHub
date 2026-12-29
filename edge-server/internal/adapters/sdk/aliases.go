@@ -12,21 +12,13 @@ type AgentAdapter = orchestration.AgentAdapter
 
 // ── Bus event type strings（与 orchestration 完全一致，防双 SSOT）────────────
 const (
-	BusEventAPIRetry            = orchestration.BusEventAPIRetry
-	BusEventCLIInvocationPlan   = orchestration.BusEventCLIInvocationPlan
-	BusEventContextUsage        = orchestration.BusEventContextUsage
-	BusEventFileChange          = orchestration.BusEventFileChange
-	BusEventPermissionRequested = orchestration.BusEventPermissionRequested
-	BusEventResult              = orchestration.BusEventResult
-	BusEventRouteDecision       = orchestration.BusEventRouteDecision
-	BusEventSessionInit         = orchestration.BusEventSessionInit
-	BusEventSessionStateChanged = orchestration.BusEventSessionStateChanged
-	BusEventStatusChange        = orchestration.BusEventStatusChange
-	BusEventTaskProgress        = orchestration.BusEventTaskProgress
-	BusEventTextBlock           = orchestration.BusEventTextBlock
-	BusEventTextDelta           = orchestration.BusEventTextDelta
-	BusEventThinking            = orchestration.BusEventThinking
-	BusEventToolCall            = orchestration.BusEventToolCall
-	BusEventToolResult          = orchestration.BusEventToolResult
-	BusEventSessionMetrics      = orchestration.BusEventSessionMetrics
+	BusEventAPIRetry     = orchestration.BusEventAPIRetry
+	BusEventContextUsage = orchestration.BusEventContextUsage
+	BusEventResult       = orchestration.BusEventResult
+	BusEventSessionInit  = orchestration.BusEventSessionInit
+	BusEventStatusChange = orchestration.BusEventStatusChange
+	BusEventTextBlock    = orchestration.BusEventTextBlock
+	BusEventTextDelta    = orchestration.BusEventTextDelta
+	BusEventThinking     = orchestration.BusEventThinking
+	BusEventToolCall     = orchestration.BusEventToolCall
 )

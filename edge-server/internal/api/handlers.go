@@ -17,6 +17,7 @@ import (
 	"github.com/agenthub/edge-server/internal/events"
 	"github.com/agenthub/edge-server/internal/hub"
 	"github.com/agenthub/edge-server/internal/lifecycle"
+	"github.com/agenthub/edge-server/internal/mcpconfig"
 	"github.com/agenthub/edge-server/internal/metrics"
 	"github.com/agenthub/edge-server/internal/orchestration"
 	"github.com/agenthub/edge-server/internal/permission"
@@ -82,7 +83,7 @@ type Handler struct {
 
 	// MCPConfigStore holds Hub-synced MCP server configs for injection into runs.
 	// When non-nil, run creation merges Hub-synced configs into the run's MCPConfig.
-	MCPConfigStore *adapters.MCPConfigStore
+	MCPConfigStore *mcpconfig.MCPConfigStore
 
 	// CCSwitchStatus holds the detected cc-switch installation status.
 	// nil means cc-switch was not found on this machine.
@@ -368,6 +369,7 @@ func (h *Handler) registerRunRoutes(mux *http.ServeMux) {
 			errcode.Write(w, errcode.ErrMethodNotAllowed)
 		}
 	})
+	mux.HandleFunc("/v1/runs/{runId}/items", h.GetRunItems)
 	mux.HandleFunc("/v1/runs/", h.handleRunSubRoute)
 }
 

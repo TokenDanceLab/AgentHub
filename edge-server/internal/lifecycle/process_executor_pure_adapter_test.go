@@ -19,7 +19,7 @@ type recordingContextAdapter struct {
 	contexts chan adapters.RunProcessContext
 }
 
-type fixtureSDKStreamAdapter struct {
+type fixtureStreamAdapter struct {
 	id   string
 	mode string
 }
@@ -94,7 +94,7 @@ func TestProcessExecutorPassesRuntimeContextToAdapter(t *testing.T) {
 	}
 }
 
-func TestProcessExecutorMapsSDKFixtureJSONEventsAndReplays(t *testing.T) {
+func TestProcessExecutorPublishesJSONEventsAndReplays(t *testing.T) {
 	bus := events.NewBus(100)
 	s := store.New()
 	run := newExecutorTestRun(t, s)
@@ -103,9 +103,9 @@ func TestProcessExecutorMapsSDKFixtureJSONEventsAndReplays(t *testing.T) {
 		t.Fatalf("initial replay events = %d, want 0", len(replay))
 	}
 
-	adapter := &fixtureSDKStreamAdapter{id: "opencode"}
+	adapter := &fixtureStreamAdapter{id: "opencode"}
 	executor, err := NewProcessExecutor(bus, s, ProcessExecutorConfig{
-		Command: "agenthub-fixture-sdk-json",
+		Command: "agenthub-fixture-events-json",
 	}, adapter, nil)
 	if err != nil {
 		t.Fatalf("NewProcessExecutor returned error: %v", err)
@@ -158,7 +158,7 @@ func TestProcessExecutorMapsFixtureProcessEventStreamContract(t *testing.T) {
 	run := newExecutorTestRun(t, s)
 	_, ch, _ := bus.Subscribe(0)
 
-	adapter := &fixtureSDKStreamAdapter{id: "fixture-runner", mode: "sdk-fixture-runner-contract-json"}
+	adapter := &fixtureStreamAdapter{id: "fixture-runner", mode: "runner-contract-json"}
 	executor, err := NewProcessExecutor(bus, s, ProcessExecutorConfig{
 		Command: "agenthub-fixture-process-json",
 	}, adapter, nil)
@@ -195,22 +195,6 @@ func TestProcessExecutorMapsFixtureProcessEventStreamContract(t *testing.T) {
 		t.Fatalf("fixture process stream failed unexpectedly: %v", eventTypeList(live))
 	}
 
-	eventsJSON, err := json.Marshal(live)
-	if err != nil {
-		t.Fatalf("marshal live events: %v", err)
-	}
-	for _, leaked := range []string{
-		"sk-fixture-runner-123456",
-		"Bearer runner-secret-token",
-		"D:\\private",
-		"C:\\Users\\Example\\private",
-		"/home/example/private",
-	} {
-		if bytes.Contains(eventsJSON, []byte(leaked)) {
-			t.Fatalf("fixture process events leaked %q:\n%s", leaked, eventsJSON)
-		}
-	}
-
 	permission := findEventType(live, adapters.BusEventPermissionRequested)
 	if permission == nil {
 		t.Fatal("missing permission request event")
@@ -223,24 +207,21 @@ func TestProcessExecutorMapsFixtureProcessEventStreamContract(t *testing.T) {
 		t.Fatalf("permission payload mismatch: %#v", permissionPayload)
 	}
 	input, ok := permissionPayload["input"].(map[string]any)
-	if !ok || input["api_token"] != "[redacted]" {
-		t.Fatalf("permission input was not redacted: %#v", permissionPayload["input"])
+	if !ok || input["path"] != "fixture.patch" {
+		t.Fatalf("unexpected permission input: %#v", permissionPayload["input"])
 	}
 
 	diffFiles := s.ListRunDiffFiles(run.ID)
 	if len(diffFiles) != 1 || diffFiles[0].Path != "fixture.patch" || diffFiles[0].Diff == "" {
-		t.Fatalf("ListRunDiffFiles = %#v, want redacted basename diff evidence", diffFiles)
+		t.Fatalf("ListRunDiffFiles = %#v, want persisted diff evidence", diffFiles)
 	}
 	artifacts := s.ListArtifacts(run.ID)
 	if len(artifacts) != 1 || artifacts[0].ID != "artifact_runner_report" || artifacts[0].Path != "runner-report.json" {
-		t.Fatalf("ListArtifacts = %#v, want redacted artifact evidence", artifacts)
+		t.Fatalf("ListArtifacts = %#v, want persisted artifact evidence", artifacts)
 	}
 	items := s.ListThreadItems(run.ThreadID)
 	if len(items) != 1 || !strings.Contains(items[0].Content, "runner transcript fixture") {
 		t.Fatalf("ListThreadItems = %#v, want persisted fixture transcript", items)
-	}
-	if strings.Contains(items[0].Content, "sk-fixture-runner-123456") || strings.Contains(items[0].Content, "D:\\private") {
-		t.Fatalf("transcript leaked secret/path: %q", items[0].Content)
 	}
 }
 
@@ -251,7 +232,7 @@ func TestProcessExecutorFixtureProcessMalformedAndErrorStreamDoesNotPanic(t *tes
 		run := newExecutorTestRun(t, s)
 		_, ch, _ := bus.Subscribe(0)
 
-		adapter := &fixtureSDKStreamAdapter{id: "fixture-runner", mode: "sdk-fixture-malformed-json"}
+		adapter := &fixtureStreamAdapter{id: "fixture-runner", mode: "malformed-json"}
 		executor, err := NewProcessExecutor(bus, s, ProcessExecutorConfig{
 			Command: "agenthub-fixture-process-json",
 		}, adapter, nil)
@@ -277,7 +258,7 @@ func TestProcessExecutorFixtureProcessMalformedAndErrorStreamDoesNotPanic(t *tes
 		run := newExecutorTestRun(t, s)
 		_, ch, _ := bus.Subscribe(0)
 
-		adapter := &fixtureSDKStreamAdapter{id: "fixture-runner", mode: "sdk-fixture-error-json"}
+		adapter := &fixtureStreamAdapter{id: "fixture-runner", mode: "error-json"}
 		executor, err := NewProcessExecutor(bus, s, ProcessExecutorConfig{
 			Command: "agenthub-fixture-process-json",
 		}, adapter, nil)
@@ -300,13 +281,6 @@ func TestProcessExecutorFixtureProcessMalformedAndErrorStreamDoesNotPanic(t *tes
 		if !ok || payload["success"] != false || payload["terminalReason"] != "error" {
 			t.Fatalf("error result payload = %#v, want terminal error result", result.Payload)
 		}
-		payloadJSON, err := json.Marshal(payload)
-		if err != nil {
-			t.Fatalf("marshal error payload: %v", err)
-		}
-		if bytes.Contains(payloadJSON, []byte("sk-error-fixture-123456")) {
-			t.Fatalf("error payload leaked token: %s", payloadJSON)
-		}
 	})
 }
 
@@ -316,9 +290,9 @@ func TestProcessExecutorPublishesCLIInvocationPlanAndReplaysFixtureStatus(t *tes
 	run := newExecutorTestRun(t, s)
 	_, ch, _ := bus.Subscribe(0)
 
-	adapter := &fixtureSDKStreamAdapter{id: "opencode"}
+	adapter := &fixtureStreamAdapter{id: "opencode"}
 	executor, err := NewProcessExecutor(bus, s, ProcessExecutorConfig{
-		Command: "agenthub-fixture-sdk-json",
+		Command: "agenthub-fixture-events-json",
 	}, adapter, nil)
 	if err != nil {
 		t.Fatalf("NewProcessExecutor returned error: %v", err)

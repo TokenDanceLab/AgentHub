@@ -14,7 +14,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/agenthub/edge-server/internal/adapters"
+	"github.com/agenthub/edge-server/internal/mcpconfig"
 	"github.com/coder/acp-go-sdk"
 )
 
@@ -28,7 +28,7 @@ func parseACPMcpServers(configJSON string) ([]acp.McpServer, error) {
 	if strings.TrimSpace(configJSON) == "" {
 		return []acp.McpServer{}, nil
 	}
-	var file adapters.MCPServerConfigFile
+	var file mcpconfig.MCPServerConfigFile
 	if err := json.Unmarshal([]byte(configJSON), &file); err != nil {
 		// Keep a non-nil empty slice on failure: session/new still sends a
 		// valid empty mcpServers array while the caller degrades the run.
@@ -52,12 +52,12 @@ func parseACPMcpServers(configJSON string) ([]acp.McpServer, error) {
 	return servers, nil
 }
 
-// acpMcpServerFor maps one adapters.MCPServerConfig entry to the ACP wire
+// acpMcpServerFor maps one mcpconfig.MCPServerConfig entry to the ACP wire
 // union. Transport names follow the Claude Code --mcp-config convention:
 // empty and "stdio" map to the stdio variant, "sse" to the sse variant,
 // "streamable-http" to the http variant. Fail-closed: anything else is a
 // config error, not a silent skip.
-func acpMcpServerFor(key string, cfg adapters.MCPServerConfig) (acp.McpServer, error) {
+func acpMcpServerFor(key string, cfg mcpconfig.MCPServerConfig) (acp.McpServer, error) {
 	name := strings.TrimSpace(cfg.Name)
 	if name == "" {
 		name = key

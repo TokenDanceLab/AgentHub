@@ -4,8 +4,8 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/agenthub/edge-server/internal/adapters"
 	"github.com/agenthub/edge-server/internal/agents"
+	"github.com/agenthub/edge-server/internal/surfacing"
 )
 
 func (e *ProcessExecutor) finish(runID string) {
@@ -152,7 +152,7 @@ func (e *ProcessExecutor) surfaceRunArtifacts(runID string) {
 		slog.Debug("surfacing: store does not implement Writer, skipping", "runId", runID)
 		return
 	}
-	adapters.SurfaceAndEmit(e.bus, writer, snapshot, current, adapters.NewArtifactSurfacedRecorder(e.metrics))
+	surfacing.SurfaceAndEmit(e.bus, writer, snapshot, current, surfacing.NewArtifactSurfacedRecorder(e.metrics))
 }
 
 // sendSubAgentResult delivers a result message from a completed sub-agent run

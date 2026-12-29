@@ -9,10 +9,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/agenthub/edge-server/internal/adapters"
 	"github.com/agenthub/edge-server/internal/edgehttp"
 	"github.com/agenthub/edge-server/internal/httpserver"
+	"github.com/agenthub/edge-server/internal/hub"
 	"github.com/agenthub/edge-server/internal/lifecycle"
+	"github.com/agenthub/edge-server/internal/mcpconfig"
 )
 
 func main() {
@@ -50,17 +51,17 @@ func main() {
 	// Start MCP config syncer if configured. The syncer fetches MCP server
 	// definitions from the Hub server's /web/mcp-servers endpoint periodically
 	// and stores them in an in-memory MCPConfigStore for injection into runs.
-	var mcpConfigStore *adapters.MCPConfigStore
-	var mcpSyncer *adapters.HubMCPSyncer
+	var mcpConfigStore *mcpconfig.MCPConfigStore
+	var mcpSyncer *hub.HubMCPSyncer
 	var mcpCancel context.CancelFunc
 	if cfg.HubMCPSyncURL != "" {
-		mcpConfigStore = adapters.NewMCPConfigStore()
+		mcpConfigStore = mcpconfig.NewMCPConfigStore()
 		syncInterval := parseDurationOrDefault(cfg.HubMCPSyncInterval, 5*time.Minute)
 		// Shared outbound client built here at the composition root (#1593):
 		// 15s per-request timeout keeps the historical syncer semantics, and
 		// edgehttp.NewClient refuses redirects so the Hub MCP config endpoint
 		// is answered at the exact configured URL.
-		mcpSyncer = adapters.NewHubMCPSyncer(cfg.HubMCPSyncURL, cfg.HubToken, mcpConfigStore, edgehttp.NewClient(15*time.Second))
+		mcpSyncer = hub.NewHubMCPSyncer(cfg.HubMCPSyncURL, cfg.HubToken, mcpConfigStore, edgehttp.NewClient(15*time.Second))
 		// Stop-derived context (#2129): the shutdown chain owns the syncer's
 		// lifecycle explicitly.
 		mcpCtx, cancel := context.WithCancel(context.Background())

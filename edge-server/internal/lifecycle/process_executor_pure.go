@@ -13,6 +13,7 @@ import (
 	"github.com/agenthub/edge-server/internal/metrics"
 	"github.com/agenthub/edge-server/internal/runnerctx"
 	"github.com/agenthub/edge-server/internal/store"
+	"github.com/agenthub/edge-server/internal/surfacing"
 )
 
 var ErrProcessBusRequired = errors.New("process event bus is required")
@@ -116,7 +117,7 @@ func buildProcessExecutor(
 		hubTasks:                  make(map[string]string),
 		hubOutputs:                make(map[string]*hubOutputCollector),
 		workDirs:                  make(map[string]string),
-		surfacers:                 make(map[string]*adapters.WorkdirSnapshot),
+		surfacers:                 make(map[string]*surfacing.WorkdirSnapshot),
 		cancelDone:                make(map[string]chan struct{}),
 		callbackSem:               make(chan struct{}, 10), // max 10 concurrent hub callbacks
 	}

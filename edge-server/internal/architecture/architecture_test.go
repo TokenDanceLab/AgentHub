@@ -131,6 +131,8 @@ func scanPackageImports(root, pkgDir string, forbidden []string, hint func(file,
 // lowerLayers must never depend upward on internal/api, internal/httpserver,
 // or the public embedded facade.
 var lowerLayers = []string{
+	"internal/surfacing",
+	"internal/mcpconfig",
 	"internal/store",
 	"internal/events",
 	"internal/worktree",
@@ -226,6 +228,11 @@ type purePackageRule struct {
 
 var purePackageRules = []purePackageRule{
 	{
+		dir:       "internal/mcpconfig",
+		forbidden: []string{modulePath + "/internal/store", "net/http"},
+		note:      "mcpconfig loads and merges MCP configuration. Keep Hub HTTP sync in internal/hub and persistence outside this package",
+	},
+	{
 		dir: "internal/worktree",
 		forbidden: []string{
 			modulePath + "/internal/store",
@@ -309,6 +316,9 @@ func scanDeletedPrototypeBloat(root string) []string {
 	for _, file := range prodFiles {
 		rel := relFile(root, file)
 		base := filepath.Base(file)
+		if strings.HasPrefix(base, "sdk_fixture_mapper") || strings.HasPrefix(base, "agentspec_fixture") {
+			violations = append(violations, rel+" restores the retired SDK fixture mapper"+fix)
+		}
 		if importMatches(rel, retired) || strings.HasPrefix(base, "claude_code") || strings.HasPrefix(base, "parser_ndjson") {
 			violations = append(violations, rel+" restores a deleted adapter"+fix)
 		}
@@ -333,6 +343,8 @@ func scanDeletedPrototypeBloat(root string) []string {
 			switch n := node.(type) {
 			case *ast.Ident:
 				switch n.Name {
+				case "MapSDKFixtureStream", "DecodeSDKFixtureStream", "SDKFixtureEvent", "SDKFixtureStream", "AgentSpecV1ToSDKFixtureStream", "CompileAgentSpecV1ToRuntimeInvocationFixture":
+					violations = append(violations, rel+" references retired SDK fixture symbol "+n.Name+fix)
 				case "ClaudeCodeAdapter", "NewClaudeCodeAdapter", "NDJSONStreamParser", "NewNDJSONStreamParser", "NewOrchestratorAdapter":
 					violations = append(violations, rel+" references deleted adapter symbol "+n.Name+fix)
 				case "FileStore":
@@ -443,6 +455,7 @@ func cleanFixture(t *testing.T) string {
 	for _, pkg := range []string{
 		"internal/store", "internal/events", "internal/worktree", "internal/errcode",
 		"internal/security", "internal/permission", "internal/orchestration", "internal/lifecycle",
+		"internal/surfacing", "internal/mcpconfig",
 	} {
 		writeFixture(t, root, pkg+"/doc.go", "package "+filepath.Base(pkg)+"\n")
 	}
@@ -486,8 +499,12 @@ func TestGuardFiresOnLayeringViolation(t *testing.T) {
 	writeFixture(t, root, "internal/store/leak.go", "package store\nimport \"github.com/agenthub/edge-server/internal/api\"\nvar _ = api.X\n")
 	writeFixture(t, root, "internal/adapters/sdk/leak.go", "package sdk\nimport _ \"github.com/agenthub/edge-server/internal/httpserver\"\n")
 	writeFixture(t, root, "internal/lifecycle/leak.go", "package lifecycle\nimport _ \"github.com/agenthub/edge-server/embedded\"\n")
+	writeFixture(t, root, "internal/surfacing/leak.go", `package surfacing
+import _ "github.com/agenthub/edge-server/internal/api"`)
+	writeFixture(t, root, "internal/mcpconfig/leak.go", `package mcpconfig
+import _ "github.com/agenthub/edge-server/embedded"`)
 	v := scanLayering(root)
-	assertViolationMentions(t, "layering", v, "internal/store/leak.go", "internal/api", "FIX:", "internal/adapters/sdk/leak.go", "internal/lifecycle/leak.go")
+	assertViolationMentions(t, "layering", v, "internal/store/leak.go", "internal/api", "FIX:", "internal/adapters/sdk/leak.go", "internal/lifecycle/leak.go", "internal/surfacing/leak.go", "internal/mcpconfig/leak.go")
 }
 
 func TestGuardFiresOnImpurePurePackage(t *testing.T) {
@@ -495,8 +512,12 @@ func TestGuardFiresOnImpurePurePackage(t *testing.T) {
 	writeFixture(t, root, "internal/worktree/leak.go", "package worktree\nimport (\n _ \"net/http\"\n _ \"github.com/agenthub/edge-server/internal/store\"\n)\n")
 	writeFixture(t, root, "internal/errcode/leak.go", "package errcode\nimport _ \"github.com/agenthub/edge-server/internal/api\"\n")
 	writeFixture(t, root, "internal/orchestration/leak.go", "package orchestration\nimport _ \"net/http\"\n")
+	writeFixture(t, root, "internal/mcpconfig/http.go", `package mcpconfig
+import _ "net/http"`)
+	writeFixture(t, root, "internal/mcpconfig/db.go", `package mcpconfig
+import _ "github.com/agenthub/edge-server/internal/store"`)
 	v := scanPurePackages(root)
-	assertViolationMentions(t, "pure", v, "internal/worktree/leak.go", "net/http", "internal/store", "FIX:", "internal/errcode/leak.go", "internal/orchestration/leak.go")
+	assertViolationMentions(t, "pure", v, "internal/worktree/leak.go", "net/http", "internal/store", "FIX:", "internal/errcode/leak.go", "internal/orchestration/leak.go", "internal/mcpconfig/http.go", "internal/mcpconfig/db.go")
 }
 
 func TestGuardFiresOnDeletedPrototypeBloat(t *testing.T) {
@@ -523,4 +544,14 @@ func TestGuardFiresOnRetiredAdapters(t *testing.T) {
 	writeFixture(t, root, "internal/adapters/renamed.go", "package adapters\ntype NDJSONStreamParser struct{}\n")
 	writeFixture(t, root, "cmd/edge/import.go", "package main\nimport _ \"github.com/agenthub/edge-server/internal/adapters/orchestrator\"\n")
 	assertViolationMentions(t, "retired adapters", scanDeletedPrototypeBloat(root), "claude_code.go", "parser_ndjson_emit.go", "orchestrator/dispatch.go", "NDJSONStreamParser", "cmd/edge/import.go imports", "FIX:")
+}
+
+func TestGuardFiresOnRetiredSDKFixtures(t *testing.T) {
+	root := cleanFixture(t)
+	writeFixture(t, root, "internal/adapters/sdk/sdk_fixture_mapper_test.go", "package sdk")
+	assertNoViolations(t, "test-only fixtures", scanDeletedPrototypeBloat(root))
+	writeFixture(t, root, "internal/adapters/sdk/sdk_fixture_mapper_map.go", "package sdk")
+	writeFixture(t, root, "internal/adapters/sdk/agentspec_fixture.go", "package sdk")
+	writeFixture(t, root, "internal/adapters/sdk/renamed.go", "package sdk\ntype SDKFixtureStream struct{}")
+	assertViolationMentions(t, "retired SDK fixtures", scanDeletedPrototypeBloat(root), "sdk_fixture_mapper_map.go", "agentspec_fixture.go", "SDKFixtureStream", "FIX:")
 }

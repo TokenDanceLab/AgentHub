@@ -2,6 +2,7 @@ package lifecycle
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -10,7 +11,6 @@ import (
 	"time"
 
 	"github.com/agenthub/edge-server/internal/adapters"
-	"github.com/agenthub/edge-server/internal/adapters/sdk"
 	"github.com/agenthub/edge-server/internal/events"
 	"github.com/agenthub/edge-server/internal/store"
 )
@@ -127,11 +127,11 @@ func (a *recordingContextAdapter) NeedsStdin() bool { return false }
 
 func (a *recordingContextAdapter) Available() bool { return true }
 
-func (a *fixtureSDKStreamAdapter) Metadata() adapters.AdapterMetadata {
-	return adapters.AdapterMetadata{ID: a.id, Name: "Fixture SDK Stream"}
+func (a *fixtureStreamAdapter) Metadata() adapters.AdapterMetadata {
+	return adapters.AdapterMetadata{ID: a.id, Name: "Fixture Event Stream"}
 }
 
-func (a *fixtureSDKStreamAdapter) Capabilities() adapters.AgentCapabilities {
+func (a *fixtureStreamAdapter) Capabilities() adapters.AgentCapabilities {
 	return adapters.AgentCapabilities{
 		Streaming:       true,
 		ToolCalls:       true,
@@ -140,21 +140,17 @@ func (a *fixtureSDKStreamAdapter) Capabilities() adapters.AgentCapabilities {
 	}
 }
 
-func (a *fixtureSDKStreamAdapter) BuildCommand(ctx adapters.RunProcessContext) (string, []string, []string, string) {
+func (a *fixtureStreamAdapter) BuildCommand(ctx adapters.RunProcessContext) (string, []string, []string, string) {
 	mode := a.mode
 	if mode == "" {
-		mode = "sdk-fixture-json"
+		mode = "events-json"
 	}
 	return os.Args[0], []string{processExecutorHelperRunFlag, "--", mode}, append(os.Environ(), "AGENTHUB_PROCESS_EXECUTOR_HELPER=1"), ""
 }
 
-func (a *fixtureSDKStreamAdapter) ParseStream(ctx context.Context, stdout io.Reader, _ io.Writer, emitter adapters.EventEmitter, run store.Run) error {
-	data, err := io.ReadAll(stdout)
-	if err != nil {
-		return err
-	}
-	stream, err := sdk.DecodeSDKFixtureStream(data)
-	if err != nil {
+func (a *fixtureStreamAdapter) ParseStream(ctx context.Context, stdout io.Reader, _ io.Writer, emitter adapters.EventEmitter, run store.Run) error {
+	var stream []events.EventEnvelope
+	if err := json.NewDecoder(stdout).Decode(&stream); err != nil {
 		return adapters.NewRecoverableParseError(err)
 	}
 	scope := map[string]any{
@@ -162,15 +158,15 @@ func (a *fixtureSDKStreamAdapter) ParseStream(ctx context.Context, stdout io.Rea
 		"threadId":  run.ThreadID,
 		"runId":     run.ID,
 	}
-	for _, mapped := range sdk.MapSDKFixtureStream(stream, scope) {
-		emitter.Emit(mapped.Type, mapped.Scope, mapped.Payload)
+	for _, event := range stream {
+		emitter.Emit(event.Type, scope, event.Payload)
 	}
 	return nil
 }
 
-func (a *fixtureSDKStreamAdapter) NeedsStdin() bool { return false }
+func (a *fixtureStreamAdapter) NeedsStdin() bool { return false }
 
-func (a *fixtureSDKStreamAdapter) Available() bool { return true }
+func (a *fixtureStreamAdapter) Available() bool { return true }
 
 func newTestProcessExecutor(t *testing.T, bus *events.Bus, s store.RunLifecycleStore, mode string) *ProcessExecutor {
 	t.Helper()
