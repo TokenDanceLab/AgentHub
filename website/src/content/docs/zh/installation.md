@@ -56,12 +56,12 @@ cd AgentHub
 
 | 路径 | 作用 |
 |---|---|
-| `app/desktop` | Tauri 2 Desktop UI，连接 Local Edge |
+| `app/desktop-ui` | Tauri 2 Desktop UI，连接 Local Edge |
 | `app/web` | Hub 驱动的 Web 工作台（端口 5174），与 Desktop 共享工作台 UI |
 | `app/mobile` | Expo React Native 移动客户端（端口 5177） |
 | `app/shared` | Desktop 和 Web 共享的工作台 UI 组件 |
-| `edge-server` | 本地执行、adapter registry、事件日志、diff、产出、approval |
-| `hub-server` | OIDC PKCE session、project、message、agent 协作、routing、audit |
+| `daemon` | 本地执行、adapter registry、事件日志、diff、产出、approval |
+| `server` | OIDC PKCE session、project、message、agent 协作、routing、audit |
 | `api` | 公开契约词汇、OpenAPI 和事件参考 |
 
 ## Runtime CLI 准备
@@ -106,8 +106,8 @@ pnpm --version
 然后启动 mock Local Edge 并检查 health：
 
 ```powershell
-cd edge-server
-go run ./cmd/agenthub-edge --addr 127.0.0.1:3210 --runner-profile agenthub-runner-mock
+cd daemon
+go run ./cmd/agenthub-daemon --addr 127.0.0.1:3210 --runner-profile agenthub-runner-mock
 curl.exe http://127.0.0.1:3210/health
 ```
 

@@ -38,7 +38,7 @@ jobs:
       - name: Assert tag matches desktop version
         shell: bash
         run: |
-          version=$(python3 -c "import json; print(json.load(open('app/desktop/package.json'))['version'])")
+          version=$(python3 -c "import json; print(json.load(open('app/desktop-ui/package.json'))['version'])")
           if [ "v$version" != "$GITHUB_REF_NAME" ]; then
             echo "::error::tag '$GITHUB_REF_NAME' does not match desktop version 'v$version'"
             exit 1
@@ -84,7 +84,7 @@ jobs:
         shell: bash
         run: python scripts/verify/tests/test_verify_release_gate.py
 
-  # ── Go: Edge Server + Hub Server ─────────────
+  # ── Go: Daemon + Server ──────────────────────
   build-go:
     needs: [tag-guard, release-gate]
     runs-on: ubuntu-latest
@@ -105,61 +105,61 @@ jobs:
       - name: Create dist directory
         run: mkdir -p dist
 
-      - name: Build Edge Server (Linux)
-        working-directory: edge-server
+      - name: Build Daemon (Linux)
+        working-directory: daemon
         env:
           GOOS: linux
           GOARCH: amd64
           CGO_ENABLED: "0"
-        run: go build -ldflags="-s -w" -o ../dist/agenthub-edge-${ver}-linux-amd64 ./cmd/agenthub-edge/
+        run: go build -ldflags="-s -w" -o ../dist/agenthub-daemon-${ver}-linux-amd64 ./cmd/agenthub-daemon/
 
-      - name: Build Edge Server (Windows)
-        working-directory: edge-server
+      - name: Build Daemon (Windows)
+        working-directory: daemon
         env:
           GOOS: windows
           GOARCH: amd64
           CGO_ENABLED: "0"
-        run: go build -ldflags="-s -w" -o ../dist/agenthub-edge-${ver}-windows-amd64.exe ./cmd/agenthub-edge/
+        run: go build -ldflags="-s -w" -o ../dist/agenthub-daemon-${ver}-windows-amd64.exe ./cmd/agenthub-daemon/
 
-      - name: Build Hub Server (Linux)
-        working-directory: hub-server
+      - name: Build Server (Linux)
+        working-directory: server
         env:
           GOOS: linux
           GOARCH: amd64
           CGO_ENABLED: "0"
-        run: go build -ldflags="-s -w -X github.com/agenthub/hub-server/internal/app.Version=${{ github.ref_name }}" -o ../dist/agenthub-hub-${ver}-linux-amd64 ./cmd/server-hub/
+        run: go build -ldflags="-s -w -X github.com/TokenDanceLab/AgentHub/server/internal/app.Version=${{ github.ref_name }}" -o ../dist/agenthub-server-${ver}-linux-amd64 ./cmd/agenthub-server/
 
-      - name: Build Edge Server (macOS amd64)
-        working-directory: edge-server
+      - name: Build Daemon (macOS amd64)
+        working-directory: daemon
         env:
           GOOS: darwin
           GOARCH: amd64
           CGO_ENABLED: "0"
-        run: go build -ldflags="-s -w" -o ../dist/agenthub-edge-${ver}-darwin-amd64 ./cmd/agenthub-edge/
+        run: go build -ldflags="-s -w" -o ../dist/agenthub-daemon-${ver}-darwin-amd64 ./cmd/agenthub-daemon/
 
-      - name: Build Edge Server (macOS arm64)
-        working-directory: edge-server
+      - name: Build Daemon (macOS arm64)
+        working-directory: daemon
         env:
           GOOS: darwin
           GOARCH: arm64
           CGO_ENABLED: "0"
-        run: go build -ldflags="-s -w" -o ../dist/agenthub-edge-${ver}-darwin-arm64 ./cmd/agenthub-edge/
+        run: go build -ldflags="-s -w" -o ../dist/agenthub-daemon-${ver}-darwin-arm64 ./cmd/agenthub-daemon/
 
-      - name: Build Hub Server (macOS amd64)
-        working-directory: hub-server
+      - name: Build Server (macOS amd64)
+        working-directory: server
         env:
           GOOS: darwin
           GOARCH: amd64
           CGO_ENABLED: "0"
-        run: go build -ldflags="-s -w -X github.com/agenthub/hub-server/internal/app.Version=${{ github.ref_name }}" -o ../dist/agenthub-hub-${ver}-darwin-amd64 ./cmd/server-hub/
+        run: go build -ldflags="-s -w -X github.com/TokenDanceLab/AgentHub/server/internal/app.Version=${{ github.ref_name }}" -o ../dist/agenthub-server-${ver}-darwin-amd64 ./cmd/agenthub-server/
 
-      - name: Build Hub Server (macOS arm64)
-        working-directory: hub-server
+      - name: Build Server (macOS arm64)
+        working-directory: server
         env:
           GOOS: darwin
           GOARCH: arm64
           CGO_ENABLED: "0"
-        run: go build -ldflags="-s -w -X github.com/agenthub/hub-server/internal/app.Version=${{ github.ref_name }}" -o ../dist/agenthub-hub-${ver}-darwin-arm64 ./cmd/server-hub/
+        run: go build -ldflags="-s -w -X github.com/TokenDanceLab/AgentHub/server/internal/app.Version=${{ github.ref_name }}" -o ../dist/agenthub-server-${ver}-darwin-arm64 ./cmd/agenthub-server/
 
       - name: Upload Go artifacts
         uses: actions/upload-artifact@v7
@@ -194,19 +194,19 @@ jobs:
 
       - name: Build web and desktop renderer assets
         working-directory: app
-        run: pnpm --filter agenthub-web --filter agenthub-desktop build
+        run: pnpm --filter @agenthub/web --filter @agenthub/desktop build
 
-      - name: Sync and verify desktop renderer bundle in desktop-shell embed dir
+      - name: Sync and verify desktop renderer bundle in desktop embed dir
         shell: bash
         run: |
-          if [ ! -f app/desktop/dist/index.html ] || [ ! -d app/desktop/dist/assets ]; then
-            echo "::error::app/desktop/dist/index.html or assets/ missing; renderer build produced no real bundle"
+          if [ ! -f app/desktop-ui/dist/index.html ] || [ ! -d app/desktop-ui/dist/assets ]; then
+            echo "::error::app/desktop-ui/dist/index.html or assets/ missing; renderer build produced no real bundle"
             exit 1
           fi
-          rm -rf desktop-shell/internal/frontend/dist
-          mkdir -p desktop-shell/internal/frontend/dist
-          cp -r app/desktop/dist/. desktop-shell/internal/frontend/dist/
-          (cd desktop-shell && CGO_ENABLED=0 go test -tags release_bundle ./internal/frontend/... -count=1 -v)
+          rm -rf desktop/internal/frontend/dist
+          mkdir -p desktop/internal/frontend/dist
+          cp -r app/desktop-ui/dist/. desktop/internal/frontend/dist/
+          (cd desktop && CGO_ENABLED=0 go test -tags release_bundle ./internal/frontend/... -count=1 -v)
 
       - name: Resolve release version
         shell: bash
@@ -214,8 +214,8 @@ jobs:
           VER="${{ github.ref_name }}"
           echo "ver=${VER#v}" >> "$GITHUB_ENV"
 
-      - name: Build desktop-shell (Linux, Windows, macOS)
-        working-directory: desktop-shell
+      - name: Build desktop (Linux, Windows, macOS)
+        working-directory: desktop
         shell: bash
         run: |
           mkdir -p ../dist

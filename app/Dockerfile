@@ -19,7 +19,7 @@ RUN pnpm install --frozen-lockfile
 COPY shared ./shared
 COPY workbench ./workbench
 COPY web ./web
-RUN pnpm --filter agenthub-web exec vite build
+RUN pnpm --filter @agenthub/web exec vite build
 
 FROM nginx:1.30.6-alpine AS runner
 COPY --from=builder /app/web/dist /usr/share/nginx/html

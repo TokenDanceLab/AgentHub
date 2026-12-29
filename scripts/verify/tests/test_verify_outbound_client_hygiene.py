@@ -59,7 +59,7 @@ package service
 
 import "os"
 
-var url = os.Getenv("AGENTHUB_EDGE_URL")
+var url = os.Getenv("AGENTHUB_DAEMON_URL")
 """
 
 NO_BODY_LIMIT_GO = """\
@@ -100,7 +100,7 @@ class VerifyOutboundClientHygieneTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory(prefix="agenthub-outbound-hygiene-")
         self.fixture = self._tmp.name
-        self.service_dir = os.path.join(self.fixture, "hub-server", "internal", "service")
+        self.service_dir = os.path.join(self.fixture, "server", "internal", "service")
         os.makedirs(self.service_dir, exist_ok=True)
         verifier_rel = os.path.join("scripts", "verify", os.path.basename(self.verifier))
         verifier_dest = os.path.join(self.fixture, verifier_rel)
@@ -117,11 +117,11 @@ class VerifyOutboundClientHygieneTests(unittest.TestCase):
     def run_verifier(self, allowlist_entry=None):
         script = os.path.join(self.fixture, self.verifier_rel)
         if self.is_python:
-            command = [sys.executable, script, "--scopes", "hub-server/internal/service", "--no-default-allowlist"]
+            command = [sys.executable, script, "--scopes", "server/internal/service", "--no-default-allowlist"]
             if allowlist_entry is not None:
                 command += ["--client-allowlist", allowlist_entry]
         else:
-            command = ["pwsh", "-NoProfile", "-File", script, "-Scopes", "hub-server/internal/service", "-NoDefaultAllowlist"]
+            command = ["pwsh", "-NoProfile", "-File", script, "-Scopes", "server/internal/service", "-NoDefaultAllowlist"]
             if allowlist_entry is not None:
                 command += ["-ClientAllowlist", allowlist_entry]
         result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace")
@@ -150,7 +150,7 @@ class VerifyOutboundClientHygieneTests(unittest.TestCase):
         self.assert_fails_with(
             "anonymous allowlist",
             "anonymous allowlist entry",
-            allowlist_entry="hub-server/internal/service/allowlisted_bare_fixture.go|no-issue|bare client exception",
+            allowlist_entry="server/internal/service/allowlisted_bare_fixture.go|no-issue|bare client exception",
         )
 
     def test_unbounded_response_read_fails_closed(self):
@@ -164,7 +164,7 @@ class VerifyOutboundClientHygieneTests(unittest.TestCase):
     def test_allowlisted_client_with_issue_and_reason_passes(self):
         self.write_go_file("allowlisted_bare_fixture.go", BARE_CLIENT_GO)
         exit_code, output = self.run_verifier(
-            allowlist_entry="hub-server/internal/service/allowlisted_bare_fixture.go|#1564|fixture: tracked exception"
+            allowlist_entry="server/internal/service/allowlisted_bare_fixture.go|#1564|fixture: tracked exception"
         )
         self.assertEqual(exit_code, 0, "allowlisted entry with issue + reason unexpectedly failed:\n%s" % output)
 

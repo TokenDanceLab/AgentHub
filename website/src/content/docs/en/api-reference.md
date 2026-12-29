@@ -344,6 +344,6 @@ Use this page as the public reading guide. For implementation work, check these 
 | `api/openapi.yaml` | REST resource and schema contract | [GitHub](https://github.com/TokenDanceLab/AgentHub/tree/master/api) |
 | `api/events.md` | WebSocket and runtime event vocabulary | [GitHub](https://github.com/TokenDanceLab/AgentHub/tree/master/api) |
 | `api/conventions.md` | Naming, pagination, error, and compatibility conventions | [GitHub](https://github.com/TokenDanceLab/AgentHub/tree/master/api) |
-| `edge-server/README.md` | Local Edge runtime and loopback API boundary | [GitHub](https://github.com/TokenDanceLab/AgentHub/tree/master/edge-server) |
-| `app/desktop/README.md` | Desktop-to-Edge expectations | [GitHub](https://github.com/TokenDanceLab/AgentHub/tree/master/app/desktop) |
+| `daemon/README.md` | Local Edge runtime and loopback API boundary | [GitHub](https://github.com/TokenDanceLab/AgentHub/tree/master/daemon) |
+| `app/desktop-ui/README.md` | Desktop-to-Edge expectations | [GitHub](https://github.com/TokenDanceLab/AgentHub/tree/master/app/desktop-ui) |
 | `app/web/README.md` | Web-to-Hub expectations | [GitHub](https://github.com/TokenDanceLab/AgentHub/tree/master/app/web) |

@@ -1,4 +1,4 @@
-module github.com/agenthub/pkg
+module github.com/TokenDanceLab/AgentHub/pkg
 
 go 1.27.3
 

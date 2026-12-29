@@ -2,7 +2,7 @@
 
 最后更新：2026-10-18
 
-本文定义 AgentHub REST API 和 WebSocket typed events 的通用规则。完整路径/schema 以 `api/openapi.yaml` 为准；跨 Hub→Edge 的 dispatch/admission/callback ownership 合同见 `api/dispatch.md`；事件合同入口见 `api/events.md`；错误码源头见 `pkg/errcode`、`edge-server/internal/errcode/` 和 `hub-server/internal/errcode/`。
+本文定义 AgentHub REST API 和 WebSocket typed events 的通用规则。完整路径/schema 以 `api/openapi.yaml` 为准；跨 Hub→Edge 的 dispatch/admission/callback ownership 合同见 `api/dispatch.md`；事件合同入口见 `api/events.md`；错误码源头见 `pkg/errcode`、`daemon/internal/errcode/` 和 `server/internal/errcode/`。
 
 ## Principles
 
@@ -61,7 +61,7 @@ ID 是字符串，使用语义前缀，不暴露数据库自增主键，创建�
 GET /v1/threads?projectId=proj_1&pageSize=50&pageCursor=cursor_abc
 ```
 
-响应包含 `items` 和 `page.nextCursor` / `page.hasMore`。`pageSize` 默认 `50`。超过端点上限时服务端按上限返回，并保持 HTTP 200 与可续取的游标；上限值由 `hub-server/internal/config/constants.go` 单点定义（`MaxListPageSize` / `MaxMessagePageLimit` / `MaxPageLimit`），经 `config.ClampPageSize` 应用到各端点。
+响应包含 `items` 和 `page.nextCursor` / `page.hasMore`。`pageSize` 默认 `50`。超过端点上限时服务端按上限返回，并保持 HTTP 200 与可续取的游标；上限值由 `server/internal/config/constants.go` 单点定义（`MaxListPageSize` / `MaxMessagePageLimit` / `MaxPageLimit`），经 `config.ClampPageSize` 应用到各端点。
 
 ### 三种列表响应形状
 
@@ -101,7 +101,7 @@ REST 错误使用统一 envelope：
 - `message` 使用英文，不含内部路径、密钥、主机名或用户数据。
 - `traceId` 可通过 `X-Request-ID` 串联请求链路。
 - 共享错误码定义在 `pkg/errcode/codes.go`；Edge/Hub 域码分别由各自 `internal/errcode/codes.go` 扩展。
-- 成功 envelope 的 wire 值是 **小写** `ok`：`{"code":"ok","data":...}`（Hub 为 `hub-server/internal/errcode.OK.Code`，经 `handler.OK` 写出；Edge 为 `edge-server/internal/api/handlers_settings.go` 的 `writeSuccess`）。这不是 HTTP 状态文案。`/v1/health` 是 Edge 的唯一例外，返回裸 health body。OpenAPI 中 success 的 `code` enum 与此对齐为 `ok`。共享客户端对成功码大小写不敏感（`isHubSuccessCode`）仅作解析容错，**不是**双 wire 契约。
+- 成功 envelope 的 wire 值是 **小写** `ok`：`{"code":"ok","data":...}`（Hub 为 `server/internal/errcode.OK.Code`，经 `handler.OK` 写出；Edge 为 `daemon/internal/api/handlers_settings.go` 的 `writeSuccess`）。这不是 HTTP 状态文案。`/v1/health` 是 Edge 的唯一例外，返回裸 health body。OpenAPI 中 success 的 `code` enum 与此对齐为 `ok`。共享客户端对成功码大小写不敏感（`isHubSuccessCode`）仅作解析容错，**不是**双 wire 契约。
 - 前端解析入口是 `app/shared/src/errors.ts` 的 `parseError()`；Hub envelope 解包见 `app/shared/src/hub/hubClientEnvelope.ts`。
 
 ### HTTP 状态码与语义
@@ -117,7 +117,7 @@ REST 错误使用统一 envelope：
 
 #### 限流与 Redis 故障
 
-限流中间件（`hub-server/internal/middleware/global_rate_limit.go`、`rate_limit.go`、`ws_rate_limit.go`）依赖 Redis。Redis 故障时的行为由配置决定：
+限流中间件（`server/internal/middleware/global_rate_limit.go`、`rate_limit.go`、`ws_rate_limit.go`）依赖 Redis。Redis 故障时的行为由配置决定：
 
 - **认证路径**（`/client/auth/*`、`/edge/enrollments/*`、`/web/edge-enrollments/*`）一律 fail-closed：返回 503 `rate_limit_unavailable`，绝不放行。设备配对的短码查询、确认与交换同样属于凭据签发边界。
 - **非认证路径**：默认 fail-open，放行并写 warn 日志、置响应头 `X-Rate-Limit-Degraded: true`；若显式配置 `AGENTHUB_RATE_LIMIT_FAIL_OPEN=false`，则 fail-closed 返回 503 `rate_limit_unavailable`。
@@ -149,7 +149,7 @@ REST 错误使用统一 envelope：
 事件：会触发哪些 WebSocket event
 ```
 
-取值域是**闭合**的（ADR-030）。`x-agenthub-owner ∈ {Hub, Edge}`：`Runner` 已退役；workspace 的 handler/service/repository/model 全在 `hub-server`，通过 `/web/projects*` 暴露，元数据与列举归 Hub。端点级 `x-agenthub-status ∈ {implemented, planned}`，schema 级另允许 `contract-draft`。
+取值域是**闭合**的（ADR-030）。`x-agenthub-owner ∈ {Hub, Edge}`：`Runner` 已退役；workspace 的 handler/service/repository/model 全在 `server`，通过 `/web/projects*` 暴露，元数据与列举归 Hub。端点级 `x-agenthub-status ∈ {implemented, planned}`，schema 级另允许 `contract-draft`。
 
 `api/openapi.yaml` 使用扩展字段：
 
@@ -174,9 +174,9 @@ Hub 额外扩展必须与 middleware 对齐：`x-agenthub-role: admin` 对应 `R
 |---|---|---|
 | 所属协议 | Hub `/client/ws` Frame（`{type, seq_id?, payload?}`） | Edge EventEnvelope（`{version, id, seq, type, scope, ...}`） |
 | 作用域 | **单连接**（per-connection） | **单 Bus / 持久 stream**（per-bus，跨连接稳定） |
-| 生成点 | `enqueueLocked` → `c.seq.Add(1)`（`hub-server/internal/ws/fanout.go:109`；`PushToConn` 与 `SetAuth` 的 `auth.ok` 都经此入队） | `Bus.Publish` → 持 `b.mu` 执行 `b.seq++`（`edge-server/internal/events/bus.go:243-246`） |
+| 生成点 | `enqueueLocked` → `c.seq.Add(1)`（`server/internal/ws/fanout.go:109`；`PushToConn` 与 `SetAuth` 的 `auth.ok` 都经此入队） | `Bus.Publish` → 持 `b.mu` 执行 `b.seq++`（`daemon/internal/events/bus.go:243-246`） |
 | 重连行为 | **重置**：新连接从 1 重新计数；旧连接的 seq_id 在新连接上无意义 | **延续**：单调递增不随客户端断线重置；客户端持 cursor 续读（`Bus.Subscribe(cursor)` bus.go:509） |
 | 客户端合法用法 | 仅用于**同连接内**丢帧检测（收到 seq_id > 上次 + 1 → gap；seq_id <= 上次 视为重复/旧帧丢弃） | 用作 replay cursor、去重水位（`seq <= lastSeq` 丢弃）、gap 检测 |
 | 禁止用法 | ❌ 当跨连接幂等键 / 持久 cursor / 业务去重键；❌ 写入请求帧 | ❌ 当 per-conn 丢帧计数器；❌ 假定重连会重置 |
 | 业务幂等键 | 由具体 frame type 决定，**不是 seq_id** | 由 `EventEnvelope.id` + payload 业务 id 决定，**不是 seq** |
-| 源码锚点 | `hub-server/internal/ws/frame.go:13-17`（定义）+ `fanout.go:109`（stamp） | `edge-server/internal/events/types.go:29-38`（定义）+ `bus.go:246`（stamp） |
+| 源码锚点 | `server/internal/ws/frame.go:13-17`（定义）+ `fanout.go:109`（stamp） | `daemon/internal/events/types.go:29-38`（定义）+ `bus.go:246`（stamp） |

@@ -51,12 +51,12 @@ After cloning, confirm which subsystem you are working in:
 
 | Path | Role | Needed for this guide |
 |---|---|---|
-| `app/desktop` | Desktop UI (Tauri 2) and main local execution entry | Yes |
+| `app/desktop-ui` | Desktop UI (Tauri 2) and main local execution entry | Yes |
 | `app/web` | Hub-backed Web collaboration surface (port 5174) | Optional |
 | `app/shared` | Shared workbench UI components used by Desktop and Web | Read |
 | `app/mobile` | Expo React Native mobile client (port 5177) | Separate path |
-| `edge-server` | Local Edge for workspaces, runs, adapter registry, and event log | Yes |
-| `hub-server` | Hub API for sessions, projects, messages, agent collaboration, and audit | Optional |
+| `daemon` | Local Edge for workspaces, runs, adapter registry, and event log | Yes |
+| `server` | Hub API for sessions, projects, messages, agent collaboration, and audit | Optional |
 | `api/` | OpenAPI, event vocabulary, and protocol conventions | Read |
 
 ## Step 2: Start Local Edge
@@ -64,16 +64,16 @@ After cloning, confirm which subsystem you are working in:
 From the AgentHub repository:
 
 ```powershell
-cd edge-server
-go run ./cmd/agenthub-edge --addr 127.0.0.1:3210 --runner-profile agenthub-runner-mock
+cd daemon
+go run ./cmd/agenthub-daemon --addr 127.0.0.1:3210 --runner-profile agenthub-runner-mock
 ```
 
 Use the mock runtime first if you only need to verify UI, events, and diff rendering. After the UI path is healthy, switch to a real runtime:
 
 ```powershell
-go run ./cmd/agenthub-edge --addr 127.0.0.1:3210 --runner-profile claude-code --agent-default claude-code
-go run ./cmd/agenthub-edge --addr 127.0.0.1:3210 --runner-profile codex --agent-default codex
-go run ./cmd/agenthub-edge --addr 127.0.0.1:3210 --runner-profile opencode --agent-default opencode
+go run ./cmd/agenthub-daemon --addr 127.0.0.1:3210 --runner-profile claude-code --agent-default claude-code
+go run ./cmd/agenthub-daemon --addr 127.0.0.1:3210 --runner-profile codex --agent-default codex
+go run ./cmd/agenthub-daemon --addr 127.0.0.1:3210 --runner-profile opencode --agent-default opencode
 ```
 
 `--runner-profile` selects the compatibility runtime preset. `--agent-default` selects the default adapter when a run does not specify `agentId`. The real CLI must already be installed and authenticated in the local shell.
@@ -178,7 +178,7 @@ A mock-first preview should reliably produce these public-safe signals. Exact fi
 ```json
 {
   "ok": true,
-  "service": "agenthub-edge",
+  "service": "agenthub-daemon",
   "mode": "local",
   "runtimes": [
     {

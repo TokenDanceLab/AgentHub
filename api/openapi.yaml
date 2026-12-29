@@ -8485,7 +8485,7 @@ components:
       scheme: bearer
       bearerFormat: Local Edge token
       description: >
-        Optional Local Edge token configured by AGENTHUB_EDGE_AUTH_TOKEN or
+        Optional Local Edge token configured by AGENTHUB_DAEMON_AUTH_TOKEN or
         --local-auth-token. This is only the loopback Edge process boundary and
         is not a Hub session, TokenDance Account OIDC token, or Relay API key.
     edgeDeviceCredential:
@@ -10188,7 +10188,7 @@ components:
         Experimental AgentHub-owned agent contract draft for docs and fixtures.
         This component is not wired to any implemented request or response.
         Hub owns orchestration/API and product identity; Edge owns runtime/SDK
-        adapters; Web/Desktop consume AgentHub-owned fields only; Tauri never
+        adapters; Web/Desktop consume AgentHub-owned fields only; Desktop host never
         owns SDK objects. Live SDK/model execution remains approval-gated.
       required:
         - identity

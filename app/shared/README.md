@@ -33,7 +33,7 @@ import { Button, StatusBadge } from '@shared/ui';
 import { AssistantConversation } from '@shared/ui/assistant-ui/AssistantConversation';
 ```
 
-新增通用类型、组件或工具先放这里，再由 Desktop/Web 消费。不要在 `app/desktop/` 或 `app/web/` 内复制一套本地共享组件。
+新增通用类型、组件或工具先放这里，再由 Desktop/Web 消费。不要在 `app/desktop-ui/` 或 `app/web/` 内复制一套本地共享组件。
 
 `@agenthub/shared` 没有根 barrel：所有消费方从具体子路径导入（Desktop/Web/Workbench 用 `@shared/*` 路径别名），新增公开子路径时同步 `package.json` 的 `exports`。
 
@@ -46,7 +46,7 @@ import { AssistantConversation } from '@shared/ui/assistant-ui/AssistantConversa
 - 通用组件放 `src/ui/`，并从 `src/ui/index.ts` barrel export。
 - 新组件放 `src/ui/`，必须同时提供同目录 `*.test.tsx`、`*.stories.tsx`，并按根 [AGENTS.md](../../AGENTS.md) 的组件验收与验证纪律检查。
 - 样式使用 CSS Modules 和项目 OKLCH token，避免硬编码颜色。
-- Desktop 的 Storybook 读取 shared UI story：`cd app/desktop && pnpm storybook`。
+- Desktop 的 Storybook 读取 shared UI story：`cd app/desktop-ui && pnpm storybook`。
 
 ## 验证和已知限制
 
@@ -56,9 +56,9 @@ shared 有独立的测试和类型检查脚本；涉及平台胶水时再补消�
 cd app
 corepack pnpm --filter @agenthub/shared test
 corepack pnpm --filter @agenthub/shared lint
-corepack pnpm --filter agenthub-desktop typecheck
-corepack pnpm --filter agenthub-web typecheck
-corepack pnpm --filter agenthub-web build
+corepack pnpm --filter @agenthub/desktop typecheck
+corepack pnpm --filter @agenthub/web typecheck
+corepack pnpm --filter @agenthub/web build
 ```
 
 已知限制：`app/shared/src/ui` 的 React 类型解析和 pnpm 跨包虚拟存储会影响部分 shared-ui 测试/typecheck。

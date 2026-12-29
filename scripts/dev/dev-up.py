@@ -2,7 +2,7 @@
 """dev-up — 一键本地开发环境。
 
 Docker Compose 启动 PostgreSQL 18.6 + Redis 7，等待健康后 go run 启动 Hub
-Server。--full 连带构建并启动 hub-server 镜像，等待 Hub health 后打印服务表，
+Server。--full 连带构建并启动 server 镜像，等待 Server health 后打印服务表，
 不 go run。
 
 stdlib only；docker 失败即非零退出。
@@ -62,7 +62,7 @@ def main() -> int:
     except (AttributeError, ValueError):
         pass
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--full", action="store_true", help="build and start all services (postgres + redis + hub-server)")
+    parser.add_argument("--full", action="store_true", help="build and start all services (postgres + redis + server)")
     args = parser.parse_args()
 
     repo_root = os.path.realpath(REPO_ROOT)
@@ -70,7 +70,7 @@ def main() -> int:
 
     print("=== Starting PostgreSQL + Redis ===")
     if args.full:
-        run = subprocess.run(["docker", "compose", "up", "-d", "--build", "postgres", "redis", "hub-server"])
+        run = subprocess.run(["docker", "compose", "up", "-d", "--build", "postgres", "redis", "server"])
     else:
         run = subprocess.run(["docker", "compose", "up", "-d", "postgres", "redis"])
     if run.returncode != 0:
@@ -109,7 +109,7 @@ def main() -> int:
     print("  Admin:  http://localhost:6060/debug/pprof/")
     print("  Press Ctrl+C to stop.\n")
 
-    go_run = subprocess.run(["go", "run", "./hub-server/cmd/server-hub/"])
+    go_run = subprocess.run(["go", "run", "./server/cmd/agenthub-server/"])
     return go_run.returncode
 
 

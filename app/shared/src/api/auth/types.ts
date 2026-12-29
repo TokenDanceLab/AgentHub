@@ -3,7 +3,7 @@
  *
  * The Hub auth state machine (token lifecycle, OIDC PKCE flow, refresh
  * fallback, logout cleanup) is platform-agnostic and lives in the shared
- * package. Web/Desktop adapters inject platform ports for browser/Tauri
+ * package. Web/Desktop adapters inject platform ports for browser/Desktop host
  * behavior and keep the historical `HubAuthState` / `HubAuth` surface.
  */
 
@@ -41,7 +41,7 @@ export interface OidcCallbackResult {
 /**
  * PKCE state persisted between the login start and the callback landing.
  * In browser-redirect mode this survives the page unload via sessionStorage;
- * in local-callback-server mode (Tauri) it may stay memory-only.
+ * in local-callback-server mode (Desktop host) it may stay memory-only.
  */
 export interface BrowserOIDCPending {
   state: string;
@@ -81,7 +81,7 @@ export class OidcError extends Error {
 
 /**
  * Backend OIDC error codes — SSOT mirror of the OIDC section in
- * `hub-server/internal/errcode/codes.go` (#2123).
+ * `server/internal/errcode/codes.go` (#2123).
  *
  * Contract: every code emitted by the Hub OIDC handlers must exist here,
  * and every entry here must exist on the backend. CI enforces the mirror via

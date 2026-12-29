@@ -42,10 +42,10 @@ services:
         max-size: "5m"
         max-file: "2"
 
-  # ── Hub Server（Go 后端 API — 操作者管理的 PostgreSQL）──
-  hub-server:
-    image: ghcr.io/tokendancelab/agenthub-hub-server:latest
-    container_name: agenthub-hub
+  # ── AgentHub Server（Go 后端 API — 操作者管理的 PostgreSQL）──
+  server:
+    image: ghcr.io/tokendancelab/agenthub-server:latest
+    container_name: agenthub-server
     restart: unless-stopped
     mem_limit: 384m
     memswap_limit: 384m

@@ -1,4 +1,4 @@
-"""Static route extraction for hub-server/internal/router/router.go.
+"""Static route extraction for server/internal/router/router.go.
 
 Shared by the OpenAPI and shared-client contract gates so the gin group/route
 syntax is parsed in one place. Route parameters are normalized to ``{param}``:

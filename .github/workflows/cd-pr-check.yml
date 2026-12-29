@@ -5,14 +5,14 @@ on:
     branches: [master]
     paths:
       - "deployments/**"
-      - "hub-server/deployments/**"
-      - "hub-server/**/Dockerfile*"
-      - "hub-server/configs/config.docker.yaml"
+      - "server/deployments/**"
+      - "server/**/Dockerfile*"
+      - "server/configs/config.docker.yaml"
       - ".dockerignore"
       - ".github/workflows/cd-*.yml"
 
       - ".github/workflows/release.yml"
-      - "hub-server/scripts/generate-secrets*"
+      - "server/scripts/generate-secrets*"
       - "scripts/verify/verify-deployment-shape.py"
       - "scripts/verify/tests/test_verify_deployment_shape.py"
 
@@ -54,7 +54,7 @@ jobs:
 
   # ── Docker build dry run ───────────────────────
   # CI: bare `docker build` → docker/build-push-action@v7 with type=gha
-  # cache (aligns with cd-hub-server.yml). load:true keeps the image in the
+  # cache (aligns with cd-server.yml). load:true keeps the image in the
   # local daemon so the subsequent Verify image contents step can `docker run`
   # it. No push — this is a PR pre-flight build only.
   docker-build-dry:
@@ -70,18 +70,18 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: .
-          file: hub-server/deployments/Dockerfile
+          file: server/deployments/Dockerfile
           push: false
           load: true
-          tags: agenthub-hub:pr-check
+          tags: agenthub-server:pr-check
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
       - name: Verify image contents
         run: |
           echo "::group::Image verification"
-          docker images agenthub-hub:pr-check
+          docker images agenthub-server:pr-check
           # Check that the binary exists in the image
-          docker run --rm --entrypoint /bin/sh agenthub-hub:pr-check \
-            -c 'ls -la /app/server-hub && test -x /app/server-hub'
+          docker run --rm --entrypoint /bin/sh agenthub-server:pr-check \
+            -c 'ls -la /app/agenthub-server && test -x /app/agenthub-server'
           echo "::endgroup::"

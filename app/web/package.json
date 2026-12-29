@@ -1,5 +1,5 @@
 {
-  "name": "agenthub-web",
+  "name": "@agenthub/web",
   "private": true,
   "version": "0.5.0",
   "type": "module",

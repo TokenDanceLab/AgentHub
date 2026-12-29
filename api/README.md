@@ -22,7 +22,7 @@ api/
 └── events.md          # WebSocket event envelope、源码 owner、事件族和验收边界
 ```
 
-`openapi.yaml` 描述 REST API 与 Hub WebSocket 的 frame/envelope schema。跨 Hub→Edge 的 dispatch、admission、execution intent 与 callback ownership 语义见 `dispatch.md`。WebSocket 的 envelope、frame、事件族、源码 owner 和验收边界写在 `events.md`；完整事件常量由 `edge-server/internal/orchestration/contracts.go`（经 `edge-server/internal/adapters/contract_aliases.go` 别名导出）、`edge-server/internal/surfacing/surfacing.go`、`hub-server/internal/ws/frame.go` 和 shared transcript tests 守住；逐条清单以 `events.md` 为 owner。业务解释、权威边界和架构背景写进 `docs/`，不要塞进 OpenAPI。
+`openapi.yaml` 描述 REST API 与 Hub WebSocket 的 frame/envelope schema。跨 Hub→Edge 的 dispatch、admission、execution intent 与 callback ownership 语义见 `dispatch.md`。WebSocket 的 envelope、frame、事件族、源码 owner 和验收边界写在 `events.md`；完整事件常量由 `daemon/internal/orchestration/contracts.go`（经 `daemon/internal/adapters/contract_aliases.go` 别名导出）、`daemon/internal/surfacing/surfacing.go`、`server/internal/ws/frame.go` 和 shared transcript tests 守住；逐条清单以 `events.md` 为 owner。业务解释、权威边界和架构背景写进 `docs/`，不要塞进 OpenAPI。
 
 ## 产品术语
 
@@ -76,7 +76,7 @@ OIDC 错误码与 HTTP 状态：
 2. 新 WebSocket 事件先改源码 owner，再同步 `api/events.md`。
 3. 通用命名、错误、分页、权限规则先改 `api/conventions.md`。
 4. 新增 Profile、Runtime、Skill、MCP、Execution Target 字段时，同步检查 Desktop/Web/Edge/Hub 的类型定义。
-5. 新增鉴权行为时，同步 `README.md`、`hub-server/README.md` 和相关身份文档。
+5. 新增鉴权行为时，同步 `README.md`、`server/README.md` 和相关身份文档。
 6. 如果代码里已有路由但 OpenAPI 未覆盖，在 PR 描述中明确标注“实现先行，契约待补”，不要让下游误以为接口不存在。
 7. Hub OpenAPI 扩展字段必须跟 router middleware 对齐：`x-agenthub-role: admin` 对应 `RequireAdmin()`；`x-agenthub-device-type` 对应 `DeviceTypeCheck(...)`，没有该 middleware 的路由不要标设备类型。
 

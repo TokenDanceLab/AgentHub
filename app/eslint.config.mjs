@@ -25,7 +25,7 @@ export default tseslint.config(
 
   // React Hooks rules — only for UI packages
   {
-    files: ["desktop/**/*.{tsx,jsx}", "web/**/*.{tsx,jsx}"],
+    files: ["desktop-ui/**/*.{tsx,jsx}", "web/**/*.{tsx,jsx}"],
     plugins: { "react-hooks": reactHooks },
     rules: {
       ...reactHooks.configs.recommended.rules,

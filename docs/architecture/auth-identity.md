@@ -61,14 +61,14 @@ Web
 
 - Desktop（MyGo）使用 Hub native token：`POST /client/auth/oidc/authorize` → 系统浏览器 → loopback callback `127.0.0.1:53682/callback` → `POST /client/auth/oidc/callback`。
 - Hub 只签发自己的 HS256 access/refresh token；Desktop 将其存入 OS keyring 或进程会话，经 `getAccessToken()` 注入。
-- 凭据存储走 `desktop-shell` 的 typed host API 与 OS keyring，renderer 不直接持有 raw 文件系统/进程权限。
+- 凭据存储走 `desktop` 的 typed host API 与 OS keyring，renderer 不直接持有 raw 文件系统/进程权限。
 - 新增 native JWT 内含 `identity_id / auth_generation / oidc_client_id`；REST、WS upgrade、inbound frame、outbound write 与 heartbeat 复验持久 generation、过期和当前 Account client。
 - Hub refresh 只在明确 401/403 时清除本地 session；网络错误、429、5xx 保留 refresh token，避免把临时故障误判为登出。
 
 ## 已配对 Edge 设备凭据
 
 - 用户会话只用于确认设备归属；独立 Edge 经 enrollment 获得设备专用 opaque credential，不借用 Desktop token，也不持有 Hub JWT 签名密钥。
-- `/cloud/edge/register` 返回的 Edge API JWT（`aud=agenthub-edge / purpose=edge-api`）只用于访问 Edge API，不能用于领取任务或提交回调。
+- `/cloud/edge/register` 返回的 Edge API JWT（`aud=agenthub-daemon / purpose=edge-api`）只用于访问 Edge API，不能用于领取任务或提交回调。
 - 流程：Edge `POST /edge/enrollments/start` → 用户 Web 预览/确认 `POST /web/edge-enrollments/{preview,confirm}`（短码在 JSON body，不进 URL/log）→ Edge `POST /edge/enrollments/exchange` 一次性取回凭据（7 天到期）。
 - Hub 只存短码、poll secret、设备 credential 的哈希；原值不进日志/审计 payload；响应 `Cache-Control: no-store`。
 - 新 credential 只在 `/edge/device/*` 专用 middleware 解析；不能进入产品 session parser。每次操作复验 owner/device/task/run 归属、expiry、revoked、identity auth generation 与当前 OIDC client。

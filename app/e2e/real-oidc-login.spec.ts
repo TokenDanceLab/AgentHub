@@ -265,7 +265,7 @@ test.describe('真实 OIDC 浏览器登录与聊天动线', () => {
         expect(partnerRequests.status).toBe(200);
         // ListFriendRequests 只返回发给当前用户的 pending 请求；
         // DTO 字段为 request_id / user_id（发送者，契约见
-        // hub-server/internal/service/contact/service.go RequestInfo）。
+        // server/internal/service/contact/service.go RequestInfo）。
         const pendingRequest = ((partnerRequests.body?.data as unknown[] | undefined) ?? [])
           .map((item) => item as Record<string, unknown>)
           .find((item) => item.user_id === primaryId);

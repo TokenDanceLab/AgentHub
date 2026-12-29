@@ -8,9 +8,9 @@
  * - refresh fallback when the profile request fails
  * - user profile fetch, logout server call + full session cleanup
  *
- * Platform differences (browser redirect vs Tauri local callback server, token
+ * Platform differences (browser redirect vs MyGo desktop local callback server, token
  * storage location, device identity, session UI store sync) are injected as
- * ports (see ports.ts). The core performs no direct browser/Tauri access.
+ * ports (see ports.ts). The core performs no direct browser/Desktop host access.
  */
 
 import type { HubClient } from '../../hub/hubClient';
@@ -341,7 +341,7 @@ export function createHubAuthCore(ports: HubAuthPorts, options: HubAuthCoreOptio
       }
 
       // The PKCE verifier travels through the pending port — browser mode keeps
-      // it in sessionStorage (never persistent localStorage); Tauri keeps it
+      // it in sessionStorage (never persistent localStorage); Desktop host keeps it
       // memory-only via the platform implementation.
       const pending: BrowserOIDCPending = {
         state: serverState,
@@ -357,7 +357,7 @@ export function createHubAuthCore(ports: HubAuthPorts, options: HubAuthCoreOptio
       await redirectOpener.open(authUrl);
       if (!isCurrent(attempt)) return;
 
-      // 5. Local-callback-server mode (Tauri): wait for the callback.
+      // 5. Local-callback-server mode (Desktop host): wait for the callback.
       const callbackResult = await callback;
       if (!isCurrent(attempt)) return;
       pendingStorage.clear();

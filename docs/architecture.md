@@ -4,19 +4,19 @@
 
 ## 产品定位
 
-AgentHub 是 **IM 优先的多 Agent 协作工作台 + ADE（Agent Development Environment）数据面**：上层让真人与 AI Agent 在共享会话/群聊中围绕 Diff、Preview、Approval、Artifact 协作（消息即任务流，聊天即工作台）；底层数据面（`edge-server`）对标 Orca / T3 Code 的 ADE 范式，独占运行环境、并发 Git Worktree 隔离、多 Runtime 适配与持久化事件日志。
+AgentHub 是 **IM 优先的多 Agent 协作工作台 + ADE（Agent Development Environment）数据面**：上层让真人与 AI Agent 在共享会话/群聊中围绕 Diff、Preview、Approval、Artifact 协作（消息即任务流，聊天即工作台）；底层数据面（`daemon`）对标 Orca / T3 Code 的 ADE 范式，独占运行环境、并发 Git Worktree 隔离、多 Runtime 适配与持久化事件日志。
 
 ## 3-Stack 结构
 
 ```text
 ┌─ Desktop（MyGo 纯 Go 宿主 + React 19 前端）─────────────────────────┐
-│  app/desktop renderer → typed Go↔TS IPC → desktop-shell            │
-│    → Local Edge Server（edge-server，数据面）→ Runtime adapter → CLI/SDK │
+│  app/desktop-ui renderer → typed Go↔TS IPC → desktop            │
+│    → Local Edge Server（daemon，数据面）→ Runtime adapter → CLI/SDK │
 │                                  ↓ 出站 HTTPS（可选配对）              │
 └──────────────────────────────────┼──────────────────────────────────┘
                                    ↓
 ┌─ Web（React 19，Hub-only）────────┼──────────────────────────────────┐
-│  app/web → Hub Server（hub-server，控制面）→ relay/设备路由 → Remote Edge │
+│  app/web → Hub Server（server，控制面）→ relay/设备路由 → Remote Edge │
 └──────────────────────────────────┼──────────────────────────────────┘
                                    ↓
 ┌─ Hub Server（Go 1.27.3）────────────────────────────────────────────┐
@@ -27,12 +27,12 @@ AgentHub 是 **IM 优先的多 Agent 协作工作台 + ADE（Agent Development E
 
 | 层 | 目录 | 职责 |
 |---|---|---|
-| Hub 控制面 | `hub-server/` | OIDC 接入、Hub session、IM、路由 outbox、审批、审计、设备配对 |
-| Edge 数据面 | `edge-server/` | 本地项目、Thread、Run lifecycle、Runtime adapter、SQLite 事件存储、产物 |
+| Hub 控制面 | `server/` | OIDC 接入、Hub session、IM、路由 outbox、审批、审计、设备配对 |
+| Edge 数据面 | `daemon/` | 本地项目、Thread、Run lifecycle、Runtime adapter、SQLite 事件存储、产物 |
 | 共享 Go 包 | `pkg/` | errcode、jwtutil、reqlog、outboundmetrics、testkit 等；独立 module 经 `go.work` 联编 |
-| 桌面宿主 | `desktop-shell` | MyGo v1.0.0-beta.18，纯 Go `CGO_ENABLED=0`；原生 WebView + typed IPC，Edge 生命周期、OIDC loopback、OS keyring、allowlist 文件访问、托盘 |
+| 桌面宿主 | `desktop` | MyGo v1.0.0-beta.18，纯 Go `CGO_ENABLED=0`；原生 WebView + typed IPC，Edge 生命周期、OIDC loopback、OS keyring、allowlist 文件访问、托盘 |
 | 前端共享层 | `app/shared/`, `app/workbench/` | 共享 UI/契约/Hub client SSOT；端级工作台壳；依赖方向 workbench → shared 单向 |
-| 客户端 | `app/web/`, `app/desktop/` | Hub-only 浏览器工作台；MyGo Desktop 前端 |
+| 客户端 | `app/web/`, `app/desktop-ui/` | Hub-only 浏览器工作台；MyGo Desktop 前端 |
 | 契约 | `api/` | OpenAPI、WS 事件、dispatch、conventions（SSOT） |
 
 无 Mobile 端；Expo/RN 移动端已退役。Desktop 不再使用 Tauri/Rust。
@@ -71,7 +71,7 @@ AgentHub 是 **IM 优先的多 Agent 协作工作台 + ADE（Agent Development E
 
 - `app/shared`：通用 UI（`src/ui`）、transcript/composer/inspector、platform contract、Hub client SSOT（`src/hub/hubClient.ts`）、认证状态机（`src/api/auth`）。
 - `app/workbench`：端级工作台壳（rail、sidebar、inspector、routes）；只能 import shared。
-- `app/web` 与 `app/desktop`：只做平台适配、认证接线、查询缓存与壳层；禁止复制 shared UI 或分叉 Hub REST 实现。
+- `app/web` 与 `app/desktop-ui`：只做平台适配、认证接线、查询缓存与壳层；禁止复制 shared UI 或分叉 Hub REST 实现。
 - 桌面端只通过 typed host port 访问本地能力；Web 只走 Hub。
 
 ## 协议边界

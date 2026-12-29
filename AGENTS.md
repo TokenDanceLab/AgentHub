@@ -17,17 +17,17 @@
 AgentHub 是 IM 优先的多 Agent 协作工作台：真人与 AI Agent 在共享会话/群聊中协作，围绕 Diff、Preview、Approval、Artifact 完成工作。
 
 - **Go 1.27.3 后端与桌面宿主**
-  - `hub-server`: 控制面（OIDC、会话、IM、路由 outbox、审批、审计），**永不执行模型 Turn**。
-  - `edge-server`: 数据面（本地项目、Thread、Run、CLI/SDK adapter、SQLite 事件存储、产物）；本地执行不依赖 Hub。
+  - `server`: 控制面（OIDC、会话、IM、路由 outbox、审批、审计），**永不执行模型 Turn**。
+  - `daemon`: 数据面（本地项目、Thread、Run、CLI/SDK adapter、SQLite 事件存储、产物）；本地执行不依赖 Hub。
   - `pkg`: Hub/Edge 共享 Go 包，经 go.work 联编。
-  - `desktop-shell`: MyGo v1.0.0-beta.18 纯 Go（CGO_ENABLED=0）桌面宿主，替代 Tauri/Rust；原生 WebView + typed Go↔TS IPC 承担 Edge 生命周期、OIDC loopback（127.0.0.1:53682）、OS keyring、白名单文件访问与托盘。
+  - `desktop`: MyGo v1.0.0-beta.18 纯 Go（CGO_ENABLED=0）桌面宿主，替代 Tauri/Rust；原生 WebView + typed Go↔TS IPC 承担 Edge 生命周期、OIDC loopback（127.0.0.1:53682）、OS keyring、白名单文件访问与托盘。
 - **React 19 + TypeScript + Vite（app）**
   - `app/web`: Hub-only 浏览器工作台；不直连 Local Edge/raw runtime。
-  - `app/desktop`: MyGo 桌面前端（Vite :5173）。
+  - `app/desktop-ui`: MyGo 桌面前端（Vite :5173）。
   - `app/shared` 与 `app/workbench`: 共享 UI/契约与端级壳；依赖方向仅 workbench → shared（由 `app/eslint.boundaries.config.mjs` 阻塞）。
   - 无 Mobile app；Expo/RN 移动端已退役。
   - 通用 UI 只在 `app/shared/src/ui`；`app/shared/src/hub/hubClient.ts` 是 Hub REST/WS 唯一 SSOT，平台 hubClient 只能做薄胶水；shared 禁止 import workbench。
-  - Desktop renderer 不获得 raw process 权限；本地执行走 `desktop-shell` typed IPC + Local Edge。
+  - Desktop renderer 不获得 raw process 权限；本地执行走 `desktop` typed IPC + Local Edge。
 - **公开官网（`website/`）**：AgentHub 独立双语产品站与文档站（[hub.tokendancelab.com](https://hub.tokendancelab.com/)，Astro 静态构建，独立 `website/pnpm-lock.yaml`，与 Go 模块和 `app/` workspace 隔离，见 `website/README.md`）。
 - **契约（`api`，SSOT）**：`api/openapi.yaml`、`api/events.md`、`api/dispatch.md`、`api/conventions.md`。自有 REST JSON + typed WebSocket 是产品契约；MCP/A2A/AG-UI 只做 capability mapping。
 
@@ -46,7 +46,7 @@ AgentHub 是 IM 优先的多 Agent 协作工作台：真人与 AI Agent 在共�
 
 ## 验证
 
-- 后端：`make test`（Edge+Hub，short）；集成 `make test-hub-integration`；fixture E2E `make e2e-local`。
+- 后端：`make test`（Edge+Hub，short）；集成 `make test-server-integration`；fixture E2E `make e2e-local`。
 - 前端：`make fe-typecheck`、`make fe-test`、`make fe-build`；包边界 `pnpm --dir app lint:boundaries`。
 - Desktop（MyGo 纯 Go）：`make test-desktop`、`make build-desktop`。
 - 文档/契约：`python scripts/verify/verify-doc-ssot.py`、`python scripts/verify/verify-openapi-contract.py`；收尾 `git diff --check`。

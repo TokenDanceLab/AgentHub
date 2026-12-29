@@ -1,7 +1,7 @@
 packages:
   - "shared"
   - "workbench"
-  - "desktop"
+  - "desktop-ui"
   - "web"
 overrides:
   decode-uri-component: ">=0.5.1 <0.6"

@@ -1,7 +1,7 @@
 # ──────────────────────────────────────────────
 # AgentHub — Docker build context ignore
 # Used when building from the repo root:
-#   docker build -f hub-server/deployments/Dockerfile .
+#   docker build -f server/deployments/Dockerfile .
 # ──────────────────────────────────────────────
 
 # ── Git ───────────────────────────────────────
@@ -75,14 +75,12 @@ credentials*.json
 node_modules
 .pnpm-store
 app/
+website/
 vendor/
 package-lock.json
-app/desktop/pnpm-lock.yaml
+app/desktop-ui/pnpm-lock.yaml
 app/shared/pnpm-lock.yaml
 app/web/pnpm-lock.yaml
-
-# ── Rust / Tauri (not needed for Go build) ────
-target/
 
 # ── Local ops state ───────────────────────────
 .ops
@@ -115,11 +113,11 @@ yarn-error.log*
 *.sql.gz
 
 # ── Deployment state (local only) ─────────────
-hub-server/deployments/.env.production
-hub-server/deployments/.env
-hub-server/deployments/backups/
-hub-server/uploads/
-hub-server/tests/uploads/
+server/deployments/.env.production
+server/deployments/.env
+server/deployments/backups/
+server/uploads/
+server/tests/uploads/
 
 # ── Screenshots and raster images ─────────────
 screenshots/

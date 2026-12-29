@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="app/desktop/src/assets/agenthub-product-icon-rounded.svg" width="96" alt="AgentHub" />
+  <img src="app/desktop-ui/src/assets/agenthub-product-icon-rounded.svg" width="96" alt="AgentHub" />
 
   # AgentHub
 
@@ -36,8 +36,8 @@ AgentHub is an **IM-first multi-agent collaboration workbench backed by an ADE (
 - **IM-native multi-agent collaboration** — DMs, group chats, and `@Agent` mentions around diffs, previews, deterministic approvals, and artifacts in one task stream
 - **ADE data plane & Git worktree isolation** — first-class Git worktree manager and opt-in per-run worktree isolation so parallel agents never clobber each other, plus normalized `Thread → Turn → Item` event projection
 - **Two deep runtime seams** — **ACP** for Claude Code, Codex, and OpenCode plus **Direct SDK** (OpenAI / Anthropic), with no brittle CLI stdout/NDJSON scrapers
-- **Zero-sidecar pure-Go Desktop + Web** — MyGo (`CGO_ENABLED=0`) embeds `edge-server/embedded` directly in-process for single-binary delivery; Web provides a same-origin HttpOnly session workbench
-- **Self-hostable Hub control plane** — `hub-server` owns Account OIDC identity, multi-user IM, cross-device sync, device relay routing, deterministic approval intent/receipt state, and audit, without ever executing model turns; local runs require no Hub
+- **Zero-sidecar pure-Go Desktop + Web** — MyGo (`CGO_ENABLED=0`) embeds `daemon/embedded` directly in-process for single-binary delivery; Web provides a same-origin HttpOnly session workbench
+- **Self-hostable Hub control plane** — `server` owns Account OIDC identity, multi-user IM, cross-device sync, device relay routing, deterministic approval intent/receipt state, and audit, without ever executing model turns; local runs require no Hub
 - **Clear identity & permission boundaries** — Account identity is separated from product sessions, and ACP permission requests fail closed when no broker is attached. See [identity contract](docs/architecture/auth-identity.md)
 
 ## Architecture at a Glance
@@ -63,7 +63,7 @@ AgentHub is an **IM-first multi-agent collaboration workbench backed by an ADE (
 
 | Layer | Technology |
 |---|---|
-| Desktop | MyGo (pure Go, `CGO_ENABLED=0`) · embedded `edge-server/embedded` · React 19 · TypeScript · Vite |
+| Desktop | MyGo (pure Go, `CGO_ENABLED=0`) · embedded `daemon/embedded` · React 19 · TypeScript · Vite |
 | Web | React 19 · TypeScript · Vite · `assistant-ui` · TanStack Query |
 | Backend | Go 1.27.3 · PostgreSQL 18.6 · Redis 7 · SQLite |
 
@@ -71,10 +71,10 @@ AgentHub is an **IM-first multi-agent collaboration workbench backed by an ADE (
 
 | Directory | Description |
 |---|---|
-| `desktop-shell` | MyGo pure-Go desktop host: WebView + typed IPC, in-process embedded Edge, OIDC loopback, OS keyring |
-| `edge-server` | Local ADE execution engine: `embedded` facade, Git worktree isolation, ACP/SDK seams, SQLite event log & `Item` normalizer |
-| `hub-server` | Hub control plane API: OIDC, sessions, IM, projects, tasks, routing outbox, deterministic approval state machine, audit |
-| `app/desktop` | MyGo Desktop frontend renderer (single `desktopHost.ts` bridge) |
+| `desktop` | MyGo pure-Go desktop host: WebView + typed IPC, in-process embedded Edge, OIDC loopback, OS keyring |
+| `daemon` | Local ADE execution engine: `embedded` facade, Git worktree isolation, ACP/SDK seams, SQLite event log & `Item` normalizer |
+| `server` | Hub control plane API: OIDC, sessions, IM, projects, tasks, routing outbox, deterministic approval state machine, audit |
+| `app/desktop-ui` | MyGo Desktop frontend renderer (single `desktopHost.ts` bridge) |
 | `app/web` | Hub-only browser workbench |
 | `app/workbench` | Domain-scoped workbench shell (`@agenthub/workbench`, one-way dependency on `shared`) |
 | `app/shared` | Shared UI components, types, Hub REST client, and shared Hub event reactor |
@@ -94,7 +94,7 @@ secret="$(openssl rand -hex 32)"
 sed -i.bak "s/^AGENTHUB_JWT_SECRET=.*/AGENTHUB_JWT_SECRET=$secret/" .env && rm -f .env.bak
 set -a; . ./.env; set +a                   # 1. Copy config, generate a dev secret, export it to Hub
 docker compose up -d postgres redis         # 2. Start infra (PostgreSQL 18.6 + Redis 7, 127.0.0.1 only)
-cd hub-server && go run ./cmd/server-hub    # 3. Start Hub Server (auto-migrates; API on :8080)
+cd server && go run ./cmd/agenthub-server   # 3. Start Hub Server (auto-migrates; API on :8080)
 ```
 
 Terminal B (frontend & desktop build):
