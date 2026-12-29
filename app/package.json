@@ -12,7 +12,7 @@
     "dev:web": "pnpm --filter @agenthub/web dev",
     "build": "pnpm -r build",
     "lint": "pnpm -r lint",
-    "lint:boundaries": "eslint --config eslint.boundaries.config.mjs shared/src/ui shared/src/chatview workbench/src web/src",
+    "lint:boundaries": "eslint --config eslint.boundaries.config.mjs shared/src workbench/src web/src",
     "lint:fix": "eslint . --fix",
     "typecheck": "pnpm -r typecheck",
     "test": "vitest run --config vitest.config.ts",

@@ -6,7 +6,7 @@
 
 | 工具 | 用途 |
 |---|---|
-| Go 1.27+ | `server`（协作控制面）、`daemon`（本地执行引擎）、`desktop`（MyGo 纯 Go 宿主） |
+| Go 1.27.3+ | `server`（协作控制面）、`daemon`（本地执行引擎）、`desktop`（MyGo 纯 Go 宿主） |
 | Node.js 24+ + corepack | pnpm workspace 与前端构建 |
 | PostgreSQL 18.6 | Hub 数据库 |
 | Redis 7+ | Hub cache/session |
@@ -25,6 +25,7 @@ git checkout master && git pull --ff-only
 
 ```bash
 git worktree add .worktrees/my-topic -b feat/my-topic
+cd .worktrees/my-topic
 ```
 
 ## 环境配置
@@ -90,23 +91,32 @@ corepack pnpm dev:web                    # Web 监听 127.0.0.1:5174
 corepack pnpm dev                        # Desktop renderer 监听 127.0.0.1:5173
 ```
 
-Desktop 宿主为 MyGo（`desktop/`，纯 Go `CGO_ENABLED=0`，同进程内嵌 `daemon/embedded`）。打包单文件桌面端：
+Desktop 宿主为 MyGo（`desktop/`，纯 Go `CGO_ENABLED=0`，同进程内嵌 `daemon/embedded`）。在仓库根目录打包单文件桌面端：
 
 ```bash
 make fe-build && make build-desktop
 ```
 
+默认打包产物内置安全占位地址（`hub.example.invalid`），可直接纯本地运行内嵌 `daemon`；如需连接自托管协作 Server，打包前需同时配置 `VITE_SERVER_URL`、`VITE_SERVER_WS_URL`，把目标 `https://` / `wss://` origin 加入 `app/desktop-ui/index.html` 的 CSP `connect-src`（构建不会自动改写 CSP），运行时设置 `AGENTHUB_DESKTOP_HUB_ORIGIN=<目标 https origin>` 放行宿主代理，并在服务端配置匹配的 OIDC / CORS 回调。
+
 ## 登录模式
 
-服务端登录通过标准 OIDC（Authorization Code + PKCE）：`server/` 在服务端交换授权码、验证 RS256 ID token 与 UserInfo 后签发 AgentHub session；**上游 OIDC token 不直接作为服务端 REST/WS bearer**。
+服务端登录通过标准 OIDC（Authorization Code + PKCE）：`server/` 在服务端交换授权码、验证 RS256 ID token 与 UserInfo 后签发 AgentHub session；**上游 OIDC token 不直接作为服务端 REST/WS bearer**。本地不配置任何 `AGENTHUB_ACCOUNT_OIDC_*` 变量时，服务端可无登录启动；一旦设置其中任意字段，则要求填齐完整 OIDC 客户端配置。
+
+将下列变量写入 `.env`（随后重新 `set -a; . ./.env; set +a`）或以 `export` 导出到当前 shell：
 
 ```bash
 AGENTHUB_ACCOUNT_OIDC_ISSUER_URL=https://account.example
 AGENTHUB_ACCOUNT_OIDC_CLIENT_ID=<client-id>
 AGENTHUB_ACCOUNT_OIDC_CLIENT_SECRET=<client-secret>
 AGENTHUB_ACCOUNT_OIDC_REDIRECT_URI=http://127.0.0.1:53682/callback
-# 可选：额外精确 callback
+# 启用 Web Cookie 登录时，必须把 Web 回调加入允许列表（与下方 BROWSER_SESSION_REDIRECT_URI 一致）：
 AGENTHUB_ACCOUNT_OIDC_ALLOWED_REDIRECT_URIS=http://localhost:5174/workbench/auth/account/callback,http://127.0.0.1:5174/workbench/auth/account/callback
+# 启用 Web Cookie 登录路由时需同时配置（Docker Compose 已透传）：
+AGENTHUB_BROWSER_SESSION_ORIGIN=http://localhost:5174
+AGENTHUB_BROWSER_SESSION_REDIRECT_URI=http://localhost:5174/workbench/auth/account/callback
+AGENTHUB_BROWSER_SESSION_POST_LOGOUT_REDIRECT_URI=http://localhost:5174/client/auth/browser/logout/account/callback
+AGENTHUB_BROWSER_SESSION_SECURE=false
 ```
 
 Web 使用同源 HttpOnly browser session + `X-Hub-CSRF`；browser-session 未配置时不注册 Web 登录路由。Desktop 使用 native Hub token 与 OS keyring。详见 [architecture/auth-identity.md](architecture/auth-identity.md)。
