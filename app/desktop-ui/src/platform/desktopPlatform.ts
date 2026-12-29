@@ -227,6 +227,9 @@ export function createDesktopPlatform(options: DesktopPlatformOptions = {}): Des
             ...edgeSelectedAgent(intent),
             ...edgePermissionMode(intent),
             ...edgeWorkDir(intent),
+            ...(intent.worktreeIsolation === undefined
+              ? {}
+              : { worktreeIsolation: intent.worktreeIsolation }),
           });
           return {
             intentId: run.runId,

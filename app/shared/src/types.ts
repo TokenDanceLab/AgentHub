@@ -174,6 +174,7 @@ export interface RunInfo {
   createdAt?: string | undefined;
   startedAt?: string | undefined;
   finishedAt?: string | undefined;
+  workDir?: string | undefined;
 }
 
 // ── Agent types ─────────────────────────────────
@@ -254,6 +255,7 @@ export interface StartRunRequest {
   maxThinkingTokens?: number;
   permissionMode?: string;
   workDir?: string;
+  worktreeIsolation?: boolean;
   includePartial?: boolean;
   structuredOutputSchema?: string;
   systemPrompt?: string;
