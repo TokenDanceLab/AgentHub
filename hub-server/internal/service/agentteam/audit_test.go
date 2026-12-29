@@ -12,20 +12,21 @@ import (
 	"github.com/agenthub/hub-server/internal/cache"
 	"github.com/agenthub/hub-server/internal/model"
 	"github.com/agenthub/hub-server/internal/repository"
+	"github.com/agenthub/hub-server/internal/service/auditport"
 )
 
 type atAuditSpy struct {
 	mu    sync.Mutex
-	calls []PrivilegedActionAuditInput
+	calls []auditport.PrivilegedActionAuditInput
 }
 
-func (s *atAuditSpy) RecordPrivilegedAction(_ context.Context, in PrivilegedActionAuditInput) {
+func (s *atAuditSpy) RecordPrivilegedAction(_ context.Context, in auditport.PrivilegedActionAuditInput) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.calls = append(s.calls, in)
 }
 
-func (s *atAuditSpy) last() *PrivilegedActionAuditInput {
+func (s *atAuditSpy) last() *auditport.PrivilegedActionAuditInput {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(s.calls) == 0 {

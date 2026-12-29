@@ -1,27 +1,15 @@
 // #2067: privileged-action audit hooks for dispatch operations.
 package dispatchsvc
 
-import "context"
+import (
+	"context"
 
-// PrivilegedActionAuditor is the local port for audit recording.
-type PrivilegedActionAuditor interface {
-	RecordPrivilegedAction(ctx context.Context, in PrivilegedActionAuditInput)
-}
-
-// PrivilegedActionAuditInput mirrors audit.PrivilegedActionInput.
-type PrivilegedActionAuditInput struct {
-	ActorUserID  string
-	Action       string
-	ResourceType string
-	ResourceID   string
-	Outcome      string
-	AuthBasis    string
-	Reason       string
-}
+	"github.com/agenthub/hub-server/internal/service/auditport"
+)
 
 const (
-	auditOutcomeSuccess = "success"
-	auditOutcomeDenied  = "denied"
+	auditOutcomeSuccess = auditport.OutcomeSuccess
+	auditOutcomeDenied  = auditport.OutcomeDenied
 
 	auditActionTaskDispatch   = "task.dispatch"
 	auditActionTaskCancel     = "task.cancel"
@@ -32,7 +20,7 @@ func (s *DispatchService) recordDispatchAudit(ctx context.Context, action, resou
 	if s == nil || s.audit == nil || actorUserID == "" {
 		return
 	}
-	s.audit.RecordPrivilegedAction(ctx, PrivilegedActionAuditInput{
+	s.audit.RecordPrivilegedAction(ctx, auditport.PrivilegedActionAuditInput{
 		ActorUserID:  actorUserID,
 		Action:       action,
 		ResourceType: "task",

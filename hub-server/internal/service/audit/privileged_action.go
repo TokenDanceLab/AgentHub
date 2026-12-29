@@ -3,6 +3,8 @@ package audit
 import (
 	"context"
 	"log/slog"
+
+	"github.com/agenthub/hub-server/internal/service/auditport"
 )
 
 // Privileged-action event_type constants. Each value fits varchar(64) on
@@ -21,26 +23,20 @@ const (
 	EventRouteDecide    = "route.decide"
 )
 
-// Outcome values recorded in details.outcome. Kept as plain strings so
-// callers don't import a sub-package just to spell success/denied/error.
+// Outcome values recorded in details.outcome. Aliased from the shared
+// auditport so services and audit share one vocabulary.
 const (
-	OutcomeSuccess = "success"
-	OutcomeDenied  = "denied"
-	OutcomeError   = "error"
+	OutcomeSuccess = auditport.OutcomeSuccess
+	OutcomeDenied  = auditport.OutcomeDenied
+	OutcomeError   = auditport.OutcomeError
 )
 
-// PrivilegedActionInput carries the fields common to every privileged-action
-// audit record. Callers fill what applies; zero values are omitted from the
-// persisted details map to keep rows compact and secret-free.
-type PrivilegedActionInput struct {
-	ActorUserID  string // required — maps to audit_events.user_id
-	Action       string // one of the Event* constants above
-	ResourceType string // e.g. "task", "approval", "session_member", "execution_target", "team_run"
-	ResourceID   string // domain ID of the acted-upon resource
-	Outcome      string // OutcomeSuccess / OutcomeDenied / OutcomeError
-	AuthBasis    string // e.g. "owner", "admin", "member-role-owner", "inviter"
-	Reason       string // short human-readable reason (denial/error paths); truncated by caller if needed
-}
+// PrivilegedActionInput is an alias for the shared port input type so existing
+// callers and the PrivilegedActionAuditor interface stay signature-compatible.
+type PrivilegedActionInput = auditport.PrivilegedActionAuditInput
+
+// *Service satisfies the shared privileged-action audit port directly.
+var _ auditport.PrivilegedActionAuditor = (*Service)(nil)
 
 // RecordPrivilegedAction writes a synchronous audit row for a privileged
 // action. Nil receiver is a no-op so services can hold an optional *Service

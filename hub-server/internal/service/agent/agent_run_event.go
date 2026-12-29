@@ -16,6 +16,7 @@ import (
 	"github.com/agenthub/hub-server/internal/repository"
 	"github.com/agenthub/hub-server/internal/service/agentcontrol"
 	"github.com/agenthub/hub-server/internal/service/agentevent"
+	"github.com/agenthub/hub-server/internal/service/auditport"
 )
 
 // runEventControl delivers Hub control commands to the exact Desktop/Edge device
@@ -29,7 +30,7 @@ type runEventControl interface {
 type RunEventService struct {
 	db         *gorm.DB
 	controlSvc runEventControl
-	audit      PrivilegedActionAuditor
+	audit      auditport.PrivilegedActionAuditor
 }
 
 // NewRunEventService constructs a RunEventService. controlSvc may be nil when
@@ -39,7 +40,7 @@ func NewRunEventService(db *gorm.DB, controlSvc runEventControl) *RunEventServic
 }
 
 // SetAuditService injects the privileged-action auditor (#2067). nil disables recording.
-func (s *RunEventService) SetAuditService(a PrivilegedActionAuditor) {
+func (s *RunEventService) SetAuditService(a auditport.PrivilegedActionAuditor) {
 	if s == nil {
 		return
 	}

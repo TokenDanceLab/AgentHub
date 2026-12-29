@@ -8,21 +8,23 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/agenthub/hub-server/internal/service/auditport"
 )
 
 // auditSpy captures RecordPrivilegedAction calls without importing service/audit.
 type auditSpy struct {
 	mu    sync.Mutex
-	calls []PrivilegedActionAuditInput
+	calls []auditport.PrivilegedActionAuditInput
 }
 
-func (s *auditSpy) RecordPrivilegedAction(_ context.Context, in PrivilegedActionAuditInput) {
+func (s *auditSpy) RecordPrivilegedAction(_ context.Context, in auditport.PrivilegedActionAuditInput) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.calls = append(s.calls, in)
 }
 
-func (s *auditSpy) last() *PrivilegedActionAuditInput {
+func (s *auditSpy) last() *auditport.PrivilegedActionAuditInput {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(s.calls) == 0 {

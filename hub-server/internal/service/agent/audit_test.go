@@ -7,14 +7,16 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/agenthub/hub-server/internal/service/auditport"
 )
 
 type reAuditSpy struct {
 	mu    sync.Mutex
-	calls []PrivilegedActionAuditInput
+	calls []auditport.PrivilegedActionAuditInput
 }
 
-func (s *reAuditSpy) RecordPrivilegedAction(_ context.Context, in PrivilegedActionAuditInput) {
+func (s *reAuditSpy) RecordPrivilegedAction(_ context.Context, in auditport.PrivilegedActionAuditInput) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.calls = append(s.calls, in)

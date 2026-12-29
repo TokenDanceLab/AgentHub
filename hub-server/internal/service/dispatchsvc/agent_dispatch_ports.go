@@ -14,6 +14,7 @@ import (
 	"github.com/agenthub/hub-server/internal/config"
 	"github.com/agenthub/hub-server/internal/metrics"
 	"github.com/agenthub/hub-server/internal/model"
+	"github.com/agenthub/hub-server/internal/service/auditport"
 	"github.com/agenthub/hub-server/internal/service/dispatch"
 )
 
@@ -159,14 +160,14 @@ type DispatchService struct {
 	// test calls to dispatchTask bypass the semaphore (they already run on
 	// the test goroutine) so the pure dispatch path stays unchanged.
 	dispatchSem chan struct{}
-	audit       PrivilegedActionAuditor
+	audit       auditport.PrivilegedActionAuditor
 }
 
 // SetPairedDeviceService is configured by the composition root before serving.
 func (s *DispatchService) SetPairedDeviceService(p PairedDevicePort) { s.paired = p }
 
 // SetAuditService injects the privileged-action auditor (#2067). nil disables recording.
-func (s *DispatchService) SetAuditService(a PrivilegedActionAuditor) {
+func (s *DispatchService) SetAuditService(a auditport.PrivilegedActionAuditor) {
 	if s == nil {
 		return
 	}
