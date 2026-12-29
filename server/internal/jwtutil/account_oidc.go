@@ -16,8 +16,8 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 
-	"github.com/TokenDanceLab/AgentHub/server/internal/outboundhttp"
 	"github.com/TokenDanceLab/AgentHub/pkg/outboundmetrics"
+	"github.com/TokenDanceLab/AgentHub/server/internal/outboundhttp"
 )
 
 var ErrIDTokenSubjectMissing = errors.New("id token subject is missing")

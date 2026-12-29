@@ -10,13 +10,13 @@ import (
 
 	"gorm.io/gorm"
 
+	sharedjwt "github.com/TokenDanceLab/AgentHub/pkg/jwtutil"
+	"github.com/TokenDanceLab/AgentHub/pkg/safego"
 	"github.com/TokenDanceLab/AgentHub/server/internal/config"
 	"github.com/TokenDanceLab/AgentHub/server/internal/metrics"
 	"github.com/TokenDanceLab/AgentHub/server/internal/model"
 	"github.com/TokenDanceLab/AgentHub/server/internal/repository"
 	"github.com/TokenDanceLab/AgentHub/server/internal/service/dispatch"
-	sharedjwt "github.com/TokenDanceLab/AgentHub/pkg/jwtutil"
-	"github.com/TokenDanceLab/AgentHub/pkg/safego"
 )
 
 // dispatchSemaphoreCapacity bounds concurrent dispatchTask goroutines launched

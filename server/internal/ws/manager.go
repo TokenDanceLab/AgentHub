@@ -7,10 +7,10 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/TokenDanceLab/AgentHub/pkg/safego"
 	"github.com/TokenDanceLab/AgentHub/server/internal/config"
 	"github.com/TokenDanceLab/AgentHub/server/internal/metrics"
 	"github.com/TokenDanceLab/AgentHub/server/internal/uuidv7"
-	"github.com/TokenDanceLab/AgentHub/pkg/safego"
 )
 
 // Manager is the global WebSocket connection registry. It tracks connections

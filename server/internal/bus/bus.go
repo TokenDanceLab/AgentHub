@@ -28,9 +28,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/TokenDanceLab/AgentHub/pkg/safego"
 	"github.com/TokenDanceLab/AgentHub/server/internal/config"
 	"github.com/TokenDanceLab/AgentHub/server/internal/metrics"
-	"github.com/TokenDanceLab/AgentHub/pkg/safego"
 	"github.com/panjf2000/ants/v2"
 )
 

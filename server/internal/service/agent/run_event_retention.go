@@ -7,8 +7,8 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/TokenDanceLab/AgentHub/server/internal/repository"
 	"github.com/TokenDanceLab/AgentHub/pkg/safego"
+	"github.com/TokenDanceLab/AgentHub/server/internal/repository"
 )
 
 const (

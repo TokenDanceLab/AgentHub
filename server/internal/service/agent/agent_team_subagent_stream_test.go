@@ -14,10 +14,10 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
+	"github.com/TokenDanceLab/AgentHub/pkg/testkit"
 	"github.com/TokenDanceLab/AgentHub/server/internal/bus"
 	"github.com/TokenDanceLab/AgentHub/server/internal/model"
 	"github.com/TokenDanceLab/AgentHub/server/internal/ws"
-	"github.com/TokenDanceLab/AgentHub/pkg/testkit"
 )
 
 // newSubagentStreamTestDB builds an in-memory sqlite DB with the tables

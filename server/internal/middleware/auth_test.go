@@ -15,10 +15,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/TokenDanceLab/AgentHub/server/internal/config"
-	"github.com/TokenDanceLab/AgentHub/server/internal/jwtutil"
 	sharedjwt "github.com/TokenDanceLab/AgentHub/pkg/jwtutil"
 	"github.com/TokenDanceLab/AgentHub/pkg/testkit/oidcfixture"
+	"github.com/TokenDanceLab/AgentHub/server/internal/config"
+	"github.com/TokenDanceLab/AgentHub/server/internal/jwtutil"
 )
 
 func init() {

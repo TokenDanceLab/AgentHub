@@ -11,8 +11,8 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 
-	"github.com/TokenDanceLab/AgentHub/server/internal/outboundhttp"
 	"github.com/TokenDanceLab/AgentHub/pkg/testkit/oidcfixture"
+	"github.com/TokenDanceLab/AgentHub/server/internal/outboundhttp"
 )
 
 func TestAccountOIDCVerifierValidatesIssuerAudienceNonceAndAzp(t *testing.T) {

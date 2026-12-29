@@ -104,10 +104,10 @@ func TestSetTrayLabelsAppliesDefaults(t *testing.T) {
 }
 
 type fakeWindowOps struct {
-	minimized   int
-	maximized   int
-	closed      int
-	focused     int
+	minimized int
+	maximized int
+	closed    int
+	focused   int
 }
 
 func (f *fakeWindowOps) Minimize()       { f.minimized++ }

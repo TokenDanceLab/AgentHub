@@ -9,12 +9,12 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	"github.com/TokenDanceLab/AgentHub/pkg/safego"
 	"github.com/TokenDanceLab/AgentHub/server/internal/bus"
 	"github.com/TokenDanceLab/AgentHub/server/internal/errcode"
 	"github.com/TokenDanceLab/AgentHub/server/internal/model"
 	"github.com/TokenDanceLab/AgentHub/server/internal/repository"
 	"github.com/TokenDanceLab/AgentHub/server/internal/uuidv7"
-	"github.com/TokenDanceLab/AgentHub/pkg/safego"
 	"gorm.io/gorm"
 )
 

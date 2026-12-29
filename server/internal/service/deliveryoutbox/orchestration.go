@@ -8,8 +8,8 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/TokenDanceLab/AgentHub/server/internal/metrics"
 	"github.com/TokenDanceLab/AgentHub/pkg/safego"
+	"github.com/TokenDanceLab/AgentHub/server/internal/metrics"
 )
 
 // StartDeliveryRetryLoop starts a background goroutine that periodically scans

@@ -10,10 +10,10 @@ import (
 	"github.com/gin-gonic/gin"
 	"golang.org/x/time/rate"
 
-	"github.com/TokenDanceLab/AgentHub/server/internal/config"
-	"github.com/TokenDanceLab/AgentHub/server/internal/errcode"
 	sharederr "github.com/TokenDanceLab/AgentHub/pkg/errcode"
 	"github.com/TokenDanceLab/AgentHub/pkg/safego"
+	"github.com/TokenDanceLab/AgentHub/server/internal/config"
+	"github.com/TokenDanceLab/AgentHub/server/internal/errcode"
 )
 
 // wsIPLimiter tracks per-IP rate limiters for WebSocket connection attempts.

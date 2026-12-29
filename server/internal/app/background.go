@@ -11,11 +11,11 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
+	"github.com/TokenDanceLab/AgentHub/pkg/safego"
 	"github.com/TokenDanceLab/AgentHub/server/internal/bus"
 	"github.com/TokenDanceLab/AgentHub/server/internal/config"
 	"github.com/TokenDanceLab/AgentHub/server/internal/middleware"
 	"github.com/TokenDanceLab/AgentHub/server/internal/model"
-	"github.com/TokenDanceLab/AgentHub/pkg/safego"
 )
 
 // BackgroundGroup supervises long-lived goroutines (#1542). Every background

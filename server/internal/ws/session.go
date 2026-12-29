@@ -6,8 +6,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/TokenDanceLab/AgentHub/server/internal/errcode"
 	"github.com/TokenDanceLab/AgentHub/pkg/safego"
+	"github.com/TokenDanceLab/AgentHub/server/internal/errcode"
 	"github.com/coder/websocket"
 )
 

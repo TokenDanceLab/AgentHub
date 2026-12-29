@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/TokenDanceLab/AgentHub/pkg/testkit/oidcfixture"
 	"github.com/TokenDanceLab/AgentHub/server/internal/cache"
 	"github.com/TokenDanceLab/AgentHub/server/internal/config"
 	"github.com/TokenDanceLab/AgentHub/server/internal/jwtutil"
@@ -21,7 +22,6 @@ import (
 	"github.com/TokenDanceLab/AgentHub/server/internal/service/oidc"
 	"github.com/TokenDanceLab/AgentHub/server/internal/testkit"
 	"github.com/TokenDanceLab/AgentHub/server/internal/ws"
-	"github.com/TokenDanceLab/AgentHub/pkg/testkit/oidcfixture"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/coder/websocket"
 	"github.com/gin-gonic/gin"

@@ -13,6 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
+	"github.com/TokenDanceLab/AgentHub/pkg/safego"
 	"github.com/TokenDanceLab/AgentHub/server/internal/bus"
 	"github.com/TokenDanceLab/AgentHub/server/internal/cache"
 	"github.com/TokenDanceLab/AgentHub/server/internal/config"
@@ -47,7 +48,6 @@ import (
 	"github.com/TokenDanceLab/AgentHub/server/internal/service/skill"
 	"github.com/TokenDanceLab/AgentHub/server/internal/service/usersettings"
 	"github.com/TokenDanceLab/AgentHub/server/internal/service/workspace"
-	"github.com/TokenDanceLab/AgentHub/pkg/safego"
 )
 
 type messageServiceWithReactions struct {

@@ -4,8 +4,8 @@ import (
 	"errors"
 	"log/slog"
 
-	"github.com/TokenDanceLab/AgentHub/server/internal/metrics"
 	"github.com/TokenDanceLab/AgentHub/pkg/safego"
+	"github.com/TokenDanceLab/AgentHub/server/internal/metrics"
 )
 
 type DeliveryResult struct {

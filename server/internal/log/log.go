@@ -10,8 +10,8 @@ import (
 	"go.uber.org/zap/zapcore"
 	"gopkg.in/natefinch/lumberjack.v2"
 
-	"github.com/TokenDanceLab/AgentHub/server/internal/config"
 	"github.com/TokenDanceLab/AgentHub/pkg/reqlog"
+	"github.com/TokenDanceLab/AgentHub/server/internal/config"
 )
 
 var logger *zap.Logger

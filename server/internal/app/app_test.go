@@ -16,6 +16,7 @@ import (
 	"gorm.io/gorm"
 	gormlogger "gorm.io/gorm/logger"
 
+	debugpkg "github.com/TokenDanceLab/AgentHub/pkg/debug"
 	"github.com/TokenDanceLab/AgentHub/server/internal/bus"
 	"github.com/TokenDanceLab/AgentHub/server/internal/cache"
 	"github.com/TokenDanceLab/AgentHub/server/internal/config"
@@ -25,7 +26,6 @@ import (
 	"github.com/TokenDanceLab/AgentHub/server/internal/service/messagereaction"
 	"github.com/TokenDanceLab/AgentHub/server/internal/service/session"
 	"github.com/TokenDanceLab/AgentHub/server/internal/ws"
-	debugpkg "github.com/TokenDanceLab/AgentHub/pkg/debug"
 	"github.com/glebarez/sqlite"
 )
 

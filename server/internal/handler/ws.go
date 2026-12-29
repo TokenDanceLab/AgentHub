@@ -10,11 +10,11 @@ import (
 	"github.com/coder/websocket"
 	"github.com/gin-gonic/gin"
 
+	"github.com/TokenDanceLab/AgentHub/pkg/errcode"
+	"github.com/TokenDanceLab/AgentHub/pkg/safego"
 	"github.com/TokenDanceLab/AgentHub/server/internal/metrics"
 	"github.com/TokenDanceLab/AgentHub/server/internal/middleware"
 	"github.com/TokenDanceLab/AgentHub/server/internal/ws"
-	"github.com/TokenDanceLab/AgentHub/pkg/errcode"
-	"github.com/TokenDanceLab/AgentHub/pkg/safego"
 )
 
 type WebSocketHandler struct {

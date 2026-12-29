@@ -14,10 +14,10 @@ import (
 	"gorm.io/gorm"
 	gormlogger "gorm.io/gorm/logger"
 
+	"github.com/TokenDanceLab/AgentHub/pkg/testkit"
 	"github.com/TokenDanceLab/AgentHub/server/internal/bus"
 	"github.com/TokenDanceLab/AgentHub/server/internal/config"
 	"github.com/TokenDanceLab/AgentHub/server/internal/model"
-	"github.com/TokenDanceLab/AgentHub/pkg/testkit"
 )
 
 // ── Fixtures ──────────────────────────────────────────────────────────────

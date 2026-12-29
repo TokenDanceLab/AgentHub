@@ -76,7 +76,7 @@ func TestProxyURLBlocksUnlistedOrigins(t *testing.T) {
 		"https://172.16.0.1/admin",
 		"https://[fd00::1]/admin",
 		"https://0.0.0.0/",
-		"http://127.0.0.1:8080.evil.example/x", // prefix trick
+		"http://127.0.0.1:8080.evil.example/x",           // prefix trick
 		"http://" + "localhost:8080" + "@evil.example/x", // userinfo trick
 	}
 	for _, target := range cases {
@@ -212,10 +212,10 @@ func TestProxyHTTPPostFiltersHeadersAndForwardsBody(t *testing.T) {
 
 	s := newTestOidc(t, []string{hub.URL})
 	resp, err := s.DoProxyHTTPPost(context.Background(), hub.URL+"/client/auth/me", `{"hello":"world"}`, map[string]string{
-		"Authorization": "Bearer secret",
-		"X-Request-Id":  "req-1",
+		"Authorization":   "Bearer secret",
+		"X-Request-Id":    "req-1",
 		"X-Forwarded-For": "1.2.3.4",
-		"Cookie":        "session=abc",
+		"Cookie":          "session=abc",
 	})
 	if err != nil {
 		t.Fatalf("proxy failed: %v", err)
@@ -308,9 +308,9 @@ func startTestCallbackServer(t *testing.T, rec *eventRecorder) (*OidcService, in
 	port := freePort(t)
 	bind := fmt.Sprintf("127.0.0.1:%d", port)
 	svc := &OidcService{
-		BindAddr:       bind,
-		Emit:           rec.emit,
-		Getenv:         func(string) string { return "" },
+		BindAddr:        bind,
+		Emit:            rec.emit,
+		Getenv:          func(string) string { return "" },
 		CallbackTimeout: time.Minute,
 	}
 	boundPort, err := svc.StartOidcCallbackServer(context.Background())

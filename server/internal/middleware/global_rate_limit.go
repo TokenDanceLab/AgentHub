@@ -6,10 +6,10 @@ import (
 	"strconv"
 	"strings"
 
+	sharederr "github.com/TokenDanceLab/AgentHub/pkg/errcode"
 	"github.com/TokenDanceLab/AgentHub/server/internal/cache"
 	"github.com/TokenDanceLab/AgentHub/server/internal/config"
 	"github.com/TokenDanceLab/AgentHub/server/internal/errcode"
-	sharederr "github.com/TokenDanceLab/AgentHub/pkg/errcode"
 	"github.com/gin-gonic/gin"
 )
 

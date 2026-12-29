@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/TokenDanceLab/AgentHub/pkg/testkit"
 	"github.com/TokenDanceLab/AgentHub/server/internal/config"
 	"github.com/TokenDanceLab/AgentHub/server/internal/metrics"
-	"github.com/TokenDanceLab/AgentHub/pkg/testkit"
 	"github.com/coder/websocket"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/require"

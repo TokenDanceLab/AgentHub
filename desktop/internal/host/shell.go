@@ -36,10 +36,10 @@ type ShellService struct {
 // ShellOptions configures a ShellService. Nil fields use MyGo defaults where
 // possible; tests inject fakes.
 type ShellOptions struct {
-	WindowOps        WindowOps
-	OpenExternal     func(string) error
-	Confirm          func(ConfirmDialogOptions) (bool, error)
-	SetTrayLabels    func(TrayLabels) error
+	WindowOps     WindowOps
+	OpenExternal  func(string) error
+	Confirm       func(ConfirmDialogOptions) (bool, error)
+	SetTrayLabels func(TrayLabels) error
 }
 
 // NewShellService creates a ShellService.
@@ -124,10 +124,10 @@ func (s *ShellService) ConfirmDialog(ctx context.Context, opts ConfirmDialogOpti
 		msgType = mygo.MessageQuestion
 	}
 	res, err := mygo.Dialog.Message(mygo.MessageOptions{
-		Type:         msgType,
-		Title:        title,
-		Message:      opts.Message,
-		Buttons:      []string{okLabel, cancelLabel},
+		Type:          msgType,
+		Title:         title,
+		Message:       opts.Message,
+		Buttons:       []string{okLabel, cancelLabel},
 		DefaultButton: 0,
 		CancelButton:  1,
 	})

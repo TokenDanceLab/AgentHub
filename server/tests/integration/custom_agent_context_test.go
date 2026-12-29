@@ -18,11 +18,11 @@ import (
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 
+	"github.com/TokenDanceLab/AgentHub/pkg/testkit"
 	"github.com/TokenDanceLab/AgentHub/server/internal/config"
 	"github.com/TokenDanceLab/AgentHub/server/internal/handler"
 	"github.com/TokenDanceLab/AgentHub/server/internal/middleware"
 	"github.com/TokenDanceLab/AgentHub/server/internal/service/agent"
-	"github.com/TokenDanceLab/AgentHub/pkg/testkit"
 )
 
 // This is L1: real HTTP, handler, service and PostgreSQL; identity is a fixture.

@@ -21,6 +21,8 @@ import (
 	"github.com/redis/go-redis/v9"
 	"gorm.io/gorm"
 
+	"github.com/TokenDanceLab/AgentHub/pkg/outboundmetrics"
+	"github.com/TokenDanceLab/AgentHub/pkg/reqlog"
 	"github.com/TokenDanceLab/AgentHub/server/internal/cache"
 	"github.com/TokenDanceLab/AgentHub/server/internal/config"
 	"github.com/TokenDanceLab/AgentHub/server/internal/errcode"
@@ -29,8 +31,6 @@ import (
 	"github.com/TokenDanceLab/AgentHub/server/internal/model"
 	"github.com/TokenDanceLab/AgentHub/server/internal/outboundhttp"
 	"github.com/TokenDanceLab/AgentHub/server/internal/repository"
-	"github.com/TokenDanceLab/AgentHub/pkg/outboundmetrics"
-	"github.com/TokenDanceLab/AgentHub/pkg/reqlog"
 )
 
 const (

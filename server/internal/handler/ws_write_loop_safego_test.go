@@ -54,10 +54,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/TokenDanceLab/AgentHub/server/internal/metrics"
-	"github.com/TokenDanceLab/AgentHub/server/internal/ws"
 	"github.com/TokenDanceLab/AgentHub/pkg/safego"
 	"github.com/TokenDanceLab/AgentHub/pkg/testkit"
+	"github.com/TokenDanceLab/AgentHub/server/internal/metrics"
+	"github.com/TokenDanceLab/AgentHub/server/internal/ws"
 )
 
 // writeErrorLogMsg is the only message writeLoop logs from inside its loop, and

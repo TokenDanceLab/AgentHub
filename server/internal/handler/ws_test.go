@@ -10,12 +10,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/TokenDanceLab/AgentHub/pkg/testkit/oidcfixture"
 	"github.com/TokenDanceLab/AgentHub/server/internal/config"
 	"github.com/TokenDanceLab/AgentHub/server/internal/handler"
 	"github.com/TokenDanceLab/AgentHub/server/internal/jwtutil"
 	"github.com/TokenDanceLab/AgentHub/server/internal/middleware"
 	hubws "github.com/TokenDanceLab/AgentHub/server/internal/ws"
-	"github.com/TokenDanceLab/AgentHub/pkg/testkit/oidcfixture"
 	"github.com/coder/websocket"
 	"github.com/gin-gonic/gin"
 )

@@ -11,11 +11,11 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
+	debugpkg "github.com/TokenDanceLab/AgentHub/pkg/debug"
+	"github.com/TokenDanceLab/AgentHub/pkg/safego"
 	"github.com/TokenDanceLab/AgentHub/server/internal/config"
 	"github.com/TokenDanceLab/AgentHub/server/internal/metrics"
 	"github.com/TokenDanceLab/AgentHub/server/internal/middleware"
-	debugpkg "github.com/TokenDanceLab/AgentHub/pkg/debug"
-	"github.com/TokenDanceLab/AgentHub/pkg/safego"
 )
 
 // startAdminServer starts the admin HTTP server (#1547). Capability split:

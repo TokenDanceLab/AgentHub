@@ -10,10 +10,10 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/redis/go-redis/v9"
 
+	sharederr "github.com/TokenDanceLab/AgentHub/pkg/errcode"
 	"github.com/TokenDanceLab/AgentHub/server/internal/cache"
 	"github.com/TokenDanceLab/AgentHub/server/internal/config"
 	"github.com/TokenDanceLab/AgentHub/server/internal/errcode"
-	sharederr "github.com/TokenDanceLab/AgentHub/pkg/errcode"
 )
 
 // rateLimitMemberID is an atomically incrementing counter used to guarantee

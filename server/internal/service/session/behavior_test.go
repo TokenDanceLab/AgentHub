@@ -13,11 +13,11 @@ import (
 	"gorm.io/gorm"
 	gormlogger "gorm.io/gorm/logger"
 
+	"github.com/TokenDanceLab/AgentHub/pkg/testkit"
 	"github.com/TokenDanceLab/AgentHub/server/internal/bus"
 	"github.com/TokenDanceLab/AgentHub/server/internal/cache"
 	"github.com/TokenDanceLab/AgentHub/server/internal/errcode"
 	"github.com/TokenDanceLab/AgentHub/server/internal/model"
-	"github.com/TokenDanceLab/AgentHub/pkg/testkit"
 )
 
 // ── behavioral test helpers (moved with Session package #708) ───────────────

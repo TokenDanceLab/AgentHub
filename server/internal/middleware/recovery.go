@@ -11,8 +11,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/TokenDanceLab/AgentHub/server/internal/metrics"
 	sharederr "github.com/TokenDanceLab/AgentHub/pkg/errcode"
+	"github.com/TokenDanceLab/AgentHub/server/internal/metrics"
 )
 
 // CustomRecovery returns a Gin middleware that recovers from panics, logs the

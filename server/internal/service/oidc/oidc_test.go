@@ -21,13 +21,13 @@ import (
 	"gorm.io/gorm"
 	gormlogger "gorm.io/gorm/logger"
 
+	"github.com/TokenDanceLab/AgentHub/pkg/testkit/oidcfixture"
 	"github.com/TokenDanceLab/AgentHub/server/internal/cache"
 	"github.com/TokenDanceLab/AgentHub/server/internal/config"
 	"github.com/TokenDanceLab/AgentHub/server/internal/errcode"
 	"github.com/TokenDanceLab/AgentHub/server/internal/jwtutil"
 	"github.com/TokenDanceLab/AgentHub/server/internal/model"
 	"github.com/TokenDanceLab/AgentHub/server/internal/repository"
-	"github.com/TokenDanceLab/AgentHub/pkg/testkit/oidcfixture"
 )
 
 const (

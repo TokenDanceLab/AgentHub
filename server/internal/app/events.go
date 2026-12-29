@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 
+	"github.com/TokenDanceLab/AgentHub/pkg/safego"
 	"github.com/TokenDanceLab/AgentHub/server/internal/bus"
 	"github.com/TokenDanceLab/AgentHub/server/internal/cache"
 	"github.com/TokenDanceLab/AgentHub/server/internal/config"
@@ -15,7 +16,6 @@ import (
 	"github.com/TokenDanceLab/AgentHub/server/internal/service/dispatch"
 	"github.com/TokenDanceLab/AgentHub/server/internal/service/messagereaction"
 	"github.com/TokenDanceLab/AgentHub/server/internal/ws"
-	"github.com/TokenDanceLab/AgentHub/pkg/safego"
 )
 
 // setupWSManager creates the WebSocket manager and configures callbacks.

@@ -11,10 +11,10 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/TokenDanceLab/AgentHub/pkg/safego"
 	"github.com/TokenDanceLab/AgentHub/server/internal/metrics"
 	"github.com/TokenDanceLab/AgentHub/server/internal/model"
 	"github.com/TokenDanceLab/AgentHub/server/internal/repository"
-	"github.com/TokenDanceLab/AgentHub/pkg/safego"
 )
 
 // auditFileSink handles writing audit chain entries to a JSONL file with

@@ -9,13 +9,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/TokenDanceLab/AgentHub/pkg/testkit/oidcfixture"
 	"github.com/TokenDanceLab/AgentHub/server/internal/config"
 	"github.com/TokenDanceLab/AgentHub/server/internal/errcode"
 	"github.com/TokenDanceLab/AgentHub/server/internal/jwtutil"
 	"github.com/TokenDanceLab/AgentHub/server/internal/model"
 	"github.com/TokenDanceLab/AgentHub/server/internal/repository"
 	"github.com/TokenDanceLab/AgentHub/server/internal/service/auth"
-	"github.com/TokenDanceLab/AgentHub/pkg/testkit/oidcfixture"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/require"
 )

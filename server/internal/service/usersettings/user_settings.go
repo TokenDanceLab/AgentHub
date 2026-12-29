@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/TokenDanceLab/AgentHub/server/internal/repository"
 	"github.com/TokenDanceLab/AgentHub/pkg/errcode"
+	"github.com/TokenDanceLab/AgentHub/server/internal/repository"
 )
 
 // Service provides business logic for user settings.

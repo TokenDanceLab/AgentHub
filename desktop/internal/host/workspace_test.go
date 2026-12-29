@@ -149,17 +149,17 @@ func TestWorkspaceReplaceRootsKeepsOnlyExistingAbsDirs(t *testing.T) {
 
 func TestWorkspaceReadDirTreeSortsAndIgnores(t *testing.T) {
 	root := newTempWorkspace(t, map[string]string{
-		".gitignore":         "ignored.txt\n*.log\nbuild/\n",
-		"README.md":          "readme",
-		"app.ts":             "ts",
-		"ignored.txt":        "ignored",
-		"debug.log":          "log",
-		"build/out.js":       "built",
-		".git/HEAD":          "ref",
+		".gitignore":          "ignored.txt\n*.log\nbuild/\n",
+		"README.md":           "readme",
+		"app.ts":              "ts",
+		"ignored.txt":         "ignored",
+		"debug.log":           "log",
+		"build/out.js":        "built",
+		".git/HEAD":           "ref",
 		"node_modules/x/a.js": "dep",
-		"src/main.ts":        "main",
-		"src/sub/util.ts":    "util",
-		"Zeta.ts":            "z",
+		"src/main.ts":         "main",
+		"src/sub/util.ts":     "util",
+		"Zeta.ts":             "z",
 	})
 	ws := newWorkspaceWithRoot(t, root)
 

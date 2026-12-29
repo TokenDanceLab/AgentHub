@@ -33,22 +33,22 @@ type EdgeStatus struct {
 
 // EdgeHostReadiness is the preflight/readiness snapshot for Local Edge.
 type EdgeHostReadiness struct {
-	Running                       bool         `json:"running"`
-	PID                           *int         `json:"pid"`
-	Port                          int          `json:"port"`
-	SidecarName                   string       `json:"sidecar_name"`
-	TargetID                      string       `json:"target_id"`
-	Route                         string       `json:"route"`
-	BindAddr                      string       `json:"bind_addr"`
-	HealthURL                     string       `json:"health_url"`
-	StoreBackend                  string       `json:"store_backend"`
-	StoreDBPolicy                 string       `json:"store_db_policy"`
-	StoreReadinessManifestSchema  string       `json:"store_readiness_manifest_schema"`
-	ExpectedStoreMigrationVersion int          `json:"expected_store_migration_version"`
-	LogPaths                      EdgeLogPaths `json:"log_paths"`
-	SidecarArgs                   []string     `json:"sidecar_args"`
+	Running                       bool          `json:"running"`
+	PID                           *int          `json:"pid"`
+	Port                          int           `json:"port"`
+	SidecarName                   string        `json:"sidecar_name"`
+	TargetID                      string        `json:"target_id"`
+	Route                         string        `json:"route"`
+	BindAddr                      string        `json:"bind_addr"`
+	HealthURL                     string        `json:"health_url"`
+	StoreBackend                  string        `json:"store_backend"`
+	StoreDBPolicy                 string        `json:"store_db_policy"`
+	StoreReadinessManifestSchema  string        `json:"store_readiness_manifest_schema"`
+	ExpectedStoreMigrationVersion int           `json:"expected_store_migration_version"`
+	LogPaths                      EdgeLogPaths  `json:"log_paths"`
+	SidecarArgs                   []string      `json:"sidecar_args"`
 	Preflight                     EdgePreflight `json:"preflight"`
-	DirectCLISpawn                bool         `json:"direct_cli_spawn"`
+	DirectCLISpawn                bool          `json:"direct_cli_spawn"`
 }
 
 // LocalEdgeLogTail is the tail of the Local Edge stdout/stderr logs.
@@ -81,9 +81,9 @@ type PackagedLoginRealE2EGate struct {
 
 // PackagedLoginReadiness aggregates loopback + credential store readiness.
 type PackagedLoginReadiness struct {
-	Loopback        LoopbackReadiness         `json:"loopback"`
-	CredentialStore CredentialStoreReadiness  `json:"credential_store"`
-	RealE2E         PackagedLoginRealE2EGate  `json:"real_e2e"`
+	Loopback        LoopbackReadiness        `json:"loopback"`
+	CredentialStore CredentialStoreReadiness `json:"credential_store"`
+	RealE2E         PackagedLoginRealE2EGate `json:"real_e2e"`
 }
 
 // LocalCliDiscoveryItem is one no-spend CLI probe result.
@@ -98,19 +98,19 @@ type LocalCliDiscoveryItem struct {
 
 // LocalCliDiscoveryManifest is the no-spend CLI discovery report.
 type LocalCliDiscoveryManifest struct {
-	Mode         string                 `json:"mode"`
-	ReadinessDoc string                 `json:"readinessDoc"`
-	GeneratedAt  *string                `json:"generatedAt"`
+	Mode         string                  `json:"mode"`
+	ReadinessDoc string                  `json:"readinessDoc"`
+	GeneratedAt  *string                 `json:"generatedAt"`
 	Items        []LocalCliDiscoveryItem `json:"items"`
 }
 
 // LocalEdgeDiagnostics is the composite diagnostics payload.
 type LocalEdgeDiagnostics struct {
-	Readiness        EdgeHostReadiness       `json:"readiness"`
-	Status           EdgeStatus              `json:"status"`
+	Readiness         EdgeHostReadiness         `json:"readiness"`
+	Status            EdgeStatus                `json:"status"`
 	LocalCLIDiscovery LocalCliDiscoveryManifest `json:"local_cli_discovery"`
-	PackagedLogin    PackagedLoginReadiness  `json:"packaged_login"`
-	LogTail          LocalEdgeLogTail        `json:"log_tail"`
+	PackagedLogin     PackagedLoginReadiness    `json:"packaged_login"`
+	LogTail           LocalEdgeLogTail          `json:"log_tail"`
 }
 
 // EdgeHealthPayload is emitted periodically on the edge-health event.
