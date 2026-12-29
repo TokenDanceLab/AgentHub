@@ -25,12 +25,6 @@ export default tseslint.config(
     },
   },
   {
-    files: ["src/viewRegistryConfig.ts", "src/views/viewRegistry.tsx"],
-    rules: {
-      "@typescript-eslint/no-explicit-any": "off",
-    },
-  },
-  {
     files: ["**/__tests__/**", "**/*.test.*"],
     rules: {
       "@typescript-eslint/no-non-null-assertion": "off",
