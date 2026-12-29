@@ -117,7 +117,7 @@ AGENTHUB_ACCOUNT_OIDC_REDIRECT_URI=http://127.0.0.1:53682/callback
 AGENTHUB_ACCOUNT_OIDC_ALLOWED_REDIRECT_URIS=http://localhost:5174/workbench/auth/account/callback,http://127.0.0.1:5174/workbench/auth/account/callback
 ```
 
-Web 当前把 Hub access/refresh token 存在 tab-scoped `sessionStorage`，不是 HttpOnly cookie session。Mobile 默认 fixture-only；真实登录需要显式设置 `EXPO_PUBLIC_AGENTHUB_ACCOUNT_LOGIN_ENABLED=true` 和非空 `EXPO_PUBLIC_ACCOUNT_OIDC_ISSUER`。
+Web 使用 Hub 的同源 HttpOnly browser session 与 `X-Hub-CSRF`，不再把 Hub access/refresh token 存进 `sessionStorage`；browser-session 未配置时不注册 Web 登录路由。Mobile 默认 fixture-only；真实登录需要显式设置 `EXPO_PUBLIC_AGENTHUB_ACCOUNT_LOGIN_ENABLED=true` 和非空 `EXPO_PUBLIC_ACCOUNT_OIDC_ISSUER`。
 
 ## 测试速查
 

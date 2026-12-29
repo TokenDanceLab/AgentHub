@@ -59,7 +59,7 @@ Mobile (fixture-only by default; independent RN rendering)
 5. Hub/Edge 自有 REST/WS 是产品契约 SSOT；MCP/A2A/AG-UI 只做 capability mapping。
 6. 授权按最小代理权：task-scoped 凭据 + per-action 授权；secret 不进入 agent context/sandbox。
 7. Hub 只消费 Account 公开 OIDC endpoint，不持有或调用 Account 内部管理 API/DB；Account `issuer + subject` 是外部身份键。
-8. Account token 只停留在 Hub OIDC service；Hub REST/WS 只接受 Hub HS256 session token。Web 当前使用 tab-scoped `sessionStorage`，不是 HttpOnly cookie session。
+8. Account token 只停留在 Hub OIDC service；Hub REST/WS 只接受 Hub HS256 native session，或配置后的同源 HttpOnly browser session。Web 使用同源 HttpOnly browser session 与 CSRF 头，Desktop 保留 native Hub token。
 9. Mobile 默认是 fixture-only lane；真实 Account 登录必须显式开启，不能把 mock、fixture 或 stubbed Hub 结果记为真实 L3。
 
 ## 产品模型
