@@ -4,7 +4,7 @@
 
 ## 产品定位
 
-AgentHub 是 IM 优先的多 Agent 协作工作台：真人与 AI Agent 在共享会话/群聊中围绕 Diff、Preview、Approval、Artifact 协作，消息即任务流，聊天即工作台。
+AgentHub 是 **IM 优先的多 Agent 协作工作台 + ADE（Agent Development Environment）数据面**：上层让真人与 AI Agent 在共享会话/群聊中围绕 Diff、Preview、Approval、Artifact 协作（消息即任务流，聊天即工作台）；底层数据面（`edge-server`）对标 Orca / T3 Code 的 ADE 范式，独占运行环境、并发 Git Worktree 隔离、多 Runtime 适配与持久化事件日志。
 
 ## 3-Stack 结构
 

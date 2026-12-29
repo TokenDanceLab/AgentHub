@@ -4,7 +4,7 @@
 
 ## 1. 产品定位与保留边界
 
-- **独立品牌与形态**：AgentHub 保持独立产品定位——**IM 优先的多 Agent 协作工作台**（真人与 AI 队友在共享会话/群聊中围绕 Diff、Preview、Approval 与 Artifact 协作）。
+- **独立品牌与形态**：AgentHub 保持独立产品定位——**IM 优先的多 Agent 协作工作台 + ADE（Agent Development Environment）数据面**：上层让真人与 AI 队友在共享会话/群聊中围绕 Diff、Preview、Approval 与 Artifact 协作，底层以 Orca / T3 Code 风格的 ADE 数据面承载环境隔离、并发 Git Worktree、多 Runtime 适配与持久化事件流。
 - **完整协作与托管能力**：完整保留 `hub-server`（控制面）、TokenDance Account 公开 OIDC 接入、多人 IM 协作、社区自托管能力与未来官方托管扩展面；不恢复已退役的生产服务或历史移动端/Rust 桌面栈。
 
 ## 2. 行业对标与工程原则（2026）
@@ -41,17 +41,17 @@
 - **CI 与 Verifier 瘦身**：精简 `.github/workflows/checks.yml` 与 `.github/workflows/release.yml`，移除 Tauri/Mobile/E2E 仪式脚本，保留 7 个分支保护 required checks 与全部安全/契约门禁（ADR-040）。
 - **文档基线重置**：收口冗余文档，统一根 `ROADMAP.md`，并在 `scripts/verify/verify-doc-ssot.py` 固化路径存在性自检。
 
-### Wave 2 — 推翻结构性屎山与深度模块收敛（进行中）
-- **W2-1 同进程内嵌 Edge 与真实内嵌打包（ADR-041）**：导出 `edge-server/embedded` 并接入 `desktop-shell/`，消灭桌面端外部 sidecar 子进程监管；`release.yml` 与 `Makefile` 构建桌面端前强制同步 `app/desktop/dist` 至 `desktop-shell/internal/frontend/dist` 并通过 `release_bundle` 校验（缺失或占位即失败）。
-- **W2-2 一等公民 Git Worktree 管理器与 Run 隔离（ADR-042）**：落地 `edge-server/internal/worktree`、Edge `/v1/worktrees` REST API 与 `POST /v1/runs` 的 opt-in `worktreeIsolation`。
-- **W2-3 直连 SDK 组装统一与无审批方必拒**：统一 `edge-server/cmd/agenthub-edge/adapter_registry.go` 与 `edge-server/embedded/embedded.go` 的直连 SDK 组装入口；修复 ACP 无 permission broker 默认放行缺口为 fail-closed 拒绝；以受控上游验证流式首段、取消释放后同会话重入、终态与防重（在尚无真实工具循环前不作工具循环承诺）。
-- **W2-4 清除旧版聊天死轨（ADR-043，已收口）**：已删除零生产渲染的 `UnifiedComposer`、旧 composer 子树、`ConversationSidebar` 与 `ChatViewBridge`，并将 `SplitConversationPane` 迁至只读 `AssistantConversation`。
-- **W2-5 生产单一真实模式**：剥离 `app/shared/src/demo` 与 `WORKBENCH_MOCK_*` 生产回退路径（修复 contacts 路由与 Desktop 根模式泄漏），测试 fixture 仅留开发/测试入口。
-- **W2-6 深化 Workbench Shell 与前端平台接缝**：收敛 `AgentHubWorkbench` / `WorkbenchFrame` 标量 prop 透传为域视图模型并收缩 barrel；删除零真实实现的假想 Port，收敛 `app/shared/src/platform/types.ts`。
-- **W2-7 后端消融与自愈守卫（ADR-045）**：删除 Edge `FileStore`、log-only 路由与 demo seed；统一 Hub `PrivilegedActionAuditor` 端口与 `NewDispatchService` 构造；补齐 Edge 自愈 `architecture_test.go` 与 `make gc-check`，前端后续接入 `knip` 死代码门禁。
+### Wave 2 — 推翻结构性屎山与深度模块收敛（Milestone 1 收口中）
+- **W2-1 同进程内嵌 Edge 与真实内嵌打包（ADR-041，已完成）**：导出 `edge-server/embedded` 并接入 `desktop-shell/`，消灭桌面端外部 sidecar 子进程监管；`release.yml` 与 `Makefile` 构建桌面端前强制同步 `app/desktop/dist` 至 `desktop-shell/internal/frontend/dist` 并通过 `release_bundle` 校验（缺失或占位即失败）。
+- **W2-2 一等公民 Git Worktree 管理器与 Run 隔离（ADR-042，已完成）**：落地 `edge-server/internal/worktree`、Edge `/v1/worktrees` REST API 与 `POST /v1/runs` 的 opt-in `worktreeIsolation`。
+- **W2-3 直连 SDK 组装统一与无审批方必拒（已完成）**：统一 `edge-server/cmd/agenthub-edge/adapter_registry.go` 与 `edge-server/embedded/embedded.go` 至 `httpserver.BuildAdapterRegistry`；修复 ACP 无 permission broker 默认放行缺口为 fail-closed 拒绝；以受控上游验证流式首段、取消释放后同会话重入、终态与防重（在尚无真实工具循环前不作工具循环承诺）。
+- **W2-4 清除旧版聊天死轨（ADR-043，已完成）**：已删除零生产渲染的 `UnifiedComposer`、旧 composer 子树、`ConversationSidebar` 与 `ChatViewBridge`，并将 `SplitConversationPane` 迁至只读 `AssistantConversation`。
+- **W2-5 彻底清空五态 `dataMode` 与生产 mock/demo 污染（收口中）**：在封堵生产 mock 泄漏的基础上进一步连根拔除 `auto/mock/fixture/observed/approved-real` 五态体系与生产 demo 代码，使生产端只留唯一真实数据流。
+- **W2-6（Milestone 2）深化 Workbench Shell、前端平台接缝与 `knip`**：收敛 `AgentHubWorkbench` / `WorkbenchFrame` 标量 prop 透传为域视图模型并收缩 barrel；合并双端 Hub 事件响应器；删除零真实实现的假想 Port 并接入 `knip` 死代码门禁。
+- **W2-7 后端消融与自愈守卫（ADR-045，已完成）**：已删除 Edge `FileStore`、log-only 路由与 demo seed；已统一 Hub `PrivilegedActionAuditor` 端口与 `NewDispatchService` 构造；已补齐 Edge 自愈 `architecture_test.go` 与 `make gc-check`。
 
-### Wave 3 — 2026 SOTA 核心能力跃迁（规划中）
-- **W3-1 Runtime Adapter 收敛（ADR-044）**：收敛 `edge-server/internal/adapters/` 为 **ACP 主干 + Direct SDK + 可选 Codex App-Server JSON-RPC 2.0** 三条深度接缝，清退手写 CLI stdout/NDJSON 抓取器。
+### Wave 3 — 2026 SOTA ADE 数据面与协议跃迁（Milestone 2）
+- **W3-1 ADE 数据面 Runtime Adapter 收敛（ADR-044）**：对标 Orca / T3 Code 的 ADE 数据面范式，收敛 `edge-server/internal/adapters/` 为 **ACP 主干 + Direct SDK + 可选 Codex App-Server JSON-RPC 2.0** 三条深度接缝，清退手写 CLI stdout/NDJSON 抓取器。
 - **W3-2 统一流式原语与确定性审批（ADR-044）**：内部实时流向 **`Thread → Turn → Item`** 收敛（含 `steer` / `interrupt`）；落地持久化审批意图与执行回执分离（关闭 #2353）。
 - **W3-3 Worktree UI 闭环**：在工作台内联展示并发 Thread 的独立 Git worktree 分支 Diff、审查、应用与清理。
 - **W3-4 前后端事件投影统一**：抽出 Web 与 Desktop 同语义的 Hub 事件响应器到 `app/shared/src/hub/`，消除双端缓存桥重复逻辑。
