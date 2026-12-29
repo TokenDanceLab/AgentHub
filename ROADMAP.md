@@ -51,7 +51,7 @@
 - **W2-7 后端消融与自愈守卫（ADR-045，已完成）**：已删除 Edge `FileStore`、log-only 路由与 demo seed；已统一 Hub `PrivilegedActionAuditor` 端口与 `NewDispatchService` 构造；已补齐 Edge 自愈 `architecture_test.go` 与 `make gc-check`。
 
 ### Wave 3 — 2026 SOTA ADE 数据面与协议跃迁（Milestone 2）
-- **W3-1 ADE 数据面 Runtime Adapter 收敛（ADR-044）**：对标 Orca / T3 Code 的 ADE 数据面范式，收敛 `edge-server/internal/adapters/` 为 **ACP 主干 + Direct SDK + 可选 Codex App-Server JSON-RPC 2.0** 三条深度接缝，清退手写 CLI stdout/NDJSON 抓取器。
+- **W3-1 ADE 数据面 Runtime Adapter 收敛（ADR-044，已完成）**：已将 `edge-server/internal/adapters/` 从 6 族收口为 **ACP（`profiles.go` 统一 `claude`/`codex`/`opencode`）+ Direct SDK** 两条深度接缝，删除旧 `claude_code.go`、`parser_ndjson*`、控制协议桩与自由文本 `adapters/orchestrator/`（净删 >10,400 LOC），补齐 ACP `Plan`/`SessionInfoUpdate`/`ToolCallUpdate` 映射与防回退架构守卫。
 - **W3-2 统一流式原语与确定性审批（ADR-044）**：内部实时流向 **`Thread → Turn → Item`** 收敛（含 `steer` / `interrupt`）；落地持久化审批意图与执行回执分离（关闭 #2353）。
 - **W3-3 Worktree UI 闭环**：在工作台内联展示并发 Thread 的独立 Git worktree 分支 Diff、审查、应用与清理。
 - **W3-4 前后端事件投影统一**：抽出 Web 与 Desktop 同语义的 Hub 事件响应器到 `app/shared/src/hub/`，消除双端缓存桥重复逻辑。
