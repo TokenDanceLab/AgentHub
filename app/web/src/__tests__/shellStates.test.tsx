@@ -10,7 +10,7 @@ import {
 
 const platform = {
   surface: 'web',
-  capabilities: { localEdge: false, localFiles: false, browserPreview: false, localTerminal: false },
+  capabilities: { localEdge: false, localFiles: false, browserPreview: false },
   runs: { submitComposerIntent: async () => ({ intentId: 'unused' }) },
 } as unknown as AgentHubPlatform;
 

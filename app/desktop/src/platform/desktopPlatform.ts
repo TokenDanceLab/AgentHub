@@ -121,9 +121,6 @@ interface DesktopPlatform extends AgentHubPlatform {
 }
 
 export function createDesktopPlatform(options: DesktopPlatformOptions = {}): DesktopPlatform {
-  // No real desktop PTY adapter exists yet; declare the capability false so the
-  // terminal dock is not advertised with a mock host. The renderer has no raw
-  // process access either way.
   // #1938: let the shared transcript reach the desktop attachment-image
   // resolver without prop threading through workbench glue.
   registerAttachmentImageUrlResolver(resolveDesktopAttachmentImageUrl);
@@ -136,11 +133,6 @@ export function createDesktopPlatform(options: DesktopPlatformOptions = {}): Des
       localEdge: true,
       localFiles: true,
       browserPreview: true,
-      // #2154: no real PTY / desktop host adapter yet (#1174 foundation +
-      // #1193 mock only). Declared false so the terminal dock stays hidden
-      // instead of advertising a mock host as connected; UI gates on this flag
-      // plus the presence of a port.
-      localTerminal: false,
       // Desktop Local Edge backs approval flows, runtime evidence content,
       // and a local sandbox boundary. Remote execution stays un-declared
       // until a cloud/remote target is wired through the Desktop host.

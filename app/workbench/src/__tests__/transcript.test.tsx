@@ -65,10 +65,10 @@ describe('AgentHubWorkbench', () => {
 
     const { container } = render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={directTranscript}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript: directTranscript }}
+        routes={{ agents }}
       />,
     );
 
@@ -112,10 +112,10 @@ describe('AgentHubWorkbench', () => {
 
     const { container } = render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={groupedTranscript}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript: groupedTranscript }}
+        routes={{ agents }}
       />,
     );
 
@@ -136,10 +136,10 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={transcript}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript }}
+        routes={{ agents }}
       />,
     );
 
@@ -162,11 +162,13 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        activeConversationId="agent-collab"
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={projectGroupMessageLoopTranscript}
+        shell={{ platform }}
+        sidebar={{
+          activeConversationId: "agent-collab",
+          conversations: platform.seed.conversations,
+        }}
+        conversation={{ transcript: projectGroupMessageLoopTranscript }}
+        routes={{ agents }}
       />,
     );
 
@@ -187,10 +189,10 @@ describe('AgentHubWorkbench', () => {
 
     const { container } = render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={transcript}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript }}
+        routes={{ agents }}
       />,
     );
 
@@ -245,12 +247,11 @@ describe('AgentHubWorkbench', () => {
 
     const { container } = render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={transcript}
-        activeConversationId="builder"
-        onPinMessage={onPinMessage}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations, activeConversationId: "builder" }}
+        conversation={{ transcript }}
+        actions={{ onPinMessage }}
+        routes={{ agents }}
       />,
     );
 
@@ -274,10 +275,10 @@ describe('AgentHubWorkbench', () => {
 
     const { container } = render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={transcript}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript }}
+        routes={{ agents }}
       />,
     );
 
@@ -300,10 +301,10 @@ describe('AgentHubWorkbench', () => {
 
       const { container } = render(
         <AgentHubWorkbench
-          agents={agents}
-          platform={platform}
-          conversations={platform.seed.conversations}
-          transcript={transcript}
+          shell={{ platform }}
+          sidebar={{ conversations: platform.seed.conversations }}
+          conversation={{ transcript }}
+          routes={{ agents }}
         />,
       );
 
@@ -327,10 +328,10 @@ describe('AgentHubWorkbench', () => {
 
     const { container } = render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={transcript}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript }}
+        routes={{ agents }}
       />,
     );
 
@@ -351,26 +352,27 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        activeConversationId="team"
-        transcript={[
-          {
-            id: 'agent-late',
-            kind: 'text',
-            author: { id: 'builder', name: 'Builder', role: 'agent' },
-            text: 'Agent response later.',
-            createdAt: '2026-06-26T08:00:02.000Z',
-          },
-          {
-            id: 'user-first',
-            kind: 'text',
-            author: { id: 'user', name: 'You', role: 'human' },
-            text: 'User prompt first.',
-            createdAt: '2026-06-26T08:00:00.000Z',
-          },
-        ]}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations, activeConversationId: "team" }}
+        conversation={{
+          transcript: [
+            {
+              id: 'agent-late',
+              kind: 'text',
+              author: { id: 'builder', name: 'Builder', role: 'agent' },
+              text: 'Agent response later.',
+              createdAt: '2026-06-26T08:00:02.000Z',
+            },
+            {
+              id: 'user-first',
+              kind: 'text',
+              author: { id: 'user', name: 'You', role: 'human' },
+              text: 'User prompt first.',
+              createdAt: '2026-06-26T08:00:00.000Z',
+            },
+          ],
+        }}
+        routes={{ agents }}
       />,
     );
 
@@ -385,10 +387,16 @@ describe('AgentHubWorkbench', () => {
     const platform = createMockPlatform({ surface: 'web', conversations: [{ id: 'team', title: 'Team', kind: 'group' }] });
     const first: TranscriptBlock = { id: 'client-1', kind: 'text', author: { id: 'user', name: 'You', role: 'human' }, text: 'repeat', createdAt: '2026-01-01T00:00:00Z' };
     const second: TranscriptBlock = { ...first, id: 'client-2' };
-    const base = { agents, platform, conversations: platform.seed.conversations, activeConversationId: 'team' };
-    const view = render(<AgentHubWorkbench {...base} transcript={[first, second]} />);
+    const base = { routes: { agents }, shell: { platform }, sidebar: { conversations: platform.seed.conversations, activeConversationId: 'team' } };
+    const view = render(<AgentHubWorkbench {...base}
+      conversation={{ transcript: [first, second] }}
+    />);
     expect(screen.getAllByText('repeat')).toHaveLength(2);
-    view.rerender(<AgentHubWorkbench {...base} transcript={[{ ...first, id: 'server-1', createdAt: '2020-01-01T00:00:00Z' }, second]} />);
+    view.rerender(<AgentHubWorkbench {...base}
+      conversation={{
+        transcript: [{ ...first, id: 'server-1', createdAt: '2020-01-01T00:00:00Z' }, second],
+      }}
+    />);
     expect(screen.getAllByText('repeat')).toHaveLength(2);
     expect(view.container.querySelector('[data-block-id="client-1"]')).toBeNull();
     expect(view.container.querySelector('[data-block-id="server-1"]')).toBeInTheDocument();

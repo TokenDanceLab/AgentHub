@@ -564,155 +564,114 @@ export function DesktopWorkbenchApp({ onLogout }: DesktopWorkbenchAppProps = {})
     <>
       {edgeOnline ? <DesktopHubTaskBridge /> : null}
       <AgentHubWorkbench
-        activeConversationId={workbench.activeConversationId}
-        agents={agents}
-        agentProfilesStatus={agentProfilesStatus}
-        contacts={workbench.contacts}
-        contactsError={workbench.contactsError}
-        contactsActions={workbench.contactsActions}
-        documents={documents}
-        documentsError={documentsError}
-        documentsActions={documentsActions}
-        conversations={workbench.conversations}
-        onActiveConversationChange={setSelectedConversationId}
-        onAgentCreate={handleAgentCreate}
-        onAgentUpdate={handleAgentUpdate}
-        onAgentDelete={handleAgentDelete}
-        onAgentsRetry={handleAgentsRetry}
-        onLogout={onLogout}
-        onNavigateToConversation={handleNavigateToConversation}
-        onStartNewConversation={handleStartNewConversation}
-        onEditMessage={
-          chatActions
-            ? async (blockId: string, content: string) => {
-                await chatActions.editMessage(
-                  blockId.replace(/^hub-message-/, ''),
-                  content,
-                );
-              }
-            : undefined
-        }
-        /* #2154: Desktop already owns these Hub mutations
-           (useDesktopWorkbenchModel → DesktopChatActions) but never forwarded
-           them, while the shared menu gate only checked the session id —
-           `activeConversationId` doubles as one — so Desktop rendered
-           pin/unpin/recall entries whose clicks the effect dispatcher dropped
-           without a word. Forwarding the ports makes those entries real.
-           #2241: forward is wired too — `useHubForwardMessage` above wraps the
-           shared hubClient.forwardMessage, so the forward entry renders again
-           and dispatches for real. regenerate/reaction stay undefined: Desktop
-           has no verified port for them (`regenerateAgentTask` semantics under
-           the DesktopHubTaskBridge path are unproven, and no reaction port
-           exists), and the menu is fail-closed per handler, so those entries
-           stay hidden instead of offering a dead click. */
-        onPinMessage={
-          chatActions
-            ? async (messageId: string, sessionId: string) => {
-                await chatActions.pinMessage(
-                  messageId.replace(/^hub-message-/, ''),
-                  sessionId,
-                );
-              }
-            : undefined
-        }
-        onUnpinMessage={
-          chatActions
-            ? async (messageId: string, sessionId: string) => {
-                await chatActions.unpinMessage(
-                  messageId.replace(/^hub-message-/, ''),
-                  sessionId,
-                );
-              }
-            : undefined
-        }
-        onRecallMessage={
-          chatActions
-            ? async (messageId: string) => {
-                await chatActions.recallMessage(
-                  messageId.replace(/^hub-message-/, ''),
-                );
-              }
-            : undefined
-        }
-        onForwardMessage={
-          chatActions
-            ? async (messageId: string, targetSessionIds: string[]) => {
-                // Identical contract to pin/unpin/recall above: the chrome
-                // hands over the raw transcript block id (`hub-message-<uuid>`)
-                // and the Hub REST port takes the bare message id. Gated on
-                // chatActions like the other three so Hub-not-ready
-                // shells keep the entry hidden (#2154 fail-closed).
-                await forwardMessageMutation.mutateAsync({
-                  messageId: messageId.replace(/^hub-message-/, ''),
-                  targetSessionIds,
-                });
-              }
-            : undefined
-        }
-        onProjectCreate={workbench.projectsActions?.create}
-        onProjectUpdate={workbench.projectsActions?.update}
-        onApprovalDecision={handleApprovalDecision}
-        isAgentRunning={isAgentRunning}
-        onCancelRun={edgeOnline ? handleCancelRun : undefined}
-        connectionStatus={connectionStatus}
-        activeProjectId={workbench.activeProjectId}
-        onActiveProjectChange={handleActiveProjectChange}
-          modelCatalog={modelCatalog?.items}
-          ccSwitchStatus={ccSwitchStatus ? {
+        shell={{
+          onLogout,
+          connectionStatus,
+          platform: desktopPlatform,
+          runtimeEvidence,
+          showMainchainStatus: false,
+          userDisplayName: currentUser?.displayName,
+          userAvatarUrl: currentUser?.avatarUrl,
+          workbenchStatus,
+        }}
+        sidebar={{
+          activeConversationId: workbench.activeConversationId,
+          conversations: workbench.conversations,
+          onActiveConversationChange: setSelectedConversationId,
+          onNavigateToConversation: handleNavigateToConversation,
+          onStartNewConversation: handleStartNewConversation,
+        }}
+        conversation={{
+          isAgentRunning,
+          onCancelRun: edgeOnline ? handleCancelRun : undefined,
+          showComposerAgentPicker: false,
+          showComposerStatus: false,
+          transcript: workbench.transcript,
+          transcriptUnreadDivider,
+          transcriptLoading: workbench.itemsLoading,
+        }}
+        actions={{
+          onApprovalDecision: handleApprovalDecision,
+          ...(chatActions && {
+            onEditMessage: async (blockId, content) => {
+              await chatActions.editMessage(blockId.replace(/^hub-message-/, ''), content);
+            },
+            onPinMessage: async (blockId, sessionId) => {
+              await chatActions.pinMessage(blockId.replace(/^hub-message-/, ''), sessionId);
+            },
+            onUnpinMessage: async (blockId, sessionId) => {
+              await chatActions.unpinMessage(blockId.replace(/^hub-message-/, ''), sessionId);
+            },
+            onRecallMessage: async (blockId) => {
+              await chatActions.recallMessage(blockId.replace(/^hub-message-/, ''));
+            },
+            onForwardMessage: async (blockId, targetSessionIds) => {
+              await forwardMessageMutation.mutateAsync({
+                messageId: blockId.replace(/^hub-message-/, ''),
+                targetSessionIds,
+              });
+            },
+          }),
+        }}
+        routes={{
+          agents,
+          agentProfilesStatus,
+          contacts: workbench.contacts,
+          contactsError: workbench.contactsError,
+          contactsActions: workbench.contactsActions,
+          documents,
+          documentsError,
+          documentsActions,
+          onAgentCreate: handleAgentCreate,
+          onAgentUpdate: handleAgentUpdate,
+          onAgentDelete: handleAgentDelete,
+          onAgentsRetry: handleAgentsRetry,
+          onProjectCreate: workbench.projectsActions?.create,
+          onProjectUpdate: workbench.projectsActions?.update,
+          activeProjectId: workbench.activeProjectId,
+          onActiveProjectChange: handleActiveProjectChange,
+          modelCatalog: modelCatalog?.items,
+          ccSwitchStatus: ccSwitchStatus ? {
             installed: ccSwitchStatus.installed,
             routingActive: ccSwitchStatus.routingActive,
             ...(ccSwitchStatus.proxyPort != null ? { proxyPort: ccSwitchStatus.proxyPort } : {}),
             ...(ccSwitchStatus.activeAppTypes ? { activeAppTypes: ccSwitchStatus.activeAppTypes } : {}),
-          } : undefined}
-          ccSwitchProviders={ccSwitchProviders?.map((p) => ({
+          } : undefined,
+          ccSwitchProviders: ccSwitchProviders?.map((p) => ({
             providerId: p.providerId,
             providerName: p.providerName,
             appType: p.appType,
             isCurrent: p.isCurrent,
             isActive: p.isActive,
             ...(p.modelAliases ? { modelAliases: p.modelAliases } : {}),
-          }))}
-        platform={desktopPlatform}
-        projects={workbench.projects}
-        projectsStatus={workbench.projectsStatus}
-        runtimeEvidence={runtimeEvidence}
-        showComposerAgentPicker={false}
-        showComposerStatus={false}
-        showMainchainStatus={false}
-        transcript={workbench.transcript}
-        transcriptUnreadDivider={transcriptUnreadDivider}
-        transcriptLoading={workbench.itemsLoading}
-        userDisplayName={currentUser?.displayName}
-        userAvatarUrl={currentUser?.avatarUrl}
-        skillMarketItems={skillMarketItems}
-        skillMarketLoading={hubReady && skillMarketQuery.isFetching}
-        {...(hubReady && skillMarketQuery.error
-          ? { skillMarketError: desktopMarketErrorMessage(skillMarketQuery.error, tIm('market.skillLoadFailed')) }
-          : {})}
-        mcpMarketItems={mcpMarketItems}
-        mcpMarketLoading={hubReady && mcpMarketQuery.isFetching}
-        {...(hubReady && mcpMarketQuery.error
-          ? { mcpMarketError: desktopMarketErrorMessage(mcpMarketQuery.error, tIm('market.mcpLoadFailed')) }
-          : {})}
-        devicesTargets={devicesTargets}
-        devicesLoading={devicesTargetsQuery.isFetching && !devicesTargetsQuery.data}
-        devicesError={
-          devicesTargetsQuery.error
+          })),
+          projects: workbench.projects,
+          projectsStatus: workbench.projectsStatus,
+          skillMarketItems,
+          skillMarketLoading: hubReady && skillMarketQuery.isFetching,
+          ...(hubReady && skillMarketQuery.error
+            ? { skillMarketError: desktopMarketErrorMessage(skillMarketQuery.error, tIm('market.skillLoadFailed')) }
+            : {}),
+          mcpMarketItems,
+          mcpMarketLoading: hubReady && mcpMarketQuery.isFetching,
+          ...(hubReady && mcpMarketQuery.error
+            ? { mcpMarketError: desktopMarketErrorMessage(mcpMarketQuery.error, tIm('market.mcpLoadFailed')) }
+            : {}),
+          devicesTargets,
+          devicesLoading: devicesTargetsQuery.isFetching && !devicesTargetsQuery.data,
+          devicesError: devicesTargetsQuery.error
             ? (devicesTargetsQuery.error instanceof Error ? devicesTargetsQuery.error.message : String(devicesTargetsQuery.error))
-            : null
-        }
-        onDevicesRetry={() => { void devicesTargetsQuery.refetch(); }}
-        devicesPingingId={pingExecutionTarget.isPending ? (pingExecutionTarget.variables ?? null) : null}
-        onDevicePing={handleDevicePing}
-        usageTeams={usageTeams}
-        usageLoading={usageBoard.isFetching && !usageBoard.data}
-        usageError={
-          usageBoard.error
+            : null,
+          onDevicesRetry: () => { void devicesTargetsQuery.refetch(); },
+          devicesPingingId: pingExecutionTarget.isPending ? (pingExecutionTarget.variables ?? null) : null,
+          onDevicePing: handleDevicePing,
+          usageTeams,
+          usageLoading: usageBoard.isFetching && !usageBoard.data,
+          usageError: usageBoard.error
             ? (usageBoard.error instanceof Error ? usageBoard.error.message : String(usageBoard.error))
-            : null
-        }
-        onUsageRetry={() => { void usageBoard.refetch(); }}
-        workbenchStatus={workbenchStatus}
+            : null,
+          onUsageRetry: () => { void usageBoard.refetch(); },
+        }}
       />
     </>
   );

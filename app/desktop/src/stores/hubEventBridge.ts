@@ -10,19 +10,17 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { HUB_EVENTS, type HubEventType } from '@shared/hubEvents';
 import { hubQueryKeys } from '@shared/stores/queryKeys';
-import { getPinMapStore } from '@shared/transcript';
+import { projectHubEvent, projectedHubEvents, subscribeHubMessageRecovery } from '@shared/hub/hubEventReactor';
 import { useToastStore } from '@shared/ui/toast';
 import { getI18n } from 'react-i18next';
 import type { HubWSGapPayload } from '@shared/hub/hubWS';
-import { resyncMessagesAfterReconnect, type MessagesResyncHubClient } from '@shared/hub/hubMessagesResync';
+import type { MessagesResyncHubClient } from '@shared/hub/hubMessagesResync';
 import type {
   HubAgentDispatchPayload,
   HubAgentDonePayload,
   HubAgentFailedPayload,
   HubAgentCancelPayload,
-  HubMessage,
   HubNotification,
-  HubSession,
   HubFriendEventPayload,
 } from '@shared/hub/hubClient';
 import { useTaskBridgeStore, type AgentTask } from '@/stores/taskBridgeStore';
@@ -45,12 +43,6 @@ function invalidateQuery(qc: QueryClient, key: readonly unknown[]) {
   });
 }
 
-function invalidateAllWithPrefix(qc: QueryClient, prefix: readonly unknown[]) {
-  void qc.invalidateQueries({ queryKey: prefix }).catch(() => {
-    /* non-fatal */
-  });
-}
-
 // ── Store refs (lazy — only accessed in callbacks) ────────────
 
 function getTaskBridge() {
@@ -67,90 +59,11 @@ function getNotifications() {
 
 // ── Event handlers ──────────────────────────────────────────────
 
-// ── Message events ────────────────────────────────────────────
-
-function onMessageNew(qc: QueryClient, payload: unknown) {
-  const msg = payload as HubMessage;
-  const sessionId = str(msg?.session_id || msg?.id);
-  if (sessionId) {
-    invalidateQuery(qc, hubQueryKeys.threads.messages(sessionId));
-    // The session list carries this thread's last-message preview and unread
-    // count; there is no thread-detail cache to refresh (ADR-029).
-    invalidateQuery(qc, hubQueryKeys.threads.list);
-  }
-}
-
-function onMessageRecall(qc: QueryClient, payload: unknown) {
-  const data = payload as { session_id?: string; id?: string; message_id?: string };
-  const sessionId = str(data?.session_id);
-  if (sessionId) {
-    invalidateQuery(qc, hubQueryKeys.threads.messages(sessionId));
-  }
-}
-
-function onMessagePin(qc: QueryClient, payload: unknown) {
-  const data = payload as { session_id?: string; message_id?: string };
-  const sessionId = str(data?.session_id);
-  if (sessionId) {
-    invalidateQuery(qc, hubQueryKeys.threads.pins(sessionId));
-    // Feed the pinMap store (session-scoped): the active session bucket is
-    // set by loadPinnedForSession in useDesktopWorkbenchModel; frames landing
-    // before any seed are dropped by the store (no active session yet).
-    getPinMapStore().handleFrame(HUB_EVENTS.MESSAGE_PIN, payload);
-  }
-}
-
-function onMessageUnpin(qc: QueryClient, payload: unknown) {
-  const data = payload as { session_id?: string; message_id?: string };
-  const sessionId = str(data?.session_id);
-  if (sessionId) {
-    invalidateQuery(qc, hubQueryKeys.threads.pins(sessionId));
-    getPinMapStore().handleFrame(HUB_EVENTS.MESSAGE_UNPIN, payload);
-  }
-}
-
-function onMessageReactionAdded(qc: QueryClient, payload: unknown) {
-  // Reactions are metadata on messages — invalidate messages for that session
-  const data = payload as { session_id?: string; message_id?: string };
-  const sessionId = str(data?.session_id);
-  if (sessionId) {
-    invalidateQuery(qc, hubQueryKeys.threads.messages(sessionId));
-  }
-}
-
-function onMessageReactionRemoved(qc: QueryClient, payload: unknown) {
-  const data = payload as { session_id?: string; message_id?: string };
-  const sessionId = str(data?.session_id);
-  if (sessionId) {
-    invalidateQuery(qc, hubQueryKeys.threads.messages(sessionId));
-  }
-}
-
-function onMessageRead(qc: QueryClient, payload: unknown) {
-  // Read receipts move the thread-level unread_count, which lives on the
-  // session list (#2261).
-  const data = payload as { session_id?: string; user_id?: string; last_read_seq?: number };
-  const sessionId = str(data?.session_id);
-  if (sessionId) {
-    invalidateQuery(qc, hubQueryKeys.threads.list);
-  }
-}
-
-// ── Session events ─────────────────────────────────────────────
-
-function onSessionCreated(qc: QueryClient, _payload: unknown) {
-  invalidateAllWithPrefix(qc, hubQueryKeys.threads.root);
+function onSessionCreated(qc: QueryClient) {
   invalidateQuery(qc, hubQueryKeys.contacts.list);
 }
 
-function onSessionDissolved(qc: QueryClient, payload: unknown) {
-  const data = payload as { session_id?: string };
-  const sessionId = str(data?.session_id);
-  if (sessionId) {
-    invalidateQuery(qc, hubQueryKeys.threads.messages(sessionId));
-  }
-  invalidateAllWithPrefix(qc, hubQueryKeys.threads.root);
-
+function onSessionDissolved() {
   // Surface a user-visible toast so "session dissolved" is not silently
   // swallowed as a cache invalidation (#2072).
   try {
@@ -161,30 +74,6 @@ function onSessionDissolved(qc: QueryClient, payload: unknown) {
     useToastStore.getState().addToast({ type: 'info', message });
   } catch {
     // i18n or toast store unavailable — non-fatal
-  }
-}
-
-function onSessionMemberJoined(qc: QueryClient, payload: unknown) {
-  const data = payload as { session_id?: string; member_id?: string; member_type?: string };
-  const sessionId = str(data?.session_id);
-  if (sessionId) {
-    invalidateQuery(qc, hubQueryKeys.threads.list);
-  }
-}
-
-function onSessionMemberLeft(qc: QueryClient, payload: unknown) {
-  const data = payload as { session_id?: string; member_id?: string; member_type?: string };
-  const sessionId = str(data?.session_id);
-  if (sessionId) {
-    invalidateQuery(qc, hubQueryKeys.threads.list);
-  }
-}
-
-function onSessionInfoUpdated(qc: QueryClient, payload: unknown) {
-  const data = payload as Partial<HubSession> & { session_id: string };
-  const sessionId = str(data?.session_id);
-  if (sessionId) {
-    invalidateQuery(qc, hubQueryKeys.threads.list);
   }
 }
 
@@ -207,16 +96,12 @@ function onAgentDispatch(qc: QueryClient, payload: unknown) {
     getTaskBridge().addTask(task);
   }
 
-  invalidateAllWithPrefix(qc, hubQueryKeys.agentTeams.root);
+  invalidateQuery(qc, hubQueryKeys.agentTeams.root);
   const agentId = str(data?.agent_instance_id);
   if (agentId) {
     invalidateQuery(qc, hubQueryKeys.agents.detail(agentId));
   }
   invalidateQuery(qc, hubQueryKeys.agents.list());
-}
-
-function onAgentStream(_qc: QueryClient, _payload: unknown) {
-  // Streaming events are handled by the real-time layer
 }
 
 function onAgentDone(qc: QueryClient, payload: unknown) {
@@ -236,7 +121,7 @@ function onAgentDone(qc: QueryClient, payload: unknown) {
     invalidateQuery(qc, hubQueryKeys.threads.messages(threadId));
   }
 
-  invalidateAllWithPrefix(qc, hubQueryKeys.agentTeams.root);
+  invalidateQuery(qc, hubQueryKeys.agentTeams.root);
 }
 
 function onAgentFailed(qc: QueryClient, payload: unknown) {
@@ -248,7 +133,7 @@ function onAgentFailed(qc: QueryClient, payload: unknown) {
     getTaskBridge().updateTask(taskId, { status: 'failed', ...(error ? { error } : {}) });
   }
 
-  invalidateAllWithPrefix(qc, hubQueryKeys.agentTeams.root);
+  invalidateQuery(qc, hubQueryKeys.agentTeams.root);
 }
 
 function onAgentCancel(qc: QueryClient, payload: unknown) {
@@ -260,12 +145,7 @@ function onAgentCancel(qc: QueryClient, payload: unknown) {
     getTaskBridge().removeTask(taskId);
   }
 
-  invalidateAllWithPrefix(qc, hubQueryKeys.agentTeams.root);
-}
-
-function onAgentControl(_qc: QueryClient, _payload: unknown) {
-  // Agent control events (e.g., permission decisions from Hub relay)
-  // are processed by useHubIntegration — no cache invalidation needed
+  invalidateQuery(qc, hubQueryKeys.agentTeams.root);
 }
 
 // ── Notification & social events ───────────────────────────────
@@ -282,7 +162,7 @@ function onNotificationNew(qc: QueryClient, payload: unknown) {
       createdAt: n.created_at ?? new Date().toISOString(),
     });
   }
-  invalidateAllWithPrefix(qc, hubQueryKeys.notifications.root);
+  invalidateQuery(qc, hubQueryKeys.notifications.root);
 }
 
 function onFriendRequest(qc: QueryClient, payload: unknown) {
@@ -316,13 +196,8 @@ function onFriendAccepted(qc: QueryClient, payload: unknown) {
 
 // ── Device events ──────────────────────────────────────────────
 
-function onDeviceOnline(qc: QueryClient, _payload: unknown) {
+function onDeviceOnline() {
   getConnection().setOnline(true, null);
-  invalidateAllWithPrefix(qc, hubQueryKeys.executionTargets.root);
-}
-
-function onDeviceOffline(qc: QueryClient, _payload: unknown) {
-  invalidateAllWithPrefix(qc, hubQueryKeys.executionTargets.root);
 }
 
 function onDeviceKicked(qc: QueryClient, payload: unknown) {
@@ -342,60 +217,25 @@ function onDeviceKicked(qc: QueryClient, payload: unknown) {
 
   // Hub-owned caches belong to the kicked session; drop them so no stale
   // private data survives into the next login on this device.
-  invalidateAllWithPrefix(qc, ['hub']);
-}
-
-// ── Team run events ────────────────────────────────────────────
-
-function onTeamRunStarted(qc: QueryClient, _payload: unknown) {
-  invalidateAllWithPrefix(qc, hubQueryKeys.agentTeams.root);
-}
-
-function onTeamEvent(qc: QueryClient, _payload: unknown) {
-  invalidateAllWithPrefix(qc, hubQueryKeys.agentTeams.root);
-}
-
-function onTeamAssignmentDone(qc: QueryClient, _payload: unknown) {
-  invalidateAllWithPrefix(qc, hubQueryKeys.agentTeams.root);
-}
-
-function onTeamAssignmentFailed(qc: QueryClient, _payload: unknown) {
-  invalidateAllWithPrefix(qc, hubQueryKeys.agentTeams.root);
+  invalidateQuery(qc, ['hub']);
 }
 
 // ── Event → handler mapping ────────────────────────────────────
 
 type HubEventHandler = (qc: QueryClient, payload: unknown) => void;
 
-const HUB_EVENT_HANDLERS: Record<string, HubEventHandler> = {
-  [HUB_EVENTS.MESSAGE_NEW]: onMessageNew,
-  [HUB_EVENTS.MESSAGE_RECALL]: onMessageRecall,
-  [HUB_EVENTS.MESSAGE_PIN]: onMessagePin,
-  [HUB_EVENTS.MESSAGE_UNPIN]: onMessageUnpin,
-  [HUB_EVENTS.MESSAGE_REACTION_ADDED]: onMessageReactionAdded,
-  [HUB_EVENTS.MESSAGE_REACTION_REMOVED]: onMessageReactionRemoved,
-  [HUB_EVENTS.MESSAGE_READ]: onMessageRead,
+const HUB_EVENT_HANDLERS: Partial<Record<HubEventType, HubEventHandler>> = {
   [HUB_EVENTS.SESSION_CREATED]: onSessionCreated,
   [HUB_EVENTS.SESSION_DISSOLVED]: onSessionDissolved,
-  [HUB_EVENTS.SESSION_MEMBER_JOINED]: onSessionMemberJoined,
-  [HUB_EVENTS.SESSION_MEMBER_LEFT]: onSessionMemberLeft,
-  [HUB_EVENTS.SESSION_INFO_UPDATED]: onSessionInfoUpdated,
   [HUB_EVENTS.AGENT_DISPATCH]: onAgentDispatch,
-  [HUB_EVENTS.AGENT_STREAM]: onAgentStream,
   [HUB_EVENTS.AGENT_DONE]: onAgentDone,
   [HUB_EVENTS.AGENT_FAILED]: onAgentFailed,
   [HUB_EVENTS.AGENT_CANCEL]: onAgentCancel,
-  [HUB_EVENTS.AGENT_CONTROL]: onAgentControl,
   [HUB_EVENTS.NOTIFICATION_NEW]: onNotificationNew,
   [HUB_EVENTS.FRIEND_REQUEST]: onFriendRequest,
   [HUB_EVENTS.FRIEND_ACCEPTED]: onFriendAccepted,
   [HUB_EVENTS.DEVICE_ONLINE]: onDeviceOnline,
-  [HUB_EVENTS.DEVICE_OFFLINE]: onDeviceOffline,
   [HUB_EVENTS.DEVICE_KICKED]: onDeviceKicked,
-  [HUB_EVENTS.TEAM_RUN_STARTED]: onTeamRunStarted,
-  [HUB_EVENTS.TEAM_EVENT]: onTeamEvent,
-  [HUB_EVENTS.TEAM_ASSIGNMENT_DONE]: onTeamAssignmentDone,
-  [HUB_EVENTS.TEAM_ASSIGNMENT_FAILED]: onTeamAssignmentFailed,
 };
 
 // ── Public API ──────────────────────────────────────────────────
@@ -429,10 +269,13 @@ export function createDesktopHubEventBridge(
 ): DesktopHubEventBridgeHandle {
   const unsubFns: Array<() => void> = [];
 
-  for (const [eventType, handler] of Object.entries(HUB_EVENT_HANDLERS)) {
-    const unsub = hubWS.on(eventType as HubEventType, (payload: unknown) => {
+  const desktopEvents = Object.keys(HUB_EVENT_HANDLERS) as HubEventType[];
+  const eventTypes = new Set([...projectedHubEvents, ...desktopEvents]);
+  for (const eventType of eventTypes) {
+    const unsub = hubWS.on(eventType, (payload) => {
       try {
-        handler(queryClient, payload);
+        projectHubEvent(queryClient, eventType, payload, { kind: 'threads' });
+        HUB_EVENT_HANDLERS[eventType]?.(queryClient, payload);
       } catch (error) {
         console.error(
           `[desktopHubEventBridge] Error handling "${eventType}":`,
@@ -443,37 +286,7 @@ export function createDesktopHubEventBridge(
     unsubFns.push(unsub);
   }
 
-  // #2101: shared resync trigger for both gap and reconnect events.
-  // When hubClient is provided, performs incremental syncMessages(after_seq)
-  // per cached session. Falls back to full threads invalidation otherwise.
-  const triggerResync = (): void => {
-    if (options?.hubClient) {
-      void resyncMessagesAfterReconnect({
-        queryClient,
-        hubClient: options.hubClient,
-      }).catch((err) => {
-        console.error('[desktopHubEventBridge] resync failed:', err);
-      });
-    } else {
-      invalidateAllWithPrefix(queryClient, hubQueryKeys.threads.root);
-    }
-  };
-
-  // #2101: On seq_id gap, trigger message resync (incremental or fallback).
-  if (hubWS.onGap) {
-    const gapUnsub = hubWS.onGap(() => {
-      triggerResync();
-    });
-    unsubFns.push(gapUnsub);
-  }
-
-  // #2101: On reconnect auth completion, trigger message resync.
-  if (hubWS.onReconnected) {
-    const reconnUnsub = hubWS.onReconnected(() => {
-      triggerResync();
-    });
-    unsubFns.push(reconnUnsub);
-  }
+  unsubFns.push(subscribeHubMessageRecovery(hubWS, queryClient, options?.hubClient));
 
   return {
     destroy(): void {

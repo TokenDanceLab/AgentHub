@@ -63,7 +63,6 @@ vi.mock('./transcript/ChatEngineeringColumn', () => ({
   ChatEngineeringColumn: (props: Record<string, unknown>) => (
     <div
       data-testid="chat-engineering-column"
-      data-has-workspace={props.hasWorkspace ? 'true' : 'false'}
       data-local-files={props.localFiles ? 'true' : 'false'}
     >
       {props.inspector as React.ReactNode}
@@ -203,7 +202,6 @@ describe('WorkbenchFrameParts', () => {
           ]}
           currentConversationId="c1"
           onSelectConversation={vi.fn()}
-          onAvatarClick={vi.fn()}
           sidebarWidth={260}
           sidebarCollapsed={false}
           resizeSidebarBy={vi.fn()}
@@ -220,7 +218,6 @@ describe('WorkbenchFrameParts', () => {
           conversations={[]}
           currentConversationId="c1"
           onSelectConversation={vi.fn()}
-          onAvatarClick={vi.fn()}
           sidebarWidth={260}
           sidebarCollapsed={false}
           resizeSidebarBy={vi.fn()}
@@ -236,7 +233,6 @@ describe('WorkbenchFrameParts', () => {
           conversations={[]}
           currentConversationId="c1"
           onSelectConversation={vi.fn()}
-          onAvatarClick={vi.fn()}
           sidebarWidth={0}
           sidebarCollapsed={true}
           resizeSidebarBy={vi.fn()}
@@ -261,7 +257,6 @@ describe('WorkbenchFrameParts', () => {
           conversations={[]}
           currentConversationId="c1"
           onSelectConversation={vi.fn()}
-          onAvatarClick={vi.fn()}
           sidebarWidth={260}
           sidebarCollapsed={false}
           resizeSidebarBy={vi.fn()}
@@ -279,7 +274,6 @@ describe('WorkbenchFrameParts', () => {
           conversations={[]}
           currentConversationId="c1"
           onSelectConversation={vi.fn()}
-          onAvatarClick={vi.fn()}
           onStartNewConversation={vi.fn()}
           sidebarWidth={260}
           sidebarCollapsed={false}
@@ -296,7 +290,6 @@ describe('WorkbenchFrameParts', () => {
           conversations={[]}
           currentConversationId="c1"
           onSelectConversation={vi.fn()}
-          onAvatarClick={vi.fn()}
           sidebarWidth={260}
           sidebarCollapsed={false}
           resizeSidebarBy={vi.fn()}
@@ -497,30 +490,7 @@ describe('WorkbenchFrameParts', () => {
       );
       const column = screen.getByTestId('chat-engineering-column');
       expect(column.getAttribute('data-local-files')).toBe('true');
-      expect(column.getAttribute('data-has-workspace')).toBe('true');
       expect(screen.getByTestId('right-inspector')).toBeTruthy();
-    });
-
-    it('marks hasWorkspace false when workDir is empty even with localFiles', () => {
-      const session = sessionMock({ composer: { workDir: '   ' } });
-      render(
-        <ChatInspectorFrame
-          platform={
-            platformMock({
-              surface: 'desktop',
-              capabilities: { localFiles: true },
-            }) as any
-          }
-          session={session as any}
-          inspectorCollapsed={false}
-          inspectorWidth={400}
-          resizeInspectorBy={vi.fn()}
-          beginInspectorResize={vi.fn()}
-        />,
-      );
-      expect(screen.getByTestId('chat-engineering-column').getAttribute('data-has-workspace')).toBe(
-        'false',
-      );
     });
   });
 

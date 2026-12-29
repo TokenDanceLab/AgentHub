@@ -26,7 +26,6 @@ const platform = {
     localEdge: true,
     localFiles: true,
     browserPreview: true,
-    localTerminal: true,
   },
   conversations: { list: async () => [] },
   runs: { submitComposerIntent: async () => ({ intentId: 'x' }) },
@@ -89,7 +88,6 @@ describe('ChatEngineeringColumn Preview (#1966)', () => {
     const { rerender } = render(
       <ChatEngineeringColumn
         inspector={<div data-testid="inspector-detail" data-mode="files" />}
-        hasWorkspace
         localFiles
         conversationId="conv-a"
         runtimeEvidence={evidence('artifact-1')}
@@ -108,7 +106,6 @@ describe('ChatEngineeringColumn Preview (#1966)', () => {
     rerender(
       <ChatEngineeringColumn
         inspector={<div data-testid="inspector-detail" data-mode="files" />}
-        hasWorkspace
         localFiles
         conversationId="conv-a"
         runtimeEvidence={evidence('artifact-1')}
@@ -121,7 +118,6 @@ describe('ChatEngineeringColumn Preview (#1966)', () => {
     rerender(
       <ChatEngineeringColumn
         inspector={<div data-testid="inspector-detail" data-mode="files" />}
-        hasWorkspace
         localFiles
         conversationId="conv-a"
         runtimeEvidence={evidence('artifact-2')}
@@ -142,7 +138,6 @@ describe('ChatEngineeringColumn Preview (#1966)', () => {
     render(
       <ChatEngineeringColumn
         inspector={<div data-testid="inspector-detail" data-mode="overview" />}
-        hasWorkspace
         localFiles
         conversationId="conv-a"
         runtimeEvidence={evidence('artifact-1')}
@@ -153,7 +148,7 @@ describe('ChatEngineeringColumn Preview (#1966)', () => {
     const previewTab = auxTab('预览');
     previewTab.focus();
     fireEvent.keyDown(previewTab, { key: 'ArrowRight' });
-    expect(document.activeElement).toBe(auxTab('提交'));
+    expect(document.activeElement).toBe(auxTab('会话'));
 
     fireEvent.click(screen.getByRole('button', { name: '在详情中查看' }));
     expect(detailEvents).toEqual(['files']);
@@ -166,7 +161,6 @@ describe('ChatEngineeringColumn Preview (#1966)', () => {
     render(
       <ChatEngineeringColumn
         inspector={<div />}
-        hasWorkspace={false}
         localFiles
         conversationId="conv-idle"
         platform={platform}
@@ -200,7 +194,6 @@ describe('ChatEngineeringColumn artifact focus intent (#1992)', () => {
     render(
       <ChatEngineeringColumn
         inspector={<div data-testid="inspector-detail" data-mode="overview" />}
-        hasWorkspace
         localFiles
         conversationId="conv-target"
         runtimeEvidence={snapshot}
@@ -226,7 +219,6 @@ describe('ChatEngineeringColumn artifact focus intent (#1992)', () => {
     render(
       <ChatEngineeringColumn
         inspector={<div data-testid="inspector-detail" data-mode="overview" />}
-        hasWorkspace
         localFiles
         conversationId="conv-target"
         runtimeEvidence={evidenceWithArtifacts()}

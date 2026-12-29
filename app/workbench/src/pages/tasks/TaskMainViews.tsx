@@ -117,7 +117,7 @@ export function TaskMain({
   // ── Roving tabindex for the view-mode tablist (#1823) ────────────────
   // One Tab stop for the strip; Arrow/Home/End move focus between the
   // 列表/看板/仪表盘 tabs without switching the mode (activation stays on
-  // click/Enter, matching the #1835 TerminalPanel pattern).
+  // click/Enter).
   const viewTabsRef = useRef<HTMLDivElement>(null);
   const viewTabsId = useId();
   const [rovingViewId, setRovingViewId] = useState<string | null>(null);

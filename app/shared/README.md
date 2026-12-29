@@ -9,6 +9,7 @@
 | `@shared/types` | `src/types.ts` | Edge REST 响应、Run、Thread、Agent Runtime 能力等共享类型 |
 | `@shared/events` | `src/events.ts` | Edge WebSocket typed events |
 | `@shared/hubEvents` | `src/hubEvents.ts` | Hub WebSocket event 常量和类型 |
+| `@shared/hub/hubEventReactor` | `src/hub/hubEventReactor.ts` | 按端刷新 Hub 查询缓存，更新会话置顶状态，在检测到缺帧或重连后同步消息 |
 | `@shared/hub/hubClient` | `src/hub/hubClient.ts` 及 `src/hub/hubClient*` 模块 | Hub REST/WS 方法、DTO、payload 和 transport SSOT；平台 API 文件只能是 thin shell |
 | `@shared/api/auth` | `src/api/auth/` | Hub 认证状态机 SSOT（OIDC PKCE、token 生命周期、refresh fallback、logout 清理）；平台只注入 Port 实现 |
 | `@shared/errors` | `src/errors.ts` | `api/conventions.md` 错误格式解析 |

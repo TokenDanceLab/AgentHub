@@ -4,12 +4,11 @@ import { useTranslation } from 'react-i18next';
 import { HUB_EVENTS } from '@shared/hubEvents';
 import { hubQueryKeys, webQueryKeys } from '@shared/stores/queryKeys';
 import { hubRuntimeEventFromPayload, type HubRuntimeEventTranscriptInput } from '@shared/transcript';
-import { getPinMapStore } from '@shared/transcript';
 import { getAgentActivityStore } from '@shared/transcript/agentActivity';
 import { getMessageDelegationStore, getSubagentStreamStore } from '@agenthub/workbench';
 import { handleIncomingTyping } from '@shared/chatview/typingPresence';
 import { createHubWS, type HubWSHandle, type HubWSOptions } from '@shared/hub/hubWS';
-import { resyncMessagesAfterReconnect } from '@shared/hub/hubMessagesResync';
+import { projectHubEvent, readHubSessionId, subscribeHubMessageRecovery } from '@shared/hub/hubEventReactor';
 import { webHubMessagesFamily } from '@/platform/webPlatformMessageHelpers';
 import { WebSocketTransport, type Transport, type TransportStatus } from '@shared/transport';
 import { HUB_WS_URL } from '@/config';
@@ -42,24 +41,6 @@ const createDefaultWebRealtimeTransport: CreateWebRealtimeTransport = ({ url }) 
     offlineQueue: false,
   });
 
-const SESSION_EVENTS = new Set<string>([
-  HUB_EVENTS.SESSION_CREATED,
-  HUB_EVENTS.SESSION_DISSOLVED,
-  HUB_EVENTS.SESSION_INFO_UPDATED,
-  HUB_EVENTS.SESSION_MEMBER_JOINED,
-  HUB_EVENTS.SESSION_MEMBER_LEFT,
-]);
-
-const MESSAGE_EVENTS = new Set<string>([
-  HUB_EVENTS.MESSAGE_NEW,
-  HUB_EVENTS.MESSAGE_RECALL,
-  HUB_EVENTS.MESSAGE_PIN,
-  HUB_EVENTS.MESSAGE_UNPIN,
-  HUB_EVENTS.MESSAGE_REACTION_ADDED,
-  HUB_EVENTS.MESSAGE_REACTION_REMOVED,
-  HUB_EVENTS.MESSAGE_READ,
-]);
-
 const AGENT_EVENTS = new Set<string>([
   HUB_EVENTS.AGENT_DISPATCH,
   HUB_EVENTS.AGENT_STREAM,
@@ -69,22 +50,9 @@ const AGENT_EVENTS = new Set<string>([
   HUB_EVENTS.AGENT_CONTROL,
 ]);
 
-const DEVICE_EVENTS = new Set<string>([
-  HUB_EVENTS.DEVICE_ONLINE,
-  HUB_EVENTS.DEVICE_OFFLINE,
-  HUB_EVENTS.DEVICE_KICKED,
-]);
-
 const CONTACT_EVENTS = new Set<string>([
   HUB_EVENTS.FRIEND_REQUEST,
   HUB_EVENTS.FRIEND_ACCEPTED,
-]);
-
-const TEAM_EVENTS = new Set<string>([
-  HUB_EVENTS.TEAM_RUN_STARTED,
-  HUB_EVENTS.TEAM_EVENT,
-  HUB_EVENTS.TEAM_ASSIGNMENT_DONE,
-  HUB_EVENTS.TEAM_ASSIGNMENT_FAILED,
 ]);
 
 interface WebHubRealtimeOptions {
@@ -213,13 +181,7 @@ export function useWebHubRealtime({
     });
     const unsubscribe = socket.onAny((type, payload) => {
       if (!sessionCurrent()) return;
-      invalidation.notify(type, payload);
-
-      // ── Pin state — feed MESSAGE_PIN / MESSAGE_UNPIN frames into the
-      // session-scoped pinMap store (runtime session filter; the existing
-      // query invalidation above is kept — refetched payloads still carry
-      // no pin field, so the store is the normalize-time source).
-      getPinMapStore().handleFrame(type, payload, runtimeSessionIdRef.current);
+      invalidation.notify(type, payload, runtimeSessionIdRef.current);
 
       // ── Typing indicator — inbound ─────────
       if (type === HUB_EVENTS.TYPING) {
@@ -312,39 +274,14 @@ export function useWebHubRealtime({
       }
     });
 
-    // #2101: shared resync trigger for gap and reconnect events.
-    // Uses incremental syncMessages(after_seq) per cached session when possible;
-    // falls back to full invalidation of the transcript family otherwise.
-    // #2252: Web transcripts are cached at `webQueryKeys.messages.of(<id>)`,
-    // so the shared helper needs Web's family to discover them at all.
-    const hubClientForResync = createHubClient({ getToken });
-    const triggerWebResync = (): void => {
-      void resyncMessagesAfterReconnect({
-        queryClient,
-        hubClient: hubClientForResync,
-        messageKeys: webHubMessagesFamily,
-      }).catch((err) => {
-        console.error('[webHubRealtime] resync failed:', err);
-      });
-    };
-
-    // #2101: seq_id gap → trigger message resync.
-    const unsubscribeGap = socket.onGap?.(() => {
-      triggerWebResync();
-    });
-
-    // #2101: reconnect auth completion → trigger message resync.
-    const unsubscribeReconnected = socket.onReconnected?.(() => {
-      triggerWebResync();
-    });
+    const unsubscribeRecovery = subscribeHubMessageRecovery(socket, queryClient, hubClient, webHubMessagesFamily);
 
     socket.connect();
     return () => {
       unsubscribe();
       unsubscribeStatus();
       unsubscribeDeviceKicked();
-      unsubscribeGap?.();
-      unsubscribeReconnected?.();
+      unsubscribeRecovery();
       liveBatcher.dispose();
       if (liveBatcherRef.current === liveBatcher) {
         liveBatcherRef.current = null;
@@ -380,46 +317,35 @@ export function invalidateWebWorkbenchHubQueries(
   queryClient: QueryClient,
   eventType: string,
   payload: unknown,
+  activeSessionId?: string | null,
 ): void {
-  // ── Session-scoped events (sessions + messages + agents) ──
-  const touchesSessions =
-    SESSION_EVENTS.has(eventType) ||
-    MESSAGE_EVENTS.has(eventType) ||
-    AGENT_EVENTS.has(eventType);
-
-  if (touchesSessions) {
-    if (AGENT_EVENTS.has(eventType)) {
-      recordRealtimeAgentTaskIndex(queryClient, eventType, payload);
-    }
-
+  if (AGENT_EVENTS.has(eventType)) {
+    recordRealtimeAgentTaskIndex(queryClient, eventType, payload);
+    const sessionId = readHubSessionId(payload);
     void queryClient.invalidateQueries({ queryKey: webQueryKeys.sessions.root });
+    void queryClient.invalidateQueries({
+      queryKey: sessionId ? webQueryKeys.messages.of(sessionId) : webQueryKeys.messages.root,
+    });
+    return;
+  }
 
-    if (MESSAGE_EVENTS.has(eventType) || AGENT_EVENTS.has(eventType)) {
-      const sessionId = readSessionId(payload);
-      if (eventType === HUB_EVENTS.MESSAGE_RECALL && sessionId) {
-        const messageId = readString(payload, 'message_id', 'id')
-          ?? readString(readPayloadValue(payload, 'message'), 'message_id', 'id');
-        if (messageId) {
-          queryClient.setQueryData<HubMessage[]>(webQueryKeys.messages.of(sessionId), (current) => {
-            if (!current?.some((message) => message.id === messageId)) return current;
-            return current.map((message) => message.id === messageId ? { ...message, recalled: true } : message);
-          });
-        }
-      }
-      void queryClient.invalidateQueries({
-        queryKey: sessionId
-          ? webQueryKeys.messages.of(sessionId)
-          : webQueryKeys.messages.root,
+  // Web keeps older pages in the same array. Mark the recalled row before
+  // scheduling the refetch, which may only return the newest page.
+  if (eventType === HUB_EVENTS.MESSAGE_RECALL) {
+    const sessionId = readHubSessionId(payload);
+    const messageId = readString(payload, 'message_id', 'id')
+      ?? readString(readPayloadValue(payload, 'message'), 'message_id', 'id');
+    if (sessionId && messageId) {
+      queryClient.setQueryData<HubMessage[]>(webQueryKeys.messages.of(sessionId), (current) => {
+        if (!current?.some((message) => message.id === messageId)) return current;
+        return current.map((message) => message.id === messageId ? { ...message, recalled: true } : message);
       });
     }
   }
-
-  // ── Device events ──────────────────────────────
-  if (DEVICE_EVENTS.has(eventType)) {
-    // Web caches execution targets only under
-    // `hubQueryKeys.executionTargets.list(context)`, so the family root is the
-    // invalidation that can actually match (ADR-029: do not name a key nothing
-    // writes).
+  projectHubEvent(queryClient, eventType, payload, {
+    kind: 'split', sessions: webQueryKeys.sessions.root, messages: webHubMessagesFamily, activeSessionId,
+  });
+  if (eventType === HUB_EVENTS.DEVICE_KICKED) {
     void queryClient.invalidateQueries({ queryKey: hubQueryKeys.executionTargets.root });
   }
 
@@ -432,13 +358,6 @@ export function invalidateWebWorkbenchHubQueries(
     void queryClient.invalidateQueries({ queryKey: webQueryKeys.contacts.root });
     void queryClient.invalidateQueries({ queryKey: hubQueryKeys.contacts.root });
   }
-
-  // ── Team events ────────────────────────────────
-  if (TEAM_EVENTS.has(eventType)) {
-    // Web's only team cache is `hubQueryKeys.agentTeams.usageBoard`, so the
-    // family root is the single invalidation that can match.
-    void queryClient.invalidateQueries({ queryKey: hubQueryKeys.agentTeams.root });
-  }
 }
 
 /** Trailing coalescing window for per-token AGENT_STREAM invalidation (#1352). */
@@ -449,7 +368,7 @@ export const AGENT_STREAM_LIVE_BATCH_WINDOW_MS = 16;
 
 interface WebWorkbenchHubInvalidationScheduler {
   /** Route one realtime frame: AGENT_STREAM coalesced, everything else immediate. */
-  notify: (eventType: string, payload: unknown) => void;
+  notify: (eventType: string, payload: unknown, activeSessionId?: string | null) => void;
   /** Flush any pending stream invalidation and clear the timer. */
   dispose: () => void;
 }
@@ -487,10 +406,10 @@ export function createWebWorkbenchHubInvalidationScheduler(
   };
 
   return {
-    notify: (eventType, payload) => {
+    notify: (eventType, payload, activeSessionId) => {
       if (eventType !== HUB_EVENTS.AGENT_STREAM) {
         flush();
-        invalidateWebWorkbenchHubQueries(queryClient, eventType, payload);
+        invalidateWebWorkbenchHubQueries(queryClient, eventType, payload, activeSessionId);
         return;
       }
       pending = { eventType, payload };
@@ -573,7 +492,7 @@ function recordRealtimeAgentTaskIndex(
   if (!taskId) return;
   const task = {
     taskId,
-    ...(readSessionId(payload) ? { sessionId: readSessionId(payload) } : {}),
+    ...(readHubSessionId(payload) ? { sessionId: readHubSessionId(payload) } : {}),
     ...(readString(payload, 'edge_run_id', 'edgeRunId', 'run_id', 'runId') ? {
       edgeRunId: readString(payload, 'edge_run_id', 'edgeRunId', 'run_id', 'runId'),
     } : {}),
@@ -610,7 +529,7 @@ function hubTerminalRuntimeEventFromPayload(
   runtimeTaskId: string | null | undefined,
 ): HubRuntimeEventTranscriptInput | null {
   const taskId = readString(payload, 'task_id', 'taskId');
-  const sessionId = readSessionId(payload) ?? (taskId === runtimeTaskId ? runtimeSessionId : undefined);
+  const sessionId = readHubSessionId(payload) ?? (taskId === runtimeTaskId ? runtimeSessionId : undefined);
   if (!taskId || !sessionId) return null;
   const edgeRunId = readString(payload, 'edge_run_id', 'edgeRunId', 'run_id', 'runId');
   const createdAt = readString(payload, 'created_at', 'createdAt');
@@ -696,19 +615,6 @@ function compactRuntimeEvent(event: HubRuntimeEventTranscriptInput): HubRuntimeE
     ...(event.payload !== undefined ? { payload: event.payload } : {}),
     ...(event.created_at ? { created_at: event.created_at } : {}),
   };
-}
-
-function readSessionId(payload: unknown): string | undefined {
-  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return undefined;
-  const record = payload as HubPayload;
-  const direct = record.session_id ?? record.sessionId;
-  if (typeof direct === 'string' && direct.trim()) return direct;
-
-  const nested = record.message;
-  if (!nested || typeof nested !== 'object' || Array.isArray(nested)) return undefined;
-  const nestedRecord = nested as HubPayload;
-  const nestedSession = nestedRecord.session_id ?? nestedRecord.sessionId;
-  return typeof nestedSession === 'string' && nestedSession.trim() ? nestedSession : undefined;
 }
 
 function readString(payload: unknown, ...keys: string[]): string | undefined {

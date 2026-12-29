@@ -1,35 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createMockTerminalPort } from '@shared/platform/createMockPlatform';
 import { createDesktopPlatform } from './desktopPlatform';
 
 describe('createDesktopPlatform', () => {
-  it('keeps the local terminal capability off and injects no port (#2154)', () => {
-    const platform = createDesktopPlatform();
-
-    // The only Desktop terminal host is the in-memory mock from #1193: write()
-    // never produces output and the dock has no close affordance, so declaring
-    // the capability rendered a permanently "host port connected" panel. It is
-    // now false (aligned with webPlatform) and no port is injected; the dock
-    // gate (shouldRenderTerminalDock) keeps the panel hidden until a real
-    // desktop PTY adapter exists.
-    expect(platform.capabilities.localTerminal).toBe(false);
-    expect(platform.terminal).toBeUndefined();
-  });
-
-  it('keeps the mock TerminalPort builder usable for tests/dev surfaces (#1193)', async () => {
-    const terminal = createMockTerminalPort();
-
-    // In-memory mock only — no desktop PTY / process spawn.
-    const session = await terminal.spawn({ title: 'Desktop mock' });
-    expect(session.id).toMatch(/^mock-term-/);
-    expect(session.title).toBe('Desktop mock');
-    expect(session.status).toBe('running');
-
-    await expect(terminal.list()).resolves.toEqual([
-      expect.objectContaining({ id: session.id }),
-    ]);
-  });
-
   it('rejects submission when the Edge port is absent', async () => {
     const platform = createDesktopPlatform();
 

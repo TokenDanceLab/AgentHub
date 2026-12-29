@@ -1,12 +1,12 @@
 import React from 'react';
 import styles from './Toast.module.css';
 
-export interface DemoToastProps {
+export interface WorkbenchToastProps {
   message: string;
   visible: boolean;
 }
 
-export const DemoToast: React.FC<DemoToastProps> = ({ message, visible }) => {
+export const WorkbenchToast: React.FC<WorkbenchToastProps> = ({ message, visible }) => {
   return (
     // A11y (#10): role=status + aria-live=polite turns the toast into a
     // polite status live region — message swaps are announced to screen

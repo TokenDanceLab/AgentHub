@@ -5,9 +5,6 @@ import { SHARED_WORKBENCH_I18N_NAMESPACE } from '@shared/i18n';
 import type {
   AgentHubPlatform,
   RuntimeSessionSummary,
-  WorkspaceFileEntry,
-  WorkspaceGitChange,
-  WorkspaceGitCommit,
 } from '@shared/platform';
 import {
   BrowserPreview,
@@ -17,8 +14,6 @@ import {
 } from '../inspector/index';
 import {
   AuxPanel,
-  resolveAvailableAuxTabs,
-  resolveEffectiveAuxTab,
   type AuxPanelTab,
 } from '../auxPanel/index';
 import { WORKBENCH_INSPECTOR_QUICK_OPEN_EVENT } from '../desktopChromeEvents';
@@ -27,14 +22,15 @@ import { WORKBENCH_ENGINEERING_PREVIEW_FOCUS_EVENT, type EngineeringPreviewFocus
 import shellStyles from '../AgentHubWorkbench.module.css';
 import styles from './ChatEngineeringColumn.module.css';
 
+const LOCAL_TABS = ['session_details', 'preview'] as const;
+const PREVIEW_TABS = ['preview'] as const;
+
 export type ChatEngineeringColumnProps = {
   inspector: React.ReactNode;
-  hasWorkspace: boolean;
   localFiles: boolean;
   conversationId: string;
   runtimeEvidence?: RuntimeEvidenceSnapshot | undefined;
   platform?: AgentHubPlatform | undefined;
-  workDir?: string | undefined;
   /** #1823: when the inspector column is collapsed, the whole column —
    * including the AuxPanel tab strip below the inspector — leaves the
    * keyboard/AT order. */
@@ -93,12 +89,10 @@ export function resolveEngineeringPreview(
  */
 export function ChatEngineeringColumn({
   inspector,
-  hasWorkspace,
   localFiles,
   conversationId,
   runtimeEvidence,
   platform,
-  workDir,
   inspectorCollapsed,
 }: ChatEngineeringColumnProps): React.ReactElement {
   const { t } = useTranslation(SHARED_WORKBENCH_I18N_NAMESPACE);
@@ -110,28 +104,18 @@ export function ChatEngineeringColumn({
     [focusedArtifact, runtimeEvidence, t],
   );
   const previewSignal = engineeringPreviewSignal(runtimeEvidence);
-  const previewAvailable = localFiles || Boolean(previewSignal);
-  const available = useMemo(
-    () => resolveAvailableAuxTabs({ hasWorkspace, localFiles, previewAvailable }),
-    [hasWorkspace, localFiles, previewAvailable],
-  );
+  const available = localFiles ? LOCAL_TABS : PREVIEW_TABS;
   const [activeTab, setActiveTab] = useState<AuxPanelTab>(() =>
-    previewSignal ? 'preview' : available[0] ?? 'session_details',
+    previewSignal ? 'preview' : available[0],
   );
   const activeTabByConversation = useRef(new Map<string, AuxPanelTab>());
   const consumedPreviewSignals = useRef(new Map<string, string>());
-  const effective = resolveEffectiveAuxTab(activeTab, available);
-  const [files, setFiles] = useState<WorkspaceFileEntry[]>([]);
-  const [changes, setChanges] = useState<WorkspaceGitChange[]>([]);
-  const [commits, setCommits] = useState<WorkspaceGitCommit[]>([]);
+  const effective = localFiles ? activeTab : 'preview';
   const [runtimeSessions, setRuntimeSessions] = useState<RuntimeSessionSummary[]>([]);
 
   const labels = useMemo<Record<AuxPanelTab, string>>(() => ({
     session_details: t('engineering.session'),
-    file_tree: t('engineering.files'),
-    changes: t('engineering.changes'),
     preview: t('engineering.preview'),
-    git_log: t('engineering.commits'),
   }), [t]);
 
   const selectTab = useCallback((tab: AuxPanelTab): void => {
@@ -160,7 +144,7 @@ export function ChatEngineeringColumn({
   useEffect(() => {
     setFocusedArtifact(undefined);
     const remembered = activeTabByConversation.current.get(conversationId);
-    setActiveTab(remembered ?? (previewSignal ? 'preview' : available[0] ?? 'session_details'));
+    setActiveTab(remembered ?? (previewSignal ? 'preview' : available[0]));
   }, [conversationId]); // available and signal are handled by the effects below.
 
   useEffect(() => {
@@ -174,35 +158,6 @@ export function ChatEngineeringColumn({
     activeTabByConversation.current.set(conversationId, 'preview');
     setActiveTab('preview');
   }, [conversationId, previewSignal]);
-
-  useEffect(() => {
-    if (!platform?.workspaceFiles?.list && !platform?.workspaceGit?.listChanges && !platform?.workspaceGit?.listLog) {
-      return undefined;
-    }
-    let cancelled = false;
-    const root = workDir?.trim() || undefined;
-    (async () => {
-      try {
-        const nextFiles = (await platform?.workspaceFiles?.list?.(root)) ?? [];
-        const nextChanges = (await platform?.workspaceGit?.listChanges?.(root)) ?? [];
-        const nextCommits = (await platform?.workspaceGit?.listLog?.(root, 30)) ?? [];
-        if (!cancelled) {
-          setFiles(nextFiles);
-          setChanges(nextChanges);
-          setCommits(nextCommits);
-        }
-      } catch {
-        if (!cancelled) {
-          setFiles([]);
-          setChanges([]);
-          setCommits([]);
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [platform, workDir, hasWorkspace]);
 
   useEffect(() => {
     if (!platform?.host?.listRuntimeSessions) return undefined;
@@ -231,16 +186,13 @@ export function ChatEngineeringColumn({
       className={[shellStyles.engineeringColumn, styles.column].filter(Boolean).join(' ')}
       data-testid="chat-engineering-column"
       data-local-files={localFiles ? 'true' : 'false'}
-      data-has-workspace={hasWorkspace ? 'true' : 'false'}
       data-preview-signal={previewSignal ?? 'none'}
       {...(inspectorCollapsed ? { inert: true } : {})}
     >
       <div className={styles.inspectorSlot}>{inspector}</div>
       <div className={styles.auxSlot}>
         <AuxPanel
-          hasWorkspace={hasWorkspace}
-          localFiles={localFiles}
-          previewAvailable={previewAvailable}
+          available={available}
           activeTab={effective}
           onActiveTabChange={selectTab}
           labels={labels}
@@ -255,34 +207,6 @@ export function ChatEngineeringColumn({
                     <li key={session.id} className={styles.listItem}>
                       <span className={styles.kind}>{session.runtime}</span>
                       {session.title ?? session.path ?? session.id}
-                    </li>
-                  ))
-                )}
-              </ul>
-            ),
-            file_tree: (
-              <ul className={styles.list} data-testid="aux-file-tree">
-                {files.length === 0 ? (
-                  <li className={styles.placeholder}>{t('engineering.filesHostOnly')}</li>
-                ) : (
-                  files.map((file) => (
-                    <li key={file.path} className={styles.listItem}>
-                      <span className={styles.kind}>{file.kind === 'dir' ? 'DIR' : 'FILE'}</span>
-                      {file.path}
-                    </li>
-                  ))
-                )}
-              </ul>
-            ),
-            changes: (
-              <ul className={styles.list} data-testid="aux-git-changes">
-                {changes.length === 0 ? (
-                  <li className={styles.placeholder}>{t('engineering.changesHostOnly')}</li>
-                ) : (
-                  changes.map((change) => (
-                    <li key={change.path} className={styles.listItem}>
-                      <span className={styles.status}>{change.status}</span>
-                      {change.path}
                     </li>
                   ))
                 )}
@@ -310,25 +234,11 @@ export function ChatEngineeringColumn({
                     <FilePreviewRouter
                       file={preview.file}
                       previewPort={platform?.preview}
-                      onClose={() => selectTab(available[0] ?? 'session_details')}
+                      onClose={() => selectTab(available[0])}
                     />
                   )}
                 </div>
               </div>
-            ),
-            git_log: (
-              <ul className={styles.list} data-testid="aux-git-log">
-                {commits.length === 0 ? (
-                  <li className={styles.placeholder}>{t('engineering.commitsHostOnly')}</li>
-                ) : (
-                  commits.map((commit) => (
-                    <li key={commit.hash} className={styles.listItem}>
-                      <span className={styles.hash}>{commit.hash.slice(0, 7)}</span>
-                      {commit.subject}
-                    </li>
-                  ))
-                )}
-              </ul>
             ),
           }}
         </AuxPanel>

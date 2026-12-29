@@ -35,23 +35,25 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={[]}
-        projects={[{
-          id: 'hub-project-1',
-          name: 'Hub 项目',
-          description: 'Hub workspace',
-          status: 'Hub',
-          meta: '0 runs',
-          members: [],
-          announcement: 'Hub workspace',
-          runs: [],
-          artifacts: [],
-          feed: [],
-        }]}
-        onProjectCreate={handleProjectCreate}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript: [] }}
+        routes={{
+          agents,
+          projects: [{
+            id: 'hub-project-1',
+            name: 'Hub 项目',
+            description: 'Hub workspace',
+            status: 'Hub',
+            meta: '0 runs',
+            members: [],
+            announcement: 'Hub workspace',
+            runs: [],
+            artifacts: [],
+            feed: [],
+          }],
+          onProjectCreate: handleProjectCreate,
+        }}
       />,
     );
 
@@ -96,12 +98,10 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={[]}
-        projects={[]}
-        onProjectCreate={handleProjectCreate}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript: [] }}
+        routes={{ agents, projects: [], onProjectCreate: handleProjectCreate }}
       />,
     );
 
@@ -132,11 +132,10 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={[]}
-        projects={[]}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript: [] }}
+        routes={{ agents, projects: [] }}
       />,
     );
 
@@ -157,22 +156,24 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={[]}
-        projects={[{
-          id: 'hub-project-1',
-          name: 'Hub 项目',
-          description: 'Hub workspace',
-          status: 'Hub',
-          meta: '0 runs',
-          members: [],
-          announcement: 'Hub workspace',
-          runs: [],
-          artifacts: [],
-          feed: [],
-        }]}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript: [] }}
+        routes={{
+          agents,
+          projects: [{
+            id: 'hub-project-1',
+            name: 'Hub 项目',
+            description: 'Hub workspace',
+            status: 'Hub',
+            meta: '0 runs',
+            members: [],
+            announcement: 'Hub workspace',
+            runs: [],
+            artifacts: [],
+            feed: [],
+          }],
+        }}
       />,
     );
 
@@ -196,38 +197,40 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={[]}
-        projects={[
-          {
-            id: 'hub-project-1',
-            name: 'Hub 项目一',
-            description: 'First Hub workspace',
-            status: 'Hub',
-            meta: '0 runs',
-            members: [],
-            announcement: 'First Hub workspace',
-            runs: [],
-            artifacts: [],
-            feed: [],
-          },
-          {
-            id: 'hub-project-2',
-            name: 'Hub 项目二',
-            description: 'Second Hub workspace',
-            status: 'Hub',
-            meta: '0 runs',
-            members: [],
-            announcement: 'Second Hub workspace',
-            runs: [],
-            artifacts: [],
-            feed: [],
-          },
-        ]}
-        activeProjectId="hub-project-1"
-        onActiveProjectChange={handleActiveProjectChange}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript: [] }}
+        routes={{
+          agents,
+          projects: [
+            {
+              id: 'hub-project-1',
+              name: 'Hub 项目一',
+              description: 'First Hub workspace',
+              status: 'Hub',
+              meta: '0 runs',
+              members: [],
+              announcement: 'First Hub workspace',
+              runs: [],
+              artifacts: [],
+              feed: [],
+            },
+            {
+              id: 'hub-project-2',
+              name: 'Hub 项目二',
+              description: 'Second Hub workspace',
+              status: 'Hub',
+              meta: '0 runs',
+              members: [],
+              announcement: 'Second Hub workspace',
+              runs: [],
+              artifacts: [],
+              feed: [],
+            },
+          ],
+          activeProjectId: "hub-project-1",
+          onActiveProjectChange: handleActiveProjectChange,
+        }}
       />,
     );
 
@@ -258,23 +261,25 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={[]}
-        projects={[{
-          id: 'hub-project-1',
-          name: 'Hub 项目',
-          description: 'Hub workspace',
-          status: 'Hub',
-          meta: '0 runs',
-          members: [],
-          announcement: 'Hub workspace',
-          runs: [],
-          artifacts: [],
-          feed: [],
-        }]}
-        onProjectUpdate={handleProjectUpdate}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript: [] }}
+        routes={{
+          agents,
+          projects: [{
+            id: 'hub-project-1',
+            name: 'Hub 项目',
+            description: 'Hub workspace',
+            status: 'Hub',
+            meta: '0 runs',
+            members: [],
+            announcement: 'Hub workspace',
+            runs: [],
+            artifacts: [],
+            feed: [],
+          }],
+          onProjectUpdate: handleProjectUpdate,
+        }}
       />,
     );
 
@@ -307,23 +312,25 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={[]}
-        projects={[{
-          id: 'hub-project-1',
-          name: 'Hub 项目',
-          description: 'Hub workspace',
-          status: 'Hub',
-          meta: '0 runs',
-          members: [],
-          announcement: 'Hub workspace',
-          runs: [],
-          artifacts: [],
-          feed: [],
-        }]}
-        onProjectCreate={handleProjectCreate}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript: [] }}
+        routes={{
+          agents,
+          projects: [{
+            id: 'hub-project-1',
+            name: 'Hub 项目',
+            description: 'Hub workspace',
+            status: 'Hub',
+            meta: '0 runs',
+            members: [],
+            announcement: 'Hub workspace',
+            runs: [],
+            artifacts: [],
+            feed: [],
+          }],
+          onProjectCreate: handleProjectCreate,
+        }}
       />,
     );
 
@@ -356,23 +363,25 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={[{
-          id: 'hub-agent-architect',
-          name: 'Hub Architect',
-          description: 'Architecture owner',
-          status: 'available',
-          runtimeId: 'codex',
-          provider: 'openai',
-          model: 'gpt-5.5',
-          approvalPolicy: 'on-request',
-          permissionMode: 'workspace-write',
-          reasoningEffort: 'high',
-          skills: ['Architecture', 'Review'],
-          toolAllowlist: ['Read File'],
-        }]}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={[]}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript: [] }}
+        routes={{
+          agents: [{
+            id: 'hub-agent-architect',
+            name: 'Hub Architect',
+            description: 'Architecture owner',
+            status: 'available',
+            runtimeId: 'codex',
+            provider: 'openai',
+            model: 'gpt-5.5',
+            approvalPolicy: 'on-request',
+            permissionMode: 'workspace-write',
+            reasoningEffort: 'high',
+            skills: ['Architecture', 'Review'],
+            toolAllowlist: ['Read File'],
+          }],
+        }}
       />,
     );
 
@@ -398,12 +407,10 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={[]}
-        agentProfilesStatus={{ loading: false }}
-        onAgentCreate={onAgentCreate}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={[]}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript: [] }}
+        routes={{ agents: [], agentProfilesStatus: { loading: false }, onAgentCreate }}
       />,
     );
 
@@ -436,11 +443,13 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agentProfilesStatus={{ loading: false, error: 'Hub AgentProfiles unavailable' }}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={[]}
-        projectsStatus={{ loading: false, error: 'Hub Projects unavailable' }}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript: [] }}
+        routes={{
+          agentProfilesStatus: { loading: false, error: 'Hub AgentProfiles unavailable' },
+          projectsStatus: { loading: false, error: 'Hub Projects unavailable' },
+        }}
       />,
     );
 
@@ -478,9 +487,9 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={[]}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript: [] }}
       />,
     );
 
@@ -515,9 +524,9 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={[]}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript: [] }}
       />,
     );
 
@@ -539,21 +548,23 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={[{
-          id: 'hub-agent-architect',
-          name: 'Hub Architect',
-          description: 'Architecture owner',
-          status: 'available',
-          runtimeId: 'codex',
-          provider: 'openai',
-          model: 'gpt-5.5',
-          permissionMode: 'default',
-        }]}
-        onAgentUpdate={onAgentUpdate}
-        onAgentDelete={onAgentDelete}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={[]}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript: [] }}
+        routes={{
+          agents: [{
+            id: 'hub-agent-architect',
+            name: 'Hub Architect',
+            description: 'Architecture owner',
+            status: 'available',
+            runtimeId: 'codex',
+            provider: 'openai',
+            model: 'gpt-5.5',
+            permissionMode: 'default',
+          }],
+          onAgentUpdate,
+          onAgentDelete,
+        }}
       />,
     );
 
@@ -583,23 +594,25 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={agents}
-        contacts={{
-          members: [{
-            id: 'hub-user-1',
-            name: 'Hub 联系人',
-            initials: 'HU',
-            org: 'TokenDance',
-            status: '在线',
-            tag: 'Hub',
-          }],
-          recentShortcuts: ['Hub 联系人'],
-          orgName: 'TokenDance',
-          orgInitials: 'TD',
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript }}
+        routes={{
+          agents,
+          contacts: {
+            members: [{
+              id: 'hub-user-1',
+              name: 'Hub 联系人',
+              initials: 'HU',
+              org: 'TokenDance',
+              status: '在线',
+              tag: 'Hub',
+            }],
+            recentShortcuts: ['Hub 联系人'],
+            orgName: 'TokenDance',
+            orgInitials: 'TD',
+          },
         }}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={transcript}
       />,
     );
 
@@ -629,10 +642,10 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={transcript}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript }}
+        routes={{ agents }}
       />,
     );
 

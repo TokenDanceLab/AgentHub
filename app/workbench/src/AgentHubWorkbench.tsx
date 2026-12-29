@@ -23,28 +23,20 @@ import {
 import { WorkbenchProfileOverlays } from './WorkbenchProfileOverlays';
 import { WorkbenchTranscriptOverlays } from './transcript/WorkbenchTranscriptOverlays';
 import {
-  buildProfileChromeOptions,
   buildProfileOverlaysProps,
-  buildSessionChromeOptions,
-  buildTranscriptChromeOptions,
   buildTranscriptOverlaysProps,
-  buildWorkbenchFrameProps,
   createEmptyTranscriptHelpersBridge,
-  isWorkbenchChatPage,
-  resolveWorkbenchComposerFlags,
 } from './AgentHubWorkbenchHelpers';
 import type { AgentHubWorkbenchProps } from './AgentHubWorkbenchTypes';
 
 export type {
-  AgentHubWorkbenchModelCatalogItem,
-  AgentHubWorkbenchProjectsStatus,
   AgentHubWorkbenchProps,
   AgentHubWorkbenchStatus,
 } from './AgentHubWorkbenchTypes';
 
 /**
  * AgentHub workbench composition shell.
- * Owns page state + chrome hooks; frame/overlay props come from pure helpers.
+ * Binds platform actions to the chrome hooks and passes the resulting models to the frame.
  */
 export function AgentHubWorkbench(props: AgentHubWorkbenchProps): React.ReactElement {
   return (
@@ -57,13 +49,16 @@ export function AgentHubWorkbench(props: AgentHubWorkbenchProps): React.ReactEle
 function AgentHubWorkbenchContent(
   props: AgentHubWorkbenchProps,
 ): React.ReactElement {
-  const { platform, transcript } = props;
+  const { shell, sidebar, conversation, routes = {}, actions = {} } = props;
+  const { platform, runtimeEvidence, workbenchStatus } = shell;
+  const { conversations, activeConversationId, onActiveConversationChange } = sidebar;
+  const { transcript, composerExecutionTargets } = conversation;
+  const { onEditMessage, ...transcriptActions } = actions;
   const { t } = useTranslation(CHATVIEW_I18N_NAMESPACE);
   const translate = t as (key: string, options?: Record<string, unknown>) => string;
-  const composerFlags = resolveWorkbenchComposerFlags(props);
 
   const [activePage, setActivePage] = useState<GlobalRailPage>('chat');
-  const isChatPage = isWorkbenchChatPage(activePage);
+  const isChatPage = activePage === 'chat';
   const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false);
   // #1822: Ctrl/⌘+K global search dialog (conversation switcher).
   const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
@@ -73,7 +68,7 @@ function AgentHubWorkbenchContent(
   // here (and the back trips go through the same store).
   useWorkbenchTaskDeepLinks({
     setActivePage,
-    onActiveConversationChange: props.onActiveConversationChange,
+    onActiveConversationChange,
   });
 
   // Global '?' opens/closes the keyboard-shortcuts help overlay (#8).
@@ -96,32 +91,35 @@ function AgentHubWorkbenchContent(
     platformSurface: platform.surface,
     setActivePage,
     // #1997: split-view placement derives from the shell selection.
-    ...(props.activeConversationId !== undefined
-      ? { activeConversationId: props.activeConversationId }
+    ...(activeConversationId !== undefined
+      ? { activeConversationId }
       : {}),
   });
 
   const handleGlobalSearchSelect = useCallback((conversationId: string): void => {
-    props.onActiveConversationChange?.(conversationId);
+    onActiveConversationChange?.(conversationId);
     setGlobalSearchOpen(false);
-  }, [props.onActiveConversationChange]);
+  }, [onActiveConversationChange]);
 
   // Session owns composer/workspace refs and may run before transcript chrome is composed.
   // Bridge transcript helpers through a ref so user-driven handlers always see the latest impl.
   const transcriptHelpersRef = useRef(createEmptyTranscriptHelpersBridge());
 
-  const session = useWorkbenchSessionChrome(buildSessionChromeOptions({
-    props,
-    activePage,
-    isChatPage,
+  const session = useWorkbenchSessionChrome({
+    platform, conversations, activeConversationId, onActiveConversationChange,
+    agents: routes.agents,
+    transcript, composerExecutionTargets, runtimeEvidence, workbenchStatus,
+    activePage, isChatPage,
     openInspector: layout.openInspector,
-    transcriptHelpersRef,
+    showWorkbenchToast: (message) => transcriptHelpersRef.current.showWorkbenchToast(message),
+    copyText: (text) => transcriptHelpersRef.current.copyText(text),
+    resetSelection: () => transcriptHelpersRef.current.resetSelection(),
     t: translate,
-  }));
+  });
 
   const activitySignal = engineeringColumnActivitySignal({
-    isAgentRunning: props.isAgentRunning,
-    runtimeEvidence: props.runtimeEvidence,
+    isAgentRunning: conversation.isAgentRunning,
+    runtimeEvidence,
   });
   const engineeringColumn = useEngineeringColumnAutoOpen({
     conversationId: session.currentConversationId,
@@ -150,12 +148,17 @@ function AgentHubWorkbenchContent(
     onQuickOpen: handleQuickOpen,
   });
 
-  const transcriptChrome = useWorkbenchTranscriptChrome(buildTranscriptChromeOptions({
-    props,
+  const transcriptChrome = useWorkbenchTranscriptChrome({
+    ...transcriptActions,
+    transcript,
+    sessionId: activeConversationId,
+    dispatchComposer: session.dispatchComposer,
+    composerInputRef: session.composerInputRef,
+    workspaceRef: session.workspaceRef,
+    inspectorCollapsed: managedLayout.inspectorCollapsed,
+    inspectorWidth: managedLayout.inspectorWidth,
     t: translate,
-    session,
-    layout: managedLayout,
-  }));
+  });
 
   transcriptHelpersRef.current = {
     showWorkbenchToast: transcriptChrome.showWorkbenchToast,
@@ -163,46 +166,17 @@ function AgentHubWorkbenchContent(
     resetSelection: transcriptChrome.resetSelection,
   };
 
-  const profile = useWorkbenchProfileChrome(buildProfileChromeOptions({
-    props,
-    t: translate,
-    session,
+  const profile = useWorkbenchProfileChrome({
+    agents: routes.agents,
+    contacts: routes.contacts?.members,
+    conversations,
+    onNavigateToConversation: sidebar.onNavigateToConversation,
+    selectConversation: session.selectConversation,
+    composerInputRef: session.composerInputRef,
     setActivePage,
     showWorkbenchToast: transcriptChrome.showWorkbenchToast,
     copyText: transcriptChrome.copyText,
-  }));
-
-  const frameProps = buildWorkbenchFrameProps({
-    props,
-    activePage,
-    isChatPage,
-    layout: managedLayout,
-    session,
-    transcriptChrome,
-    profile,
-    setActivePage,
-    showComposerAgentPicker: composerFlags.showComposerAgentPicker,
-    showComposerStatus: composerFlags.showComposerStatus,
-    showMainchainStatus: composerFlags.showMainchainStatus,
-    children: (
-      <>
-        <WorkbenchTranscriptOverlays
-          {...buildTranscriptOverlaysProps({
-            isChatPage,
-            transcriptChrome,
-            transcriptLength: transcript.length,
-            // #1385: conversation list powers the forward picker submenu.
-            conversations: props.conversations,
-          })}
-        />
-        <WorkbenchProfileOverlays
-          {...buildProfileOverlaysProps({
-            t: translate,
-            profile,
-          })}
-        />
-      </>
-    ),
+    t: translate,
   });
 
   return (
@@ -210,7 +184,19 @@ function AgentHubWorkbenchContent(
       <a className={styles.skipLink} href="#main-content">
         {translate('a11y.skipToContent')}
       </a>
-      <WorkbenchFrame {...frameProps} />
+      <WorkbenchFrame
+        shell={{ ...shell, activePage, setActivePage, layout: managedLayout, session, profile }}
+        sidebar={sidebar}
+        conversation={{ ...conversation, transcriptChrome, onEditMessage }}
+        routes={routes}
+      >
+        <WorkbenchTranscriptOverlays
+          {...buildTranscriptOverlaysProps({
+            isChatPage, transcriptChrome, transcriptLength: transcript.length, conversations,
+          })}
+        />
+        <WorkbenchProfileOverlays {...buildProfileOverlaysProps({ t: translate, profile })} />
+      </WorkbenchFrame>
       <Modal
         open={shortcutHelpOpen}
         onClose={() => setShortcutHelpOpen(false)}
@@ -221,7 +207,7 @@ function AgentHubWorkbenchContent(
       </Modal>
       <GlobalSearchDialog
         open={globalSearchOpen}
-        conversations={props.conversations}
+        conversations={conversations}
         currentConversationId={session.currentConversationId}
         onClose={() => setGlobalSearchOpen(false)}
         onSelect={handleGlobalSearchSelect}

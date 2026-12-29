@@ -48,10 +48,10 @@ function renderWorkbench(transcript: TranscriptBlock[]) {
   });
   return render(
     <AgentHubWorkbench
-      agents={agents}
-      platform={platform}
-      conversations={platform.seed.conversations}
-      transcript={transcript}
+      shell={{ platform }}
+      sidebar={{ conversations: platform.seed.conversations }}
+      conversation={{ transcript }}
+      routes={{ agents }}
     />,
   );
 }
@@ -185,10 +185,10 @@ function renderWorkbenchWithApplyPort(
   });
   const view = render(
     <AgentHubWorkbench
-      agents={agents}
-      platform={platform}
-      conversations={platform.seed.conversations}
-      transcript={transcript}
+      shell={{ platform }}
+      sidebar={{ conversations: platform.seed.conversations }}
+      conversation={{ transcript }}
+      routes={{ agents }}
     />,
   );
   return { view, applyRunDiff, applyAllRunDiffs };

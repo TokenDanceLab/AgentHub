@@ -4,7 +4,6 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   buildChatConversationHostProps,
   buildChatInspectorProps,
-  buildWorkbenchRoutesProps,
   useBuildChatConversationHostProps,
 } from './workbenchFramePartsHelpers';
 import {
@@ -115,10 +114,10 @@ describe('workbenchFramePartsHelpers', () => {
       expect(props.platform).toBe(platform);
       expect(props.showComposerAgentPicker).toBe(true);
       expect(props.showComposerStatus).toBe(false);
-      expect('connectionStatus' in props).toBe(false);
-      expect('workbenchStatus' in props).toBe(false);
-      expect('highlightedBlockId' in props).toBe(false);
-      expect('composerExecutionTargets' in props).toBe(false);
+      expect(props.connectionStatus).toBeUndefined();
+      expect(props.workbenchStatus).toBeUndefined();
+      expect(props.highlightedBlockId).toBeUndefined();
+      expect(props.composerExecutionTargets).toBeUndefined();
     });
 
     it('no longer forwards status-strip props to the host (#1994 frame-level bar)', () => {
@@ -158,10 +157,10 @@ describe('workbenchFramePartsHelpers', () => {
         showComposerStatus: false,
       });
       expect(props.composerTargetLabel).toBe('AgentHub');
-      expect('activeConversation' in props).toBe(false);
+      expect(props.activeConversation).toBeUndefined();
     });
 
-    it('assigns optional host fields only when defined', () => {
+    it('forwards connection, composer and highlight state', () => {
       const onHighlightEnd = vi.fn();
       const targets = [{ id: 't1', label: 'Target' }];
       const props = buildChatConversationHostProps({
@@ -220,80 +219,6 @@ describe('workbenchFramePartsHelpers', () => {
     });
   });
 
-  describe('buildWorkbenchRoutesProps', () => {
-    it('keeps required route props and omits undefined optionals', () => {
-      const onAgentProfileOpen = vi.fn();
-      const onNavigatePage = vi.fn();
-      const settingsService = { getSettings: vi.fn() };
-      const localCliDiscovery = { status: 'idle' };
-      const onRefreshSessionImport = vi.fn();
-      const props = buildWorkbenchRoutesProps({
-        activePage: 'agents' as any,
-        settingsService: settingsService as any,
-        localCliDiscovery: localCliDiscovery as any,
-        sessionImportItems: [],
-        sessionImportLoading: false,
-        sessionImportError: null,
-        sessionImportVisible: false,
-        onRefreshSessionImport,
-        onAgentProfileOpen: onAgentProfileOpen as any,
-        onNavigatePage,
-      });
-
-      expect(props.activePage).toBe('agents');
-      expect(props.settingsService).toBe(settingsService);
-      expect(props.localCliDiscovery).toBe(localCliDiscovery);
-      expect(props.sessionImportItems).toEqual([]);
-      expect(props.sessionImportVisible).toBe(false);
-      expect(props.onRefreshSessionImport).toBe(onRefreshSessionImport);
-      expect(props.onAgentProfileOpen).toBe(onAgentProfileOpen);
-      expect(props.onNavigatePage).toBe(onNavigatePage);
-      expect('agents' in props).toBe(false);
-      expect('skillMarketItems' in props).toBe(false);
-    });
-
-    it('assigns optional route props only when defined', () => {
-      const onAgentCreate = vi.fn();
-      const props = buildWorkbenchRoutesProps({
-        activePage: 'projects' as any,
-        agents: [{ id: 'a1' } as any],
-        agentProfilesStatus: { loading: true },
-        contacts: { members: [] } as any,
-        documents: [{ id: 'd1' } as any],
-        focusedAgentId: 'a1',
-        projects: [{ id: 'p1' } as any],
-        activeProjectId: 'p1',
-        projectsStatus: { loading: false },
-        onAgentCreate,
-        skillMarketItems: [{ id: 's1' } as any],
-        skillMarketLoading: true,
-        mcpMarketItems: [{ id: 'm1' } as any],
-        mcpMarketLoading: false,
-        currentUserId: 'u1',
-        userDisplayName: 'User',
-        settingsService: { getSettings: vi.fn() } as any,
-        localCliDiscovery: { status: 'idle' } as any,
-        sessionImportItems: [{ id: 's1', runtime: 'codex' }],
-        sessionImportLoading: true,
-        sessionImportError: null,
-        sessionImportVisible: true,
-        onRefreshSessionImport: vi.fn(),
-        onAgentProfileOpen: vi.fn() as any,
-        onNavigatePage: vi.fn(),
-      });
-
-      expect(props.agents).toHaveLength(1);
-      expect(props.agentProfilesStatus).toEqual({ loading: true });
-      expect(props.focusedAgentId).toBe('a1');
-      expect(props.activeProjectId).toBe('p1');
-      expect(props.onAgentCreate).toBe(onAgentCreate);
-      expect(props.skillMarketLoading).toBe(true);
-      expect(props.mcpMarketLoading).toBe(false);
-      expect(props.currentUserId).toBe('u1');
-      expect(props.userDisplayName).toBe('User');
-    });
-  });
-
   describe('buildChatInspectorProps', () => {
     it('maps inspector chrome and width constraints', () => {
       const resizeInspectorBy = vi.fn();
@@ -327,7 +252,7 @@ describe('workbenchFramePartsHelpers', () => {
       expect(props.deployPreviewUrl).toBe('https://preview.example');
       expect(props.browserFocusRequest).toEqual({ sequence: 1, url: 'https://preview.example' });
       expect(props.runResult).toEqual({ status: 'ok' });
-      expect('runtimeEvidence' in props).toBe(false);
+      expect(props.runtimeEvidence).toBeUndefined();
     });
 
     it('omits optional preview ports and blank workDir', () => {
@@ -357,15 +282,15 @@ describe('workbenchFramePartsHelpers', () => {
       expect(props.collapsed).toBe(true);
       expect(props.evidence).toEqual([]);
       expect(props.runtimeEvidence).toEqual({ runId: 'run-1' });
-      expect('canOpenPreview' in props).toBe(false);
-      expect('onOpenPreview' in props).toBe(false);
-      expect('reviewFileRequest' in props).toBe(false);
-      expect('workDir' in props).toBe(false);
-      expect('contextBlocks' in props).toBe(false);
-      expect('routeBlocks' in props).toBe(false);
-      expect('deployPreviewUrl' in props).toBe(false);
-      expect('browserFocusRequest' in props).toBe(false);
-      expect('runResult' in props).toBe(false);
+      expect(props.canOpenPreview).toBeUndefined();
+      expect(props.onOpenPreview).toBeUndefined();
+      expect(props.reviewFileRequest).toBeUndefined();
+      expect(props.workDir).toBeUndefined();
+      expect(props.contextBlocks).toBeUndefined();
+      expect(props.routeBlocks).toBeUndefined();
+      expect(props.deployPreviewUrl).toBeUndefined();
+      expect(props.browserFocusRequest).toBeUndefined();
+      expect(props.runResult).toBeUndefined();
     });
   });
 

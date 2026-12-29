@@ -23,12 +23,6 @@ export interface SurfaceCapabilities {
   localFiles: boolean;
   browserPreview: boolean;
   /**
-   * Local interactive terminal host (Desktop / Local Edge).
-   * When false or omitted, the Terminal panel must stay hidden.
-   * Renderer never owns a PTY — only a typed TerminalPort may talk to the host.
-   */
-  localTerminal?: boolean | undefined;
-  /**
    * Surface can host an interactive approval flow (accept/reject hunk,
    * tool-call confirm, permission prompt). Desktop earns this via Local Edge;
    * Web earns it via Hub approval endpoints when available.
@@ -387,91 +381,6 @@ export interface MessageActionsPort {
   ): Promise<void>;
 }
 
-/** Stable id for a host-owned terminal session (not a renderer process handle). */
-export type TerminalSessionId = string;
-
-export type TerminalSessionStatus = 'starting' | 'running' | 'exited' | 'error';
-
-export interface TerminalSession {
-  id: TerminalSessionId;
-  title: string;
-  cwd?: string | undefined;
-  cols?: number | undefined;
-  rows?: number | undefined;
-  status: TerminalSessionStatus;
-  createdAt: string;
-}
-
-export interface TerminalSpawnOptions {
-  cwd?: string | undefined;
-  cols?: number | undefined;
-  rows?: number | undefined;
-  title?: string | undefined;
-  /** Host allowlist key only — never a free-form shell command from the renderer. */
-  profile?: string | undefined;
-}
-
-export interface TerminalWritePayload {
-  sessionId: TerminalSessionId;
-  data: string;
-}
-
-export interface TerminalResizePayload {
-  sessionId: TerminalSessionId;
-  cols: number;
-  rows: number;
-}
-
-/**
- * Typed host port for local terminal sessions.
- * Implementations live in Desktop/Tauri or Local Edge — never raw process APIs in the renderer.
- */
-export interface TerminalPort {
-  list(): Promise<TerminalSession[]>;
-  spawn(options?: TerminalSpawnOptions): Promise<TerminalSession>;
-  write(payload: TerminalWritePayload): Promise<void>;
-  resize(payload: TerminalResizePayload): Promise<void>;
-  close(sessionId: TerminalSessionId): Promise<void>;
-}
-
-/** Workspace file-tree entry from a host port (never raw FS in the renderer). */
-export type WorkspaceFileEntry = {
-  path: string;
-  kind: 'file' | 'dir';
-  size?: number | undefined;
-};
-
-/** Workspace git status change (status codes like M/A/D/?). */
-export type WorkspaceGitChange = {
-  path: string;
-  status: string;
-};
-
-/** Workspace git log commit summary from a host port. */
-export type WorkspaceGitCommit = {
-  hash: string;
-  subject: string;
-  author?: string | undefined;
-  date?: string | undefined;
-};
-
-/**
- * Typed host port for workspace file listing.
- * Desktop/host fills this later; renderer must not call raw FS APIs.
- */
-export interface WorkspaceFilesPort {
-  list?(rootHint?: string): Promise<WorkspaceFileEntry[]>;
-}
-
-/**
- * Typed host port for workspace git changes + log.
- * Desktop/host fills this later; no git binary in the renderer.
- */
-export interface WorkspaceGitPort {
-  listChanges?(rootHint?: string): Promise<WorkspaceGitChange[]>;
-  listLog?(rootHint?: string, limit?: number): Promise<WorkspaceGitCommit[]>;
-}
-
 export interface AgentHubPlatform {
   surface: AgentHubSurface;
   capabilities: SurfaceCapabilities;
@@ -487,21 +396,6 @@ export interface AgentHubPlatform {
    * the workbench chrome degrades to the previous toast-only behavior.
    */
   messageActions?: MessageActionsPort | undefined;
-  /**
-   * Optional typed terminal host. Present only when the surface can host a local terminal
-   * (typically Desktop with `capabilities.localTerminal === true`). No PTY ownership here.
-   */
-  terminal?: TerminalPort | undefined;
-  /**
-   * Optional workspace file-tree host. Present when Desktop/local host can list workspace files.
-   * Web keeps this omitted; renderer never opens raw FS.
-   */
-  workspaceFiles?: WorkspaceFilesPort | undefined;
-  /**
-   * Optional workspace git host for changes + commit log.
-   * Web keeps this omitted; renderer never shells out to git.
-   */
-  workspaceGit?: WorkspaceGitPort | undefined;
   /**
    * Optional read-only pre-run checkpoint port (#1968). Present only on
    * surfaces with a Local Edge (Desktop); Web omits it and the checkpoint

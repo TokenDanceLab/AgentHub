@@ -2,17 +2,18 @@
 
 端级工作台（workbench shell）：`AgentHubWorkbench` 主壳、GlobalRail/会话侧栏(
 `AssistantThreadList`)/右侧 Inspector、`AssistantConversation` 对话宿主、WorkbenchRoutes 页面路由、agents/contacts/
-docs/projects/tasks/settings 页面、mainchain 状态条、terminal host、floating
+docs/projects/tasks/settings 页面、mainchain 状态条、floating
 组件与 team subagent stream 等。
 
-`workbench` 是端级 shell 层；`shared` 是跨端原语层，
-workbench 是端级巨石，两者拆包后依赖方向固定为 **workbench → shared 单向**。
+Web 和 Desktop 按五组参数接入 `AgentHubWorkbench`。
+`shell` 提供平台和用户状态，`sidebar` 负责会话选择，`conversation` 提供消息与输入区状态，
+`routes` 提供页面数据，`actions` 只传当前端可执行的消息操作。
 
 ## 目录
 
 根目录只放 shell 与跨域件：`AgentHubWorkbench*`、`WorkbenchFrame*`、
 `WorkspaceHeader`、`GlobalRail`、`WorkbenchRoutes`、`index.ts` 入口、图标
-registry、preferences/layout、以及 `pages/`、`auxPanel/`、`terminal/`、
+registry、preferences/layout、以及 `pages/`、`auxPanel/`、
 `team/`、`floating/`、`mainchain/`、`sessionImport/`、`__tests__/`。
 
 | 目录 | 内容 |

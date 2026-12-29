@@ -9,9 +9,7 @@
   display: grid;
   grid-template-columns: 52px minmax(0, var(--sidebar-w)) minmax(0, 1fr) minmax(0, var(--inspector-w));
 
-  /* Row 2 hosts the capability-gated terminal dock (#1182); row 3 hosts the
-     global status bar (#1994). Both collapse when empty. */
-  grid-template-rows: minmax(0, 1fr) auto auto;
+  grid-template-rows: minmax(0, 1fr) auto;
   height: 100%;
   min-height: 100%;
   min-width: 0;
@@ -21,9 +19,6 @@
     var(--td-canvas);
   color: var(--td-ink);
   transition:
-    /* #1825: panel choreography consumes the --motion-panel recipe (the
-       grid-template-rows const stays out: the row values (minmax(0,1fr) auto)
-       are identical in both dock states, so nothing animatable changes there). */
     grid-template-columns var(--motion-panel),
     background var(--td-dur-normal) var(--td-ease);
 }
@@ -66,7 +61,6 @@
 
 /* ═══ Global Rail ═══ */
 .rail {
-  /* Span both shell rows so the bottom terminal dock does not shorten the rail. */
   grid-row: 1 / -1;
   display: flex;
   flex-direction: column;
@@ -186,8 +180,7 @@
 
 /* ═══ Sidebar ═══ */
 .sidebarFrame {
-  /* Span main + dock rows; stop above the global status bar (#1994). */
-  grid-row: 1 / 3;
+  grid-row: 1;
   position: relative;
   width: var(--sidebar-w);
   min-width: 0;
@@ -887,7 +880,7 @@
 
 .workbenchStatusBar {
   grid-column: 2 / -1;
-  grid-row: 3;
+  grid-row: 2;
   display: flex;
   align-items: center;
   gap: var(--wb-gap-xs);
@@ -2319,12 +2312,6 @@
   .workspaceActions .iconButton:not(.inspectorToggleBtn):nth-child(-n + 2) {
     display: none;
   }
-
-  /* Narrow shell is rail | workspace only — dock under the main column. */
-  .terminalDock {
-    grid-column: 2 / -1;
-    border-left: 0;
-  }
 }
 
 @container (max-width: 580px) {
@@ -2621,71 +2608,6 @@
   padding: var(--td-space-5);
 }
 
-/* Bottom terminal dock — glass-styled (#1256); Desktop/localTerminal only (#1182).
- * Span workspace + inspector only (shell cols 3–4), not rail / conversation sidebar,
- * so channel cards keep full height and are not covered by the dock.
- */
-
-/* #1320: compact base height; large empty glass slab suppressed on Chat path. */
-@keyframes terminalDockIn {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@keyframes terminalDockOut {
-  from {
-    opacity: 1;
-    transform: translateY(0);
-  }
-
-  to {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-}
-
-.terminalDock {
-  grid-column: 3 / -1;
-  grid-row: 2;
-  height: 160px;
-  min-height: 100px;
-  max-height: 240px;
-  min-width: 0;
-  border-top: 1px solid var(--glass-border, var(--td-line));
-  border-left: 1px solid var(--glass-border, var(--td-line));
-  background: var(--glass-panel, var(--surface-lowest, var(--td-surface)));
-  backdrop-filter: var(--glass-backdrop-filter);
-  -webkit-backdrop-filter: var(--glass-backdrop-filter);
-  box-shadow: var(--glass-elev-1);
-  overflow: hidden;
-  z-index: calc(var(--z-base) + 1);
-
-  /* #1825: dock mount/unmount was a hard snap; WorkbenchFrame defers the
-     unmount by 180ms (useExiting) so the exit animation can play. */
-  animation: terminalDockIn var(--dur-normal) var(--ease-panel);
-}
-
-.terminalDockExiting {
-  animation: terminalDockOut var(--dur-fast) var(--ease-in) forwards;
-  pointer-events: none;
-}
-
-.terminalDock > * {
-  height: 100%;
-  border-radius: 0;
-  border-left: 0;
-  border-right: 0;
-  border-bottom: 0;
-  box-shadow: none;
-}
-
 /* ═══ Reduced motion: soften blur on main-column glass surfaces ═══ */
 @media (prefers-reduced-motion: reduce) {
   .workspace::before {
@@ -2702,11 +2624,6 @@
   .iconButton:hover,
   .iconButton:active {
     transform: none;
-  }
-
-  .terminalDock,
-  .terminalDockExiting {
-    animation: none;
   }
 }
 
@@ -2815,7 +2732,7 @@
    全局重置 (html/body/#root + chatview 内容规则) 在 styles/presets-base.css。 */
 @media print {
   /* 隐藏 chrome: 全局 rail / 会话 sidebar / 右侧 inspector 列 / 头部 /
-     mainchain strip / composer 及其附属条 / terminal dock。 */
+     mainchain strip / composer 及其附属条。 */
   .rail,
   .sidebarFrame,
   .sidebar,
@@ -2828,7 +2745,6 @@
   .workbenchStatusBar,
   .composer,
   .pendingApprovalStrip,
-  .terminalDock,
   .skipLink {
     display: none !important;
   }

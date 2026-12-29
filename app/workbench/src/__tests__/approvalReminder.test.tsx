@@ -36,10 +36,10 @@ function renderWorkbench(transcript: TranscriptBlock[]) {
   });
   return render(
     <AgentHubWorkbench
-      agents={agents}
-      platform={platform}
-      conversations={platform.seed.conversations}
-      transcript={transcript}
+      shell={{ platform }}
+      sidebar={{ conversations: platform.seed.conversations }}
+      conversation={{ transcript }}
+      routes={{ agents }}
     />,
   );
 }
@@ -86,15 +86,19 @@ describe('AgentHubWorkbench pending-approval reminder (#1819)', () => {
 
     rerender(
       <AgentHubWorkbench
-        agents={agents}
-        platform={createMockPlatform({
-          surface: 'desktop',
-          conversations: [{ id: 'c1', title: '会话一', kind: 'direct' }],
-        })}
-        conversations={[
-          { id: 'c1', title: '会话一', kind: 'direct', avatarLabel: '一' },
-        ]}
-        transcript={[permissionRequest('req-1'), permissionRequest('req-2')]}
+        shell={{
+          platform: createMockPlatform({
+            surface: 'desktop',
+            conversations: [{ id: 'c1', title: '会话一', kind: 'direct' }],
+          }),
+        }}
+        sidebar={{
+          conversations: [
+            { id: 'c1', title: '会话一', kind: 'direct', avatarLabel: '一' },
+          ],
+        }}
+        conversation={{ transcript: [permissionRequest('req-1'), permissionRequest('req-2')] }}
+        routes={{ agents }}
       />,
     );
 
@@ -107,26 +111,32 @@ describe('AgentHubWorkbench pending-approval reminder (#1819)', () => {
     const { rerender } = renderWorkbench([permissionRequest('req-1')]);
     rerender(
       <AgentHubWorkbench
-        agents={agents}
-        platform={createMockPlatform({
-          surface: 'desktop',
-          conversations: [{ id: 'c1', title: '会话一', kind: 'direct' }],
-        })}
-        conversations={[
-          { id: 'c1', title: '会话一', kind: 'direct', avatarLabel: '一' },
-        ]}
-        transcript={[
-          {
-            id: 'done-1',
-            kind: 'permission_result',
-            author,
-            requestId: 'req-done',
-            title: 'Allowed',
-            status: 'completed',
-            decision: 'allow',
-          },
-          permissionRequest('req-2'),
-        ]}
+        shell={{
+          platform: createMockPlatform({
+            surface: 'desktop',
+            conversations: [{ id: 'c1', title: '会话一', kind: 'direct' }],
+          }),
+        }}
+        sidebar={{
+          conversations: [
+            { id: 'c1', title: '会话一', kind: 'direct', avatarLabel: '一' },
+          ],
+        }}
+        conversation={{
+          transcript: [
+            {
+              id: 'done-1',
+              kind: 'permission_result',
+              author,
+              requestId: 'req-done',
+              title: 'Allowed',
+              status: 'completed',
+              decision: 'allow',
+            },
+            permissionRequest('req-2'),
+          ],
+        }}
+        routes={{ agents }}
       />,
     );
     expect(screen.queryByText(/收到 新的审批请求/)).not.toBeInTheDocument();

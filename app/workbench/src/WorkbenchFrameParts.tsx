@@ -3,7 +3,6 @@ import type {
   ChatConversationHostFrameProps,
   ChatInspectorFrameProps,
   ChatSidebarFrameProps,
-  WorkbenchRoutesFrameProps,
 } from './workbenchFrameTypes';
 import { ConversationHost } from './transcript/ConversationHost';
 import { AssistantThreadList } from '@shared/ui/assistant-ui/AssistantThreadList';
@@ -11,6 +10,7 @@ import { useTranslation } from 'react-i18next';
 import { CHATVIEW_I18N_NAMESPACE } from '@shared/chatview/i18n/resources';
 import { RightInspector } from './inspector/RightInspector';
 import { ChatEngineeringColumn } from './transcript/ChatEngineeringColumn';
+import type { WorkbenchRoutesProps } from './routes/workbenchRoutesTypes';
 import { WorkbenchRoutes } from './WorkbenchRoutes';
 import {
   SidebarResizer,
@@ -18,10 +18,8 @@ import {
 } from './WorkbenchFrameChromeParts';
 import {
   buildChatInspectorProps,
-  buildWorkbenchRoutesProps,
   useBuildChatConversationHostProps,
 } from './workbenchFramePartsHelpers';
-import { resolveComposerWorkDir } from './workbenchFrameHelpers';
 import { PageErrorBoundary } from './PageErrorBoundary';
 import styles from './AgentHubWorkbench.module.css';
 
@@ -60,11 +58,11 @@ export function ChatConversationHostFrame(
 
 /** Non-chat page host wrapping WorkbenchRoutes. */
 export function WorkbenchRoutesFrame(
-  props: WorkbenchRoutesFrameProps,
+  props: WorkbenchRoutesProps,
 ): React.ReactElement {
   return (
     <WorkbenchPageHost>
-      <WorkbenchRoutes {...buildWorkbenchRoutesProps(props)} />
+      <WorkbenchRoutes {...props} />
     </WorkbenchPageHost>
   );
 }
@@ -91,18 +89,14 @@ export function ChatInspectorFrame(
   // Web remains Hub-only: it gets the normalized preview surface only when
   // Hub evidence exists; no Local Edge/file tabs or host URLs are invented.
   if (!localFiles && !hasRuntimePreview) return inspector;
-  const workDir = resolveComposerWorkDir(props.session.composer?.workDir);
-  const hasWorkspace = Boolean(workDir);
   return (
     <ChatEngineeringColumn
       inspector={inspector}
-      hasWorkspace={hasWorkspace}
       localFiles={localFiles}
       conversationId={props.session.currentConversationId}
       runtimeEvidence={props.runtimeEvidence}
       platform={props.platform}
       inspectorCollapsed={props.inspectorCollapsed}
-      {...(workDir ? { workDir } : {})}
     />
   );
 }

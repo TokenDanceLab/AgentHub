@@ -51,9 +51,7 @@
   word-break: break-all;
 }
 
-.kind,
-.status,
-.hash {
+.kind {
   flex-shrink: 0;
   font-family: var(--td-mono);
   font-size: 11px;

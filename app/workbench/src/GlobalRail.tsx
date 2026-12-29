@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ProfilePopover, DemoToast } from './floating/index';
+import { ProfilePopover, WorkbenchToast } from './floating/index';
 import { DesignNavIcon, type DesignNavIconName } from './designIcons';
 import { CHATVIEW_I18N_NAMESPACE } from '@shared/chatview/i18n/resources';
 import { Tooltip } from '@shared/ui/Tooltip';
@@ -300,7 +300,7 @@ export function GlobalRail({
         status={t('status.online')}
         variant="account"
       />
-      <DemoToast message={toastMessage} visible={toastVisible} />
+      <WorkbenchToast message={toastMessage} visible={toastVisible} />
     </nav>
   );
 }

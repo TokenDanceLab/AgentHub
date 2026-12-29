@@ -3,21 +3,18 @@ import { expect, test, type Page } from '@playwright/test';
 import {
   DESKTOP_WORKSPACE_VIEWPORT,
   isListSignalInViewport,
+  rectBottom,
   type GeometryRect,
 } from '../../../shared/src/testing/geometrySmoke';
 import { assertFontGuardHermetic, blockExternalFonts } from '../../../e2e/fontBlocker';
 
 /**
  * Desktop geometry smoke (#1284) — stubbed Edge workbench layout contract.
- *
- * Desktop declares no `capabilities.localTerminal`, so no terminal dock
- * renders on any surface. This spec pins that capability (dock absent) and
- * keeps the conversation sidebar inside the 1440x810 workspace viewport.
  */
 test.describe('Desktop geometry smoke (#1284)', () => {
   test.describe.configure({ timeout: 60_000 });
 
-  test('renders no terminal dock and keeps the conversation sidebar in viewport', async ({ page }) => {
+  test('keeps the conversation sidebar in viewport', async ({ page }) => {
     collectPageDiagnostics(page);
     await blockLiveBackends(page);
     // #2014: blockLiveBackends continues every non-listed host, so external
@@ -31,16 +28,14 @@ test.describe('Desktop geometry smoke (#1284)', () => {
     await expect(page.getByTestId('agenthub-workbench')).toBeVisible();
     await expect(page.getByTestId('agenthub-workbench')).toHaveAttribute('data-page', 'chat');
 
-    // #2154: capability is false, so the dock must never mount.
-    await expect(page.getByTestId('workbench-terminal-dock')).toHaveCount(0);
-
     const sidebar = page
       .getByRole('complementary', { name: /conversation sidebar|会话|对话/i })
       .or(page.locator('aside[aria-label]').filter({ has: page.locator('input[type="search"]') }))
       .first();
     await expect(sidebar).toBeVisible({ timeout: 15_000 });
 
-    await page.waitForTimeout(300);
+    const status = page.getByRole('region', { name: /main chain status|主链状态/i });
+    await expect(status).toBeVisible();
 
     const sidebarBox = await toGeometryRect(sidebar);
     expect(sidebarBox, 'sidebar bounding box').not.toBeNull();
@@ -52,6 +47,13 @@ test.describe('Desktop geometry smoke (#1284)', () => {
       isListSignalInViewport(sidebarBox, DESKTOP_WORKSPACE_VIEWPORT.height),
       'conversation sidebar must stay inside the workspace viewport',
     ).toBe(true);
+
+    // The sidebar and workspace share the row directly above the status bar.
+    const statusBox = await status.boundingBox();
+    const workspaceBox = await page.getByRole('main').boundingBox();
+    if (!statusBox || !workspaceBox) throw new Error('missing workbench geometry');
+    expect(Math.abs(rectBottom(sidebarBox) - statusBox.y)).toBeLessThanOrEqual(1);
+    expect(Math.abs(rectBottom(workspaceBox) - statusBox.y)).toBeLessThanOrEqual(1);
 
     // #2014: fonts must be intercepted by the guard. id/gateway hosts are not
     // covered by blockLiveBackends' list and would reach the network, so they

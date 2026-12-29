@@ -23,7 +23,7 @@ const block: TranscriptBlock = {
 };
 const platform = {
   surface: 'web',
-  capabilities: { localEdge: false, localFiles: false, browserPreview: false, localTerminal: false },
+  capabilities: { localEdge: false, localFiles: false, browserPreview: false },
   conversations: { list: async () => [] },
   runs: { submitComposerIntent: async () => ({ intentId: 'unused' }) },
 } as unknown as AgentHubPlatform;

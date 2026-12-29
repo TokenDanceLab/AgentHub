@@ -1,36 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   DESKTOP_WORKSPACE_VIEWPORT,
-  evaluateSidebarVsTerminalDock,
   firstInViewportListSignal,
   isListSignalInViewport,
-  rectsIntersect,
 } from './geometrySmoke';
 
 describe('geometrySmoke helpers (#1284)', () => {
-  it('detects non-overlapping sidebar + dock (correct desktop columns)', () => {
-    const sidebar = { x: 52, y: 0, width: 260, height: 810 };
-    const dock = { x: 312, y: 590, width: 800, height: 220 };
-    expect(rectsIntersect(sidebar, dock)).toBe(false);
-    expect(evaluateSidebarVsTerminalDock(sidebar, dock)).toEqual({ ok: true });
-  });
-
-  it('fails when dock spans full width under the sidebar', () => {
-    const sidebar = { x: 52, y: 0, width: 260, height: 590 };
-    const dock = { x: 0, y: 590, width: 1440, height: 220 };
-    const result = evaluateSidebarVsTerminalDock(sidebar, dock);
-    expect(result.ok).toBe(false);
-    expect(result.reason).toMatch(/under sidebar|intersects/i);
-  });
-
-  it('fails when sidebar bottom intersects dock top in the same columns', () => {
-    const sidebar = { x: 312, y: 0, width: 400, height: 700 };
-    const dock = { x: 312, y: 590, width: 800, height: 220 };
-    const result = evaluateSidebarVsTerminalDock(sidebar, dock);
-    expect(result.ok).toBe(false);
-    expect(result.reason).toMatch(/intersect/i);
-  });
-
   it('accepts agent rows whose top edge is inside the 810 viewport', () => {
     expect(
       isListSignalInViewport(

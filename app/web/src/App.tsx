@@ -296,132 +296,96 @@ function WebWorkbenchRoot() {
   return (
     <>
       <AgentHubWorkbench
-        activeConversationId={workbench.activeConversationId}
-        agents={agents}
-        composerExecutionTargets={workbench.composerExecutionTargets}
-        devicesTargets={workbench.devicesTargets}
-        devicesPairing={hubReady ? <EdgePairingPanel /> : undefined}
-        devicesLoading={workbench.devicesLoading}
-        devicesError={workbench.devicesError}
-        onDevicesRetry={workbench.onDevicesRetry}
-        devicesPingingId={workbench.devicesPingingId}
-        onDevicePing={workbench.onDevicePing}
-        usageTeams={workbench.usageTeams}
-        usageLoading={workbench.usageLoading}
-        usageError={workbench.usageError}
-        onUsageRetry={workbench.onUsageRetry}
-        connectionStatus={connectionStatus}
-        agentProfilesStatus={agentProfilesStatus}
-        contacts={workbench.contacts}
-        contactsError={workbench.contactsError}
-        contactsActions={workbench.contactsActions}
-        documents={workbench.documents}
-        documentsError={workbench.documentsError}
-        documentsActions={workbench.documentsActions}
-        conversations={workbench.conversations}
-        activeProjectId={selectedProjectId}
-        projects={workbench.projects}
-        projectsStatus={workbench.projectsStatus}
-        onActiveConversationChange={setSelectedConversationId}
-        onActiveProjectChange={setSelectedProjectId}
-        onAgentCreate={handleAgentCreate}
-        onAgentUpdate={handleAgentUpdate}
-        onAgentDelete={handleAgentDelete}
-        onAgentsRetry={handleAgentsRetry}
-        onLogout={() => setShowLogoutDialog(true)}
-        onProjectCreate={workbench.projectsActions ? handleProjectCreate : undefined}
-        onProjectUpdate={workbench.projectsActions ? handleProjectUpdate : undefined}
-        onApprovalDecision={workbench.onApprovalDecision}
-        onNavigateToConversation={handleNavigateToConversation}
-        onStartNewConversation={handleStartNewConversation}
-        conversationActions={hubReady ? conversationActions : undefined}
-        // #2274: regenerate is a real Hub mutation, so it rides the same
-        // fail-closed gate as the other five chat actions — outside hubReady
-        // (unauthenticated) the port is undefined and the shared menu
-        // hides the entry instead of offering a click that can only fail.
-        onRegenerate={chatActions ? handleRegenerate : undefined}
-        isAgentRunning={workbench.isAgentRunning}
-        onCancelRun={workbench.onCancelRun}
-        onEditMessage={
-          chatActions
-            ? async (blockId: string, content: string) => {
-                await chatActions.onEditMessage(
-                  blockId.replace(/^hub-message-/, ''),
-                  content,
-                );
-              }
-            : undefined
-        }
-        onPinMessage={
-          chatActions
-            ? (messageId: string, sessionId: string) =>
-                // #1821: hand the chrome the real promise — success/failure
-                // toasts ride its resolution instead of a swallowed rejection.
-                chatActions.onPinMessage(
-                  messageId.replace(/^hub-message-/, ''),
-                  sessionId,
-                )
-            : undefined
-        }
-        onUnpinMessage={
-          chatActions
-            ? (messageId: string, sessionId: string) =>
-                chatActions.onUnpinMessage(
-                  messageId.replace(/^hub-message-/, ''),
-                  sessionId,
-                )
-            : undefined
-        }
-        onForwardMessage={
-          chatActions
-            ? (messageId: string, targetSessionIds: string[]) =>
-                chatActions.onForwardMessage(
-                  messageId.replace(/^hub-message-/, ''),
-                  targetSessionIds,
-                )
-            : undefined
-        }
-        onRecallMessage={
-          chatActions
-            ? (messageId: string) =>
-                chatActions.onRecallMessage(
-                  messageId.replace(/^hub-message-/, ''),
-                )
-            : undefined
-        }
-        onAddMessageReaction={
-          chatActions
-            ? (messageId: string, sessionId: string, emoji: string) =>
-                chatActions.onAddReaction(
-                  messageId.replace(/^hub-message-/, ''),
-                  sessionId,
-                  emoji,
-                )
-            : undefined
-        }
-        platform={webPlatform}
-        runtimeEvidence={workbench.runtimeEvidence}
-        showComposerAgentPicker
-        showComposerStatus
-        showMainchainStatus={false}
-        workbenchStatus={workbench.workbenchStatus}
-        transcript={workbench.transcript}
-        hasEarlierMessages={workbench.hasEarlierMessages}
-        loadEarlierMessages={workbench.loadEarlierMessages}
-        transcriptLoading={workbench.transcriptLoading}
-        userDisplayName={user?.nickname || user?.username}
-        userAvatarUrl={user?.avatar_url}
-        currentUserId={user?.id}
-        skillMarketItems={skillMarketItems}
-        skillMarketLoading={hubReady && skillMarketQuery.isFetching}
-        {...(hubReady && skillMarketQuery.error
-          ? { skillMarketError: errorMessage(skillMarketQuery.error, 'Skill market load failed') }
-          : {})}
-        mcpMarketItems={mcpMarketItems}
-        mcpMarketLoading={hubReady && mcpMarketQuery.isFetching}
-        {...(hubReady && mcpMarketQuery.error
-          ? { mcpMarketError: errorMessage(mcpMarketQuery.error, 'MCP market load failed') }
-          : {})}
+        shell={{
+          connectionStatus,
+          onLogout: () => setShowLogoutDialog(true),
+          platform: webPlatform,
+          runtimeEvidence: workbench.runtimeEvidence,
+          showMainchainStatus: false,
+          workbenchStatus: workbench.workbenchStatus,
+          userDisplayName: user?.nickname || user?.username,
+          userAvatarUrl: user?.avatar_url,
+          currentUserId: user?.id,
+        }}
+        sidebar={{
+          activeConversationId: workbench.activeConversationId,
+          conversations: workbench.conversations,
+          onActiveConversationChange: setSelectedConversationId,
+          onNavigateToConversation: handleNavigateToConversation,
+          onStartNewConversation: handleStartNewConversation,
+          conversationActions: hubReady ? conversationActions : undefined,
+        }}
+        conversation={{
+          composerExecutionTargets: workbench.composerExecutionTargets,
+          isAgentRunning: workbench.isAgentRunning,
+          onCancelRun: workbench.onCancelRun,
+          showComposerAgentPicker: true,
+          showComposerStatus: true,
+          transcript: workbench.transcript,
+          hasEarlierMessages: workbench.hasEarlierMessages,
+          loadEarlierMessages: workbench.loadEarlierMessages,
+          transcriptLoading: workbench.transcriptLoading,
+        }}
+        actions={{
+          onApprovalDecision: workbench.onApprovalDecision,
+          ...(chatActions && {
+            onRegenerate: handleRegenerate,
+            onEditMessage: async (blockId, content) => {
+              await chatActions.onEditMessage(blockId.replace(/^hub-message-/, ''), content);
+            },
+            onPinMessage: (blockId, sessionId) =>
+              chatActions.onPinMessage(blockId.replace(/^hub-message-/, ''), sessionId),
+            onUnpinMessage: (blockId, sessionId) =>
+              chatActions.onUnpinMessage(blockId.replace(/^hub-message-/, ''), sessionId),
+            onForwardMessage: (blockId, targetSessionIds) =>
+              chatActions.onForwardMessage(blockId.replace(/^hub-message-/, ''), targetSessionIds),
+            onRecallMessage: (blockId) =>
+              chatActions.onRecallMessage(blockId.replace(/^hub-message-/, '')),
+            onAddMessageReaction: (blockId, sessionId, emoji) =>
+              chatActions.onAddReaction(blockId.replace(/^hub-message-/, ''), sessionId, emoji),
+          }),
+        }}
+        routes={{
+          agents,
+          devicesTargets: workbench.devicesTargets,
+          devicesPairing: hubReady ? <EdgePairingPanel /> : undefined,
+          devicesLoading: workbench.devicesLoading,
+          devicesError: workbench.devicesError,
+          onDevicesRetry: workbench.onDevicesRetry,
+          devicesPingingId: workbench.devicesPingingId,
+          onDevicePing: workbench.onDevicePing,
+          usageTeams: workbench.usageTeams,
+          usageLoading: workbench.usageLoading,
+          usageError: workbench.usageError,
+          onUsageRetry: workbench.onUsageRetry,
+          agentProfilesStatus,
+          contacts: workbench.contacts,
+          contactsError: workbench.contactsError,
+          contactsActions: workbench.contactsActions,
+          documents: workbench.documents,
+          documentsError: workbench.documentsError,
+          documentsActions: workbench.documentsActions,
+          activeProjectId: selectedProjectId,
+          projects: workbench.projects,
+          projectsStatus: workbench.projectsStatus,
+          onActiveProjectChange: setSelectedProjectId,
+          onAgentCreate: handleAgentCreate,
+          onAgentUpdate: handleAgentUpdate,
+          onAgentDelete: handleAgentDelete,
+          onAgentsRetry: handleAgentsRetry,
+          onProjectCreate: workbench.projectsActions ? handleProjectCreate : undefined,
+          onProjectUpdate: workbench.projectsActions ? handleProjectUpdate : undefined,
+          skillMarketItems,
+          skillMarketLoading: hubReady && skillMarketQuery.isFetching,
+          ...(hubReady && skillMarketQuery.error
+            ? { skillMarketError: errorMessage(skillMarketQuery.error, 'Skill market load failed') }
+            : {}),
+          mcpMarketItems,
+          mcpMarketLoading: hubReady && mcpMarketQuery.isFetching,
+          ...(hubReady && mcpMarketQuery.error
+            ? { mcpMarketError: errorMessage(mcpMarketQuery.error, 'MCP market load failed') }
+            : {}),
+        }}
       />
       {showAuthModal && (
         <div className={styles.authOverlay} role="presentation">

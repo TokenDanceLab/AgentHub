@@ -40,10 +40,6 @@ vi.mock('./transcript/MainchainStatusStrip', () => ({
   MainchainStatusStrip: () => <div data-testid="status-bar" />,
 }));
 
-vi.mock('./terminal/index', () => ({
-  TerminalPanel: () => <div data-testid="terminal-panel-stub" />,
-}));
-
 /** Mount sequence probe: a fresh mount (forbidden during layout changes)
  *  allocates a new mount id visible in the DOM. */
 let hostMountSequence = 0;
@@ -129,7 +125,7 @@ function SplitHarness({ conversations, initialConversationId, layoutHolder }: Ha
 
   const platform = {
     surface: 'web',
-    capabilities: { localEdge: false, localFiles: false, browserPreview: false, localTerminal: false },
+    capabilities: { localEdge: false, localFiles: false, browserPreview: false },
     conversations: { list: async () => [] },
     runs: { submitComposerIntent: async () => ({ intentId: 'x' }) },
   } as unknown as AgentHubPlatform;
@@ -137,35 +133,41 @@ function SplitHarness({ conversations, initialConversationId, layoutHolder }: Ha
   return (
     <WorkbenchFrame
       {...({
-        platform,
-        activePage: 'chat',
-        isChatPage: true,
-        layout,
-        session: {
-          settingsService: null,
-          currentConversationId: activeId,
-          selectConversation: setActiveId,
-          localCliDiscovery: { status: 'idle' },
-          sessionImportItems: [],
-          sessionImportLoading: false,
-          sessionImportError: null,
-          sessionImportVisible: false,
-          refreshSessionImport: () => {},
-          workspaceRef: { current: null },
-          handleToggleTheme: () => {},
+        shell: {
+          platform,
+          activePage: 'chat',
+          layout,
+          session: {
+            settingsService: null,
+            currentConversationId: activeId,
+            selectConversation: setActiveId,
+            localCliDiscovery: { status: 'idle' },
+            sessionImportItems: [],
+            sessionImportLoading: false,
+            sessionImportError: null,
+            sessionImportVisible: false,
+            refreshSessionImport: () => {},
+            workspaceRef: { current: null },
+            handleToggleTheme: () => {},
+          },
+          profile: {
+            focusedAgentId: undefined,
+            openAgentProfileFromConfig: () => {},
+            openConversationAvatar: () => {},
+          },
+          setActivePage: () => {},
+          showMainchainStatus: false,
         },
-        transcriptChrome: { selectionMode: false },
-        profile: {
-          focusedAgentId: undefined,
-          openAgentProfileFromConfig: () => {},
-          openConversationAvatar: () => {},
+        sidebar: {
+          conversations,
         },
-        conversations,
-        transcript: [TEXT_BLOCK],
-        setActivePage: () => {},
-        showComposerAgentPicker: false,
-        showComposerStatus: false,
-        showMainchainStatus: false,
+        conversation: {
+          transcript: [TEXT_BLOCK],
+          transcriptChrome: { selectionMode: false },
+          showComposerAgentPicker: false,
+          showComposerStatus: false,
+        },
+        routes: {},
       } as never)}
     />
   );
@@ -322,7 +324,7 @@ describe('WorkbenchFrame split view wiring (#1997)', () => {
     // shells) render the host directly — no pane shell, no split entry.
     const platform = {
       surface: 'web',
-      capabilities: { localEdge: false, localFiles: false, browserPreview: false, localTerminal: false },
+      capabilities: { localEdge: false, localFiles: false, browserPreview: false },
       conversations: { list: async () => [] },
       runs: { submitComposerIntent: async () => ({ intentId: 'x' }) },
     } as unknown as AgentHubPlatform;
@@ -330,49 +332,55 @@ describe('WorkbenchFrame split view wiring (#1997)', () => {
     render(
       <WorkbenchFrame
         {...({
-          platform,
-          activePage: 'chat',
-          isChatPage: true,
-          layout: {
-            inspectorWidth: 320,
-            inspectorCollapsed: false,
-            inspectorResizing: false,
-            sidebarWidth: 260,
-            sidebarCollapsed: false,
-            sidebarResizing: false,
-            toggleInspector: () => {},
-            navigateRail: () => {},
-            beginInspectorResize: () => {},
-            beginSidebarResize: () => {},
-            resizeInspectorBy: () => {},
-            resizeSidebarBy: () => {},
-            shellStyle: {},
+          shell: {
+            platform,
+            activePage: 'chat',
+            layout: {
+              inspectorWidth: 320,
+              inspectorCollapsed: false,
+              inspectorResizing: false,
+              sidebarWidth: 260,
+              sidebarCollapsed: false,
+              sidebarResizing: false,
+              toggleInspector: () => {},
+              navigateRail: () => {},
+              beginInspectorResize: () => {},
+              beginSidebarResize: () => {},
+              resizeInspectorBy: () => {},
+              resizeSidebarBy: () => {},
+              shellStyle: {},
+            },
+            session: {
+              settingsService: null,
+              currentConversationId: 'conv-a',
+              selectConversation: () => {},
+              localCliDiscovery: { status: 'idle' },
+              sessionImportItems: [],
+              sessionImportLoading: false,
+              sessionImportError: null,
+              sessionImportVisible: false,
+              refreshSessionImport: () => {},
+              workspaceRef: { current: null },
+              handleToggleTheme: () => {},
+            },
+            profile: {
+              focusedAgentId: undefined,
+              openAgentProfileFromConfig: () => {},
+              openConversationAvatar: () => {},
+            },
+            setActivePage: () => {},
+            showMainchainStatus: false,
           },
-          session: {
-            settingsService: null,
-            currentConversationId: 'conv-a',
-            selectConversation: () => {},
-            localCliDiscovery: { status: 'idle' },
-            sessionImportItems: [],
-            sessionImportLoading: false,
-            sessionImportError: null,
-            sessionImportVisible: false,
-            refreshSessionImport: () => {},
-            workspaceRef: { current: null },
-            handleToggleTheme: () => {},
+          sidebar: {
+            conversations: TWO_CONVERSATIONS,
           },
-          transcriptChrome: { selectionMode: false },
-          profile: {
-            focusedAgentId: undefined,
-            openAgentProfileFromConfig: () => {},
-            openConversationAvatar: () => {},
+          conversation: {
+            transcript: [TEXT_BLOCK],
+            transcriptChrome: { selectionMode: false },
+            showComposerAgentPicker: false,
+            showComposerStatus: false,
           },
-          conversations: TWO_CONVERSATIONS,
-          transcript: [TEXT_BLOCK],
-          setActivePage: () => {},
-          showComposerAgentPicker: false,
-          showComposerStatus: false,
-          showMainchainStatus: false,
+          routes: {},
         } as never)}
       />,
     );

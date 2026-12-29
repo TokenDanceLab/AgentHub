@@ -28,10 +28,10 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={transcript}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript }}
+        routes={{ agents }}
       />,
     );
 
@@ -59,10 +59,10 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={transcript}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript }}
+        routes={{ agents }}
       />,
     );
 
@@ -110,10 +110,10 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={transcript}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript }}
+        routes={{ agents }}
       />,
     );
 
@@ -155,10 +155,10 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        transcript={transcript}
+        shell={{ platform }}
+        sidebar={{ conversations: platform.seed.conversations }}
+        conversation={{ transcript }}
+        routes={{ agents }}
       />,
     );
 
@@ -182,11 +182,13 @@ describe('AgentHubWorkbench', () => {
 
     render(
       <AgentHubWorkbench
-        agents={agents}
-        platform={platform}
-        conversations={platform.seed.conversations}
-        onActiveConversationChange={handleConversationChange}
-        transcript={transcript}
+        shell={{ platform }}
+        sidebar={{
+          conversations: platform.seed.conversations,
+          onActiveConversationChange: handleConversationChange,
+        }}
+        conversation={{ transcript }}
+        routes={{ agents }}
       />,
     );
 
@@ -203,7 +205,11 @@ describe('AgentHubWorkbench', () => {
     const platform = createMockPlatform({ surface: 'web', conversations: [
       { id: 'a', title: 'Alpha', kind: 'group' }, { id: 'b', title: 'Beta', kind: 'group', pinned: true },
     ] });
-    render(<AgentHubWorkbench platform={platform} conversations={platform.seed.conversations} transcript={[]} />);
+    render(<AgentHubWorkbench
+      shell={{ platform }}
+      sidebar={{ conversations: platform.seed.conversations }}
+      conversation={{ transcript: [] }}
+    />);
     const sidebar = screen.getByRole('complementary', { name: '会话侧边栏' });
     expect(within(sidebar).getAllByRole('button').filter((button) => ['Alpha', 'Beta'].includes(button.textContent ?? '')).map((button) => button.textContent)).toEqual(['Beta', 'Alpha']);
     fireEvent.change(within(sidebar).getByRole('searchbox'), { target: { value: 'Alpha' } });
@@ -219,11 +225,10 @@ describe('AgentHubWorkbench', () => {
       });
       render(
         <AgentHubWorkbench
-          activeConversationId="c1"
-          agents={agents}
-          platform={platform}
-          conversations={platform.seed.conversations}
-          transcript={transcript}
+          shell={{ platform }}
+          sidebar={{ activeConversationId: "c1", conversations: platform.seed.conversations }}
+          conversation={{ transcript }}
+          routes={{ agents }}
         />,
       );
       expect(screen.queryByText('任务队列')).not.toBeInTheDocument();
