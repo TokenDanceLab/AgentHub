@@ -9,7 +9,6 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import React from 'react';
 
-import { createInitialComposerState } from '@shared/composer';
 import { createMockPlatform } from '@shared/platform/createMockPlatform';
 import type { EventEnvelope } from '@shared/events';
 import type { TranscriptBlock } from '@shared/transcript';
@@ -20,20 +19,12 @@ beforeAll(async () => {
   await useTestI18nLanguage('en');
 });
 
-vi.mock('./ChatViewBridge', () => ({
-  ChatViewBridge: () => <div data-testid="chat-view-bridge" />,
-}));
-
 vi.mock('../WorkspaceHeader', () => ({
   WorkspaceHeader: () => <div data-testid="workspace-header" />,
 }));
 
 vi.mock('../MessageSearchPanel', () => ({
   default: () => null,
-}));
-
-vi.mock('../composer/UnifiedComposer', () => ({
-  UnifiedComposer: () => <div data-testid="composer" />,
 }));
 
 // Must import after the mocks.
@@ -98,7 +89,7 @@ function renderHost(
       composerTargetLabel="Local"
       currentConversationId="conv-goal"
       platform={platform}
-      composer={createInitialComposerState('conv-goal')}
+      composer={{ mode: 'ask', approvalMode: 'suggest', workDir: '', mentions: [] }}
       dispatchComposer={() => {}}
       composerInputRef={React.createRef<HTMLTextAreaElement>()}
       searchOpen={false}

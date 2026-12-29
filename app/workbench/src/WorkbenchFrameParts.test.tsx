@@ -273,7 +273,7 @@ describe('WorkbenchFrameParts', () => {
       expect(screen.getByRole('textbox', { name: 'aria.searchConversations' })).toBeInTheDocument();
     });
 
-    it('forwards onStartNewConversation to the ConversationSidebar (#1819)', () => {
+    it('forwards onStartNewConversation to the AssistantThreadList (#1819)', () => {
       render(
         <ChatSidebarFrame
           conversations={[]}

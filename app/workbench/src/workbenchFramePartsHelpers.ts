@@ -1,12 +1,10 @@
 import { useMemo } from 'react';
 import type { ConversationHostProps } from './transcript/ConversationHost';
-import type { ConversationSidebarProps } from './transcript/ConversationSidebar';
 import type { RightInspectorProps } from './inspector/rightInspectorTypes';
 import type { WorkbenchRoutesProps } from './routes/workbenchRoutesTypes';
 import type {
   ChatConversationHostFrameProps,
   ChatInspectorFrameProps,
-  ChatSidebarFrameProps,
   WorkbenchRoutesFrameProps,
 } from './workbenchFrameTypes';
 import {
@@ -29,35 +27,9 @@ import {
    Child-prop builders for sidebar / conversation host / routes / inspector
    frames. Pure builders are hook-free; useBuildChatConversationHostProps is
    the hook form for the chat host frame that stabilizes per-render derived
-   values so the ConversationHost / ChatViewBridge memo gates hold.
+   values so the ConversationHost / AssistantConversation memo gates hold.
    exactOptionalPropertyTypes: only assign `?: T` fields when defined.
    ═══════════════════════════════════════════════════════════════════════ */
-
-export function buildConversationSidebarProps(
-  props: Pick<
-    ChatSidebarFrameProps,
-    | 'conversations'
-    | 'currentConversationId'
-    | 'onSelectConversation'
-    | 'onAvatarClick'
-    | 'onConversationPin'
-    | 'onConversationArchive'
-    | 'onStartNewConversation'
-    | 'liveStatusByConversation'
-  >,
-): ConversationSidebarProps {
-  const sidebarProps: ConversationSidebarProps = {
-    activeConversationId: props.currentConversationId,
-    conversations: props.conversations,
-  };
-  assignIfDefined(sidebarProps, 'onSelectConversation', props.onSelectConversation);
-  assignIfDefined(sidebarProps, 'onAvatarClick', props.onAvatarClick);
-  assignIfDefined(sidebarProps, 'onPinConversation', props.onConversationPin);
-  assignIfDefined(sidebarProps, 'onArchiveConversation', props.onConversationArchive);
-  assignIfDefined(sidebarProps, 'onStartNewConversation', props.onStartNewConversation);
-  assignIfDefined(sidebarProps, 'liveStatusByConversation', props.liveStatusByConversation);
-  return sidebarProps;
-}
 
 /**
  * Referentially stable host props. The frame-level hook (below) memoizes the
@@ -179,7 +151,7 @@ export function buildChatConversationHostProps(
  * Hook form of buildChatConversationHostProps, used by ChatConversationHostFrame.
  *
  * Memoizes the five per-render derived host props so the ConversationHost /
- * ChatViewBridge memo gates hold across shell re-renders (every keystroke,
+ * AssistantConversation memo gates hold across shell re-renders (every keystroke,
  * toasts, sidebar changes, ...). Deps are exactly the underlying values each
  * derived prop closes over:
  *  - onBlockContextMenu closes over `transcript` + `openBlockContextMenu`

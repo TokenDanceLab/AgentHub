@@ -4,7 +4,6 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   buildChatConversationHostProps,
   buildChatInspectorProps,
-  buildConversationSidebarProps,
   buildWorkbenchRoutesProps,
   useBuildChatConversationHostProps,
 } from './workbenchFramePartsHelpers';
@@ -83,50 +82,6 @@ function platformMock(overrides: Record<string, unknown> = {}) {
 }
 
 describe('workbenchFramePartsHelpers', () => {
-  describe('buildConversationSidebarProps', () => {
-    it('maps frame ids and always-on handlers', () => {
-      const onSelectConversation = vi.fn();
-      const onAvatarClick = vi.fn();
-      const props = buildConversationSidebarProps({
-        conversations: [{ id: 'c1' } as any],
-        currentConversationId: 'c1',
-        onSelectConversation,
-        onAvatarClick,
-      });
-
-      expect(props.activeConversationId).toBe('c1');
-      expect(props.conversations).toHaveLength(1);
-      expect(props.onSelectConversation).toBe(onSelectConversation);
-      expect(props.onAvatarClick).toBe(onAvatarClick);
-      expect('onPinConversation' in props).toBe(false);
-      expect('onArchiveConversation' in props).toBe(false);
-    });
-
-    it('assigns optional pin/archive handlers only when defined', () => {
-      const onConversationPin = vi.fn();
-      const withPin = buildConversationSidebarProps({
-        conversations: [],
-        currentConversationId: 'c1',
-        onSelectConversation: vi.fn(),
-        onAvatarClick: vi.fn(),
-        onConversationPin,
-      });
-      expect(withPin.onPinConversation).toBe(onConversationPin);
-      expect('onArchiveConversation' in withPin).toBe(false);
-
-      const withBoth = buildConversationSidebarProps({
-        conversations: [],
-        currentConversationId: 'c1',
-        onSelectConversation: vi.fn(),
-        onAvatarClick: vi.fn(),
-        onConversationPin,
-        onConversationArchive: vi.fn(),
-      });
-      expect(withBoth.onPinConversation).toBe(onConversationPin);
-      expect(typeof withBoth.onArchiveConversation).toBe('function');
-    });
-  });
-
   describe('buildChatConversationHostProps', () => {
     it('wires required host props and converts id arrays to sets', () => {
       const session = sessionMock();

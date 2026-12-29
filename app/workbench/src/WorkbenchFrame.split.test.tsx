@@ -27,7 +27,7 @@ beforeAll(async () => {
   await useTestI18nLanguage('en');
 });
 
-// ConversationSidebar virtualization needs a layout engine jsdom lacks.
+// The sidebar thread list needs a layout engine jsdom lacks.
 vi.mock('virtua', () => ({
   Virtualizer: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
 }));

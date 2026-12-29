@@ -284,7 +284,7 @@ export const RowItem = memo(function RowItem({ item, onToggle, onApprove, onReje
   }
 
   // a11y: keyboard equivalents for block rows.
-  //   - Shift+F10 or Menu key → open context menu (mirrors ConversationSidebar).
+  //   - Shift+F10 or Menu key → open context menu (mirrors the thread list).
   //   - Enter/Space → activate: block-select when wired, else toggle the body.
   //   - Escape → collapse an open collapsible row (approval cards also reset
   //     the critical second-confirm).

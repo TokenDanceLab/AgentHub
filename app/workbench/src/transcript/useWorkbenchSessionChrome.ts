@@ -222,7 +222,7 @@ export function useWorkbenchSessionChrome({
 
   const inspectorViews = useMemo(() => buildInspectorTranscriptViews(transcript), [transcript]);
   const activeConversation = findConversationById(conversations, currentConversationId);
-  // Stable across shell re-renders so the UnifiedComposer memo gate holds;
+  // Stable across shell re-renders so the AssistantConversation memo gate holds;
   // `agents` is app-shell state derived via useMemo — identity changes only
   // when the agent data actually changes.
   const mentionableAgents = useMemo(() => mapAgentsToComposerMentions(agents), [agents]);
@@ -344,7 +344,7 @@ export function useWorkbenchSessionChrome({
     toggleAppliedAgentHubTheme();
   }
 
-  // Stable callbacks — both feed ChatViewBridge (onReviewFile/onDeploySubmit),
+  // Stable callbacks — both feed the chat host (onReviewFile/onDeploySubmit),
   // so identity must survive shell re-renders for its memo gate. Deps are the
   // only values they capture: openInspector (layout useCallback, stable) and
   // state setters / refs / t (stable).

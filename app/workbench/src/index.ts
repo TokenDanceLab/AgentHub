@@ -1,9 +1,6 @@
 export { AgentHubWorkbench } from './AgentHubWorkbench';
-export { ChatViewBridge } from './transcript/ChatViewBridge';
-export { ConversationSidebar } from './transcript/ConversationSidebar';
 export { GlobalRail } from './GlobalRail';
 export { RightInspector } from './inspector/RightInspector';
-export { UnifiedComposer } from './composer/UnifiedComposer';
 export { WorkbenchGoalBanner } from './transcript/WorkbenchGoalBanner';
 export { WorkbenchRoutes } from './WorkbenchRoutes';
 export { WorkspaceHeader } from './WorkspaceHeader';
@@ -84,11 +81,8 @@ export {
 
 /* ── Types ── */
 export type { AgentHubWorkbenchProps } from './AgentHubWorkbench';
-export type { ChatViewBridgeProps } from './transcript/ChatViewBridge';
-export type { ConversationSidebarProps } from './transcript/ConversationSidebar';
 export type { GlobalRailProps, GlobalRailPage, ConnectionStatusKind } from './GlobalRail';
 export type { RightInspectorProps, RuntimeEvidenceSnapshot } from './inspector/RightInspector';
-export type { UnifiedComposerProps } from './composer/UnifiedComposer';
 export type {
   MainchainNode,
   MainchainSummary,

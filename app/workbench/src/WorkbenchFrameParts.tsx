@@ -54,7 +54,7 @@ export function ChatConversationHostFrame(
   props: ChatConversationHostFrameProps,
 ): React.ReactElement {
   // Hook form stabilizes per-render derived props (block event adapters +
-  // id Sets) so ConversationHost/ChatViewBridge memo gates hold (#perf).
+  // id Sets) so ConversationHost/AssistantConversation memo gates hold (#perf).
   return <ConversationHost {...useBuildChatConversationHostProps(props)} />;
 }
 

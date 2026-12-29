@@ -1,11 +1,31 @@
 import '@testing-library/jest-dom/vitest';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { ChatViewTranscript } from '@shared/chatview/components/ChatViewTranscript';
+import { AssistantConversation } from '@shared/ui/assistant-ui/AssistantConversation';
+import type { AgentHubPlatform } from '@shared/platform';
 import {
   resolveWebTranscriptMessages,
   resolveWebWorkbenchTranscript,
 } from '@/platform/webWorkbenchTranscript';
+
+const platform = {
+  surface: 'web',
+  capabilities: { localEdge: false, localFiles: false, browserPreview: false, localTerminal: false },
+  runs: { submitComposerIntent: async () => ({ intentId: 'unused' }) },
+} as unknown as AgentHubPlatform;
+
+function renderConversation(isLoading: boolean) {
+  return render(
+    <AssistantConversation
+      conversationId="hub-session-new"
+      transcript={[]}
+      platform={platform}
+      intent={{ conversationId: 'hub-session-new', mode: 'ask', mentions: [], approvalMode: 'suggest' }}
+      isLoading={isLoading}
+      welcome="Start a conversation"
+    />,
+  );
+}
 
 /**
  * #1821 app-shell three-state behaviors for the Web shell:
@@ -70,17 +90,14 @@ describe('web shell states (#1821)', () => {
     ]);
   });
 
-  it('shows a loading state instead of "no messages" while items load', () => {
-    const { unmount } = render(
-      <ChatViewTranscript transcript={[]} chatMode="group" transcriptLoading />,
-    );
-    // Key-echo test i18n: the loading copy key stands in for the real text.
-    expect(screen.getByText('transcript.loading')).toBeInTheDocument();
-    expect(screen.queryByText('transcript.empty')).not.toBeInTheDocument();
+  it('shows a loading state instead of the empty welcome while items load', () => {
+    const { unmount } = renderConversation(true);
+    expect(screen.getByText('Loading conversation')).toBeInTheDocument();
+    expect(screen.queryByText('Start a conversation')).not.toBeInTheDocument();
     unmount();
 
-    render(<ChatViewTranscript transcript={[]} chatMode="group" />);
-    expect(screen.getByText('transcript.empty')).toBeInTheDocument();
-    expect(screen.queryByText('transcript.loading')).not.toBeInTheDocument();
+    renderConversation(false);
+    expect(screen.getByText('Start a conversation')).toBeInTheDocument();
+    expect(screen.queryByText('Loading conversation')).not.toBeInTheDocument();
   });
 });

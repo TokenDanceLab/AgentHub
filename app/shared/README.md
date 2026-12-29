@@ -1,6 +1,6 @@
 # @agenthub/shared
 
-`app/shared/` 是 Desktop 和 Web 共用的前端包，负责 Hub 客户端合同、类型、事件、错误解析、Diff 工具、上下文统计、ChatView 消息卡片渲染系统和通用 UI 组件。它不是运行时控制面，不直连 Local Edge 或 Agent CLI；Hub REST/WS 方法和 DTO 由 shared SSOT 统一，平台层只注入 base URL、认证存储、Tauri proxy 等胶水。
+`app/shared/` 是 Desktop 和 Web 共用的前端包，负责 Hub 客户端合同、类型、事件、错误解析、Diff 工具、上下文统计、assistant-ui 对话面（`src/ui/assistant-ui`）与通用 UI 组件。它不是运行时控制面，不直连 Local Edge 或 Agent CLI；Hub REST/WS 方法和 DTO 由 shared SSOT 统一，平台层只注入 base URL、认证存储、Tauri proxy 等胶水。
 
 ## 职责
 
@@ -15,7 +15,8 @@
 | `@shared/diff` | `src/diff.ts` | Diff 解析和展示辅助 |
 | `@shared/context/*` | `src/context/` | 上下文用量和 token breakdown 工具 |
 | `@shared/ui` | `src/ui/` | Desktop/Web 共用 UI 组件、测试和 Storybook story |
-| `@shared/chatview` | `src/chatview/` | ChatView 消息卡片渲染系统：adapter、TranscriptItem、RowItem 状态机、i18n、CSS tokens |
+| `@shared/ui/assistant-ui` | `src/ui/assistant-ui/` | assistant-ui 对话与线程列表渲染（`AssistantConversation` / `AssistantThreadList`） |
+| `src/chatview/` | `src/chatview/` | 残留共享表面：chatview i18n、typing presence、failedToastKey、RowItem 类型与 e2e 挂载用 RowItem 卡片 |
 
 端级 workbench shell 位于 `app/workbench/`（`@agenthub/workbench`），依赖方向固定为 workbench → shared 单向。
 
@@ -28,7 +29,7 @@ import type { AgentInfo, HealthResponse, RunInfo } from '@shared/types';
 import type { EventEnvelope } from '@shared/events';
 import { parseError } from '@shared/errors';
 import { Button, StatusBadge } from '@shared/ui';
-import { ChatViewTranscript } from '@shared/chatview';
+import { AssistantConversation } from '@shared/ui/assistant-ui/AssistantConversation';
 ```
 
 新增通用类型、组件或工具先放这里，再由 Desktop/Web 消费。不要在 `app/desktop/` 或 `app/web/` 内复制一套本地共享组件。

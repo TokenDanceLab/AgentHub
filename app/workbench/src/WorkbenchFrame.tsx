@@ -279,6 +279,7 @@ export function WorkbenchFrame({
         paneId={leaf.paneId}
         conversation={conversation}
         transcript={(leaf.conversationId && splitTranscriptCache.get(leaf.conversationId)) || []}
+        platform={platform}
         {...(attentionSummary && leaf.conversationId && attentionSummary.liveStatusByConversation[leaf.conversationId]
           ? { liveStatus: attentionSummary.liveStatusByConversation[leaf.conversationId] }
           : {})}

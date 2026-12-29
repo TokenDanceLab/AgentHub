@@ -2,7 +2,7 @@
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import type { WorkbenchConversation } from '@shared/platform';
+import type { AgentHubPlatform, WorkbenchConversation } from '@shared/platform';
 import type { TranscriptBlock } from '@shared/transcript';
 import { SplitConversationPane } from './SplitConversationPane';
 import { useTestI18nLanguage } from '@shared/testing/i18n';
@@ -14,14 +14,19 @@ beforeAll(async () => {
   await useTestI18nLanguage('en');
 });
 
-vi.mock('./transcript/ChatViewBridge', () => ({
-  ChatViewBridge: (props: { displayTranscript: TranscriptBlock[] }) => (
-    <div data-testid="read-only-transcript" data-block-count={props.displayTranscript.length} />
-  ),
-}));
-
 const conversation: WorkbenchConversation = { id: 'conv-a', title: 'Alpha', kind: 'direct' };
-const block = { id: 'b1', kind: 'text', role: 'agent', text: 'hi' } as unknown as TranscriptBlock;
+const block: TranscriptBlock = {
+  id: 'b1',
+  kind: 'text',
+  author: { id: 'agent-1', name: 'Builder', role: 'agent' },
+  text: 'cached agent reply',
+};
+const platform = {
+  surface: 'web',
+  capabilities: { localEdge: false, localFiles: false, browserPreview: false, localTerminal: false },
+  conversations: { list: async () => [] },
+  runs: { submitComposerIntent: async () => ({ intentId: 'unused' }) },
+} as unknown as AgentHubPlatform;
 
 function renderPane(overrides: Partial<Parameters<typeof SplitConversationPane>[0]> = {}) {
   const onFocus = vi.fn();
@@ -31,6 +36,7 @@ function renderPane(overrides: Partial<Parameters<typeof SplitConversationPane>[
       paneId="pane-1"
       conversation={conversation}
       transcript={[]}
+      platform={platform}
       onFocus={onFocus}
       onClose={onClose}
       {...overrides}
@@ -43,14 +49,16 @@ describe('SplitConversationPane (#1997)', () => {
   it('shows the honest pick-a-conversation state when no snapshot exists', () => {
     renderPane();
     expect(screen.getByTestId('split-pane-empty').textContent).toContain('Pick a conversation');
-    expect(screen.queryByTestId('read-only-transcript')).toBeNull();
+    expect(screen.queryByRole('log')).toBeNull();
   });
 
   it('renders the cached transcript read-only once a snapshot exists', () => {
     renderPane({ transcript: [block] });
-    const transcript = screen.getByTestId('read-only-transcript');
-    expect(transcript.getAttribute('data-block-count')).toBe('1');
+    expect(screen.getByRole('log')).toHaveTextContent('cached agent reply');
     expect(screen.queryByTestId('split-pane-empty')).toBeNull();
+    // Read-only pane: no composer, no send control, no editable draft input.
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Send message|发送消息/ })).toBeNull();
   });
 
   it('labels the pane read-only and shows the conversation title', () => {

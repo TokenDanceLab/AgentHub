@@ -18,6 +18,8 @@ import type { ConnectionStatusKind } from '../GlobalRail';
 import type { WorkbenchSplitControls } from '../workbenchFrameTypes';
 import type { UnreadDividerDescriptor } from '@shared/chatview';
 import { AssistantConversation } from '@shared/ui/assistant-ui/AssistantConversation';
+import { InlineDelegationCard } from '../team/InlineDelegationCard';
+import { SubagentStreamOverlay } from '../team/SubagentStreamOverlay';
 import { WorkspaceHeader } from '../WorkspaceHeader';
 import MessageSearchPanel from '../MessageSearchPanel';
 import { CHATVIEW_I18N_NAMESPACE } from '@shared/chatview/i18n/resources';
@@ -70,7 +72,7 @@ export interface ConversationHostProps {
   onEditMessage?: ((blockId: string, content: string) => Promise<void> | void) | undefined;
   /**
    * Unread-messages divider descriptor (desktop IM path). Passed through to
-   * the ChatView; absent for non-IM transcripts.
+   * the transcript surface; absent for non-IM transcripts.
    */
   transcriptUnreadDivider?: UnreadDividerDescriptor | undefined;
   /**
@@ -315,6 +317,7 @@ export const ConversationHost = React.memo(function ConversationHost(props: Conv
         isRunning={props.isAgentRunning} onCancel={props.onCancelRun}
         onEvidenceAction={props.onBlockAction}
         onArtifactClick={handleArtifactClick} onCheckpointClick={handleCheckpointClick}
+        renderUserFooter={(messageId) => <InlineDelegationCard messageId={messageId} />}
         welcome={t('conversationHost.startConversation', { defaultValue: '开始对话' })}
         controls={<>
           {props.showComposerAgentPicker && <div className="flex flex-wrap items-center gap-2 px-2 text-sm">
@@ -411,5 +414,6 @@ export const ConversationHost = React.memo(function ConversationHost(props: Conv
       onHighlightEnd={() => setSearchHighlightId(null)} transcriptBlocks={props.transcript}
       searchLabel={t('searchPanel.label')} searchPlaceholder={t('searchPanel.placeholder')}
       noResultsLabel={t('searchPanel.noResults')} />
+    <SubagentStreamOverlay />
   </>;
 });

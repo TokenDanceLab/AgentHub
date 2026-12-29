@@ -1,7 +1,7 @@
 # @agenthub/workbench
 
-端级工作台（workbench shell）：`AgentHubWorkbench` 主壳、GlobalRail/会话侧栏/
-右侧 Inspector、UnifiedComposer、WorkbenchRoutes 页面路由、agents/contacts/
+端级工作台（workbench shell）：`AgentHubWorkbench` 主壳、GlobalRail/会话侧栏(
+`AssistantThreadList`)/右侧 Inspector、`AssistantConversation` 对话宿主、WorkbenchRoutes 页面路由、agents/contacts/
 docs/projects/tasks/settings 页面、mainchain 状态条、terminal host、floating
 组件与 team subagent stream 等。
 
@@ -17,8 +17,7 @@ registry、preferences/layout、以及 `pages/`、`auxPanel/`、`terminal/`、
 
 | 目录 | 内容 |
 |---|---|
-| `composer/` | UnifiedComposer 与其 picker / 附件 / mention / 审批 / dispatch queue 子件、纯 helper |
-| `transcript/` | 会话转录与工程列：ConversationHost/Sidebar、ChatViewBridge、transcript chrome、goal banner、mainchain 状态条 |
+| `transcript/` | 会话转录与工程列：ConversationHost（assistant-ui）、transcript chrome、goal banner、mainchain 状态条 |
 | `routes/` | 每个 route 的 view + hook + helpers/planners/model（agents、tasks、docs、projects、settings、usage） |
 | `inspector/` | 右侧 Inspector 面板、resizer、模式面板、自动展开 hook |
 
