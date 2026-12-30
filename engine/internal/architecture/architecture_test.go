@@ -82,7 +82,7 @@ func allowed(dir, dep string, test, external bool) bool {
 	switch dir {
 	case "internal/domain":
 		switch dep {
-		case "bytes", "cmp", "context", "crypto", "crypto/hmac", "crypto/rand", "crypto/sha256", "crypto/sha512", "crypto/subtle", "errors", "fmt", "maps", "math", "math/big", "math/bits", "slices", "sort", "strconv", "strings", "sync", "sync/atomic", "time", "unicode", "unicode/utf8":
+		case "bytes", "cmp", "context", "crypto", "crypto/hmac", "crypto/rand", "crypto/sha256", "crypto/sha512", "crypto/subtle", "errors", "fmt", "io", "maps", "math", "math/big", "math/bits", "slices", "sort", "strconv", "strings", "sync", "sync/atomic", "time", "unicode", "unicode/utf8":
 			return true
 		case "testing":
 			return test

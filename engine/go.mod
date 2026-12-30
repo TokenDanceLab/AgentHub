@@ -8,6 +8,8 @@ require (
 )
 
 require (
+	github.com/TokenDanceLab/AgentHub/pkg v0.0.0
+	github.com/coder/acp-go-sdk v0.13.5 // indirect
 	github.com/dustin/go-humanize v1.0.1 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
@@ -17,3 +19,5 @@ require (
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.11.0 // indirect
 )
+
+replace github.com/TokenDanceLab/AgentHub/pkg => ../pkg
