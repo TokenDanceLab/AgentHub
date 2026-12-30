@@ -25,6 +25,8 @@ import (
 func TestM1HelperProcess(t *testing.T) {
 	switch os.Getenv("AH_M1_TEST_ROLE") {
 	case "cli-edit":
+		// Drain stdin before exiting so PromptMode="stdin" never hits EPIPE/broken pipe.
+		_, _ = io.ReadAll(os.Stdin)
 		// Deterministic CLI harness helper: writes text to hello.txt in isolated worktree cwd.
 		if err := os.WriteFile("hello.txt", []byte("from-cli-v1\n"), 0o600); err != nil {
 			t.Fatal(err)
@@ -184,13 +186,27 @@ func TestM1E2E_J1_And_F03_StaleRejection_BranchDelivery(t *testing.T) {
 
 	// 2. Wait until CLI harness run completes and captures V1.
 	var rev1 domain.Revision
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
 		_, snapRaw := apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodGet, "/v2/snapshot?work_id="+created.Work.WorkID, nil)
 		var snap domain.EngineSnapshot
-		if json.Unmarshal(snapRaw, &snap) == nil && snap.Selected != nil && len(snap.Selected.Revisions) == 1 {
-			rev1 = snap.Selected.Revisions[0]
-			break
+		if json.Unmarshal(snapRaw, &snap) == nil && snap.Selected != nil {
+			if len(snap.Selected.Revisions) == 1 {
+				rev1 = snap.Selected.Revisions[0]
+				break
+			}
+			for _, r := range snap.Selected.Runs {
+				if r.State == domain.RunStateFailed || r.State == domain.RunStateCancelled {
+					var code, msg string
+					if r.ErrorCode != nil {
+						code = *r.ErrorCode
+					}
+					if r.ErrorMessage != nil {
+						msg = *r.ErrorMessage
+					}
+					t.Fatalf("CLI harness run ended in %s (code=%q msg=%q)", r.State, code, msg)
+				}
+			}
 		}
 		time.Sleep(25 * time.Millisecond)
 	}

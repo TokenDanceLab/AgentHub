@@ -454,7 +454,7 @@ func (s *engineService) executeAgentRun(ctx context.Context, work domain.Work, r
 	}
 
 	// Current state may be running or waiting_interaction; try running first, then waiting_interaction.
-	transCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	transCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if trErr := s.store.TransitionRun(transCtx, run.RunID, domain.RunStateRunning, next); trErr != nil {
 		_ = s.store.TransitionRun(transCtx, run.RunID, domain.RunStateWaitingInteraction, next)
