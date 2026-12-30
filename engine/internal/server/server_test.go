@@ -192,11 +192,52 @@ func TestLoopbackOnly(t *testing.T) {
 		_, _ = io.WriteString(w, "mounted")
 	})})
 	res, body := l.do(t, l.request(t, "GET", "/app", ""), 200, "")
-	if body != "mounted" || res.Header.Get("Content-Security-Policy") != "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'" || res.Header.Get("Referrer-Policy") != "no-referrer" {
+	if body != "mounted" || res.Header.Get("Content-Security-Policy") != "default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'" || res.Header.Get("Referrer-Policy") != "no-referrer" {
 		t.Fatal("missing static handler or browser protection")
 	}
 	l.do(t, l.request(t, "GET", "/v2/unknown", ""), 401, "UNAUTHORIZED")
 	l.do(t, l.cli(t, "GET", "/v2/unknown", ""), 404, "NOT_FOUND")
+}
+
+func TestAllowedOriginsCORS(t *testing.T) {
+	l := start(t, &fakeService{}, Options{
+		AllowedOrigins: []string{"http://mygo.localhost", "mygo://localhost"},
+	})
+	send := func(req *http.Request, wantStatus int) *http.Response {
+		t.Helper()
+		resp, err := l.client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+		if resp.StatusCode != wantStatus {
+			t.Fatalf("%s %s: status=%d want %d", req.Method, req.URL.Path, resp.StatusCode, wantStatus)
+		}
+		return resp
+	}
+	// Preflight from allowed desktop origin succeeds with CORS headers.
+	opt := l.request(t, "OPTIONS", "/v2/snapshot", "")
+	opt.Header.Set("Origin", "http://mygo.localhost")
+	res := send(opt, 204)
+	if res.Header.Get("Access-Control-Allow-Origin") != "http://mygo.localhost" {
+		t.Fatalf("missing ACAO header: %q", res.Header.Get("Access-Control-Allow-Origin"))
+	}
+	// Bearer API call from allowed desktop origin succeeds.
+	req := l.cli(t, "GET", "/v2/snapshot", "")
+	req.Header.Set("Origin", "http://mygo.localhost")
+	res = send(req, 200)
+	if res.Header.Get("Access-Control-Allow-Origin") != "http://mygo.localhost" {
+		t.Fatalf("missing ACAO on GET: %q", res.Header.Get("Access-Control-Allow-Origin"))
+	}
+	// Unknown cross-origin is still rejected with no ACAO header.
+	bad := l.cli(t, "GET", "/v2/snapshot", "")
+	bad.Header.Set("Origin", "https://evil.example")
+	l.do(t, bad, 403, "ORIGIN_DENIED")
+	// Cross-origin /v2/pair remains forbidden even for allowed desktop origins.
+	pairReq := l.request(t, "POST", "/v2/pair", `{"code":"abc"}`)
+	pairReq.Header.Set("Origin", "http://mygo.localhost")
+	send(pairReq, 403)
 }
 
 func checkCookie(t *testing.T, resp *http.Response) {

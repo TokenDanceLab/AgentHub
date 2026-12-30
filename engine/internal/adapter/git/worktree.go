@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
@@ -32,6 +33,7 @@ type AdapterConfig struct {
 }
 
 type Adapter struct {
+	mu        sync.RWMutex
 	roots     []string
 	snapshots string
 	manager   *worktree.Manager
@@ -71,13 +73,57 @@ func busy() error {
 
 func same(a, b string) bool { return a == b || runtime.GOOS == "windows" && strings.EqualFold(a, b) }
 
+func (a *Adapter) hasRoots() bool {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return len(a.roots) > 0
+}
+
+func (a *Adapter) currentManager() *worktree.Manager {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.manager
+}
+
+// AddAllowRoot authorizes a host-selected directory at runtime (e.g. from a
+// native desktop folder picker). Must only be called by trusted in-process host code.
+func (a *Adapter) AddAllowRoot(root string) (string, error) {
+	if strings.TrimSpace(root) == "" {
+		return "", denied()
+	}
+	real, err := pathguard.NormalizedRealPath(root)
+	if err != nil {
+		return "", denied()
+	}
+	info, err := os.Stat(real)
+	if err != nil || !info.IsDir() {
+		return "", denied()
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, existing := range a.roots {
+		if same(existing, real) {
+			return existing, nil
+		}
+	}
+	next := make([]string, len(a.roots)+1)
+	copy(next, a.roots)
+	next[len(a.roots)] = real
+	a.roots = next
+	a.manager = worktree.NewManager(next)
+	return real, nil
+}
+
 func (a *Adapter) allowed(path string) (string, error) {
-	if len(a.roots) == 0 || strings.TrimSpace(path) == "" {
+	a.mu.RLock()
+	roots := a.roots
+	a.mu.RUnlock()
+	if len(roots) == 0 || strings.TrimSpace(path) == "" {
 		return "", denied()
 	}
 	real, err := pathguard.NormalizedRealPath(path)
 	if err == nil {
-		for _, root := range a.roots {
+		for _, root := range roots {
 			if pathguard.IsPathWithin(root, real) {
 				return real, nil
 			}
@@ -198,7 +244,7 @@ func (a *Adapter) PrepareWorktree(ctx context.Context, spec domain.WorktreeSpec)
 	if !checkoutSafe(ctx, root) {
 		return zero, unsupported()
 	}
-	info, err := a.manager.Create(ctx, worktree.CreateRequest{
+	info, err := a.currentManager().Create(ctx, worktree.CreateRequest{
 		RepoRoot:  root,
 		ThreadID:  spec.WorkID,
 		BaseRef:   oid,
@@ -265,7 +311,7 @@ func (a *Adapter) CleanupWorktree(ctx context.Context, ref domain.WorktreeRef) e
 	if !checkoutSafe(ctx, path) {
 		return unsupported()
 	}
-	err = a.manager.Remove(ctx, ref.RepoRoot, path, false)
+	err = a.currentManager().Remove(ctx, ref.RepoRoot, path, false)
 	if errors.Is(err, worktree.ErrNotManagedWorktree) || errors.Is(err, worktree.ErrOutsideAllowlist) {
 		return denied()
 	}

@@ -42,7 +42,9 @@ var packages = map[string][]string{
 	"internal/adapter/git":  {domain, proc, repo + "pkg/worktree", repo + "pkg/pathguard"},
 	"internal/server":       {domain},
 	"internal/mcp":          {domain},
-	"cmd/agenthub":          nil,
+	"internal/app":          {domain, proc, harness, harness + "/acp", harness + "/cli", engine + "internal/adapter/git"},
+	"embedded":              {domain, proc, harness, engine + "internal/app", engine + "internal/adapter/git", engine + "internal/reconcile", engine + "internal/server", engine + "internal/store"},
+	"cmd/agenthub":          {engine + "embedded"},
 	"internal/architecture": nil,
 }
 

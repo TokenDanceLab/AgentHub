@@ -105,7 +105,7 @@ func tooLarge() error {
 
 func (a *Adapter) load(digest string) (manifest, error) {
 	var m manifest
-	if len(a.roots) == 0 || !digestPattern.MatchString(digest) || a.snapshots == "" {
+	if !a.hasRoots() || !digestPattern.MatchString(digest) || a.snapshots == "" {
 		return m, denied()
 	}
 	data, err := os.ReadFile(filepath.Join(a.snapshots, "revisions", digest+".json")) // #nosec G304 -- fixed directory and lowercase SHA-256.

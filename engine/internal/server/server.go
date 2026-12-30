@@ -18,20 +18,22 @@ type Options struct {
 	Addr              string
 	StaticHandler     http.Handler
 	HeartbeatInterval time.Duration
+	AllowedOrigins    []string
 }
 
 type Server struct {
-	svc       domain.EngineService
-	listener  net.Listener
-	http      *http.Server
-	api       *http.ServeMux
-	static    http.Handler
-	heartbeat time.Duration
-	streams   context.Context
-	stop      context.CancelFunc
-	bearer    string
-	session   string
-	pairs     pairCodes
+	svc            domain.EngineService
+	listener       net.Listener
+	http           *http.Server
+	api            *http.ServeMux
+	static         http.Handler
+	heartbeat      time.Duration
+	streams        context.Context
+	stop           context.CancelFunc
+	bearer         string
+	session        string
+	pairs          pairCodes
+	allowedOrigins map[string]struct{}
 }
 
 // New binds the socket so Addr is ready before Serve starts. Call Shutdown
@@ -58,9 +60,16 @@ func New(svc domain.EngineService, opts Options) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	allowedOrigins := make(map[string]struct{}, len(opts.AllowedOrigins))
+	for _, raw := range opts.AllowedOrigins {
+		if o := strings.TrimSpace(raw); o != "" {
+			allowedOrigins[o] = struct{}{}
+		}
+	}
 	s := &Server{
 		svc: svc, listener: ln, static: opts.StaticHandler,
 		heartbeat: opts.HeartbeatInterval, bearer: token(32), session: token(32),
+		allowedOrigins: allowedOrigins,
 	}
 	s.streams, s.stop = context.WithCancel(context.Background())
 	s.api = s.routes()
@@ -96,9 +105,29 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	origin := r.Header.Values("Origin")
-	if len(origin) != 0 && (len(origin) != 1 || origin[0] != "http://"+s.Addr()) {
-		reject(w, domain.ErrCodeOriginDenied)
-		return
+	if len(origin) != 0 {
+		if len(origin) != 1 {
+			reject(w, domain.ErrCodeOriginDenied)
+			return
+		}
+		o := origin[0]
+		sameOrigin := o == "http://"+s.Addr()
+		_, trustedCrossOrigin := s.allowedOrigins[o]
+		if !sameOrigin && !trustedCrossOrigin {
+			reject(w, domain.ErrCodeOriginDenied)
+			return
+		}
+		if trustedCrossOrigin {
+			w.Header().Set("Vary", "Origin")
+			w.Header().Set("Access-Control-Allow-Origin", o)
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-AgentHub-CSRF")
+			w.Header().Set("Access-Control-Max-Age", "600")
+			if r.Method == http.MethodOptions {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+		}
 	}
 	if r.ContentLength > maxBody {
 		reject(w, domain.ErrCodeRequestTooLarge)
@@ -117,7 +146,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/auth/callback":
 		s.callback(w, r)
 	case r.Method == http.MethodPost && r.URL.Path == "/v2/pair":
-		if len(origin) == 0 {
+		if len(origin) != 1 || origin[0] != "http://"+s.Addr() {
 			reject(w, domain.ErrCodeOriginDenied)
 			return
 		}
@@ -129,7 +158,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s.api.ServeHTTP(w, r)
 		}
 	default:
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'")
 		s.static.ServeHTTP(w, r)
 	}
 }
