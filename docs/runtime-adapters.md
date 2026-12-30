@@ -21,6 +21,26 @@ Both standalone `daemon/cmd/agenthub-daemon` and in-process `daemon/embedded` co
 
 When an ACP runtime requests a sensitive tool or filesystem/shell permission, the adapter delegates to the attached permission broker. If no permission broker is attached, ACP **fails closed** (rejects the request) rather than auto-approving.
 
+### ACP Readiness Diagnostics
+
+`agenthub-daemon --acp-readiness` prints one JSON report (`schema: "agenthub-acp-readiness-v1"`) to stdout and exits without starting the daemon, opening a store, or entering device enrollment/credential mode. It cannot be combined with `--store-readiness`, `--enroll`, or `--device-credential-file`. Each runtime separates CLI discovery, configured launcher kind/status, adapter verification, and protocol compatibility. Authentication and session state are always reported as `unknown`.
+
+A resolved `npx`/package-runner launcher remains `unverified` (`npx_launcher_only`); it never proves that an adapter is installed or compatible. The default report does not execute the CLI or launcher, download packages, submit prompts, call a model, or run repository scripts.
+
+To check protocol compatibility, supply a trusted local adapter with `--acp-initialize <adapter-id>=<absolute-path>`. Repeat the flag for additional adapters. Each handshake has its own `--acp-probe-timeout` (default 5 seconds, maximum 30 seconds). The daemon checks the executable path and rejects package-runner names before and after resolving links. OpenCode receives the fixed `acp` argument. Claude and Codex receive no arguments.
+
+The probe uses a temporary working and home directory, a filtered environment, and the ACP SDK. After `initialize` it closes stdin and allows up to two seconds for the command to exit within the probe deadline. On Windows a Job Object also reclaims descendants of the launcher before directory cleanup. Other platforms manage the direct child.
+
+Exit code 0 means the report was written. Check the protocol status (`compatible`, `incompatible`, `timeout`, `failed`, or `unverified`) and reason for each runtime. Raw frames, logs, credentials and host paths are excluded.
+
+On Windows, pass the absolute `.cmd` shim paths from the operator's isolated adapter installation:
+
+```powershell
+.\agenthub-daemon.exe --acp-readiness --acp-probe-timeout 15s `
+  --acp-initialize "claude-acp=C:\path\to\node_modules\.bin\claude-agent-acp.cmd" `
+  --acp-initialize "codex-acp=C:\path\to\node_modules\.bin\codex-acp.cmd"
+```
+
 ## 2. First-Class Git Worktree Isolation
 
 Parallel agents operating on the same repository must not clobber each other's working tree. `daemon/internal/worktree/` provides a pure Git CLI worktree manager (verified free of HTTP/store dependencies by `daemon/internal/architecture/architecture_test.go`):
