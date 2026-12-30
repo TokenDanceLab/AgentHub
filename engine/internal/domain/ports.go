@@ -81,6 +81,8 @@ type Store interface {
 	// checks/decisions stale in the same transaction. Delivered revisions remain
 	// frozen and untouched.
 	CaptureRevision(ctx context.Context, rev Revision) (Revision, error)
+	// ConfirmRevision records a manual recapture of unchanged content.
+	ConfirmRevision(ctx context.Context, revisionID, digest string) error
 	GetRevision(ctx context.Context, revisionID string) (Revision, error)
 	GetActiveRevision(ctx context.Context, workID string) (Revision, error)
 

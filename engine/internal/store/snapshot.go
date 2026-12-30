@@ -26,7 +26,7 @@ SELECT ` + workColumns + `, coalesce(agent.harness_id, ''),
 		WHEN busy.work_id IS NOT NULL THEN 'running'
 		WHEN agent.outcome IN ('failed','cancelled','interrupted') AND agent.run_id=(
 			SELECT run_id FROM events WHERE work_id=w.work_id
-				AND event_type IN ('run.created','revision.captured','delivery.committed')
+				AND event_type IN ('run.created','revision.captured','revision.confirmed','delivery.committed')
 			ORDER BY seq DESC LIMIT 1
 		) THEN CASE WHEN agent.error_code='REVISION_CAPTURE_FAILED' THEN 'capture_failed' ELSE agent.outcome END
 		ELSE coalesce((SELECT CASE state WHEN 'approved' THEN 'verified' ELSE state END

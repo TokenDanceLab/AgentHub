@@ -605,8 +605,17 @@ func (s *Service) prepareRevision(ctx context.Context, work domain.Work, source 
 
 func (s *Service) captureRevisionInternal(ctx context.Context, work domain.Work, source domain.RevisionSource) (domain.Revision, error) {
 	rev, changed, err := s.prepareRevision(ctx, work, source, nil)
-	if err != nil || !changed {
-		return rev, err
+	if err != nil {
+		return domain.Revision{}, err
+	}
+	if !changed {
+		// The user may have fixed a failed capture by reverting to the
+		// reviewed content. Keep the original revision and its history.
+		if err := s.store.ConfirmRevision(ctx, rev.RevisionID, rev.ContentDigest); err != nil {
+			return domain.Revision{}, err
+		}
+		s.publish(domain.LiveEvent{Kind: "change", EventType: "revision.confirmed", WorkID: work.WorkID})
+		return rev, nil
 	}
 	rev, err = s.store.CaptureRevision(ctx, rev)
 	if err != nil {

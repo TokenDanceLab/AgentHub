@@ -55,6 +55,16 @@ func (s *Store) CaptureRevision(ctx context.Context, r domain.Revision) (domain.
 	return r, nil
 }
 
+func (s *Store) ConfirmRevision(ctx context.Context, id, digest string) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		r, err := current(ctx, tx, id, digest)
+		if err != nil {
+			return err
+		}
+		return audit(ctx, tx, r.WorkID, "", "revision.confirmed", payload{"revision_id": id}, domain.NowMillis())
+	})
+}
+
 func captureRevision(ctx context.Context, tx *sql.Tx, r *domain.Revision) error {
 	prev, err := scanRevision(tx.QueryRowContext(ctx, revisions+" WHERE work_id=? ORDER BY seq DESC LIMIT 1", r.WorkID))
 	if err != nil && !domain.HasCode(err, domain.ErrCodeNotFound) {

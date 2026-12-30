@@ -336,3 +336,28 @@ func TestCancelledCheckRegistrationReleasesWork(t *testing.T) {
 		t.Fatalf("abandoned check still owns worktree: %v", err)
 	}
 }
+
+func TestManualRetryReturningToReviewedContent(t *testing.T) {
+	f := newRunFixture(t, nil)
+	ctx := t.Context()
+	id := f.work.WorkID
+	f.turn(t, id, "original", domain.RunStateCompleted)
+	original, err := f.st.GetActiveRevision(ctx, id)
+	requireOK(t, err)
+	f.execSQL(t, "CREATE TRIGGER reject_capture BEFORE INSERT ON revisions BEGIN SELECT RAISE(ABORT,'storage issue'); END")
+	f.turn(t, id, "temporary", domain.RunStateFailed)
+	snap, err := f.svc.GetSnapshot(ctx, "")
+	requireOK(t, err)
+	if snap.WorkSummaries[id].Badge != "capture_failed" {
+		t.Fatal("missing failure")
+	}
+	f.execSQL(t, "DROP TRIGGER reject_capture")
+	requireOK(t, os.WriteFile(filepath.Join(f.work.WorktreePath, "result.txt"), []byte("original"), 0600))
+	rev, err := f.svc.CaptureRevision(ctx, id)
+	requireOK(t, err)
+	after, err := f.svc.GetSnapshot(ctx, id)
+	requireOK(t, err)
+	if rev.RevisionID != original.RevisionID || len(after.Selected.Revisions) != 1 || after.Selected.Runs[1].State != domain.RunStateFailed || after.WorkSummaries[id].Badge != "draft" || after.Seq <= snap.Seq {
+		t.Fatalf("retry result: %v, revisions=%d", after.WorkSummaries[id], len(after.Selected.Revisions))
+	}
+}
