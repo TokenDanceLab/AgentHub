@@ -154,6 +154,7 @@ export const RunInfoSchema = z.object({
   createdAt: z.string().optional(),
   startedAt: z.string().optional(),
   finishedAt: z.string().optional(),
+  workDir: z.string().optional(),
 });
 
 // ── Safe parse helper ───────────────────────────
