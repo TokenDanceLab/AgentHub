@@ -18,6 +18,7 @@ type HostService struct {
 	caller func(context.Context) string
 	pick   func() ([]string, error)
 	open   func(string) error
+	input  workbenchMemory
 }
 
 type BootstrapInfo struct {
