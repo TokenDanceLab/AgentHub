@@ -68,14 +68,24 @@
 .repo-row { height: 32px; font-weight: 560; padding-left: 8px; }
 .repo-row svg { color: var(--muted-foreground); }
 .repo-row[aria-expanded=true] .repo-chevron { transform: rotate(90deg); }
-.work-row { padding-left: 15px; margin-top: 2px; font-size: 12.8px; font-weight: 435; color: var(--muted-foreground); }
+.work-row { height: 51px; padding-left: 15px; margin-top: 2px; font-size: 12.8px; font-weight: 480; }
+.work-context {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 420;
+  color: var(--muted-foreground);
+}
+.work-context > :first-child { flex-shrink: 0; }
+.work-context > :last-child::before { content: '·'; margin-right: 6px; }
 .work-row[aria-current=true], .ah-row[aria-current=true] { background: var(--primary-soft); color: var(--foreground); font-weight: 540; }
 .work-status { color: var(--subtle-foreground); }
 .work-row[aria-current=true] svg { color: var(--primary); }
 .work-row .work-status:is([data-state=verified],[data-state=approved],[data-state=delivered]) { color: var(--success); }
-.work-row .work-status:is([data-state=waiting_interaction],[data-state=uncertain],[data-state=stale],[data-state=rerun_required]) { color: var(--warning); }
-.work-row .work-status:is([data-state=failed],[data-state=check_failed],[data-state=rejected]) { color: var(--destructive); }
-.work-row .work-status[data-state=running] { color: var(--primary); animation: turn 1.45s linear infinite; }
+.work-row .work-status:is([data-state=waiting_interaction],[data-state=uncertain],[data-state=stale],[data-state=interrupted],[data-state=rerun_required]) { color: var(--warning); }
+.work-row .work-status:is([data-state=failed],[data-state=capture_failed],[data-state=check_failed],[data-state=rejected]) { color: var(--destructive); }
+.work-row .work-status:is([data-state=running],[data-state=checking]) { color: var(--primary); animation: turn 1.45s linear infinite; }
 @keyframes turn { to { transform: rotate(360deg); } }
 .sidebar-footer { border-top: 1px solid var(--border); margin: 0 14px; padding: 13px 0; gap: 10px; }
 .agents-button { padding: 6px 8px; margin-right: auto; font-weight: 480; }

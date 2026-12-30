@@ -8,10 +8,18 @@ export function repoName(repo: Repo) {
   return repo.root_path.split(/[\\/]/).filter(Boolean).at(-1) || repo.root_path
 }
 
+const workLabels: Record<string, string> = {
+  open: 'Ready to start', waiting_interaction: 'Needs approval', running: 'Running', checking: 'Checking',
+  failed: 'Run failed', interrupted: 'Interrupted', cancelled: 'Stopped', capture_failed: 'Capture failed',
+  draft: 'Ready for review', verified: 'Checks passed', approved: 'Approved', check_failed: 'Check failed',
+  rerun_required: 'Rerun required', stale: 'Recapture changes', uncertain: 'Verify delivery',
+  delivered: 'Delivered', rejected: 'Rejected', archived: 'Archived',
+}
+
 function WorkStatus({ state }: { state: string }) {
-  const Icon = state === 'running' ? LoaderCircle : state === 'waiting_interaction' ? ShieldAlert :
+  const Icon = state === 'running' || state === 'checking' ? LoaderCircle : state === 'waiting_interaction' ? ShieldAlert :
     ['verified', 'approved', 'delivered'].includes(state) ? CircleCheck :
-    ['failed', 'check_failed', 'uncertain', 'stale', 'rerun_required'].includes(state) ? TriangleAlert :
+    ['failed', 'interrupted', 'capture_failed', 'check_failed', 'uncertain', 'stale', 'rerun_required'].includes(state) ? TriangleAlert :
       state === 'draft' ? GitPullRequest : state === 'open' ? CircleDashed : CircleDot
   return <Icon size={15} className="work-status" data-state={state} aria-hidden/>
 }
@@ -69,12 +77,22 @@ export function Rail({ filter, create, choose, onFilter, add, search, demo }: {
             {works.map(work => {
               const summary = snapshot?.work_summaries?.[work.work_id]
               const state = summary?.badge || work.state
-              const status = state === 'waiting_interaction' ? 'Waiting for approval' : state.replaceAll('_', ' ')
+              const status = workLabels[state] ?? state.replaceAll('_', ' ')
+              const agent = snapshot?.harnesses?.find(h => h.id === summary?.harness_id)
+              const label = agent?.display_name || summary?.harness_id
+              const target = work.branch_name + ' → ' + work.target_branch
               return <button key={work.work_id} className="work-row" onClick={() => choose(work.work_id)}
-                title={work.title + ' · ' + status} aria-current={snapshot?.selected?.work.work_id === work.work_id}>
+                aria-label={[work.title, status, label, work.target_branch].filter(Boolean).join(', ')}
+                title={[work.title, status, label, target].filter(Boolean).join(' · ')}
+                aria-current={snapshot?.selected?.work.work_id === work.work_id}>
                 <WorkStatus state={state}/>
-                <span className="truncate">{work.title}</span>
-                <span className="sr-only">{status}</span>
+                <span className="min-w-0">
+                  <span className="block truncate">{work.title}</span>
+                  <span className="work-context">
+                    <span>{status}</span>
+                    <span className="truncate">{label || work.target_branch}</span>
+                  </span>
+                </span>
               </button>
             })}
           </>}
