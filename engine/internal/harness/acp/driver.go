@@ -18,7 +18,7 @@ import (
 
 type Driver struct {
 	runtime  harness.Runtime
-	sessions sync.Map // RunIdentity -> cancel notification
+	sessions sync.Map // RunIdentity -> *activePrompt
 }
 
 var _ domain.HarnessDriver = (*Driver)(nil)
@@ -28,15 +28,31 @@ func NewDriver(factory domain.SupervisorFactory, env harness.EnvBuilder) *Driver
 }
 func (*Driver) Protocol() string { return "acp" }
 
+type activePrompt struct {
+	stopEvents context.CancelFunc
+	notify     func(context.Context) error
+	done       chan struct{}
+}
+
 func (d *Driver) Cancel(ctx context.Context, owner domain.RunIdentity) error {
-	if notify, ok := d.sessions.Load(owner); ok {
-		// A stuck peer must not prevent OS-level cancellation.
-		done := make(chan struct{})
-		go func() { notify.(func(context.Context))(ctx); close(done) }()
+	if value, ok := d.sessions.Load(owner); ok {
+		prompt := value.(*activePrompt)
+		// Stop approvals immediately. A successful pipe write alone doesn't
+		// mean the peer consumed session/cancel. Give the in-flight prompt
+		// the rest of the same budget to finish before stopping the tree.
+		prompt.stopEvents()
+		grace, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
+		defer cancel()
+		failed := make(chan struct{})
+		go func() {
+			if prompt.notify(grace) != nil {
+				close(failed)
+			}
+		}()
 		select {
-		case <-done:
-		case <-ctx.Done():
-		case <-time.After(250 * time.Millisecond):
+		case <-prompt.done:
+		case <-failed:
+		case <-grace.Done():
 		}
 	}
 	return d.runtime.Cancel(ctx, owner)
@@ -137,7 +153,9 @@ func (d *Driver) RunTurn(ctx context.Context, p domain.HarnessProfile, req domai
 		var result domain.TurnResult
 		ctx, abort := context.WithCancelCause(ctx)
 		defer abort(nil)
-		h := &client{req: req, sink: sink, ctx: ctx, abort: abort}
+		events, stopEvents := context.WithCancel(ctx)
+		defer stopEvents()
+		h := &client{req: req, sink: sink, ctx: events, abort: abort}
 		conn, init, err := initialize(ctx, h, s)
 		if err != nil {
 			return result, err
@@ -165,14 +183,20 @@ func (d *Driver) RunTurn(ctx context.Context, p domain.HarnessProfile, req domai
 		}
 		result.SessionID = string(id)
 		result.SessionResume = method != ""
-		d.sessions.Store(req.Owner, func(ctx context.Context) { _ = conn.Cancel(ctx, sdk.CancelNotification{SessionId: id}) })
-		defer d.sessions.Delete(req.Owner)
 		if err := sink.Emit(ctx, domain.TurnEvent{Kind: "session_bound", SessionID: result.SessionID, SessionResume: result.SessionResume}); err != nil {
 			return result, err
 		}
+		active := &activePrompt{
+			stopEvents: stopEvents,
+			notify:     func(ctx context.Context) error { return conn.Cancel(ctx, sdk.CancelNotification{SessionId: id}) },
+			done:       make(chan struct{}),
+		}
+		d.sessions.Store(req.Owner, active)
+		defer d.sessions.Delete(req.Owner)
+		defer close(active.done)
 		// The SDK writes a request before checking its context. Recording the
 		// binding can take long enough for the user to cancel the turn.
-		if err := context.Cause(ctx); err != nil {
+		if err := context.Cause(events); err != nil {
 			return result, err
 		}
 		// LoadSession drains replay notifications before returning. Only forward
@@ -182,10 +206,13 @@ func (d *Driver) RunTurn(ctx context.Context, p domain.HarnessProfile, req domai
 		if ctx.Err() != nil {
 			return result, context.Cause(ctx)
 		}
+		result.StopReason = string(prompt.StopReason)
+		if events.Err() != nil {
+			return result, context.Canceled
+		}
 		if err != nil {
 			return result, protocolError("prompt failed", err)
 		}
-		result.StopReason = string(prompt.StopReason)
 		return result, nil
 	})
 	if err == nil && res.StopReason == string(sdk.StopReasonCancelled) {

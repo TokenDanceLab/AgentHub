@@ -97,7 +97,7 @@ func TestMain(m *testing.M) {
 		<-time.After(time.Minute)
 		os.Exit(12)
 	}
-	peer := &agent{ready: make(chan struct{})}
+	peer := &agent{ready: make(chan struct{}), cancelled: make(chan struct{}, 1)}
 	if len(os.Args) > 1 {
 		peer.mode = os.Args[1]
 	}
@@ -112,9 +112,10 @@ func TestMain(m *testing.M) {
 
 type agent struct {
 	sdk.Agent
-	mode  string
-	ready chan struct{}
-	conn  *sdk.AgentSideConnection
+	mode      string
+	ready     chan struct{}
+	cancelled chan struct{}
+	conn      *sdk.AgentSideConnection
 }
 
 func (a *agent) Initialize(_ context.Context, p sdk.InitializeRequest) (sdk.InitializeResponse, error) {
@@ -167,7 +168,12 @@ func (a *agent) LoadSession(ctx context.Context, p sdk.LoadSessionRequest) (sdk.
 	}
 	return sdk.LoadSessionResponse{}, nil
 }
-func (a *agent) Cancel(context.Context, sdk.CancelNotification) error { return nil }
+func (a *agent) Cancel(_ context.Context, req sdk.CancelNotification) error {
+	if req.SessionId == "session" {
+		a.cancelled <- struct{}{}
+	}
+	return nil
+}
 func (a *agent) Prompt(ctx context.Context, p sdk.PromptRequest) (sdk.PromptResponse, error) {
 	if p.SessionId != "session" || len(p.Prompt) != 1 || p.Prompt[0].Text == nil {
 		os.Exit(7)
@@ -190,6 +196,14 @@ func (a *agent) Prompt(ctx context.Context, p sdk.PromptRequest) (sdk.PromptResp
 		}
 	}
 	send(sdk.UpdateAgentMessageText(mode))
+	if mode == "cooperative" || mode == "ignore-cancel" {
+		if mode == "cooperative" {
+			<-a.cancelled
+		} else {
+			select {} // Only the supervisor can end this subprocess.
+		}
+		return sdk.PromptResponse{StopReason: sdk.StopReasonCancelled}, nil
+	}
 	if a.mode == "acp" {
 		return sdk.PromptResponse{StopReason: sdk.StopReasonEndTurn}, nil
 	}
@@ -245,6 +259,7 @@ func (a *agent) Prompt(ctx context.Context, p sdk.PromptRequest) (sdk.PromptResp
 type sink struct {
 	events   []domain.TurnEvent
 	onBound  func() error
+	started  chan struct{}
 	requests chan domain.PermissionRequest
 	mode     string
 }
@@ -255,6 +270,9 @@ func (*sink) Redact(text string) string {
 
 func (s *sink) Emit(_ context.Context, e domain.TurnEvent) error {
 	s.events = append(s.events, e)
+	if s.started != nil && e.Kind == "text_delta" {
+		close(s.started)
+	}
 	if e.Kind == "session_bound" && s.onBound != nil {
 		return s.onBound()
 	}
@@ -575,6 +593,44 @@ func TestPermissionMasksDisplayFieldsAfterClassification(t *testing.T) {
 		}
 	default:
 		t.Fatal("missing permission request")
+	}
+}
+
+func TestCancelAllowsPeerToFinishPrompt(t *testing.T) {
+	for _, mode := range []string{"cooperative", "ignore-cancel"} {
+		t.Run(mode, func(t *testing.T) {
+			d, p, req, s, supervisor := fixture(t, "codex-acp", mode)
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			s.started = make(chan struct{})
+			var res domain.TurnResult
+			var err error
+			done := make(chan struct{})
+			go func() {
+				res, err = d.RunTurn(ctx, p, req, s)
+				close(done)
+			}()
+			select {
+			case <-s.started:
+			case <-done:
+				t.Fatalf("early exit: %+v %v", res, err)
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			if err := d.Cancel(ctx, req.Owner); err != nil {
+				t.Fatal(err)
+			}
+			<-done
+			if !errors.Is(err, context.Canceled) || !res.Quiescent || !supervisor.notified.Load() || ctx.Err() != nil {
+				t.Fatalf("cancel: %+v, err=%v, notified=%v", res, err, supervisor.notified.Load())
+			}
+			if mode == "cooperative" && res.StopReason != "cancelled" {
+				t.Fatalf("lost peer response: %+v", res)
+			}
+			if mode == "ignore-cancel" && !supervisor.cancelled.Load() {
+				t.Fatal("unresponsive peer was not stopped")
+			}
+		})
 	}
 }
 
