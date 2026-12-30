@@ -56,6 +56,21 @@ func TestWorktreesKeepMainCheckoutClean(t *testing.T) {
 	}
 }
 
+func TestPublishIgnorePreservesConcurrentRules(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	parent, err := os.OpenRoot(dir)
+	must(t, err)
+	defer parent.Close()
+	put(t, dir, ".gitignore", "keep my rules\n")
+	must(t, publishIgnore(parent))
+	files, err := os.ReadDir(dir)
+	must(t, err)
+	if len(files) != 1 || read(t, dir, ".gitignore") != "keep my rules\n" {
+		t.Fatal("changed existing rules or left temporary files behind")
+	}
+}
+
 func TestConcurrentWorktreeCreation(t *testing.T) {
 	t.Parallel()
 	repo := newRepo(t)
