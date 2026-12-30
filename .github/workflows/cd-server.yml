@@ -12,6 +12,8 @@ on:
       - "desktop/go.sum"
       - "engine/go.mod"
       - "engine/go.sum"
+      - "shell/go.mod"
+      - "shell/go.sum"
       - "pkg/**"
       - "go.*"
       - ".github/workflows/cd-server.yml"

@@ -11,6 +11,8 @@ on:
       - ".dockerignore"
       - "engine/go.mod"
       - "engine/go.sum"
+      - "shell/go.mod"
+      - "shell/go.sum"
       - "go.work*"
       - ".github/workflows/cd-*.yml"
 
