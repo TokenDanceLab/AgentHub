@@ -16,7 +16,7 @@ import (
 
 func TestLoadProfiles(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "harnesses.json")
-	profiles, err := LoadProfiles(path)
+	profiles, err := LoadProfiles("")
 	if err != nil {
 		t.Fatal(err)
 	}

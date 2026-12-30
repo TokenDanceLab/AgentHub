@@ -36,7 +36,14 @@ func runServe(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	fs.SetOutput(stderr)
 	dataDir := fs.String("data-dir", defaultDataDir(), "engine data directory")
 	addr := fs.String("addr", "127.0.0.1:0", "loopback listen address")
-	harnessCfg := fs.String("harnesses", "", "optional JSON harness profiles file")
+	var harnessCfg string
+	fs.Func("harnesses", "JSON harness profiles file", func(path string) error {
+		if strings.TrimSpace(path) == "" {
+			return errors.New("expected a path")
+		}
+		harnessCfg = path
+		return nil
+	})
 	uiDir := fs.String("ui-dir", "", "optional local ui/dist directory (defaults to embedded cockpit)")
 	var allow multiFlag
 	fs.Var(&allow, "allow", "allowlisted repository root (repeatable)")
@@ -47,11 +54,16 @@ func runServe(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		return 2
 	}
 
+	if fs.NArg() != 0 {
+		_, _ = fmt.Fprintln(stderr, "serve: unexpected positional argument")
+		return 2
+	}
+
 	inst, err := embedded.Start(ctx, embedded.Options{
 		DataDir:          *dataDir,
 		Addr:             *addr,
 		AllowRoots:       allow,
-		HarnessConfig:    *harnessCfg,
+		HarnessConfig:    harnessCfg,
 		UIDir:            *uiDir,
 		WriteRuntimeFile: true,
 	})

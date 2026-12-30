@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	_ "embed"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -64,12 +63,6 @@ func start(ctx context.Context, fs *flag.FlagSet, args []string) (*HostService, 
 		return h, nil
 	}
 
-	// The engine treats a missing profile file as optional. An explicit path must exist.
-	if *harnesses != "" {
-		if info, err := os.Stat(*harnesses); err != nil || !info.Mode().IsRegular() {
-			return nil, errors.New("--harnesses must point to an existing JSON file")
-		}
-	}
 	if *dataDir != "" {
 		if info, err := os.Stat(strings.TrimSpace(*dataDir)); err == nil && !info.IsDir() {
 			return nil, errors.New("--data-dir must be a directory")
@@ -79,15 +72,7 @@ func start(ctx context.Context, fs *flag.FlagSet, args []string) (*HostService, 
 		DataDir: *dataDir, HarnessConfig: *harnesses, AllowedOrigins: origins,
 	})
 	if err != nil {
-		if *harnesses == "" {
-			return nil, err
-		}
-		// Profile errors can include user-provided IDs, keys and values.
-		var syntax *json.SyntaxError
-		if errors.As(err, &syntax) {
-			return nil, fmt.Errorf("invalid --harnesses JSON at byte %d", syntax.Offset)
-		}
-		return nil, errors.New("cannot start engine: check --harnesses JSON profiles and ensure --data-dir is writable and not in use")
+		return nil, err
 	}
 	h.engine = inst
 	return h, nil
