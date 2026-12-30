@@ -41,9 +41,24 @@ func (d *Driver) Cancel(ctx context.Context, owner domain.RunIdentity) error {
 	return d.runtime.Cancel(ctx, owner)
 }
 
+type gatedReader struct {
+	ready <-chan struct{}
+	inner io.Reader
+}
+
+func (g *gatedReader) Read(p []byte) (int, error) {
+	<-g.ready
+	return g.inner.Read(p)
+}
+
 func initialize(ctx context.Context, h *client, s domain.ProcStreams) (*sdk.ClientSideConnection, sdk.InitializeResponse, error) {
-	conn := sdk.NewClientSideConnection(h, s.Stdin, s.Stdout)
+	// acp-go-sdk spawns its receive goroutine inside NewClientSideConnection before
+	// SetLogger can run. Gate the first Read until SetLogger finishes so shutdown
+	// logging cannot race with SetLogger.
+	ready := make(chan struct{})
+	conn := sdk.NewClientSideConnection(h, s.Stdin, &gatedReader{ready: ready, inner: s.Stdout})
 	conn.SetLogger(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	close(ready)
 	resp, err := conn.Initialize(ctx, sdk.InitializeRequest{ProtocolVersion: sdk.ProtocolVersionNumber, ClientInfo: &sdk.Implementation{Name: "agenthub", Version: "1"}})
 	if err != nil {
 		return nil, resp, protocolError("initialize failed", err)
