@@ -19,7 +19,7 @@ func runPermissionPeer() {
 	in, out := json.NewDecoder(os.Stdin), json.NewEncoder(os.Stdout)
 	ask := func(id string) {
 		_ = out.Encode(map[string]any{"id": id, "jsonrpc": "2.0", "method": "session/request_permission",
-			"params": map[string]any{"sessionId": "session", "_meta": map[string]string{"padding": strings.Repeat("x", 128<<10)},
+			"params": map[string]any{"sessionId": "session", "update": "preview", "_meta": map[string]string{"padding": strings.Repeat("x", 128<<10)},
 				"toolCall": map[string]any{"toolCallId": "call", "kind": "edit", "title": id, "rawInput": map[string]string{"file_path": "doc.go"}},
 				"options":  []map[string]string{{"kind": "allow_once", "name": "Allow once", "optionId": "once"}}}})
 	}
@@ -41,6 +41,8 @@ func runPermissionPeer() {
 		case "initialize":
 			reply(msg.ID, sdk.InitializeResponse{ProtocolVersion: sdk.ProtocolVersionNumber, AgentCapabilities: sdk.AgentCapabilities{LoadSession: true}})
 		case "session/load":
+			// The SDK ignores this malformed envelope, so it cannot owe a reply.
+			_ = out.Encode(map[string]any{"id": 12, "jsonrpc": 2.0, "method": "session/request_permission"})
 			ask("historical")
 			reply(msg.ID, sdk.LoadSessionResponse{})
 		case "session/prompt":
