@@ -128,3 +128,28 @@ func (s *Server) pair(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, okResponse, nil)
 	}
 }
+
+func (s *Server) isBearer(r *http.Request) bool {
+	auth, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	return ok && matches(auth, s.bearer)
+}
+
+func (s *Server) issuePairCodeHTTP(w http.ResponseWriter, r *http.Request) {
+	if !s.isBearer(r) {
+		reject(w, domain.ErrCodeForbidden)
+		return
+	}
+	if !decode(w, r, nil) {
+		return
+	}
+	code, expires := s.IssuePairCode()
+	if code == "" {
+		reject(w, domain.ErrCodeWorkBusy)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"code":       code,
+		"url":        "http://" + s.Addr() + "/auth/callback?code=" + code,
+		"expires_at": expires.UTC().Format(time.RFC3339),
+	}, nil)
+}

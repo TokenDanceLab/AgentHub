@@ -147,12 +147,19 @@ type WorkDetail struct {
 	Blockers       []string      `json:"blockers"`
 }
 
+type WorkSummary struct {
+	Badge     string `json:"badge"`
+	HarnessID string `json:"harness_id,omitempty"`
+}
+
 type EngineSnapshot struct {
-	Seq       int64            `json:"seq"`
-	Repos     []Repo           `json:"repos"`
-	Harnesses []HarnessProfile `json:"harnesses"`
-	Works     []Work           `json:"works"`
-	Selected  *WorkDetail      `json:"selected,omitempty"`
+	Seq            int64                  `json:"seq"`
+	Repos          []Repo                 `json:"repos"`
+	Harnesses      []HarnessProfile       `json:"harnesses"`
+	CheckTemplates []string               `json:"check_templates"`
+	Works          []Work                 `json:"works"`
+	WorkSummaries  map[string]WorkSummary `json:"work_summaries,omitempty"`
+	Selected       *WorkDetail            `json:"selected,omitempty"`
 }
 
 type LiveEvent struct {
@@ -204,7 +211,8 @@ type RecordDecisionInput struct {
 	WorkID                 string          `json:"work_id"`
 	RevisionID             string          `json:"revision_id"`
 	ExpectedRevisionDigest string          `json:"expected_revision_digest"`
-	TargetDigest           string          `json:"target_digest"`
+	Mode                   DeliveryMode    `json:"mode,omitempty"`
+	TargetDigest           string          `json:"target_digest,omitempty"`
 	Verdict                DecisionVerdict `json:"verdict"`
 	Comment                string          `json:"comment,omitempty"`
 }

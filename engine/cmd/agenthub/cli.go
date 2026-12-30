@@ -42,6 +42,7 @@ func runServe(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	dataDir := fs.String("data-dir", defaultDataDir(), "engine data directory")
 	addr := fs.String("addr", "127.0.0.1:0", "loopback listen address")
 	harnessCfg := fs.String("harnesses", "", "optional JSON harness profiles file")
+	uiDir := fs.String("ui-dir", "", "optional local ui/dist directory (defaults to embedded cockpit)")
 	var allow multiFlag
 	fs.Var(&allow, "allow", "allowlisted repository root (repeatable)")
 	if err := fs.Parse(args); err != nil {
@@ -100,7 +101,11 @@ func runServe(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	}
 	defer svc.Shutdown()
 
-	srv, err := server.New(svc, server.Options{Addr: *addr})
+	staticHandler := server.EmbeddedStaticHandler()
+	if strings.TrimSpace(*uiDir) != "" {
+		staticHandler = server.NewStaticHandler(os.DirFS(*uiDir))
+	}
+	srv, err := server.New(svc, server.Options{Addr: *addr, StaticHandler: staticHandler})
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "start server: %v\n", err)
 		return 1

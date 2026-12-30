@@ -131,6 +131,7 @@ func scan(root string, shared bool) []string {
 		seen["internal/harness/cli"] = false
 		seen["internal/adapter/git"] = false
 		seen["internal/server"] = false
+		seen["internal/mcp"] = false
 		seen["internal/architecture"] = false
 		seen["cmd/agenthub"] = false
 	}
@@ -153,6 +154,9 @@ func scan(root string, shared bool) []string {
 			case "internal/adapter":
 				seen["internal/adapter/git"] = false
 			default:
+				if rel == "internal/server/ui" || strings.HasPrefix(rel, "internal/server/ui/") {
+					return nil
+				}
 				if _, ok := packages[rel]; !ok {
 					problems = append(problems, rel+":1: unknown engine directory")
 				} else {
@@ -263,6 +267,7 @@ func TestGuardFixtures(t *testing.T) {
 		write(root, "internal/harness/cli/doc.go", "package cli")
 		write(root, "internal/adapter/git/doc.go", "package gitadapter")
 		write(root, "internal/server/doc.go", "package server")
+		write(root, "internal/mcp/doc.go", fmt.Sprintf("package mcp\nimport %q", domain))
 		write(root, "internal/reconcile/doc.go", fmt.Sprintf("package reconcile\nimport %q", domain))
 		write(root, "internal/domain/id.go", "package domain\nimport \"crypto/rand\"")
 		write(root, "internal/domain/id_test.go", fmt.Sprintf("package domain_test\nimport (\n%q\n\"testing\"\n)", domain))
@@ -288,6 +293,7 @@ func TestGuardFixtures(t *testing.T) {
 		{"sdk", "internal/harness/cli/c.go", acp},
 		{"driver", "internal/harness/rpc/r.go", harness + "/cli"},
 		{"server-adapter", "internal/server/s.go", engine + "internal/adapter/git"},
+		{"mcp-store", "internal/mcp/m.go", engine + "internal/store"},
 		{"direct-pkg", "cmd/agenthub/main.go", repo + "pkg/pathguard"},
 		{"cgo", "internal/architecture/c.go", "C"},
 	} {
@@ -312,7 +318,7 @@ func TestGuardFixtures(t *testing.T) {
 	for _, tc := range []struct{ file, want string }{
 		{"internal/unknown/u.go", "unknown engine package"},
 		{"internal/store/go.mod", "nested module"},
-		{"internal/mcp/README.md", "missing package or no Go files"},
+		{"internal/harness/rpc/README.md", "missing package or no Go files"},
 	} {
 		t.Run(tc.want, func(t *testing.T) {
 			root := fixture()

@@ -36,6 +36,7 @@ jobs:
       go: ${{ steps.filter.outputs.go }}
       engine: ${{ steps.filter.outputs.engine }}
       frontend: ${{ steps.filter.outputs.frontend }}
+      ui: ${{ steps.filter.outputs.ui }}
       docs_or_contracts: ${{ steps.filter.outputs.docs_or_contracts }}
     steps:
       - uses: actions/checkout@v7
@@ -65,6 +66,9 @@ jobs:
               - '.github/workflows/checks.yml'
             frontend:
               - 'app/**'
+            ui:
+              - 'ui/**'
+              - '.github/workflows/checks.yml'
             docs_or_contracts:
               - 'docs/**'
               - 'api/**'
@@ -417,10 +421,39 @@ jobs:
           pnpm test
           pnpm --filter @agenthub/web --filter @agenthub/desktop build
 
+  # ── Standalone UI cockpit (path filtered, aggregated by frontend-required) ──
+  ui-check:
+    name: UI cockpit typecheck, test, build
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.ui == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: ui/pnpm-lock.yaml
+      - name: Install, typecheck, test, and build UI cockpit
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm typecheck
+          pnpm test
+          pnpm build
+
   # ── Frontend-required: fail-closed aggregator ──
   frontend-required:
     name: frontend-required
-    needs: [changes, frontend-check]
+    needs: [changes, frontend-check, ui-check]
     if: always()
     runs-on: ubuntu-latest
     env:
@@ -428,11 +461,20 @@ jobs:
       CHANGE_RESULT: ${{ needs.changes.outputs.frontend }}
       CHANGES_STATUS: ${{ needs.changes.result }}
       CHECK_RESULT: ${{ needs.frontend-check.result }}
+      UI_SELECTED: ${{ needs.changes.outputs.ui }}
+      UI_RESULT: ${{ needs.ui-check.result }}
     steps:
       - name: Assert frontend L0 lane
         run: |
           if [ "$EVENT_NAME" != "workflow_dispatch" ] && [ "$CHANGES_STATUS" != "success" ]; then
             echo "::error::changes job result: $CHANGES_STATUS; cannot decide frontend gates"; exit 1
+          fi
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] || [ "$UI_SELECTED" = "true" ]; then
+            if [ "$UI_RESULT" != "success" ]; then
+              echo "::error::ui-check result: $UI_RESULT"; exit 1
+            fi
+          elif [ "$UI_SELECTED" != "false" ] || [ "$UI_RESULT" != "skipped" ]; then
+            echo "::error::Unexpected ui selection '$UI_SELECTED' and result '$UI_RESULT'"; exit 1
           fi
           if [ "$EVENT_NAME" != "workflow_dispatch" ] && [ "$CHANGE_RESULT" != "true" ]; then
             echo "Frontend L0 not selected by path filter; treating as successful no-op."; exit 0

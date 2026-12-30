@@ -12,7 +12,7 @@
 #        make release  (via git push tag -> release.yml, not built here)
 #        make help        (show this help)
 .PHONY: test test-ci test-all test-daemon test-daemon-full test-server test-server-full test-daemon-e2e test-teamrun test-oidc test-server-integration e2e-local lint coverage sec bench ci release clean fmt \
-        test-engine build-engine test-desktop build-desktop gc-check fe-install fe-dev fe-build fe-test fe-test-changed fe-lint fe-typecheck help
+        test-engine build-engine ui-check build-engine-ui test-desktop build-desktop gc-check fe-install fe-dev fe-build fe-test fe-test-changed fe-lint fe-typecheck help
 
 # ── Help ───────────────────────────────────────────
 
@@ -76,6 +76,15 @@ ifeq ($(OS),Windows_NT)
 endif
 
 build-engine:
+	mkdir -p dist
+	cd engine && CGO_ENABLED=0 go build -trimpath -o ../dist/agenthub$(shell go env GOEXE) ./cmd/agenthub
+
+ui-check:
+	cd ui && pnpm install --frozen-lockfile && pnpm typecheck && pnpm test && pnpm build
+
+build-engine-ui: ui-check
+	rm -rf engine/internal/server/ui/dist/assets && cp -r ui/dist/. engine/internal/server/ui/dist/
+	cd engine && CGO_ENABLED=0 go test -tags release_bundle ./internal/server/... -count=1
 	mkdir -p dist
 	cd engine && CGO_ENABLED=0 go build -trimpath -o ../dist/agenthub$(shell go env GOEXE) ./cmd/agenthub
 
