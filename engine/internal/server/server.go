@@ -122,6 +122,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.pair(w, r)
+	case r.Method == http.MethodPost && r.URL.Path == "/v2/pair-code":
+		s.issuePairCodeHTTP(w, r)
 	case r.URL.Path == "/v2" || strings.HasPrefix(r.URL.Path, "/v2/"):
 		if s.authorize(w, r) {
 			s.api.ServeHTTP(w, r)

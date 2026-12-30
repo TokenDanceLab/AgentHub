@@ -8,7 +8,9 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -869,8 +871,8 @@ func (s *engineService) RecordDecision(ctx context.Context, in domain.RecordDeci
 	}
 	targetDigest := in.TargetDigest
 	if targetDigest == "" {
-		// Default to branch delivery target digest against current base commit.
-		targetDigest = gitadapter.TargetDigest(domain.DeliveryModeBranch, work.RepoID, "refs/heads/"+work.TargetBranch, work.BaseCommit)
+		mode := cmp.Or(in.Mode, domain.DeliveryModeBranch)
+		targetDigest = gitadapter.TargetDigest(mode, work.RepoID, "refs/heads/"+work.TargetBranch, work.BaseCommit)
 	}
 	dec := domain.Decision{
 		DecisionID:    domain.NewUUIDv7(),
@@ -1122,10 +1124,11 @@ func (s *engineService) GetSnapshot(ctx context.Context, selectedWorkID string) 
 		return domain.EngineSnapshot{}, err
 	}
 	snap := domain.EngineSnapshot{
-		Seq:       seq,
-		Repos:     repos,
-		Harnesses: s.harnesses.List(),
-		Works:     works,
+		Seq:            seq,
+		Repos:          repos,
+		Harnesses:      s.harnesses.List(),
+		CheckTemplates: slices.Sorted(maps.Keys(s.checks)),
+		Works:          works,
 	}
 	if selectedWorkID != "" {
 		detail, err := s.buildWorkDetail(ctx, selectedWorkID)
