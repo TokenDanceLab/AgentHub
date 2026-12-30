@@ -59,6 +59,9 @@ func (s *Store) ReadSnapshot(ctx context.Context, selectedWorkID string) (domain
 	if err != nil {
 		return domain.EngineSnapshot{}, err
 	}
+	if err := applyCheckBadges(ctx, tx, snap.WorkSummaries); err != nil {
+		return domain.EngineSnapshot{}, err
+	}
 	if selectedWorkID != "" {
 		if snap.Selected == nil {
 			return domain.EngineSnapshot{}, domain.NewError(domain.ErrCodeNotFound, "selected work not found")
@@ -71,6 +74,54 @@ func (s *Store) ReadSnapshot(ctx context.Context, selectedWorkID string) (domain
 		return domain.EngineSnapshot{}, dbError(err)
 	}
 	return snap, nil
+}
+
+// A human approval survives a recheck. Its revision state alone cannot say
+// whether delivery is still eligible. Read compact evidence for all active
+// candidates in one pass, without pulling check logs into the rail.
+func applyCheckBadges(ctx context.Context, tx *sql.Tx, summaries map[string]domain.WorkSummary) error {
+	rows, err := tx.QueryContext(ctx, `SELECT r.work_id,r.revision_id,r.content_digest,
+    coalesce(c.check_name,''),coalesce(c.status,''),coalesce(c.stale,0)
+  FROM revisions r LEFT JOIN checks c ON c.revision_id=r.revision_id
+    AND c.content_digest=r.content_digest AND (c.stale=0 OR c.status='interrupted')
+  WHERE r.state NOT IN ('stale','delivered')
+  ORDER BY r.work_id`)
+	if err != nil {
+		return dbError(err)
+	}
+	defer rows.Close()
+	var current domain.Revision
+	var checks []domain.Check
+	apply := func() {
+		summary := summaries[current.WorkID]
+		switch summary.Badge {
+		case "verified", "draft", "check_failed":
+			review := domain.ReviewChecks(current, checks)
+			if len(review.RerunChecks) > 0 {
+				summary.Badge = "rerun_required"
+			} else if summary.Badge == "verified" && !review.ChecksPassed {
+				summary.Badge = "check_failed"
+			}
+			summaries[current.WorkID] = summary
+		}
+	}
+	for rows.Next() {
+		var w string
+		var c domain.Check
+		if err := rows.Scan(&w, &c.RevisionID, &c.ContentDigest, &c.CheckName, &c.Status, &c.Stale); err != nil {
+			return dbError(err)
+		}
+		if current.WorkID != w {
+			apply()
+			checks = checks[:0]
+			current = domain.Revision{WorkID: w, RevisionID: c.RevisionID, ContentDigest: c.ContentDigest}
+		}
+		if c.CheckName != "" {
+			checks = append(checks, c)
+		}
+	}
+	apply()
+	return dbError(rows.Err())
 }
 
 func readWorkDetail(ctx context.Context, tx *sql.Tx, d *domain.WorkDetail) error {

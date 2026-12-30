@@ -112,14 +112,14 @@ function Checks({ detail, revision, current }: { detail: Detail; revision: Revis
       {d.error_code && <p>{d.error_code}</p>}
       <pre className="ah-log">{evidence(d.receipt_json || d.target_spec_json)}</pre>
     </div>)}
-    {current && pending?.state === 'uncertain' && <div className="ah-warning">
-      <p>Delivery uncertain. Verify the target before continuing.</p>
+    {current && pending && pending.state !== 'planned' && <div className="ah-warning">
+      <p>{pending.state === 'committing' ? 'Awaiting delivery confirmation.' : 'Delivery uncertain.'} Verify the target before continuing.</p>
       <code>{pending.delivery_id}</code>
       <pre className="ah-log">{evidence(pending.target_spec_json)}</pre>
       <Button disabled={locked || !actions?.includes('probe_delivery')}
         onClick={() => submit(() => api.probe(pending.delivery_id))}>Verify delivery status</Button>
     </div>}
-    {current && pending && pending.state !== 'uncertain' && <p>Delivery in progress…</p>}
+    {current && pending?.state === 'planned' && <p>Delivery in progress…</p>}
     {ready && <>
       <ul className="grid gap-2">
         <Gate ok={clear} label="No known worktree or target blockers"/>

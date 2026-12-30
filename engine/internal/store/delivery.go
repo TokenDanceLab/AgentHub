@@ -22,24 +22,30 @@ func gate(ctx context.Context, tx *sql.Tx, d domain.Delivery) error {
 	if r.WorkID != d.WorkID {
 		return stale()
 	}
-	var approved, passed bool
+	var approved bool
 	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM decisions WHERE decision_id=? AND revision_id=?
-		AND content_digest=? AND target_digest=? AND verdict='accept' AND stale=0),
-		((SELECT count(*)>0 AND count(*)=count(*) FILTER (WHERE status='passed')
-		FROM checks WHERE revision_id=? AND content_digest=? AND stale=0)
-		AND NOT EXISTS(SELECT 1 FROM checks c1 WHERE c1.revision_id=? AND c1.content_digest=?
-		AND c1.status='interrupted' AND NOT EXISTS(SELECT 1 FROM checks c2
-		WHERE c2.revision_id=c1.revision_id AND c2.content_digest=c1.content_digest
-		AND c2.check_name=c1.check_name AND c2.stale=0 AND c2.status='passed')))`,
-		d.DecisionID, d.RevisionID, d.ContentDigest, d.TargetDigest,
-		d.RevisionID, d.ContentDigest, d.RevisionID, d.ContentDigest).Scan(&approved, &passed)
+  AND content_digest=? AND target_digest=? AND verdict='accept' AND stale=0)`,
+		d.DecisionID, d.RevisionID, d.ContentDigest, d.TargetDigest).Scan(&approved)
 	if err != nil {
 		return err
 	}
 	if !approved {
 		return domain.NewError(domain.ErrCodeApprovalRequired, "no matching approval")
 	}
-	if !passed {
+	return requirePassingChecks(ctx, tx, r)
+}
+
+func requirePassingChecks(ctx context.Context, tx *sql.Tx, r domain.Revision) error {
+	// Do not load potentially large logs while holding the write transaction.
+	checks, err := list(ctx, tx, func(row scanner) (domain.Check, error) {
+		c := domain.Check{RevisionID: r.RevisionID, ContentDigest: r.ContentDigest}
+		err := row.Scan(&c.CheckName, &c.Status, &c.Stale)
+		return c, err
+	}, `SELECT check_name,status,stale FROM checks WHERE revision_id=? AND content_digest=? AND (stale=0 OR status='interrupted')`, r.RevisionID, r.ContentDigest)
+	if err != nil {
+		return err
+	}
+	if !domain.ReviewChecks(r, checks).ChecksPassed {
 		return domain.NewError(domain.ErrCodeChecksRequired, "no passing check set")
 	}
 	return nil
@@ -198,6 +204,17 @@ func (s *Store) SettleCommittingDelivery(ctx context.Context, id, bootID string,
 	return changed && err == nil, err
 }
 
+// Recovery and manual probes require the same complete phase history,
+// independent of the number of other events in a long-lived Work.
+func (s *Store) DeliveryPhases(ctx context.Context, workID, deliveryID string) ([]domain.Event, error) {
+	return deliveryPhases(ctx, s.db, workID, deliveryID)
+}
+
+func deliveryPhases(ctx context.Context, q queryer, workID, deliveryID string) ([]domain.Event, error) {
+	return list(ctx, q, scanEvent, events+` WHERE work_id=? AND event_type GLOB 'delivery.*'
+  AND json_extract(payload_json,'$.delivery_id')=? ORDER BY seq`, workID, deliveryID)
+}
+
 func (s *Store) ListCommittingDeliveries(ctx context.Context) ([]domain.DeliveryIntent, error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -210,8 +227,7 @@ func (s *Store) ListCommittingDeliveries(ctx context.Context) ([]domain.Delivery
 	}
 	result := make([]domain.DeliveryIntent, 0, len(ds))
 	for _, d := range ds {
-		phases, err := list(ctx, tx, scanEvent, events+` WHERE work_id=? AND event_type GLOB 'delivery.*'
-			AND json_extract(payload_json,'$.delivery_id')=? ORDER BY seq`, d.WorkID, d.DeliveryID)
+		phases, err := deliveryPhases(ctx, tx, d.WorkID, d.DeliveryID)
 		if err != nil {
 			return nil, err
 		}

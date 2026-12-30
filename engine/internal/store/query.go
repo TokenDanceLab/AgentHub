@@ -68,6 +68,23 @@ func (s *Store) GetWork(ctx context.Context, id string) (domain.Work, error) {
 	return scanWork(s.db.QueryRowContext(ctx, works+" WHERE work_id=?", id))
 }
 
+// GetIdleWork reads the current base and writer ownership together. The
+// caller serializes promotion to a writer with the per-Work lock.
+func (s *Store) GetIdleWork(ctx context.Context, id string) (domain.Work, error) {
+	var w domain.Work
+	var busy bool
+	row := s.db.QueryRowContext(ctx, `SELECT `+workColumns+`, EXISTS(
+  SELECT 1 FROM runs WHERE work_id=works.work_id AND kind='agent' AND resource_state<>'quiescent'
+ ) FROM works WHERE work_id=?`, id)
+	if err := row.Scan(append(workFields(&w), &busy)...); err != nil {
+		return domain.Work{}, dbError(err)
+	}
+	if busy {
+		return domain.Work{}, domain.NewError(domain.ErrCodeWorkBusy, "wait for the agent process to finish before reviewing this work")
+	}
+	return w, nil
+}
+
 func (s *Store) ListWorks(ctx context.Context, repoID string) ([]domain.Work, error) {
 	return list(ctx, s.db, scanWork, works+" WHERE (?='' OR repo_id=?)"+workOrder, repoID, repoID)
 }

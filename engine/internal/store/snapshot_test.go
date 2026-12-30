@@ -164,8 +164,8 @@ func TestReadSnapshotErrors(t *testing.T) {
 			_, err := snapshotPeer(t, dir).Exec(tc.fault)
 			must(t, err)
 			id := ""
-			if tc.name != "summaries" {
-				snapshot(t, s, "") // A list-only read needs no review evidence.
+			if tc.name == "decisions" {
+				snapshot(t, s, "") // A list-only read needs no decision payloads.
 				id = w.WorkID
 			}
 			got, err := s.ReadSnapshot(t.Context(), id)
@@ -202,7 +202,7 @@ func TestReadSnapshotConcurrentChanges(t *testing.T) {
 	var s domain.Store = db
 	r, err := s.CreateRun(ctx, run(w, domain.RunKindAgent))
 	must(t, err)
-	base, err := s.LatestEventSeq(ctx)
+	base, err := db.LatestEventSeq(ctx)
 	must(t, err)
 
 	// Each request and decision advances the cursor exactly once, changing
@@ -229,4 +229,30 @@ func TestReadSnapshotConcurrentChanges(t *testing.T) {
 		}
 		must(t, s.DecideInteraction(ctx, i.InteractionID, r.RunID, domain.InteractionStateRejected, "{}", 6))
 	}
+}
+
+func TestSnapshotDoesNotAdvertiseInterruptedOrFailedApprovalAsVerified(t *testing.T) {
+	ctx := t.Context()
+	s := open(t, t.TempDir())
+	w := work(t, s, repo(t, s))
+	d := candidate(t, s, w)
+	r, err := s.GetActiveRevision(ctx, d.WorkID)
+	must(t, err)
+	lint := check(r)
+	lint.CheckName = "lint"
+	must(t, s.CreateCheck(ctx, lint))
+	_, err = s.FailInflightOnBoot(ctx, "boot", 20)
+	must(t, err)
+	for _, selected := range []string{"", w.WorkID} {
+		equal(t, snapshot(t, s, selected).WorkSummaries[w.WorkID].Badge, "rerun_required")
+	}
+	lint = check(r)
+	lint.CheckName = "lint"
+	must(t, s.CreateCheck(ctx, lint))
+	must(t, s.CompleteCheck(ctx, lint.CheckID, domain.CheckStatusPassed, new(0), "{}", false, 22))
+	equal(t, snapshot(t, s, "").WorkSummaries[w.WorkID].Badge, "verified")
+	test := check(r)
+	must(t, s.CreateCheck(ctx, test))
+	must(t, s.CompleteCheck(ctx, test.CheckID, domain.CheckStatusFailed, new(1), "{}", false, 24))
+	equal(t, snapshot(t, s, "").WorkSummaries[w.WorkID].Badge, "check_failed")
 }

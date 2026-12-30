@@ -304,10 +304,10 @@ test('stale evidence cannot authorize delivery, offline writes wait for the next
   expect(posts[0].body).toMatchObject({ check_name: 'go-test', expected_revision_digest: digest })
 })
 
-test('uncertain delivery exposes a probe without retrying delivery', async () => {
+test.each(['uncertain','committing'] as const)('%s delivery exposes a probe without retrying delivery', async state => {
   delete detail.review
   detail.deliveries = [{ delivery_id: 'd', revision_id: 'v1', content_digest: digest, mode: 'branch',
-    state: 'uncertain', target_spec_json: '{}' }]
+    state, target_spec_json: '{}' }]
   detail.allowed_actions = ['probe_delivery']
   const user = await checks()
   await user.click(button('Verify delivery status'))

@@ -51,7 +51,7 @@
 .ah-row[aria-current=true] { background: var(--primary-soft); color: var(--foreground); }
 .ah-dot { display: inline-block; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--subtle-foreground); }
 .ah-dot:is([data-state=verified], [data-state=approved], [data-state=delivered]) { background: var(--success); }
-.ah-dot:is([data-state=waiting_interaction], [data-state=uncertain], [data-state=stale]) { background: var(--warning); }
+.ah-dot:is([data-state=waiting_interaction], [data-state=uncertain], [data-state=rerun_required], [data-state=stale]) { background: var(--warning); }
 .ah-dot:is([data-state=check_failed], [data-state=failed], [data-state=rejected]) { background: var(--destructive); }
 .ah-dot[data-state=running] { background: var(--info); }
 @media (prefers-reduced-motion: no-preference) {

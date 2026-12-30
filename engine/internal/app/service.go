@@ -8,15 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"maps"
 	"os"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	gitadapter "github.com/TokenDanceLab/AgentHub/engine/internal/adapter/git"
 	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
 	"github.com/TokenDanceLab/AgentHub/engine/internal/harness"
 	"github.com/TokenDanceLab/AgentHub/engine/internal/harness/acp"
@@ -422,6 +419,8 @@ func (s *Service) workRef(ctx context.Context, w domain.Work) (domain.WorktreeRe
 	}, repo, nil
 }
 
+// Keep writer admission and the final capture in the same per-Work critical
+// section as review commands. The subprocess itself runs outside the lock.
 func (s *Service) StartRun(ctx context.Context, in domain.StartRunInput) (domain.Run, error) {
 	if strings.TrimSpace(in.WorkID) == "" || strings.TrimSpace(in.HarnessID) == "" {
 		return domain.Run{}, domain.NewError(domain.ErrCodeInvalidRequest, "work_id and harness_id are required")
@@ -429,6 +428,8 @@ func (s *Service) StartRun(ctx context.Context, in domain.StartRunInput) (domain
 	if _, ok := s.harnesses.Get(in.HarnessID); !ok {
 		return domain.Run{}, domain.NewError(domain.ErrCodeHarnessUnavailable, "unknown harness "+in.HarnessID)
 	}
+	unlock := s.lockWork(in.WorkID)
+	defer unlock()
 	work, err := s.store.GetWork(ctx, in.WorkID)
 	if err != nil {
 		return domain.Run{}, err
@@ -542,16 +543,18 @@ func (s *Service) executeAgentRun(ctx context.Context, work domain.Work, run dom
 		}
 	}
 
+	unlock := s.lockWork(work.WorkID)
+	defer unlock()
 	// Current state may be running or waiting_interaction; try running first, then waiting_interaction.
 	transCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if trErr := s.store.TransitionRun(transCtx, run.RunID, domain.RunStateRunning, next); trErr != nil {
-		_ = s.store.TransitionRun(transCtx, run.RunID, domain.RunStateWaitingInteraction, next)
+		if err := s.store.TransitionRun(transCtx, run.RunID, domain.RunStateWaitingInteraction, next); err != nil {
+			return
+		}
 	}
 	if next.State == domain.RunStateCompleted && next.ResourceState == domain.ResourceStateQuiescent {
-		unlock := s.lockWork(work.WorkID)
 		_, _ = s.captureRevisionInternal(transCtx, work, domain.RevisionSourceRun, &run.RunID)
-		unlock()
 	}
 	s.publish(domain.LiveEvent{Kind: "change", EventType: "run." + string(next.State), WorkID: work.WorkID, RunID: run.RunID})
 }
@@ -575,11 +578,10 @@ func (s *Service) CancelRun(ctx context.Context, runID string) error {
 }
 
 func (s *Service) CaptureRevision(ctx context.Context, workID string) (domain.Revision, error) {
-	work, err := s.store.GetWork(ctx, workID)
+	work, unlock, err := s.acquireReview(ctx, workID)
 	if err != nil {
 		return domain.Revision{}, err
 	}
-	unlock := s.lockWork(work.WorkID)
 	defer unlock()
 	return s.captureRevisionInternal(ctx, work, domain.RevisionSourceSubmit, nil)
 }
@@ -676,11 +678,10 @@ func (s *Service) verifyFresh(ctx context.Context, work domain.Work, revID, expe
 }
 
 func (s *Service) SyncBase(ctx context.Context, workID string) (domain.Revision, error) {
-	work, err := s.store.GetWork(ctx, workID)
+	work, unlock, err := s.acquireReview(ctx, workID)
 	if err != nil {
 		return domain.Revision{}, err
 	}
-	unlock := s.lockWork(work.WorkID)
 	defer unlock()
 	ref, _, err := s.workRef(ctx, work)
 	if err != nil {
@@ -730,14 +731,13 @@ func (s *Service) StartCheck(ctx context.Context, in domain.StartCheckInput) (do
 	if !ok {
 		return domain.Check{}, domain.NewError(domain.ErrCodeInvalidRequest, "unknown check template "+in.CheckName)
 	}
-	work, err := s.store.GetWork(ctx, in.WorkID)
+	work, unlock, err := s.acquireReview(ctx, in.WorkID)
 	if err != nil {
 		return domain.Check{}, err
 	}
-	unlock := s.lockWork(work.WorkID)
+	defer unlock()
 	rev, err := s.verifyFresh(ctx, work, in.RevisionID, in.ExpectedRevisionDigest)
 	if err != nil {
-		unlock()
 		return domain.Check{}, err
 	}
 	now := domain.NowMillis()
@@ -754,7 +754,6 @@ func (s *Service) StartCheck(ctx context.Context, in domain.StartCheckInput) (do
 		StartedAt:     &startedAt,
 	})
 	if err != nil {
-		unlock()
 		return domain.Check{}, err
 	}
 	chk := domain.Check{
@@ -773,10 +772,8 @@ func (s *Service) StartCheck(ctx context.Context, in domain.StartCheckInput) (do
 		_ = s.store.TransitionRun(ctx, checkRun.RunID, domain.RunStateRunning, domain.Run{
 			State: domain.RunStateFailed, ResourceState: domain.ResourceStateQuiescent, FinishedAt: &finished,
 		})
-		unlock()
 		return domain.Check{}, err
 	}
-	unlock()
 
 	timeout := cmp.Or(tmpl.Timeout, 5*time.Minute)
 	checkCtx, cancel := context.WithTimeout(context.Background(), timeout)
@@ -896,14 +893,21 @@ func (s *Service) executeCheck(ctx context.Context, work domain.Work, rev domain
 		summary = err.Error()
 	}
 
-	// Re-verify live content digest after check finishes so concurrent edits mark the check stale!
-	markStale := false
-	if ref, _, rErr := s.workRef(context.Background(), work); rErr == nil {
-		if postSnap, cErr := s.adapter.ComputeRevision(context.Background(), ref); cErr == nil && postSnap.ContentDigest != rev.ContentDigest {
-			markStale = true
-		}
+	// A successful process exit cannot authorize a revision whose final
+	// fingerprint could not be verified. Serialize capture with other writers.
+	unlock := s.lockWork(work.WorkID)
+	defer unlock()
+	finalCtx, done := context.WithTimeout(context.Background(), 30*time.Second)
+	defer done()
+	current, verifyErr := s.store.GetIdleWork(finalCtx, work.WorkID)
+	if verifyErr == nil {
+		_, verifyErr = s.verifyFresh(finalCtx, current, rev.RevisionID, rev.ContentDigest)
 	}
-
+	markStale := domain.HasCode(verifyErr, domain.ErrCodeStaleRevision)
+	if verifyErr != nil && !markStale && status == domain.CheckStatusPassed {
+		status = domain.CheckStatusFailed
+		summary = strings.TrimSpace(summary + "\nCould not verify the worktree after this check. Run it again.")
+	}
 	evBytes, _ := json.Marshal(map[string]any{
 		"summary": summary,
 		"stale":   markStale,
@@ -926,20 +930,18 @@ func (s *Service) executeCheck(ctx context.Context, work domain.Work, rev domain
 }
 
 func (s *Service) RecordDecision(ctx context.Context, in domain.RecordDecisionInput) (domain.Decision, error) {
-	work, err := s.store.GetWork(ctx, in.WorkID)
+	work, unlock, err := s.acquireReview(ctx, in.WorkID)
 	if err != nil {
 		return domain.Decision{}, err
 	}
-	unlock := s.lockWork(work.WorkID)
 	defer unlock()
 	rev, err := s.verifyFresh(ctx, work, in.RevisionID, in.ExpectedRevisionDigest)
 	if err != nil {
 		return domain.Decision{}, err
 	}
-	targetDigest := in.TargetDigest
-	if targetDigest == "" {
-		mode := cmp.Or(in.Mode, domain.DeliveryModeBranch)
-		targetDigest = gitadapter.TargetDigest(mode, work.RepoID, "refs/heads/"+work.TargetBranch, work.BaseCommit)
+	targetDigest, err := decisionTarget(work, rev, in)
+	if err != nil {
+		return domain.Decision{}, err
 	}
 	dec := domain.Decision{
 		DecisionID:    domain.NewUUIDv7(),
@@ -965,11 +967,7 @@ func (s *Service) Deliver(ctx context.Context, in domain.DeliverInput) (domain.D
 	if op != "deliver" {
 		return domain.Delivery{}, domain.NewError(domain.ErrCodeInvalidRequest, "unknown delivery op "+op)
 	}
-	work, err := s.store.GetWork(ctx, in.WorkID)
-	if err != nil {
-		return domain.Delivery{}, err
-	}
-	unlock := s.lockWork(work.WorkID)
+	unlock := s.lockWork(in.WorkID)
 	defer unlock()
 
 	mode := cmp.Or(in.Mode, domain.DeliveryModeBranch)
@@ -977,7 +975,7 @@ func (s *Service) Deliver(ctx context.Context, in domain.DeliverInput) (domain.D
 	if rawKey != "" {
 		existing, err := s.store.GetDeliveryByIdempotencyKey(ctx, rawKey)
 		if err == nil {
-			if !deliveryMatchesInput(existing, work.WorkID, in, mode) {
+			if !deliveryMatchesInput(existing, in.WorkID, in, mode) {
 				return domain.Delivery{}, domain.NewError(domain.ErrCodeIdempotencyConflict, "idempotency key bound to different delivery request")
 			}
 			return existing, nil
@@ -987,10 +985,21 @@ func (s *Service) Deliver(ctx context.Context, in domain.DeliverInput) (domain.D
 		}
 	}
 
-	// Freshness gate before planning (catches F03!).
+	// A replay only reads a receipt. A new delivery must own the worktree.
+	work, err := s.store.GetIdleWork(ctx, in.WorkID)
+	if err != nil {
+		return domain.Delivery{}, err
+	}
 	rev, err := s.verifyFresh(ctx, work, in.RevisionID, in.ExpectedRevisionDigest)
 	if err != nil {
 		return domain.Delivery{}, err
+	}
+	decision, err := s.store.GetActiveDecision(ctx, rev.RevisionID)
+	if err != nil && !domain.HasCode(err, domain.ErrCodeNotFound) {
+		return domain.Delivery{}, err
+	}
+	if decision.DecisionID != in.DecisionID || approvedMode(work, rev, decision) != mode {
+		return domain.Delivery{}, domain.NewError(domain.ErrCodeApprovalRequired, "delivery does not match the approved target")
 	}
 	repo, err := s.store.GetRepo(ctx, work.RepoID)
 	if err != nil {
@@ -1068,10 +1077,14 @@ func (s *Service) Deliver(ctx context.Context, in domain.DeliverInput) (domain.D
 			Reason:    execErr.Error(),
 		}
 	}
-	if err := s.store.FinishDelivery(ctx, del.DeliveryID, obs, domain.NowMillis()); err != nil {
+	// Once the intent is durable, loss of the HTTP client must not discard
+	// the Git observation. Never repeat the write while settling.
+	settleCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if err := s.store.FinishDelivery(settleCtx, del.DeliveryID, obs, domain.NowMillis()); err != nil {
 		return domain.Delivery{}, err
 	}
-	settled, err := s.store.GetDelivery(ctx, del.DeliveryID)
+	settled, err := s.store.GetDelivery(settleCtx, del.DeliveryID)
 	if err != nil {
 		return domain.Delivery{}, err
 	}
@@ -1128,13 +1141,9 @@ func (s *Service) probeExistingDelivery(ctx context.Context, deliveryID string) 
 	if del.State != domain.DeliveryStateCommitting && del.State != domain.DeliveryStateUncertain {
 		return del, nil
 	}
-	var phases []domain.Event
-	if evs, err := s.store.ListEventsSince(ctx, del.WorkID, 0, 1000); err == nil {
-		for _, ev := range evs {
-			if strings.HasPrefix(ev.EventType, "delivery.") && strings.Contains(ev.PayloadJSON, del.DeliveryID) {
-				phases = append(phases, ev)
-			}
-		}
+	phases, err := s.store.DeliveryPhases(ctx, del.WorkID, del.DeliveryID)
+	if err != nil {
+		return domain.Delivery{}, err
 	}
 	obs, err := s.adapter.ProbeDelivery(ctx, domain.DeliveryIntent{
 		DeliveryID:     del.DeliveryID,
@@ -1175,160 +1184,4 @@ func (s *Service) ListHarnesses(_ context.Context) ([]domain.HarnessProfile, err
 
 func (s *Service) ProbeHarness(ctx context.Context, harnessID string) (domain.ProbeResult, error) {
 	return s.harnesses.Probe(ctx, harnessID)
-}
-
-func (s *Service) GetSnapshot(ctx context.Context, selectedWorkID string) (domain.EngineSnapshot, error) {
-	seq, err := s.store.LatestEventSeq(ctx)
-	if err != nil {
-		return domain.EngineSnapshot{}, err
-	}
-	repos, err := s.store.ListRepos(ctx)
-	if err != nil {
-		return domain.EngineSnapshot{}, err
-	}
-	works, err := s.store.ListWorks(ctx, "")
-	if err != nil {
-		return domain.EngineSnapshot{}, err
-	}
-	summaries := make(map[string]domain.WorkSummary, len(works))
-	for _, w := range works {
-		summaries[w.WorkID] = s.summarizeWork(ctx, w)
-	}
-	snap := domain.EngineSnapshot{
-		Seq:            seq,
-		Repos:          repos,
-		Harnesses:      s.harnesses.List(),
-		CheckTemplates: slices.Sorted(maps.Keys(s.checks)),
-		Works:          works,
-		WorkSummaries:  summaries,
-	}
-	if selectedWorkID != "" {
-		detail, err := s.buildWorkDetail(ctx, selectedWorkID)
-		if err != nil {
-			return domain.EngineSnapshot{}, err
-		}
-		snap.Selected = &detail
-	}
-	return snap, nil
-}
-
-func (s *Service) summarizeWork(ctx context.Context, w domain.Work) domain.WorkSummary {
-	var harnessID string
-	var activeRun bool
-	var waitingRun bool
-	if runs, err := s.store.ListRunsByWork(ctx, w.WorkID); err == nil {
-		for _, r := range runs {
-			if r.ResourceState != domain.ResourceStateQuiescent {
-				activeRun = true
-			}
-			if r.Kind == domain.RunKindAgent {
-				harnessID = r.HarnessID
-				if r.State == domain.RunStateWaitingInteraction {
-					waitingRun = true
-				}
-			}
-		}
-	}
-	if dels, err := s.store.ListDeliveriesByWork(ctx, w.WorkID); err == nil {
-		for _, d := range dels {
-			if d.State == domain.DeliveryStateUncertain {
-				return domain.WorkSummary{Badge: "uncertain", HarnessID: harnessID}
-			}
-		}
-	}
-	if pending, err := s.store.ListPendingInteractions(ctx, w.WorkID); err == nil && len(pending) > 0 || waitingRun {
-		return domain.WorkSummary{Badge: "waiting_interaction", HarnessID: harnessID}
-	}
-	if activeRun {
-		return domain.WorkSummary{Badge: "running", HarnessID: harnessID}
-	}
-	if revs, err := s.store.ListRevisionsByWork(ctx, w.WorkID); err == nil && len(revs) > 0 {
-		state := revs[len(revs)-1].State
-		if state == domain.RevisionStateApproved {
-			return domain.WorkSummary{Badge: "verified", HarnessID: harnessID}
-		}
-		return domain.WorkSummary{Badge: string(state), HarnessID: harnessID}
-	}
-	return domain.WorkSummary{Badge: string(w.State), HarnessID: harnessID}
-}
-
-func (s *Service) buildWorkDetail(ctx context.Context, workID string) (domain.WorkDetail, error) {
-	work, err := s.store.GetWork(ctx, workID)
-	if err != nil {
-		return domain.WorkDetail{}, err
-	}
-	runs, err := s.store.ListRunsByWork(ctx, workID)
-	if err != nil {
-		return domain.WorkDetail{}, err
-	}
-	interactions, err := s.store.ListPendingInteractions(ctx, workID)
-	if err != nil {
-		return domain.WorkDetail{}, err
-	}
-	revs, err := s.store.ListRevisionsByWork(ctx, workID)
-	if err != nil {
-		return domain.WorkDetail{}, err
-	}
-	deliveries, err := s.store.ListDeliveriesByWork(ctx, workID)
-	if err != nil {
-		return domain.WorkDetail{}, err
-	}
-	var checks []domain.Check
-	var decisions []domain.Decision
-	if len(revs) > 0 {
-		latest := revs[len(revs)-1]
-		if cs, err := s.store.ListChecksByRevision(ctx, latest.RevisionID); err == nil {
-			checks = cs
-		}
-		if dec, err := s.store.GetActiveDecision(ctx, latest.RevisionID); err == nil {
-			decisions = []domain.Decision{dec}
-		}
-	}
-	var actions, blockers []string
-	hasActiveAgent := false
-	for _, r := range runs {
-		if r.Kind == domain.RunKindAgent && r.ResourceState != domain.ResourceStateQuiescent {
-			hasActiveAgent = true
-			break
-		}
-	}
-	if hasActiveAgent {
-		actions = append(actions, "cancel_run")
-		blockers = append(blockers, "agent run in progress")
-	} else {
-		actions = append(actions, "start_run", "capture_revision", "sync_base")
-	}
-	if len(interactions) > 0 {
-		actions = append(actions, "decide_interaction")
-		blockers = append(blockers, "pending interaction requires decision")
-	}
-	for _, d := range deliveries {
-		if d.State == domain.DeliveryStateUncertain {
-			actions = append(actions, "probe_delivery")
-			blockers = append(blockers, "uncertain delivery requires verification")
-		}
-	}
-	if len(revs) > 0 && !hasActiveAgent {
-		latest := revs[len(revs)-1]
-		if latest.State != domain.RevisionStateDelivered && latest.State != domain.RevisionStateStale {
-			actions = append(actions, "start_check")
-			if latest.State == domain.RevisionStateVerified {
-				actions = append(actions, "record_decision")
-			}
-			if latest.State == domain.RevisionStateApproved && len(decisions) > 0 {
-				actions = append(actions, "deliver")
-			}
-		}
-	}
-	return domain.WorkDetail{
-		Work:           work,
-		Runs:           runs,
-		Interactions:   interactions,
-		Revisions:      revs,
-		Checks:         checks,
-		Decisions:      decisions,
-		Deliveries:     deliveries,
-		AllowedActions: actions,
-		Blockers:       blockers,
-	}, nil
 }
