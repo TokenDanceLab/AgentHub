@@ -601,3 +601,58 @@ func TestPendingEditContextNeverExpandsPermission(t *testing.T) {
 		})
 	}
 }
+
+func TestOverlappingEditApprovalsOmitAmbiguousPaths(t *testing.T) {
+	ctx := t.Context()
+	_, _, req, s, _ := fixture(t, "codex-acp", "allow")
+	c := &client{req: req, sink: s, ctx: ctx}
+	c.session.Store(new(sdk.SessionId("session")))
+	observer := &editObserver{client: c}
+	arrive := func(id, path string) {
+		t.Helper()
+		if path != "" {
+			_, err := io.WriteString(observer, `{"method":"session/update","params":{"sessionId":"session","update":{"sessionUpdate":"tool_call","toolCallId":"edit","kind":"edit","content":[{"type":"diff","path":"`+path+`"}]}}}`+"\n")
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		_, err := io.WriteString(observer, `{"id":"`+id+`","method":"session/request_permission","params":{"sessionId":"session","toolCall":{"toolCallId":"edit","kind":"edit"}}}`+"\n")
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	callback := func(want ...string) {
+		t.Helper()
+		p := sdk.RequestPermissionRequest{SessionId: "session", ToolCall: sdk.ToolCallUpdate{ToolCallId: "edit", Kind: sdk.Ptr(sdk.ToolKindEdit)},
+			Options: []sdk.PermissionOption{{Kind: sdk.PermissionOptionKindAllowOnce, Name: "Once", OptionId: "once"}}}
+		if _, err := c.RequestPermission(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+		if len(s.requests) != 1 {
+			t.Fatal("expected one permission request")
+		}
+		r := <-s.requests
+		var meta struct{ Paths []string }
+		if err := json.Unmarshal([]byte(r.PayloadJSON), &meta); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(meta.Paths, want) || r.Tier != domain.PermissionTierT2 || r.ScopeKey != "" {
+			t.Fatalf("displayed %v, want %v with single-use approval", meta.Paths, want)
+		}
+	}
+	// The SDK can schedule several callbacks after the entire batch was read.
+	arrive("empty", "")
+	arrive("next", "next.go")
+	callback()
+	callback()
+	arrive("1", "a.go")
+	arrive("2", "b.go")
+	arrive("3", "c.go")
+	callback()
+	arrive("4", "d.go")
+	callback()
+	callback()
+	callback()
+	arrive("5", "fresh.go")
+	callback("fresh.go")
+}

@@ -7,7 +7,6 @@ import (
 	"maps"
 	"regexp"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -24,7 +23,7 @@ type client struct {
 	abort   context.CancelCauseFunc
 	session atomic.Pointer[sdk.SessionId]
 	// One client per prompt. Retain only announced edit paths, never file bodies.
-	edits sync.Map // sdk.ToolCallId -> []string as of request arrival
+	edits pendingEdits
 }
 
 func (c *client) bound(id sdk.SessionId) bool {
@@ -78,10 +77,13 @@ func diffPaths(paths []string, content []sdk.ToolCallContent) []string {
 
 func (c *client) RequestPermission(ctx context.Context, p sdk.RequestPermissionRequest) (sdk.RequestPermissionResponse, error) {
 	denied := sdk.RequestPermissionResponse{Outcome: sdk.NewRequestPermissionOutcomeCancelled()}
-	if !c.bound(p.SessionId) || ctx.Err() != nil {
+	if !c.bound(p.SessionId) {
 		return denied, nil
 	}
-	announced, _ := c.edits.LoadAndDelete(p.ToolCall.ToolCallId)
+	announced := c.edits.take(p.ToolCall.ToolCallId)
+	if ctx.Err() != nil {
+		return denied, nil
+	}
 	var once sdk.PermissionOptionId
 	for _, option := range p.Options {
 		if option.Kind == sdk.PermissionOptionKindAllowOnce {
@@ -142,8 +144,7 @@ func (c *client) RequestPermission(ctx context.Context, p sdk.RequestPermissionR
 	// Validate its paths for display only, after classifying the request on
 	// its own. A notification must never qualify a request for a run grant.
 	if tier == domain.PermissionTierT2 && kind == string(sdk.ToolKindEdit) && len(paths) == 0 && call.Content == nil && call.Locations == nil {
-		reported, _ := announced.([]string)
-		for _, path := range reported {
+		for _, path := range announced {
 			if _, err := pathguard.ResolveWithin(c.req.WorktreeRoot, path); path == "" || err != nil {
 				return denied, nil
 			}

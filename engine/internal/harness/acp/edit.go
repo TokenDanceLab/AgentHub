@@ -3,6 +3,7 @@ package acp
 import (
 	"bytes"
 	"encoding/json"
+	"sync"
 
 	sdk "github.com/coder/acp-go-sdk"
 )
@@ -85,13 +86,48 @@ func (o *editObserver) observe(line []byte) {
 		}
 	case sdk.ClientMethodSessionRequestPermission:
 		id := frame.Params.ToolCall.ToolCallId
-		if paths := o.active[id]; len(paths) > 0 {
-			if _, overlap := o.client.edits.LoadOrStore(id, paths); overlap {
-				// Two concurrent requests for one ID cannot be distinguished.
-				o.client.edits.Delete(id)
-			}
-		} else {
-			o.client.edits.Delete(id)
-		}
+		o.client.edits.record(id, o.active[id])
 	}
+}
+
+// The SDK callback has a tool ID but no JSON-RPC request ID. If requests
+// overlap, suppress the hint until all callbacks for that ID have arrived.
+// Even a request with no announced path must participate in this count.
+type pendingEdits struct {
+	mu   sync.Mutex
+	byID map[sdk.ToolCallId]pendingEdit
+}
+
+type pendingEdit struct {
+	count int
+	paths []string
+}
+
+func (p *pendingEdits) record(id sdk.ToolCallId, paths []string) {
+	if id == "" {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.byID == nil {
+		p.byID = make(map[sdk.ToolCallId]pendingEdit)
+	}
+	n := p.byID[id].count + 1
+	if n > 1 {
+		paths = nil
+	}
+	p.byID[id] = pendingEdit{count: n, paths: paths}
+}
+
+func (p *pendingEdits) take(id sdk.ToolCallId) []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	entry := p.byID[id]
+	if entry.count > 1 {
+		entry.count--
+		p.byID[id] = entry
+		return nil
+	}
+	delete(p.byID, id)
+	return entry.paths
 }
