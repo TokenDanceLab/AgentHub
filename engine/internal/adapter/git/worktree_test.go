@@ -1,0 +1,161 @@
+package gitadapter
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
+	"github.com/TokenDanceLab/AgentHub/pkg/worktree"
+)
+
+func TestWorktreesKeepMainCheckoutClean(t *testing.T) {
+	t.Parallel()
+	repo := newRepo(t)
+	a := New(AdapterConfig{Allowlist: []string{repo}})
+	for range 2 {
+		ref, err := a.PrepareWorktree(t.Context(), domain.WorktreeSpec{RepoRoot: repo, WorkID: domain.NewUUIDv7()})
+		must(t, err)
+		if got := run(t, repo, "status", "--porcelain"); got != "" {
+			t.Fatalf("main checkout after creating %s: %q", ref.BranchName, got)
+		}
+		put(t, ref.WorktreePath, "pending", "local edits")
+		if got := run(t, ref.WorktreePath, "status", "--porcelain"); got != "?? pending" {
+			t.Fatalf("worktree status: %q", got)
+		}
+		if err := a.CleanupWorktree(t.Context(), ref); err == nil || read(t, ref.WorktreePath, "pending") != "local edits" {
+			t.Fatal("cleanup discarded pending edits")
+		}
+	}
+	if !absent(filepath.Join(repo, ".gitignore")) {
+		t.Fatal("created a root .gitignore")
+	}
+	run(t, repo, "add", "-A")
+	if got := run(t, repo, "diff", "--cached", "--name-only"); got != "" {
+		t.Fatalf("git add staged managed paths: %q", got)
+	}
+	parent := filepath.Join(repo, worktree.WorktreesDirName)
+	put(t, repo, "notes", "mine")
+	names := []string{
+		"notes", domain.NewUUIDv7(), "other/" + domain.NewUUIDv7() + "/nested",
+		"019b76da-8000-4000-8000-000000000001/v4", "019b76da-8000-7000-0000-000000000001/variant",
+	}
+	want := []string{"?? notes"}
+	for _, name := range names {
+		must(t, os.MkdirAll(filepath.Join(parent, filepath.Dir(name)), 0700))
+		put(t, parent, name, "mine")
+		want = append(want, "?? "+worktree.WorktreesDirName+"/"+name)
+	}
+	slices.Sort(want)
+	if got := run(t, repo, "status", "--porcelain", "-uall"); got != strings.Join(want, "\n") {
+		t.Fatalf("unrelated files: %q, want %q", got, want)
+	}
+}
+
+func TestConcurrentWorktreeCreation(t *testing.T) {
+	t.Parallel()
+	repo := newRepo(t)
+	start := make(chan struct{})
+	results := make(chan error, 2)
+	for range cap(results) {
+		go func() {
+			a := New(AdapterConfig{Allowlist: []string{repo}})
+			<-start
+			_, err := a.PrepareWorktree(t.Context(), domain.WorktreeSpec{RepoRoot: repo, WorkID: domain.NewUUIDv7()})
+			results <- err
+		}()
+	}
+	close(start)
+	for range cap(results) {
+		if err := <-results; err != nil {
+			t.Error(err)
+		}
+	}
+	if got := run(t, repo, "status", "--porcelain"); got != "" {
+		t.Fatalf("concurrent creation left main dirty: %q", got)
+	}
+}
+
+func TestWorktreePreservesExistingDirectory(t *testing.T) {
+	t.Parallel()
+	for _, local := range []bool{false, true} {
+		repo := newRepo(t)
+		parent := filepath.Join(repo, worktree.WorktreesDirName)
+		must(t, os.Mkdir(parent, 0700))
+		put(t, repo, ".gitignore", "/mine\n")
+		put(t, parent, "notes", "mine")
+		if local {
+			put(t, parent, ".gitignore", "/private\n")
+		}
+		a := New(AdapterConfig{Allowlist: []string{repo}})
+		_, err := a.PrepareWorktree(t.Context(), domain.WorktreeSpec{RepoRoot: repo, WorkID: domain.NewUUIDv7()})
+		must(t, err)
+		if read(t, repo, ".gitignore") != "/mine\n" || read(t, parent, "notes") != "mine" {
+			t.Fatal("changed user files")
+		}
+		if local && read(t, parent, ".gitignore") != "/private\n" || !local && !absent(filepath.Join(parent, ".gitignore")) {
+			t.Fatal("changed local ignore rules in an existing directory")
+		}
+	}
+}
+
+func TestWorktreeRejectsUnsafeIgnore(t *testing.T) {
+	t.Parallel()
+	repo := newRepo(t)
+	before := run(t, repo, "show-ref")
+	parent := filepath.Join(repo, worktree.WorktreesDirName)
+	ignore := filepath.Join(parent, ".gitignore")
+	a := New(AdapterConfig{Allowlist: []string{repo}})
+	spec := domain.WorktreeSpec{RepoRoot: repo, WorkID: domain.NewUUIDv7()}
+	checkDenied := func() {
+		t.Helper()
+		_, err := a.PrepareWorktree(t.Context(), spec)
+		checkCode(t, err, domain.ErrCodePathDenied)
+		if run(t, repo, "show-ref") != before || !absent(filepath.Join(parent, spec.WorkID)) {
+			t.Fatal("created a worktree or branch despite unsafe path")
+		}
+	}
+	if runtime.GOOS == "windows" {
+		must(t, os.Mkdir(filepath.Join(repo, "other"), 0700))
+		cmd := exec.CommandContext(t.Context(), "cmd.exe", "/d", "/c", "mklink", "/j", worktree.WorktreesDirName, "other")
+		cmd.Dir = repo
+		must(t, cmd.Run())
+		checkDenied()
+		if !absent(filepath.Join(repo, "other", ".gitignore")) {
+			t.Fatal("wrote through a junction")
+		}
+		must(t, os.Remove(parent))
+	}
+	must(t, os.Mkdir(parent, 0700))
+	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
+		cmd := exec.CommandContext(t.Context(), "mkfifo", ".gitignore")
+		cmd.Dir = parent
+		must(t, cmd.Run())
+		checkDenied()
+		must(t, os.Remove(ignore))
+	}
+	must(t, os.Mkdir(ignore, 0700))
+	checkDenied()
+	must(t, os.Remove(ignore))
+	outside := t.TempDir()
+	put(t, outside, "mine", "preserve")
+	must(t, os.Symlink(filepath.Join(outside, "mine"), ignore))
+	checkDenied()
+	if read(t, outside, "mine") != "preserve" {
+		t.Fatal("changed symlink target")
+	}
+	must(t, os.Remove(ignore))
+
+	put(t, parent, ".gitignore", "user rules\n")
+	run(t, repo, "add", "--", worktree.WorktreesDirName)
+	must(t, os.Remove(ignore))
+	must(t, os.Remove(parent))
+	checkDenied()
+	if !absent(parent) {
+		t.Fatal("restored a deleted tracked directory")
+	}
+}
