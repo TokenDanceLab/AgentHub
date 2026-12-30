@@ -22,6 +22,8 @@ type client struct {
 	ctx     context.Context
 	abort   context.CancelCauseFunc
 	session atomic.Pointer[sdk.SessionId]
+	// One client per prompt. Retain only announced edit paths, never file bodies.
+	edits pendingEdits
 }
 
 func (c *client) bound(id sdk.SessionId) bool {
@@ -64,9 +66,22 @@ func (c *client) SessionUpdate(_ context.Context, n sdk.SessionNotification) err
 	return nil
 }
 
+func diffPaths(paths []string, content []sdk.ToolCallContent) []string {
+	for _, item := range content {
+		if item.Diff != nil {
+			paths = append(paths, item.Diff.Path)
+		}
+	}
+	return paths
+}
+
 func (c *client) RequestPermission(ctx context.Context, p sdk.RequestPermissionRequest) (sdk.RequestPermissionResponse, error) {
 	denied := sdk.RequestPermissionResponse{Outcome: sdk.NewRequestPermissionOutcomeCancelled()}
-	if !c.bound(p.SessionId) || ctx.Err() != nil {
+	if !c.bound(p.SessionId) {
+		return denied, nil
+	}
+	announced := c.edits.take(p.ToolCall.ToolCallId)
+	if ctx.Err() != nil {
 		return denied, nil
 	}
 	var once sdk.PermissionOptionId
@@ -96,11 +111,7 @@ func (c *client) RequestPermission(ctx context.Context, p sdk.RequestPermissionR
 	for _, loc := range call.Locations {
 		paths = append(paths, loc.Path)
 	}
-	for _, content := range call.Content {
-		if content.Diff != nil {
-			paths = append(paths, content.Diff.Path)
-		}
-	}
+	paths = diffPaths(paths, call.Content)
 	var target string
 	for _, path := range paths {
 		resolved, err := pathguard.ResolveWithin(c.req.WorktreeRoot, path)
@@ -128,6 +139,17 @@ func (c *client) RequestPermission(ctx context.Context, p sdk.RequestPermissionR
 	tier, scope, allowed := harness.ClassifyAction(c.req.WorktreeRoot, kind, title, target, raw)
 	if !allowed {
 		return denied, nil
+	}
+	// Some agents announce a diff before sending a pathless edit request.
+	// Validate its paths for display only, after classifying the request on
+	// its own. A notification must never qualify a request for a run grant.
+	if tier == domain.PermissionTierT2 && kind == string(sdk.ToolKindEdit) && len(paths) == 0 && call.Content == nil && call.Locations == nil {
+		for _, path := range announced {
+			if _, err := pathguard.ResolveWithin(c.req.WorktreeRoot, path); path == "" || err != nil {
+				return denied, nil
+			}
+			paths = append(paths, path)
+		}
 	}
 	// Only persist action metadata. Raw arguments can contain file bodies or credentials.
 	// For execute-like requests, expose the redacted classified command so approvers

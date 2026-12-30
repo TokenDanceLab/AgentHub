@@ -57,6 +57,7 @@ type Store interface {
 	CreateWork(ctx context.Context, work Work) error
 	GetWork(ctx context.Context, workID string) (Work, error)
 	GetIdleWork(ctx context.Context, workID string) (Work, error)
+	GetWorkForCheck(ctx context.Context, workID string) (Work, error)
 	UpdateWorkBaseCommit(ctx context.Context, workID, baseCommit string, updatedAt int64) error
 
 	CreateRun(ctx context.Context, run Run) (Run, error)
@@ -65,9 +66,9 @@ type Store interface {
 	UpdateRunScope(ctx context.Context, runID, processScopeJSON string) error
 	TransitionRun(ctx context.Context, runID string, expectedState RunState, next Run) error
 
-	// TransitionRunWithOutput commits a terminal transition and its caller-redacted
-	// UTF-8 tail (at most 256 KiB) together. Output is only read via GetRunOutput.
-	TransitionRunWithOutput(ctx context.Context, runID string, expected RunState, next Run, output RunOutputPage) error
+	// TransitionRunWithOutput atomically commits a terminal transition, its
+	// redacted UTF-8 tail (at most 256 KiB) and any new revision from this run.
+	TransitionRunWithOutput(ctx context.Context, runID string, expected RunState, next Run, output RunOutputPage, capture *Revision) error
 	// GetRunOutput returns NOT_FOUND when no output was recorded for this run.
 	GetRunOutput(ctx context.Context, runID string) (RunOutputPage, error)
 
@@ -80,11 +81,15 @@ type Store interface {
 	// checks/decisions stale in the same transaction. Delivered revisions remain
 	// frozen and untouched.
 	CaptureRevision(ctx context.Context, rev Revision) (Revision, error)
+	// ConfirmRevision records a manual recapture of unchanged content.
+	ConfirmRevision(ctx context.Context, revisionID, digest string) error
 	GetRevision(ctx context.Context, revisionID string) (Revision, error)
 	GetActiveRevision(ctx context.Context, workID string) (Revision, error)
 
-	CreateCheck(ctx context.Context, check Check) error
-	CompleteCheck(ctx context.Context, checkID string, status CheckStatus, exitCode *int, evidenceJSON string, markStale bool, finishedAt int64) error
+	// CreateCheckRun registers the check and its process owner in one transaction.
+	CreateCheckRun(ctx context.Context, run Run, check Check) error
+	// FinishCheck commits the evidence, process state and any worktree drift together.
+	FinishCheck(ctx context.Context, check Check, run Run, capture *Revision) error
 
 	RecordDecision(ctx context.Context, dec Decision) error
 	GetActiveDecision(ctx context.Context, revisionID string) (Decision, error)

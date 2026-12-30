@@ -48,10 +48,16 @@ func LoadProfiles(configPath string) ([]domain.HarnessProfile, error) {
 	if configPath == "" {
 		return profiles, nil
 	}
-	data, err := os.ReadFile(configPath) // #nosec G304 -- explicit local configuration path from the composition root.
-	if errors.Is(err, os.ErrNotExist) {
-		return profiles, nil
+	// An explicitly requested profile may be offline or restrict credentials.
+	// Falling back to built-ins would start a different command.
+	info, err := os.Stat(configPath)
+	if err != nil {
+		return nil, err
 	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("expected a regular file")
+	}
+	data, err := os.ReadFile(configPath) // #nosec G304 -- explicit local configuration path from the composition root.
 	if err != nil {
 		return nil, err
 	}

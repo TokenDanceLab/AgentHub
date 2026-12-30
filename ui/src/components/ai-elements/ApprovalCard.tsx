@@ -4,11 +4,14 @@ import { Badge, Button, Input } from '@/components/ui'
 import type { Interaction, InteractionDecision } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
-function actionDetails(payload: string) {
+function actionDetails(payload: string, boundary: string) {
   try {
     const data = JSON.parse(payload)
     const paths = Array.isArray(data?.paths) ? data.paths : [data?.path ?? data?.target_path]
-    return [data?.command, ...paths].filter((v): v is string => typeof v === 'string' && !!v).join('\n')
+    const files = paths.filter((path: unknown): path is string => typeof path === 'string' && !!path)
+      .map((path: string) => boundary && (path.startsWith(boundary + '/') || path.startsWith(boundary + '\\'))
+        ? path.slice(boundary.length + 1) || path : path)
+    return [typeof data?.command === 'string' && data.command, ...files].filter(Boolean).join('\n')
   } catch { return '' }
 }
 
@@ -24,7 +27,7 @@ export function ApprovalCard({ item, boundary, disabled, decide }: Props) {
   const [submitted, setSubmitted] = useState(false)
   const question = item.kind === 'clarification'
   const high = item.tier === 'T2'
-  const details = actionDetails(item.payload_json)
+  const details = actionDetails(item.payload_json, boundary)
   const locked = disabled || submitted
   async function send(decision: InteractionDecision) {
     if (locked || (decision === 'approved_for_run' && item.tier !== 'T1')) return

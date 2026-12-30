@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
-import { RepoForm, WorkForm } from '@/features/works/Works'
+import { Rail, RepoForm, WorkForm } from '@/features/works/Works'
 import { useControls } from '@/features/shell/controls'
 import { api, ApiError, type HarnessProbeResult } from '@/lib/api'
 
@@ -128,4 +128,52 @@ test('a saved work item remains selected if its run cannot start', async () => {
   await user.click(button)
   expect(choose).toHaveBeenCalledWith('saved', 'Work saved')
   expect(create).toHaveBeenCalledOnce()
+})
+
+test('parallel work keeps each outcome and runner attached to the right keyboard target', async () => {
+  const choose = vi.fn()
+  const user = userEvent.setup()
+  controls(['Pi', 'Codex'])
+  const snapshot = vi.mocked(useControls)().snapshot!
+  snapshot.works = ['first', 'second', 'manual'].map(id => ({
+    work_id: id, repo_id: 'one', title: 'Fix search', goal: '', state: 'open',
+    target_branch: 'trunk', base_commit: 'abc', branch_name: id, worktree_path: '/' + id,
+  }))
+  snapshot.work_summaries = {
+    first: { badge: 'capture_failed', harness_id: 'Pi' },
+    second: { badge: 'waiting_interaction', harness_id: 'Codex' },
+  }
+  const rail = () => <Rail filter="one" choose={choose} onFilter={vi.fn()} create={vi.fn()}
+    add={vi.fn()} search={vi.fn()} demo={false}/>
+  const view = render(rail())
+  screen.getByRole('button', { name: /Fix search, Capture failed, Pi/ })
+  screen.getByRole('button', { name: /Fix search, Ready to start, trunk/ })
+  const waiting = screen.getByRole('button', { name: /Fix search, Needs approval, Codex/ })
+  waiting.focus()
+  snapshot.work_summaries.first.badge = 'checking'
+  snapshot.works.reverse()
+  view.rerender(rail())
+  screen.getByRole('button', { name: /Fix search, Checking, Pi/ })
+  await user.keyboard('{Enter}')
+  expect(choose).toHaveBeenCalledWith('second')
+})
+
+test('runner icons are local, decorative and bound to the profile ID', async () => {
+  vi.spyOn(api, 'probeHarness').mockImplementation(async id => ({ ...available, harness_id: id }))
+  const ids = ['codex-acp', 'claude-acp', 'opencode-acp', 'agy', 'pi', 'dsh']
+  const { user, create, button } = open([...ids, 'custom'])
+  const trigger = screen.getByRole('combobox', { name: 'Harness' })
+  await user.click(trigger)
+  const images = ids.map(name => screen.getByRole('option', { name }).querySelector('img')!)
+  expect(new Set(images.map(image => image.src)).size).toBe(ids.length)
+  for (const image of images) {
+    expect(image.alt).toBe('')
+    expect(new URL(image.src).origin).toBe(location.origin)
+  }
+  const custom = screen.getByRole('option', { name: 'custom' })
+  expect(custom.querySelector('img')).toBeNull()
+  await user.click(screen.getByRole('option', { name: 'pi' }))
+  expect(trigger.querySelector('img')?.src).toBe(images[4].src)
+  await user.click(button)
+  expect(create).toHaveBeenCalledWith(expect.objectContaining({ harness_id: 'pi' }))
 })

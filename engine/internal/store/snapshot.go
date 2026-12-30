@@ -7,25 +7,35 @@ import (
 	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
 )
 
-// Evaluate the priority rules over live rows only. The two latest-row lookups
-// use the (work_id, attempt) and (work_id, seq) indexes, respectively.
+// Use the latest agent for the label even while a check is running. A
+// failed follow-up can leave an older approved revision in place. Compare
+// the last relevant event by sequence so a subsequent capture, retry or
+// delivery wins even if the clock has not advanced.
 const snapshotWorks = `WITH busy AS (
-	SELECT work_id, max(kind='agent' AND state='waiting_interaction') AS waiting
+	SELECT work_id, max(kind='agent' AND state='waiting_interaction') AS waiting,
+		max(kind='check' AND resource_state='active') AS checking
 	FROM runs WHERE resource_state IN ('active','draining') GROUP BY work_id
 )
-SELECT ` + workColumns + `,
-	coalesce((SELECT harness_id FROM runs WHERE work_id=w.work_id AND kind='agent'
-		ORDER BY attempt DESC LIMIT 1), ''),
+SELECT ` + workColumns + `, coalesce(agent.harness_id, ''),
 	CASE
 		WHEN w.work_id IN (SELECT work_id FROM deliveries WHERE state='uncertain') THEN 'uncertain'
 		WHEN busy.waiting OR w.work_id IN (
 			SELECT r.work_id FROM interactions i JOIN runs r USING(run_id) WHERE i.state='pending'
 		) THEN 'waiting_interaction'
+		WHEN busy.checking THEN 'checking'
 		WHEN busy.work_id IS NOT NULL THEN 'running'
+		WHEN agent.outcome IN ('failed','cancelled','interrupted') AND agent.run_id=(
+			SELECT run_id FROM events WHERE work_id=w.work_id
+				AND event_type IN ('run.created','revision.captured','revision.confirmed','delivery.committed')
+			ORDER BY seq DESC LIMIT 1
+		) THEN CASE WHEN agent.error_code='REVISION_CAPTURE_FAILED' THEN 'capture_failed' ELSE agent.outcome END
 		ELSE coalesce((SELECT CASE state WHEN 'approved' THEN 'verified' ELSE state END
 			FROM revisions WHERE work_id=w.work_id ORDER BY seq DESC LIMIT 1), w.state)
 	END
-FROM works w LEFT JOIN busy USING(work_id)` + workOrder
+FROM works w LEFT JOIN busy USING(work_id)
+LEFT JOIN (SELECT run_id,harness_id,state AS outcome,error_code FROM runs) agent ON agent.run_id=(
+	SELECT run_id FROM runs WHERE work_id=w.work_id AND kind='agent' ORDER BY attempt DESC LIMIT 1
+)` + workOrder
 
 func (s *Store) ReadSnapshot(ctx context.Context, selectedWorkID string) (domain.EngineSnapshot, error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})

@@ -69,25 +69,28 @@ func (s *Store) UpdateWorkBaseCommit(ctx context.Context, workID, baseCommit str
 
 func (s *Store) CreateRun(ctx context.Context, r domain.Run) (domain.Run, error) {
 	err := s.write(ctx, func(tx *sql.Tx) error {
-		if r.Attempt == 0 {
-			if err := tx.QueryRowContext(ctx, "SELECT coalesce(max(attempt),0)+1 FROM runs WHERE work_id=?", r.WorkID).Scan(&r.Attempt); err != nil {
-				return err
-			}
-		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO runs(run_id,work_id,attempt,kind,harness_id,instruction,
-            harness_session_ref,process_scope_json,state,resource_state,created_at,started_at,finished_at,error_code,error_message)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, r.RunID, r.WorkID, r.Attempt, r.Kind,
-			r.HarnessID, r.Instruction, r.HarnessSessionRef, r.ProcessScopeJSON, r.State, r.ResourceState, r.CreatedAt,
-			r.StartedAt, r.FinishedAt, r.ErrorCode, r.ErrorMessage)
-		if err != nil {
-			return err
-		}
-		return audit(ctx, tx, r.WorkID, r.RunID, "run.created", payload{"attempt": r.Attempt, "kind": r.Kind, "state": r.State}, r.CreatedAt)
+		return insertRun(ctx, tx, &r)
 	})
 	if err != nil {
 		return domain.Run{}, err
 	}
 	return r, nil
+}
+
+func insertRun(ctx context.Context, tx *sql.Tx, r *domain.Run) error {
+	if r.Attempt == 0 {
+		if err := tx.QueryRowContext(ctx, "SELECT coalesce(max(attempt),0)+1 FROM runs WHERE work_id=?", r.WorkID).Scan(&r.Attempt); err != nil {
+			return err
+		}
+	}
+	if err := cas(ctx, tx, domain.ErrCodeInvalidRequest, `INSERT INTO runs(run_id,work_id,attempt,kind,harness_id,instruction,
+		harness_session_ref,process_scope_json,state,resource_state,created_at,started_at,finished_at,error_code,error_message)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, r.RunID, r.WorkID, r.Attempt, r.Kind,
+		r.HarnessID, r.Instruction, r.HarnessSessionRef, r.ProcessScopeJSON, r.State, r.ResourceState, r.CreatedAt,
+		r.StartedAt, r.FinishedAt, r.ErrorCode, r.ErrorMessage); err != nil {
+		return err
+	}
+	return audit(ctx, tx, r.WorkID, r.RunID, "run.created", payload{"attempt": r.Attempt, "kind": r.Kind, "state": r.State}, r.CreatedAt)
 }
 
 func (s *Store) UpdateRunScope(ctx context.Context, runID, scope string) error {
@@ -105,10 +108,10 @@ func (s *Store) UpdateRunScope(ctx context.Context, runID, scope string) error {
 }
 
 func (s *Store) TransitionRun(ctx context.Context, runID string, expected domain.RunState, next domain.Run) error {
-	return s.transitionRun(ctx, runID, expected, next, nil)
+	return s.transitionRun(ctx, runID, expected, next, nil, nil)
 }
 
-func (s *Store) TransitionRunWithOutput(ctx context.Context, runID string, expected domain.RunState, next domain.Run, output domain.RunOutputPage) error {
+func (s *Store) TransitionRunWithOutput(ctx context.Context, runID string, expected domain.RunState, next domain.Run, output domain.RunOutputPage, capture *domain.Revision) error {
 	if !next.State.IsTerminal() || output.Unavailable || output.Reset || runID == "" || output.RunID != runID || (next.RunID != "" && next.RunID != runID) {
 		return domain.NewError(domain.ErrCodeInvalidRequest, "output requires a matching terminal run")
 	}
@@ -121,10 +124,10 @@ func (s *Store) TransitionRunWithOutput(ctx context.Context, runID string, expec
 			return domain.NewError(domain.ErrCodeInvalidRequest, "invalid output cursor")
 		}
 	}
-	return s.transitionRun(ctx, runID, expected, next, &output)
+	return s.transitionRun(ctx, runID, expected, next, &output, capture)
 }
 
-func (s *Store) transitionRun(ctx context.Context, runID string, expected domain.RunState, next domain.Run, output *domain.RunOutputPage) error {
+func (s *Store) transitionRun(ctx context.Context, runID string, expected domain.RunState, next domain.Run, output *domain.RunOutputPage, capture *domain.Revision) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		r, err := scanRun(tx.QueryRowContext(ctx, runs+" WHERE run_id=?", runID))
 		if err != nil {
@@ -132,6 +135,10 @@ func (s *Store) transitionRun(ctx context.Context, runID string, expected domain
 		}
 		if expected.IsTerminal() {
 			return domain.NewError(domain.ErrCodeWorkBusy, "run already terminated")
+		}
+		if capture != nil && (r.Kind != domain.RunKindAgent || next.State != domain.RunStateCompleted || next.ResourceState != domain.ResourceStateQuiescent ||
+			capture.WorkID != r.WorkID || capture.Source != domain.RevisionSourceRun || optionalID(capture.SourceRunID) != runID) {
+			return domain.NewError(domain.ErrCodeInvalidRequest, "capture requires a matching completed agent run")
 		}
 		if err := cas(ctx, tx, domain.ErrCodeWorkBusy, `UPDATE runs SET state=?,resource_state=?,started_at=coalesce(?,started_at),
 			finished_at=?,error_code=?,error_message=?,harness_session_ref=coalesce(?,harness_session_ref),session_resumable=?,
@@ -166,7 +173,14 @@ func (s *Store) transitionRun(ctx context.Context, runID string, expected domain
 				return err
 			}
 		}
-		return audit(ctx, tx, r.WorkID, runID, "run."+string(next.State), payload{"resource_state": next.ResourceState}, at)
+		if err := audit(ctx, tx, r.WorkID, runID, "run."+string(next.State), payload{"resource_state": next.ResourceState}, at); err != nil {
+			return err
+		}
+		if capture != nil {
+			rev := *capture
+			return captureRevision(ctx, tx, &rev)
+		}
+		return nil
 	})
 }
 

@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"flag"
 	"io"
 	"net/http"
 	"os"
@@ -11,7 +13,28 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/TokenDanceLab/AgentHub/engine/embedded"
 )
+
+func startHost(t *testing.T, args ...string) (*HostService, error) {
+	t.Helper()
+	home := t.TempDir()
+	for _, key := range []string{"AppData", "HOME", "XDG_CONFIG_HOME"} {
+		t.Setenv(key, home)
+	}
+	fs := flag.NewFlagSet("agenthub-desktop", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	h, err := start(t.Context(), fs, args)
+	if h != nil {
+		t.Cleanup(func() {
+			if err := h.engine.Shutdown(nil); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	return h, err
+}
 
 func TestCallerAndExternal(t *testing.T) {
 	ctx := t.Context()
@@ -72,6 +95,107 @@ func snapshot(t *testing.T, b BootstrapInfo, origin, token string, status int) s
 	return string(body)
 }
 
+func harnessProtocols(t *testing.T, body string) map[string]string {
+	t.Helper()
+	var s struct {
+		Harnesses []struct{ ID, Protocol string }
+	}
+	if err := json.Unmarshal([]byte(body), &s); err != nil {
+		t.Fatal(err)
+	}
+	protocols := make(map[string]string)
+	for _, h := range s.Harnesses {
+		protocols[h.ID] = h.Protocol
+	}
+	return protocols
+}
+
+func TestCustomHarness(t *testing.T) {
+	data := filepath.Join(t.TempDir(), "engine data")
+	config := filepath.Join(t.TempDir(), "local profiles.json")
+	if err := os.WriteFile(config, []byte(`[{"id":"custom-shell","protocol":"cli","executable":"example-cli"}]`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	h, err := startHost(t, "--data-dir="+data, "--harnesses", config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.caller = func(context.Context) string { return frontend + "/" }
+	b, err := h.Bootstrap(t.Context())
+	if err != nil || b.DemoMode || b.DemoWorkID != "" {
+		t.Fatalf("custom bootstrap: %v", err)
+	}
+	snapshot(t, b, webOrigin(), "", 401)
+	snapshot(t, b, "https://example.org", b.BearerToken, 403)
+	profiles := harnessProtocols(t, snapshot(t, b, webOrigin(), b.BearerToken, 200))
+	if profiles["custom-shell"] != "cli" || profiles["demo"] != "" || len(profiles) < 2 {
+		t.Fatal("expected the custom CLI in the normal workbench")
+	}
+	if _, err := os.Stat(filepath.Join(data, "engine.db")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(data, "runtime.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("unexpected runtime file")
+	}
+	if _, err := os.Stat(embedded.DefaultDataDir()); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("custom engine touched the default data directory")
+	}
+}
+
+func TestInvalidHostArguments(t *testing.T) {
+	data := filepath.Join(t.TempDir(), "unused")
+	file := filepath.Join(t.TempDir(), "profiles.json")
+	if err := os.WriteFile(file, []byte("[]"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--demo", "--harnesses", "missing.json"}, "--demo"},
+		{[]string{"--data-dir", data, "--demo"}, "--demo"},
+		{[]string{"--demo", "--harnesses="}, "harnesses"},
+		{[]string{"--data-dir", "--harnesses=offline.json", "--data-dir", data}, "data-dir"},
+		{[]string{"--data-dir", "--demo"}, "--data-dir"},
+		{[]string{"--data-dir= "}, "--data-dir"},
+		{[]string{"--harnesses="}, "--harnesses"},
+		{[]string{"--harnesses"}, "harnesses"},
+		{[]string{"--data-dir"}, "data-dir"},
+		{[]string{"--allow", data}, "allow"},
+		{[]string{"--addr", "0.0.0.0:0"}, "addr"},
+		{[]string{"extra"}, "positional"},
+		{[]string{"--harnesses", data}, "--harnesses"},
+		{[]string{"--harnesses", t.TempDir()}, "--harnesses"},
+		{[]string{"--harnesses", file, "--data-dir", file}, "--data-dir"},
+	} {
+		h, err := startHost(t, tc.args...)
+		if h != nil || err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("start %q: got %v, want error mentioning %q", tc.args, err, tc.want)
+		}
+	}
+	if _, err := os.Stat(data); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("invalid arguments created the data directory")
+	}
+}
+
+func TestInvalidHarnessConfig(t *testing.T) {
+	data := t.TempDir()
+	config := filepath.Join(t.TempDir(), "profiles.json")
+	for _, body := range []string{
+		`[{"id":"private-id",`,
+		`[{"id":"private-id","private-key":"private-value"}]`,
+		`[{"id":"private-id","protocol":"cli"}]`,
+	} {
+		if err := os.WriteFile(config, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+		h, err := startHost(t, "--harnesses="+config, "--data-dir", data)
+		if h != nil || err == nil || !strings.Contains(err.Error(), "--harnesses") || strings.Contains(err.Error(), "private-") {
+			t.Fatal("expected an actionable error without profile contents")
+		}
+	}
+}
+
 // Native launchers may have a different worktree and index in their environment.
 func repoGit(ctx context.Context, dir string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "git", args...)
@@ -87,16 +211,18 @@ func repoGit(ctx context.Context, dir string, args ...string) *exec.Cmd {
 
 func TestNormalHost(t *testing.T) {
 	ctx := t.Context()
-	data := t.TempDir()
-	h, err := start(ctx, false, data)
+	h, err := startHost(t)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer h.engine.Shutdown(nil)
 	h.caller = func(context.Context) string { return frontend + "/" }
 	b, err := h.Bootstrap(ctx)
 	if err != nil || b.DemoMode || b.BearerToken == "" || !strings.HasPrefix(b.BaseURL, "http://127.0.0.1:") {
 		t.Fatalf("invalid bootstrap: %v", err)
+	}
+	data := embedded.DefaultDataDir()
+	if _, err := os.Stat(filepath.Join(data, "engine.db")); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(data, "runtime.json")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("unexpected runtime file")

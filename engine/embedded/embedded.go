@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io/fs"
 	"net/http"
@@ -35,6 +36,23 @@ type Options struct {
 	UIDir            string
 	StaticHandler    http.Handler
 	WriteRuntimeFile bool
+}
+
+// BindHostFlags registers the two local paths shared by serve and the desktop.
+// Validate each occurrence while parsing: a missing path must not consume
+// a later option, even if the same flag appears again.
+func (o *Options) BindHostFlags(fs *flag.FlagSet) {
+	bind := func(name, usage string, dest *string) {
+		fs.Func(name, usage, func(value string) error {
+			if v := strings.TrimSpace(value); v == "" || strings.HasPrefix(v, "-") {
+				return fmt.Errorf("--%s requires a path", name)
+			}
+			*dest = value
+			return nil
+		})
+	}
+	bind("data-dir", "engine data directory", &o.DataDir)
+	bind("harnesses", "JSON harness profiles file", &o.HarnessConfig)
 }
 
 // RepoInfo summarizes a host-registered repository without exposing internal domain types.
@@ -114,6 +132,24 @@ func startInternal(
 		addr = "127.0.0.1:0"
 	}
 
+	if profiles == nil {
+		var err error
+		profiles, err = harness.LoadProfiles(opts.HarnessConfig)
+		if err != nil {
+			// Both hosts display this error. Never include profile contents.
+			var syntax *json.SyntaxError
+			var pathErr *os.PathError
+			switch {
+			case errors.As(err, &syntax):
+				return nil, fmt.Errorf("invalid --harnesses JSON at byte %d", syntax.Offset)
+			case errors.As(err, &pathErr):
+				return nil, fmt.Errorf("cannot read --harnesses file: %w", pathErr.Err)
+			default:
+				return nil, errors.New("invalid --harnesses file: expected a JSON list of harness profiles")
+			}
+		}
+	}
+
 	st, err := store.Open(dataDir)
 	if err != nil {
 		return nil, fmt.Errorf("open store: %w", err)
@@ -143,14 +179,6 @@ func startInternal(
 	if _, err := rec.Run(ctx); err != nil {
 		_ = st.Close()
 		return nil, fmt.Errorf("startup reconcile: %w", err)
-	}
-
-	if profiles == nil {
-		profiles, err = harness.LoadProfiles(opts.HarnessConfig)
-		if err != nil {
-			_ = st.Close()
-			return nil, fmt.Errorf("load harnesses: %w", err)
-		}
 	}
 
 	svc, err := app.NewService(app.ServiceOptions{

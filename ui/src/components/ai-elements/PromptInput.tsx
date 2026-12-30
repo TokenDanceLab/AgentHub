@@ -1,9 +1,11 @@
 // Adapted from Vercel AI Elements prompt-input. Local changes and Apache-2.0 terms in LICENSE.
-import { useState, type ComponentProps, type HTMLAttributes } from 'react'
-import { ArrowUp, Camera, Cpu, Square } from 'lucide-react'
+import type { ComponentProps, HTMLAttributes } from 'react'
+import { ArrowUp, Camera, Square } from 'lucide-react'
+import { HarnessLabel } from '@/components/HarnessIcon'
 import { Button, Textarea, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui'
 import { cn } from '@/lib/utils'
 import type { Harness, Run } from '@/lib/api'
+import { usePromptDraft } from './PromptDrafts'
 
 export type PromptInputToolsProps = HTMLAttributes<HTMLDivElement>
 
@@ -48,24 +50,23 @@ type Props = {
   cancel: () => void
 }
 
-export function PromptInput({ harnesses, defaultHarnessId, run, history, canStart, canCapture, canCancel,
-  start, capture, cancel }: Props) {
-  const [draft, setDraft] = useState('')
-  const [selection, setSelection] = useState('')
-  const [resume, setResume] = useState(true)
-  const harness = [selection, run?.harness_id, defaultHarnessId].map(id =>
+export function PromptInput({ workId, harnesses, defaultHarnessId, run, history, canStart, canCapture, canCancel,
+  start, capture, cancel }: Props & { workId: string }) {
+  const { draft, edit, send } = usePromptDraft(workId)
+  const harness = [draft.selection, run?.harness_id, defaultHarnessId].map(id =>
     harnesses.find(h => h.id === id)).find(Boolean) ?? harnesses[0]
   const active = run && run.resource_state !== 'quiescent'
   const resumable = harness?.capabilities.session_resume && history.findLast(r => r.harness_id === harness.id)?.harness_session_ref
-  const ready = !!harness && canStart && !active && !!draft.trim()
+  const resume = draft.resume?.get(harness?.id) ?? true
+  const ready = !!harness && !draft.sending && canStart && !active && !!draft.text.trim()
 
   return <form className="composer" onSubmit={async event => {
     event.preventDefault()
-    if (ready && await start(harness.id, draft.trim(), !!resumable && resume)) setDraft('')
+    if (ready) await send(harness.id, () => start(harness.id, draft.text.trim(), !!resumable && resume))
   }}>
     <Textarea aria-label="Follow-up instruction" rows={2} placeholder={active ? 'Agent is working…' :
       run ? 'Ask for a follow-up or describe a change…' : 'What would you like to work on?'}
-      value={draft} disabled={!canStart || !!active || !harness} onChange={event => setDraft(event.target.value)}
+      value={draft.text} disabled={!canStart || !!active || !harness} onChange={event => edit({ text: event.target.value })}
       onKeyDown={event => {
         if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return
         event.preventDefault()
@@ -73,16 +74,16 @@ export function PromptInput({ harnesses, defaultHarnessId, run, history, canStar
       }}/>
     <div className="composer-footer">
       <PromptInputTools className="flex-1 flex-wrap">
-        <Select disabled={!canStart || !!active} value={harness?.id ?? ''} onValueChange={setSelection}>
+        <Select disabled={!canStart || !!active} value={harness?.id ?? ''} onValueChange={selection => edit({ selection })}>
           <PromptInputSelectTrigger aria-label="Harness" className="max-w-full gap-2 px-2" size="sm">
-            <Cpu size={15}/><SelectValue placeholder="Choose agent"/>
+            <SelectValue placeholder="Choose agent"/>
           </PromptInputSelectTrigger>
           <SelectContent side="top">
-            {harnesses.map(h => <SelectItem key={h.id} value={h.id}>{h.display_name || h.id}</SelectItem>)}
+            {harnesses.map(h => <SelectItem key={h.id} value={h.id}><HarnessLabel harness={h}/></SelectItem>)}
           </SelectContent>
         </Select>
         {resumable && !active && <label className="resume-option">
-          <input type="checkbox" checked={resume} onChange={e => setResume(e.target.checked)}/> Resume session
+          <input type="checkbox" checked={resume} onChange={e => edit({ resume: new Map(draft.resume).set(harness.id, e.target.checked) })}/> Resume session
         </label>}
       </PromptInputTools>
       <Button variant="ghost" size="sm" disabled={!canCapture} onClick={capture} aria-label="Capture" title="Capture worktree changes">

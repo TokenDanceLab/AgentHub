@@ -26,20 +26,23 @@ type runtimeInfo struct {
 	PID   int    `json:"pid"`
 }
 
-type multiFlag []string
-
-func (m *multiFlag) String() string     { return strings.Join(*m, ",") }
-func (m *multiFlag) Set(v string) error { *m = append(*m, v); return nil }
-
 func runServe(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	dataDir := fs.String("data-dir", defaultDataDir(), "engine data directory")
-	addr := fs.String("addr", "127.0.0.1:0", "loopback listen address")
-	harnessCfg := fs.String("harnesses", "", "optional JSON harness profiles file")
-	uiDir := fs.String("ui-dir", "", "optional local ui/dist directory (defaults to embedded cockpit)")
-	var allow multiFlag
-	fs.Var(&allow, "allow", "allowlisted repository root (repeatable)")
+	opts := embedded.Options{WriteRuntimeFile: true}
+	opts.BindHostFlags(fs)
+	value := func(set func(string)) func(string) error {
+		return func(v string) error {
+			if text := strings.TrimSpace(v); text == "" || strings.HasPrefix(text, "-") {
+				return errors.New("expected a value")
+			}
+			set(v)
+			return nil
+		}
+	}
+	fs.Func("addr", "loopback listen address (default 127.0.0.1:0)", value(func(v string) { opts.Addr = v }))
+	fs.Func("ui-dir", "optional local ui/dist directory", value(func(v string) { opts.UIDir = v }))
+	fs.Func("allow", "allowlisted repository root (repeatable)", value(func(v string) { opts.AllowRoots = append(opts.AllowRoots, v) }))
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -47,14 +50,12 @@ func runServe(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		return 2
 	}
 
-	inst, err := embedded.Start(ctx, embedded.Options{
-		DataDir:          *dataDir,
-		Addr:             *addr,
-		AllowRoots:       allow,
-		HarnessConfig:    *harnessCfg,
-		UIDir:            *uiDir,
-		WriteRuntimeFile: true,
-	})
+	if fs.NArg() != 0 {
+		_, _ = fmt.Fprintln(stderr, "serve: unexpected positional argument")
+		return 2
+	}
+
+	inst, err := embedded.Start(ctx, opts)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "serve: %v\n", err)
 		return 1

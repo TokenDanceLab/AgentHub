@@ -177,17 +177,34 @@ func (s *Service) GetRunOutput(ctx context.Context, runID, cursor string) (domai
 }
 
 // Caller holds the work lock through settlement and any automatic capture.
-func (s *Service) saveAgentResult(ctx context.Context, run, next domain.Run, page domain.RunOutputPage) bool {
+func (s *Service) saveAgentResult(ctx context.Context, run, next domain.Run, page domain.RunOutputPage, capture *domain.Revision) {
 	save := func(state domain.RunState) error {
-		return s.store.TransitionRunWithOutput(ctx, run.RunID, state, next, page)
+		return s.store.TransitionRunWithOutput(ctx, run.RunID, state, next, page, capture)
 	}
-	if save(domain.RunStateRunning) == nil {
-		return true
+	err := save(domain.RunStateRunning)
+	if err != nil {
+		// A permission request may have raced the last frame. Never replace
+		// a terminal result already recorded by recovery.
+		if current, readErr := s.store.GetRun(ctx, run.RunID); readErr == nil {
+			if current.State.IsTerminal() {
+				return
+			}
+			err = save(current.State)
+			if err != nil && capture != nil {
+				// The transaction rolled back. Keep the output even if a new
+				// revision cannot be committed alongside it.
+				failCapture(&next, err)
+				capture = nil
+				err = save(current.State)
+			}
+		}
 	}
-	// A permission request may have raced the last frame. Re-read its actual
-	// state and retry once, including transient store errors.
-	if current, err := s.store.GetRun(ctx, run.RunID); err == nil && save(current.State) == nil {
-		return true
+	if err == nil {
+		if capture != nil {
+			s.publish(domain.LiveEvent{Kind: "change", EventType: "revision.captured", WorkID: run.WorkID})
+		}
+		s.publish(domain.LiveEvent{Kind: "change", EventType: "run." + string(next.State), WorkID: run.WorkID, RunID: run.RunID})
+		return
 	}
 
 	// A full page can exceed remaining disk capacity. A small failure receipt
@@ -195,31 +212,43 @@ func (s *Service) saveAgentResult(ctx context.Context, run, next domain.Run, pag
 	next.State = domain.RunStateFailed
 	next.ErrorCode = new("RUN_OUTPUT_UNAVAILABLE")
 	next.ErrorMessage = new("Could not save run output. Check storage and inspect the worktree before retrying.")
-	if s.recordOutputFailure(ctx, run.RunID, next) != nil {
-		// Stop can retry the receipt after storage recovers. Drop the text,
-		// frame index and environment filter now that the child has exited.
+	s.saveFailure(ctx, run, pendingFailure{run: next})
+}
+
+func (s *Service) saveFailure(ctx context.Context, run domain.Run, failure pendingFailure) {
+	if s.recordFailure(ctx, run.RunID, failure) != nil {
+		// Stop retries the receipt after storage recovers. Drop process output
+		// and environment filters now that the child has exited.
 		s.runsMu.Lock()
-		s.runs[run.RunID] = activeRun{pending: &next}
+		s.runs[run.RunID] = activeRun{pending: &failure}
 		s.runsMu.Unlock()
 		s.publish(domain.LiveEvent{Kind: "change", EventType: "run.storage_blocked", WorkID: run.WorkID, RunID: run.RunID})
 	}
-	return false
 }
 
 // Preserve resource_state so an unconfirmed process tree still blocks writers.
-func (s *Service) recordOutputFailure(ctx context.Context, id string, next domain.Run) error {
+func (s *Service) recordFailure(ctx context.Context, id string, failure pendingFailure) error {
 	current, err := s.store.GetRun(ctx, id)
 	if err != nil {
 		return err
 	}
+	event := "run.failed"
 	if !current.State.IsTerminal() {
-		if err := s.store.TransitionRun(ctx, id, current.State, next); err != nil {
+		if failure.check != nil {
+			event = "check.failed"
+			err = s.store.FinishCheck(ctx, *failure.check, failure.run, nil)
+		} else {
+			err = s.store.TransitionRun(ctx, id, current.State, failure.run)
+		}
+		if err != nil {
 			return err
 		}
 	}
 	s.runsMu.Lock()
 	delete(s.runs, id)
 	s.runsMu.Unlock()
-	s.publish(domain.LiveEvent{Kind: "change", EventType: "run.failed", WorkID: current.WorkID, RunID: id})
+	if !current.State.IsTerminal() {
+		s.publish(domain.LiveEvent{Kind: "change", EventType: event, WorkID: current.WorkID, RunID: id})
+	}
 	return nil
 }

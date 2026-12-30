@@ -121,7 +121,7 @@ func defaultDataDir() string {
 func printUsage(w io.Writer) {
 	_, _ = fmt.Fprintln(w, "usage: agenthub <demo|serve|open|mcp|recover|work|submit|deliver|harness|version> [flags]")
 	_, _ = fmt.Fprintln(w, "  demo     [--print-only] [--keep-temp]")
-	_, _ = fmt.Fprintln(w, "  serve    --data-dir <dir> [--addr 127.0.0.1:0] [--allow <repo>...]")
+	_, _ = fmt.Fprintln(w, "  serve    [--data-dir <dir>] [--addr 127.0.0.1:0] [--allow <repo>...] [--harnesses <file>]")
 	_, _ = fmt.Fprintln(w, "  open     --data-dir <dir> [--print-only]")
 	_, _ = fmt.Fprintln(w, "  mcp      --work <work-id> [--data-dir <dir>]")
 	_, _ = fmt.Fprintln(w, "  recover  --data-dir <dir>")

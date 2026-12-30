@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
-import { Bot, Check, ChevronDown, ChevronRight, FileDiff, GitBranch, LoaderCircle } from 'lucide-react'
-import logo from '@/assets/agenthub-icon.svg'
+import { Check, ChevronDown, ChevronRight, FileDiff, GitBranch, LoaderCircle } from 'lucide-react'
+import { HarnessIcon } from '@/components/HarnessIcon'
 import { ApprovalCard } from '@/components/ai-elements/ApprovalCard'
 import { Conversation, ConversationContent, ConversationScrollButton } from '@/components/ai-elements/Conversation'
 import { CopyButton, Message, MessageContent } from '@/components/ai-elements/Message'
@@ -82,7 +82,7 @@ export function ExecutionPane({ detail, harnesses, defaultHarnessId, online, liv
       <ConversationScrollButton/>
     </Conversation>
     <div className="composer-wrap">
-      <PromptInput key={run?.run_id} run={run} history={agents} harnesses={harnesses} defaultHarnessId={defaultHarnessId}
+      <PromptInput workId={work.work_id} run={run} history={agents} harnesses={harnesses} defaultHarnessId={defaultHarnessId}
         canStart={allowed('start_run')} canCapture={allowed('capture_revision')} canCancel={allowed('cancel_run')}
         start={(id, instruction, resume) => submit('start_run', () => api.start(work.work_id, id, instruction, resume))}
         capture={() => void submit('capture_revision', () => api.capture(work.work_id))}
@@ -104,7 +104,7 @@ function TurnHeader({ run, name, waiting }: { run: Run; name: string; waiting: b
   const done = run.state === 'completed' && !active
   const demo = run.harness_id === 'demo'
   return <div className="turn-heading">
-    {demo || run.harness_id === 'tdagent-acp' ? <img src={logo} alt="" width="21" height="21"/> : <Bot size={19} className="text-primary"/>}
+    <HarnessIcon id={run.harness_id} size={21}/>
     <strong>{demo ? 'AgentHub' : name.replace(/ \(ACP\)$/, '')}</strong>
     {demo && <span>Demo</span>}
     {run.resource_state === 'draining' ? <span>Draining</span> :

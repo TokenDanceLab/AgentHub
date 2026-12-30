@@ -1,13 +1,13 @@
 import { useId, useState } from 'react'
 import {
   Check, CheckCircle2, ChevronDown, ChevronRight, Circle, Copy, FileDiff, Fingerprint, GitBranch,
-  History, ListChecks, Play, RefreshCw, TriangleAlert,
+  History, ListChecks, Play, RefreshCw, Square, TriangleAlert,
 } from 'lucide-react'
 import {
   Button, Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger,
   Input, Tabs, TabsContent, TabsList, TabsTrigger,
 } from '@/components/ui'
-import { api, type Detail, type Mode, type Revision } from '@/lib/api'
+import { api, type Check as CheckResult, type Detail, type Mode, type Revision, type Run } from '@/lib/api'
 import { useControls } from '../shell/controls'
 import { Diff } from './Diff'
 import './review.css'
@@ -28,9 +28,41 @@ function Gate({ ok, label }: { ok: boolean; label: string }) {
 }
 
 export function canRun(detail: Detail, revision: Revision, name: string) {
-  return detail.allowed_actions?.includes('start_check') &&
+  return revision.work_id === detail.work.work_id && detail.allowed_actions?.includes('start_check') &&
     !detail.checks?.some(c => c.revision_id === revision.revision_id && !c.stale &&
       c.check_name === name && ['queued', 'running'].includes(c.status))
+}
+
+function CheckRow({ check, stale, active }: { check: CheckResult; stale: boolean; active?: Run }) {
+  const { locked, submit } = useControls()
+  const [requested, setRequested] = useState(false)
+  const runId = active?.run_id
+  const storageError = active?.error_code === 'CHECK_RESULT_UNAVAILABLE'
+  const stopping = requested && !!runId && !storageError
+
+  async function stop() {
+    if (!runId || locked || stopping) return
+    setRequested(true)
+    // Cancellation is asynchronous. Keep Stop disabled until the engine updates this run.
+    const accepted = await submit(() => api.cancel(runId))
+    if (!accepted) setRequested(false)
+  }
+
+  return <div className="review-check flex flex-wrap items-start gap-1.5">
+    <details className="min-w-0 flex-1">
+      <summary><ChevronRight size={14}/><code className="mr-auto">{check.check_name}</code>
+        <span className={check.status === 'passed' ? 'text-diff-add-text' : check.status === 'failed' ? 'text-diff-del-text' : 'text-warning'}>{check.status}</span>
+        {stale && <span className="text-warning">· stale</span>}
+      </summary>
+      <pre className="ah-log">{evidence(check.evidence_json)}</pre>
+    </details>
+    {runId && <Button size="sm" variant="outline" aria-label={'Stop ' + check.check_name}
+      disabled={locked || stopping} onClick={stop}>
+      <Square size={11} fill="currentColor"/>{stopping ? 'Stopping…' : 'Stop'}
+    </Button>}
+    {storageError && <p className="basis-full text-warning" role="alert">{active.error_message}</p>}
+    <span role="status" className="sr-only">{check.check_name} {stopping ? 'stopping' : check.status}</span>
+  </div>
 }
 
 function Deliver({ revision, target, approval }: {
@@ -87,11 +119,23 @@ function Checks({ detail, revision, current }: { detail: Detail; revision: Revis
   const enabled = !locked && passed && clear
 
   function checkButton(name: string) {
+    const retry = checks.some(c => c.check_name === name && !c.stale && c.content_digest === revision.content_digest &&
+      (c.status === 'cancelled' || c.status === 'failed'))
     return <Button key={name} size="sm" variant="outline" className="h-auto min-h-7 whitespace-normal"
       disabled={locked || !ready || !canRun(detail, revision, name)}
       onClick={() => submit(() => api.check(revision, name))}>
-      <Play size={13}/>{reruns.includes(name) ? 'Rerun' : 'Run'} {name}
+      <Play size={13}/>{reruns.includes(name) ? 'Rerun' : retry ? 'Retry' : 'Run'} {name}
     </Button>
+  }
+
+  function checkRow(check: CheckResult) {
+    const outdated = check.stale || check.content_digest !== revision.content_digest || revision.state === 'stale' || (current && stale)
+    // The engine reserves cancel_run for agent writers. Each check links to its own run.
+    const active = review && !outdated && revision.state !== 'delivered' && revision.work_id === work.work_id &&
+      check.status === 'running' && check.run_id ? detail.runs?.find(run =>
+        run.run_id === check.run_id && run.work_id === work.work_id && run.kind === 'check' &&
+        run.harness_id === 'check:' + check.check_name && run.state === 'running' && run.resource_state === 'active') : undefined
+    return <CheckRow key={check.check_id} check={check} stale={outdated} active={active}/>
   }
 
   return <div className="review-checks">
@@ -108,14 +152,7 @@ function Checks({ detail, revision, current }: { detail: Detail; revision: Revis
         </ul>
       </div>}
       {!checks.length && <p className="text-muted-foreground">{current ? 'No checks recorded.' : 'No historical checks in this snapshot.'}</p>}
-      {checks.slice().reverse().map(check => <details key={check.check_id} className="review-check">
-        <summary><ChevronRight size={14}/><code className="mr-auto">{check.check_name}</code>
-          <span className={check.status === 'passed' ? 'text-diff-add-text' : check.status === 'failed' ? 'text-diff-del-text' : 'text-warning'}>{check.status}</span>
-          {(check.stale || check.content_digest !== revision.content_digest || revision.state === 'stale' || (current && stale)) &&
-            <span className="text-warning">· stale</span>}
-        </summary>
-        <pre className="ah-log">{evidence(check.evidence_json)}</pre>
-      </details>)}
+      {checks.slice().reverse().map(checkRow)}
     </section>
     <section>
       <div className="review-section-title">

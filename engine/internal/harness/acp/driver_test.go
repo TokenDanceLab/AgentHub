@@ -521,3 +521,138 @@ func TestPreStartFailureReturnsQuiescent(t *testing.T) {
 		t.Fatalf("expected quiescent=true on missing executable, got res=%+v err=%v", res, err)
 	}
 }
+
+func TestPendingEditContextNeverExpandsPermission(t *testing.T) {
+	const initial = `{"sessionUpdate":"tool_call","toolCallId":"edit","kind":"edit","content":[{"type":"diff","path":"fixture-secret.go","newText":"private body"}]}`
+	const change = `{"sessionUpdate":"tool_call_update","toolCallId":"edit","content":[{"type":"diff","path":"new.go","newText":"private body"}]}`
+	const outside = `{"sessionUpdate":"tool_call_update","toolCallId":"edit","content":[{"type":"diff","path":"one.go"},{"type":"diff","path":"../outside"}]}`
+	const request = `{"id":1,"method":"session/request_permission","params":{"sessionId":"session","toolCall":{"toolCallId":"edit","kind":"edit"}}}` + "\n"
+	for _, tc := range []struct {
+		name, update, expected string
+		clear                  bool
+	}{
+		{"announced", "", "[REDACTED].go", false},
+		{"new diff", change, "new.go", false},
+		{"content cleared", `{"sessionUpdate":"tool_call_update","toolCallId":"edit","content":[]}`, "", false},
+		{"request cleared", "", "", true},
+		{"status only", `{"sessionUpdate":"tool_call_update","toolCallId":"edit","status":"in_progress"}`, "[REDACTED].go", false},
+		{"kind changed", `{"sessionUpdate":"tool_call_update","toolCallId":"edit","kind":"read"}`, "", false},
+		{"outside", outside, "", false},
+		{"completed", `{"sessionUpdate":"tool_call_update","toolCallId":"edit","status":"completed"}`, "", false},
+		{"wrong session", "", "", false},
+		{"wrong call", "", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, req, s, _ := fixture(t, "codex-acp", "allow")
+			c := &client{req: req, sink: s, ctx: t.Context()}
+			c.session.Store(new(sdk.SessionId("session")))
+			update := func(body string) string {
+				return `{"method":"session/update","params":{"sessionId":"session","update":` + body + "}}\n"
+			}
+			lines := update(initial)
+			if tc.name == "wrong session" {
+				lines = strings.Replace(lines, `"session"`, `"other"`, 1)
+			}
+			if tc.name == "wrong call" {
+				lines = strings.Replace(lines, `"edit"`, `"other"`, 1)
+			}
+			if tc.update != "" {
+				lines += update(tc.update)
+			}
+			// Even a newer notification already in the same read cannot change the
+			// approval that came before it. Leave SDK callbacks queued until later.
+			lines += request + update(outside)
+			observer := &editObserver{client: c}
+			for _, chunk := range []string{lines[:6], lines[6:17], lines[17:]} {
+				if _, err := io.WriteString(observer, chunk); err != nil {
+					t.Fatal(err)
+				}
+			}
+			p := sdk.RequestPermissionRequest{SessionId: "session", ToolCall: sdk.ToolCallUpdate{ToolCallId: "edit", Kind: sdk.Ptr(sdk.ToolKindEdit)},
+				Options: []sdk.PermissionOption{{Kind: sdk.PermissionOptionKindAllowOnce, Name: "Once", OptionId: "once"}}}
+			if tc.clear {
+				p.ToolCall.Content = []sdk.ToolCallContent{}
+			}
+			got, err := c.RequestPermission(t.Context(), p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.update == outside {
+				if got.Outcome.Cancelled == nil || len(s.requests) != 0 {
+					t.Fatal("untrusted paths reached approval")
+				}
+				return
+			}
+			if len(s.requests) != 1 {
+				t.Fatal("missing permission")
+			}
+			r := <-s.requests
+			var meta struct{ Paths []string }
+			if err := json.Unmarshal([]byte(r.PayloadJSON), &meta); err != nil {
+				t.Fatal(err)
+			}
+			var want []string
+			if tc.expected != "" {
+				want = []string{tc.expected}
+			}
+			if r.Tier != domain.PermissionTierT2 || r.ScopeKey != "" || !slices.Equal(meta.Paths, want) || strings.Contains(r.PayloadJSON, "private body") || strings.Contains(r.PayloadJSON, "fixture-secret") {
+				t.Fatalf("unexpected permission context: %+v", r)
+			}
+		})
+	}
+}
+
+func TestOverlappingEditApprovalsOmitAmbiguousPaths(t *testing.T) {
+	ctx := t.Context()
+	_, _, req, s, _ := fixture(t, "codex-acp", "allow")
+	c := &client{req: req, sink: s, ctx: ctx}
+	c.session.Store(new(sdk.SessionId("session")))
+	observer := &editObserver{client: c}
+	arrive := func(id, path string) {
+		t.Helper()
+		if path != "" {
+			_, err := io.WriteString(observer, `{"method":"session/update","params":{"sessionId":"session","update":{"sessionUpdate":"tool_call","toolCallId":"edit","kind":"edit","content":[{"type":"diff","path":"`+path+`"}]}}}`+"\n")
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		_, err := io.WriteString(observer, `{"id":"`+id+`","method":"session/request_permission","params":{"sessionId":"session","toolCall":{"toolCallId":"edit","kind":"edit"}}}`+"\n")
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	callback := func(want ...string) {
+		t.Helper()
+		p := sdk.RequestPermissionRequest{SessionId: "session", ToolCall: sdk.ToolCallUpdate{ToolCallId: "edit", Kind: sdk.Ptr(sdk.ToolKindEdit)},
+			Options: []sdk.PermissionOption{{Kind: sdk.PermissionOptionKindAllowOnce, Name: "Once", OptionId: "once"}}}
+		if _, err := c.RequestPermission(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+		if len(s.requests) != 1 {
+			t.Fatal("expected one permission request")
+		}
+		r := <-s.requests
+		var meta struct{ Paths []string }
+		if err := json.Unmarshal([]byte(r.PayloadJSON), &meta); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(meta.Paths, want) || r.Tier != domain.PermissionTierT2 || r.ScopeKey != "" {
+			t.Fatalf("displayed %v, want %v with single-use approval", meta.Paths, want)
+		}
+	}
+	// The SDK can schedule several callbacks after the entire batch was read.
+	arrive("empty", "")
+	arrive("next", "next.go")
+	callback()
+	callback()
+	arrive("1", "a.go")
+	arrive("2", "b.go")
+	arrive("3", "c.go")
+	callback()
+	arrive("4", "d.go")
+	callback()
+	callback()
+	callback()
+	arrive("5", "fresh.go")
+	callback("fresh.go")
+}

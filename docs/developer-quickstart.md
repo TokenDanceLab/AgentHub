@@ -39,9 +39,13 @@ go run ./shell --demo
 
 仓库需要至少一次提交。分支留空会使用当前检出的本地分支。若 HEAD 处于分离状态，请在浏览器中指定一个本地分支，或先切换分支。重复打开仓库会沿用首次登记的默认分支。可以在 **New Work** 中为单项工作指定其他已有本地分支。
 
-勾选 **Start run immediately** 时，工作台会探测选中的运行器。ACP 只执行协议初始化，不发送提示词。CLI 只检查启动入口。两者均不能证明模型账号可用。Windows 下可直接识别标准 npm Node 启动脚本。其他包装脚本可通过 `serve --harnesses <文件>` 配置实际可执行文件和参数。
+勾选 **Start run immediately** 时，工作台会探测选中的运行器。ACP 只执行协议初始化，不发送提示词。CLI 只检查启动入口。两者均不能证明模型账号可用。Windows 下可直接识别标准 npm Node 启动脚本。CLI 运行器自行控制工具访问，使用前请核对它的写入权限。工作台只能处理运行器实际发来的权限请求。
+
+浏览器和桌面端都支持 `--harnesses <文件>` 和 `--data-dir <目录>`。前者指定运行器命令和参数，后者选择本地数据目录。同一目录一次只能由一个宿主打开。指定的配置文件缺失或无法解析时，启动会停止。桌面端的 `--demo` 使用独立的临时环境。
 
 手动工作时取消勾选 **Start run immediately**，在执行栏显示的独立工作树中编辑文件，再点 **Capture**。若工作已保存但启动失败，直接在该工作中重试。API 客户端可从 `POST /v2/works` 的错误响应中读取 `details.created_work_id` 找回这项工作。
+
+切换工作时，输入框保留各自的草稿和运行器选择。发送成功才清空已发送的文字。草稿只留在当前窗口的内存中，刷新或关闭窗口会清空。
 
 在执行栏发送后续指令。若该运行器对当前工作项的最近会话支持恢复，保留勾选 **Resume session** 即可续接，取消勾选可另开会话。工作台在运行结束时保存最近 256 KiB 输出，重启后可回看。旧版记录或意外中断的运行可能没有保存输出。
 
@@ -59,13 +63,17 @@ go install github.com/TokenDanceLab/agent-sdk-go/cmd/tdagent@v0.4.0
 [{"id":"tdagent-acp","args":["acp","--offline"],"auth_env_keys":[]}]
 ```
 
-运行 `go run ./engine/cmd/agenthub serve --allow <仓库根目录> --harnesses harnesses.json`，在 **New Work** 里选择 **TokenDance Agent (ACP)**。离线模式返回预设文本。连接模型时移除离线配置，启动工作台前设置 `AGENT_BASE_URL`（含 `/v1`）、`AGENT_MODEL` 和可选的 `AGENT_API_KEY`。默认命令 `tdagent acp` 使用 Responses。自定义启动程序需要显式列出允许传入的 `auth_env_keys`。
+桌面端运行 `go run ./shell --harnesses harnesses.json`，浏览器端运行 `go run ./engine/cmd/agenthub serve --allow <仓库根目录> --harnesses harnesses.json`。在 **New Work** 里选择 **TokenDance Agent (ACP)**。离线模式返回预设文本。连接模型时移除离线配置，启动工作台前设置 `AGENT_BASE_URL`（含 `/v1`）、`AGENT_MODEL` 和可选的 `AGENT_API_KEY`。默认命令 `tdagent acp` 使用 Responses。自定义启动程序需要显式列出允许传入的 `auth_env_keys`。
 
 `v0.4.0` 每轮新建会话，只能搜索和读取当前工作树中的 Go 文件。提问和请求读取的内容会发送到所选模型服务，请只使用适合该服务的仓库。
 
 ### 回看与审阅
 
 同一工作项默认显示最近三轮，选择 **Show earlier turns** 可读取更早的输出。选择输入框下方的分支名可查看并复制工作树路径。产生文件变更后，宽屏会自动显示审阅栏。点 **Changes** 可收起或重新打开，窄屏使用 **Conversation** 和 **Review** 切换。
+
+在 **Checks & Delivery** 里运行检查。点 **Stop** 可单独停止一项检查，结束后用 **Retry** 重试。运行中断后，选择 **Rerun** 重新通过对应检查。先选交付模式，再批准修订。**Branch** 创建交付分支，**Local Apply** 在确认后更新本地目标分支。目标已前移时，先在隔离工作树提交要保留的修改，再点 **Sync Base** 并重新审阅。
+
+如果自动捕获失败，先查看对话中的提示，处理文件或存储问题，再点 **Capture**。每项工作都在 `.agenthub-worktrees/` 内。工作台会为新建的管理目录生成局部忽略规则。升级时，只有确认旧目录中全是本仓管理的工作树才会补写缺失规则。已有规则和混合目录保持原样。提交主仓修改前用 `git status` 确认未选中嵌套工作树。
 
 ### 前端热更新
 

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Cpu, FolderGit2, Minus, Moon, PanelLeft, PanelRight, Plus, Search, Square, Sun, X } from 'lucide-react'
 import { animate } from 'motion/mini'
 import { useReviewPanel } from '@/features/review/useReviewPanel'
+import { PromptDrafts } from '@/components/ai-elements/PromptDrafts'
 import { Button, Dialog, DialogContent, DialogTitle, Input } from '@/components/ui'
 import { api, type Repo } from '@/lib/api'
 import { bootstrapHost, desktopWindow, pickRepoDirectory, type HostBootstrap } from '@/lib/host'
@@ -218,17 +219,19 @@ function Workbench({ host, unauthorized, dark, toggle }: {
         </nav>}
         <div className="ah-grid">
           <div className="ah-run">
-            {detail ? <ExecutionPane key={detail.work.work_id} detail={detail} harnesses={harnesses} defaultHarnessId={harness}
-              online={online} liveDelta={liveDelta} onChanged={refresh} onError={report} changes={review.changes}
-              onReview={() => review.show('diff')}/>
-            : <div className="welcome">
-              <img src={logo} alt="" width="48"/>
-              <h1>{repos.length ? 'What are you working on?' : 'Connect a repository'}</h1>
-              <p>{repos.length ? 'Start a conversation in an isolated worktree.' : 'Choose a local Git repository to start your first task.'}</p>
-              <Button variant="default" size="lg" disabled={locked} onClick={create}>
-                <Plus size={16}/>{repos.length ? 'New Work' : 'Add repository'}
-              </Button>
-            </div>}
+            <PromptDrafts>
+              {detail ? <ExecutionPane key={detail.work.work_id} detail={detail} harnesses={harnesses} defaultHarnessId={harness}
+                online={online} liveDelta={liveDelta} onChanged={refresh} onError={report} changes={review.changes}
+                onReview={() => review.show('diff')}/>
+              : <div className="welcome">
+                <img src={logo} alt="" width="48"/>
+                <h1>{repos.length ? 'What are you working on?' : 'Connect a repository'}</h1>
+                <p>{repos.length ? 'Start a conversation in an isolated worktree.' : 'Choose a local Git repository to start your first task.'}</p>
+                <Button variant="default" size="lg" disabled={locked} onClick={create}>
+                  <Plus size={16}/>{repos.length ? 'New Work' : 'Add repository'}
+                </Button>
+              </div>}
+            </PromptDrafts>
           </div>
           <aside ref={inspector} className="ah-review" id="changes" hidden={!review.visible}>
             {review.visible && detail && <Review key={detail.work.work_id} detail={detail} tab={review.tab} onTab={tab => review.show(tab === 'checks' ? 'checks' : 'diff')}/>}

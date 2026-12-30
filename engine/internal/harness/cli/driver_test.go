@@ -80,6 +80,8 @@ func TestMain(m *testing.M) {
 		fmt.Println(`{"type":"tool_execution_start","toolCallId":"42","toolName":"edit"}`)
 		fmt.Println(`{"type":"tool_result","tool_call_id":"42","result":"ok"}`)
 		fmt.Print("plain fallback")
+	case "stream":
+		fmt.Print(os.Args[2])
 	case "cancel":
 		fmt.Println("ready")
 		<-time.After(time.Minute)
@@ -171,6 +173,85 @@ func TestJSONStream(t *testing.T) {
 		t.Fatalf("%+v", sink.events)
 	}
 }
+func TestStreamReportsTerminalFailureEvenOnExitZero(t *testing.T) {
+	const failed = `{"type":"message_end","message":{"role":"assistant","stopReason":"error","errorMessage":"private response"},"text":"private response"}`
+	const complete = `{"type":"turn_end","message":{"role":"assistant","stopReason":"stop"}}`
+	for _, tc := range []struct {
+		name, terminal string
+		want           string
+	}{
+		{"error", failed + "\n" + `{"type":"agent_settled","aborted":false}`, "error"},
+		{"final summary", `{"type":"agent_end","messages":[{"role":"assistant","stopReason":"error","errorMessage":"private response"}],"willRetry":false}`, "error"},
+		{"aborted", complete + "\n" + `{"type":"agent_settled","aborted":true}`, "aborted"},
+		{"retry", failed + "\n" + complete, "end_turn"},
+		{"tool result", complete + "\n" + `{"type":"message_end","message":{"role":"toolResult","stopReason":"error"}}`, "end_turn"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, p, req, _ := fixture(t, "stream")
+			p.OutputFormat = "stream-json"
+			req.Instruction = `{"delta":"partial"}` + "\n" + tc.terminal
+			sink := &recordingSink{}
+			result, err := d.RunTurn(t.Context(), p, req, sink)
+			if !result.Quiescent || result.ExitCode != 0 || result.StopReason != tc.want ||
+				(tc.want == "end_turn" && err != nil) || (tc.want == "aborted" && !errors.Is(err, context.Canceled)) ||
+				(tc.want == "error" && !domain.HasCode(err, domain.ErrCodeHarnessUnavailable)) || strings.Contains(fmt.Sprint(err), "private response") {
+				t.Fatalf("result=%+v, err=%v", result, err)
+			}
+			if len(sink.events) != 1 || sink.events[0].Delta != "partial" {
+				t.Fatalf("output=%+v", sink.events)
+			}
+		})
+	}
+}
+
+func TestCustomStreamPreservesTerminalText(t *testing.T) {
+	d, p, req, _ := fixture(t, "stream")
+	p.OutputFormat = "stream-json"
+	req.Instruction = `{"type":"message_end","delta":"A"}
+{"type":"turn_end","text":"B"}
+{"type":"agent_end","content":"C"}
+{"type":"agent_settled","text":"D"}
+{"type":"turn_end","text":"E","message":{"role":"assistant","stopReason":"stop"}}
+{"type":"agent_end","text":"F","messages":[{"role":"assistant","stopReason":"stop"}]}`
+	sink := &recordingSink{}
+	if _, err := d.RunTurn(t.Context(), p, req, sink); err != nil {
+		t.Fatal(err)
+	}
+	var output strings.Builder
+	for _, ev := range sink.events {
+		output.WriteString(ev.Delta)
+	}
+	if output.String() != "ABCDEF" {
+		t.Fatalf("custom stream: %q", output.String())
+	}
+}
+
+func TestStreamKeepsRetryTextAfterTerminalFailure(t *testing.T) {
+	for _, tc := range []struct{ reason, final string }{
+		{"error", "error"}, {"aborted", "aborted"}, {"error", "end_turn"},
+	} {
+		t.Run(tc.final, func(t *testing.T) {
+			d, p, req, _ := fixture(t, "stream")
+			p.OutputFormat = "stream-json"
+			req.Instruction = `{"type":"message_end","message":{"role":"assistant","stopReason":"` + tc.reason + `"},"text":"private response"}
+{"type":"turn_end","text":"retry progress"}
+{"type":"agent_end","messages":[{"role":"user","stopReason":"stop"}],"content":"still retrying"}`
+			if tc.final == "end_turn" {
+				req.Instruction += "\n" + `{"type":"agent_end","messages":[{"role":"assistant","stopReason":"stop"}]}`
+			}
+			sink := &recordingSink{}
+			result, err := d.RunTurn(t.Context(), p, req, sink)
+			if !result.Quiescent || result.StopReason != tc.final || (err == nil) != (tc.final == "end_turn") {
+				t.Fatalf("result=%+v err=%v", result, err)
+			}
+			want := []domain.TurnEvent{{Kind: "text_delta", Delta: "retry progress"}, {Kind: "text_delta", Delta: "still retrying"}}
+			if !slices.Equal(sink.events, want) {
+				t.Fatalf("output=%+v", sink.events)
+			}
+		})
+	}
+}
+
 func TestCancel(t *testing.T) {
 	d, p, req, s := fixture(t, "cancel")
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
