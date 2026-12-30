@@ -2,7 +2,6 @@ package lifecycle
 
 import (
 	"context"
-	"os"
 	"sync"
 	"time"
 
@@ -49,7 +48,7 @@ type ProcessExecutor struct {
 
 	mu          sync.Mutex
 	running     map[string]context.CancelFunc
-	processes   map[string]*os.Process                // runID to os.Process (for graceful shutdown)
+	processes   map[string]*managedProcess            // runID to owned process tree (for shutdown/reaping)
 	runOutputs  map[string]*runnerctx.RunOutputStore  // runID to temp log for output persistence and replay
 	runToAgent  map[string]string                     // runID to agentInstanceID for result aggregation
 	hubTasks    map[string]string                     // runID to Hub taskID (for Edge→Hub callbacks)

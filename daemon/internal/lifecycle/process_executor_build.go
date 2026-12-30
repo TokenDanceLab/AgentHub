@@ -20,6 +20,7 @@ import (
 // All fields are read-only to the caller after buildAndStartProcess returns.
 type startedProcess struct {
 	cmd             *exec.Cmd
+	managed         *managedProcess
 	stdout          io.ReadCloser
 	stderr          io.ReadCloser
 	stdin           io.WriteCloser
@@ -104,11 +105,13 @@ func (e *ProcessExecutor) buildAndStartProcess(
 	setResourceLimits(cmd)
 	slog.Debug("executor.subprocess.starting", subprocessStartingLogArgs(run.ID, cmdPath, args, attempt)...)
 	subprocessStart := time.Now()
-	startErr := cmd.Start()
+	managed, startErr := startManagedProcess(cmd)
 	switch classifyCmdStartOutcome(startErr, ctx.Err()) {
 	case cmdStartCancelled:
-		if cmd.Process != nil {
-			_, _ = cmd.Process.Wait()
+		if managed != nil {
+			_ = killProcessTree(managed)
+			_ = cmd.Wait()
+			managed.waitProcessTreeReleased()
 		}
 		e.publishCancelled(run)
 		return nil, ctx.Err()
@@ -119,20 +122,21 @@ func (e *ProcessExecutor) buildAndStartProcess(
 		// Process started successfully; continue to post-start setup.
 	}
 	if ctxErr := ctx.Err(); ctxErr != nil {
-		_ = killProcessTree(cmd.Process)
-		_, _ = cmd.Process.Wait()
+		_ = killProcessTree(managed)
+		_ = cmd.Wait()
+		managed.waitProcessTreeReleased()
 		e.publishCancelled(run)
 		return nil, ctxErr
 	}
 
-	slog.Debug("executor.subprocess.started", subprocessStartedLogArgs(run.ID, cmd.Process)...)
+	slog.Debug("executor.subprocess.started", subprocessStartedLogArgs(run.ID, managed.osProcess())...)
 
 	// Track process for graceful shutdown signals.
 	watchStop := make(chan struct{})
 	e.mu.Lock()
-	e.processes[run.ID] = cmd.Process
+	e.processes[run.ID] = managed
 	e.mu.Unlock()
-	safego.SafeGo("watchRunProcess", func() { e.watchRunProcess(ctx, run.ID, cmd.Process, watchStop) })
+	safego.SafeGo("watchRunProcess", func() { e.watchRunProcess(ctx, run.ID, managed, watchStop) })
 
 	// Record metrics: run has started successfully
 	if recordStart {
@@ -157,6 +161,7 @@ func (e *ProcessExecutor) buildAndStartProcess(
 
 	return &startedProcess{
 		cmd:             cmd,
+		managed:         managed,
 		stdout:          stdout,
 		stderr:          stderr,
 		stdin:           stdin,
@@ -246,6 +251,7 @@ func (e *ProcessExecutor) collectAndWaitOutput(
 	// Stop the context watcher before Wait so it cannot race with reaping.
 	close(proc.watchStop)
 	waitErr = proc.cmd.Wait()
+	proc.managed.waitProcessTreeReleased()
 	return
 }
 
