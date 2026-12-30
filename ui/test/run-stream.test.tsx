@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ExecutionPane } from '@/features/run/ExecutionPane'
+import { RunOutput } from '@/features/run/RunOutput'
 import { api, type Detail, type Interaction, type Run } from '@/lib/api'
 import type { ExecutionPaneProps } from '@/types/workbench'
 
@@ -25,11 +26,12 @@ const props: ExecutionPaneProps = {
     capabilities: { interactive_permissions: true, session_resume: false } }],
 }
 const page = { run_id: 'r', content: '', truncated: false }
+const outputProps = { run, online: true, liveDelta: null, onError: props.onError }
 beforeEach(() => {
   vi.spyOn(api, 'output').mockResolvedValue(page)
   vi.spyOn(api, 'decide').mockResolvedValue({ ok: true })
 })
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.clearAllMocks() })
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.clearAllMocks(); vi.unstubAllGlobals() })
 
 test('merges buffered deltas with replay and drops repeated sequences and unrelated runs', async () => {
   let resolve!: (value: typeof page & { next_cursor: string }) => void
@@ -126,9 +128,10 @@ test('preserves a failed draft, respects IME and Shift+Enter, then clears on suc
 test('recovers a missing frame while the initial replay is still in flight', async () => {
   vi.mocked(api.output)
     .mockResolvedValueOnce({ ...page, content: 'one', next_cursor: '1' })
-    .mockResolvedValueOnce({ ...page, content: 'one two three', next_cursor: '3' })
+    .mockResolvedValueOnce({ ...page, content: ' two three', next_cursor: '3' })
   render(<ExecutionPane {...props} liveDelta={{ run: 'r', id: 1, seq: 3, text: ' three' }}/>)
   expect(await screen.findByText('one two three')).toBeTruthy()
+  expect(api.output).toHaveBeenLastCalledWith('r', '1', expect.any(AbortSignal))
 })
 
 test('failed decisions remain actionable and clarification submits only a trimmed answer', async () => {
@@ -168,14 +171,155 @@ test('returning to an earlier harness resumes its session', async () => {
   expect(start).toHaveBeenCalledWith('w', 'demo', 'Continue', true)
 })
 
-test('a truncated final snapshot preserves the live suffix', async () => {
+test('a terminal snapshot replaces live output even at the same cursor and ignores late frames', async () => {
   vi.mocked(api.output).mockResolvedValueOnce({ ...page, content: 'Prefix', next_cursor: '1' })
-    .mockResolvedValue({ ...page, content: 'Prefix', next_cursor: '2', truncated: true })
+    .mockResolvedValue({ ...page, content: 'Redacted', next_cursor: '2', truncated: true })
   const { rerender } = render(<ExecutionPane {...props}/>)
   await screen.findByText('Prefix')
-  rerender(<ExecutionPane {...props} liveDelta={{ id: 1, run: 'r', seq: 2, text: ' FINAL' }}/>)
-  expect(screen.getByText('Prefix FINAL')).toBeTruthy()
-  rerender(<ExecutionPane {...props} detail={{ ...detail, runs: [{ ...run, resource_state: 'quiescent' }] }}/>)
-  await screen.findByText('Output truncated by the engine.')
-  expect(screen.getByText('Prefix FINAL')).toBeTruthy()
+  rerender(<ExecutionPane {...props} liveDelta={{ id: 1, run: 'r', seq: 2, text: ' private' }}/>)
+  expect(screen.getByText('Prefix private')).toBeTruthy()
+  const done = { ...detail, runs: [{ ...run, state: 'failed', resource_state: 'draining' as const }] }
+  rerender(<ExecutionPane {...props} detail={done}/>)
+  expect(screen.queryByText(/private/)).toBeNull()
+  await screen.findByText('Redacted')
+  expect(api.output).toHaveBeenLastCalledWith('r', '', expect.any(AbortSignal))
+  expect(screen.getByText(/Earlier output was truncated/)).toBeTruthy()
+  rerender(<ExecutionPane {...props} detail={done} liveDelta={{ id: 2, run: 'r', seq: 3, text: ' late' }}/>)
+  expect(screen.getByText('Redacted')).toBeTruthy()
+  expect(api.output).toHaveBeenCalledTimes(2)
+})
+
+test('recovers sparse sequences once, orders overlapping live frames and honors a cursor reset', async () => {
+  let resolve!: (value: typeof page & { next_cursor: string }) => void
+  vi.mocked(api.output)
+    .mockResolvedValueOnce({ ...page, content: 'first', next_cursor: '1' })
+    .mockReturnValueOnce(new Promise(done => { resolve = done }))
+    .mockResolvedValueOnce({ ...page, content: 'new tail', next_cursor: '20', reset: true, truncated: true })
+  const { rerender } = render(<ExecutionPane {...props}/>)
+  await screen.findByText('first')
+  function delta(id: number, seq: number, text: string) {
+    rerender(<ExecutionPane {...props} liveDelta={{ id, seq, text, run: 'r' }}/>)
+  }
+  delta(1, 7, ' seventh')
+  delta(2, 9, ' ninth')
+  delta(3, 8, ' eighth')
+  delta(4, 9, ' duplicate')
+  expect(api.output).toHaveBeenCalledTimes(2)
+  resolve({ ...page, content: ' seventh', next_cursor: '7' })
+  await screen.findByText('first seventh eighth ninth')
+  delta(5, 2, ' stale')
+  delta(6, 20, ' twentieth')
+  await screen.findByText('new tail')
+  expect(api.output).toHaveBeenLastCalledWith('r', '9', expect.any(AbortSignal))
+  expect(api.output).toHaveBeenCalledTimes(3)
+  expect(screen.queryByText(/first/)).toBeNull()
+  expect(screen.getByText(/Earlier output was truncated/)).toBeTruthy()
+})
+
+test('disconnect cancels catch-up and a terminal reconnect distinguishes unavailable from empty output', async () => {
+  let resolve!: (value: typeof page & { next_cursor: string }) => void
+  vi.mocked(api.output)
+    .mockResolvedValueOnce({ ...page, content: 'first', next_cursor: '1' })
+    .mockReturnValueOnce(new Promise(done => { resolve = done }))
+    .mockResolvedValueOnce({ ...page, unavailable: true })
+    .mockResolvedValueOnce({ ...page, run_id: 'other' })
+  const { rerender } = render(<RunOutput {...outputProps}/>)
+  await screen.findByText('first')
+  rerender(<RunOutput {...outputProps} liveDelta={{ run: 'r', id: 1, seq: 3, text: ' third' }}/>)
+  const signal = vi.mocked(api.output).mock.calls[1][2]
+  const done = { ...run, state: 'interrupted', resource_state: 'quiescent' as const }
+  rerender(<RunOutput {...outputProps} run={done} online={false}/>)
+  expect(signal?.aborted).toBe(true)
+  expect(screen.queryByText('first')).toBeNull()
+  expect(api.output).toHaveBeenCalledTimes(2)
+  rerender(<RunOutput {...outputProps} run={done}/>)
+  await screen.findByText('Output unavailable for this run.')
+  expect(api.output).toHaveBeenLastCalledWith('r', '', expect.any(AbortSignal))
+  await act(async () => resolve({ ...page, content: 'late', next_cursor: '3' }))
+  expect(screen.queryByText(/late/)).toBeNull()
+  expect(screen.queryByText('No output recorded.')).toBeNull()
+  rerender(<RunOutput {...outputProps} run={{ ...done, run_id: 'other' }}/>)
+  await screen.findByText('No output recorded.')
+  expect(api.output).toHaveBeenLastCalledWith('other', '', expect.any(AbortSignal))
+  expect(screen.queryByText(/unavailable/)).toBeNull()
+})
+
+test('a live reconnect requests just the missing output, while re-entry requests a fresh window', async () => {
+  vi.mocked(api.output).mockRestore()
+  const network = vi.fn()
+    .mockResolvedValueOnce(Response.json({ ...page, content: 'one', next_cursor: '1' }))
+    .mockResolvedValueOnce(Response.json({ ...page, content: ' three', next_cursor: '3' }))
+    .mockResolvedValueOnce(Response.json({ ...page, content: 'saved', next_cursor: '3' }))
+  vi.stubGlobal('fetch', network)
+  const { rerender, unmount } = render(<RunOutput {...outputProps}/>)
+  await screen.findByText('one')
+  rerender(<RunOutput {...outputProps} liveDelta={{ run: 'r', id: 1, seq: 2, text: ' two' }}/>)
+  rerender(<RunOutput {...outputProps} online={false} liveDelta={{ run: 'r', id: 2, seq: 3, text: ' stale' }}/>)
+  expect(screen.getByText('one two')).toBeTruthy()
+  expect(network).toHaveBeenCalledOnce()
+  rerender(<RunOutput {...outputProps}/>)
+  await screen.findByText('one two three')
+  unmount()
+  render(<RunOutput {...outputProps}/>)
+  await screen.findByText('saved')
+  expect(network.mock.calls.map(([url]) => url)).toEqual([
+    '/v2/runs/r/output', '/v2/runs/r/output?cursor=2', '/v2/runs/r/output',
+  ])
+})
+
+test('keeps the latest 256 KiB of live UTF-8 without splitting a character', async () => {
+  vi.mocked(api.output).mockResolvedValueOnce({ ...page, content: 'old', next_cursor: '1' })
+  const { rerender } = render(<ExecutionPane {...props}/>)
+  await screen.findByText('old')
+  const tail = '界'.repeat(87380) + '末'
+  rerender(<ExecutionPane {...props} liveDelta={{ run: 'r', id: 1, seq: 2, text: '🙂' + tail }}/>)
+  const output = screen.getByLabelText('Run output')
+  expect(output.textContent?.endsWith(tail)).toBe(true)
+  expect(output.textContent).not.toMatch(/old|🙂|�/)
+  expect(screen.getByText(/Earlier output was truncated/)).toBeTruthy()
+  expect(api.output).toHaveBeenCalledOnce()
+})
+
+test('an oversized frame during catch-up causes one more cursor read, without guessing the missing text', async () => {
+  let resolve!: (value: typeof page & { next_cursor: string }) => void
+  vi.mocked(api.output)
+    .mockResolvedValueOnce({ ...page, content: 'one', next_cursor: '1' })
+    .mockReturnValueOnce(new Promise(done => { resolve = done }))
+    .mockResolvedValueOnce({ ...page, content: 'last', next_cursor: '8', reset: true, truncated: true })
+  const { rerender } = render(<RunOutput {...outputProps}/>)
+  await screen.findByText('one')
+  rerender(<RunOutput {...outputProps} liveDelta={{ run: 'r', id: 1, seq: 5, text: ' five' }}/>)
+  rerender(<RunOutput {...outputProps} liveDelta={{ run: 'r', id: 2, seq: 8, text: 'x'.repeat(300000) }}/>)
+  resolve({ ...page, content: ' five', next_cursor: '5' })
+  await screen.findByText('last')
+  expect(api.output).toHaveBeenLastCalledWith('r', '5', expect.any(AbortSignal))
+  expect(api.output).toHaveBeenCalledTimes(3)
+})
+
+test('an unsequenced frame refreshes the snapshot once instead of duplicating text', async () => {
+  vi.mocked(api.output)
+    .mockResolvedValueOnce({ ...page, content: 'one', next_cursor: '1' })
+    .mockResolvedValueOnce({ ...page, content: 'one one', next_cursor: '2' })
+  const { rerender } = render(<RunOutput {...outputProps}/>)
+  await screen.findByText('one')
+  const event = { run: 'r', id: 1, text: ' one' }
+  rerender(<RunOutput {...outputProps} liveDelta={event}/>)
+  await screen.findByText('one one')
+  rerender(<RunOutput {...outputProps} liveDelta={{ ...event }}/>)
+  expect(api.output).toHaveBeenLastCalledWith('r', '', expect.any(AbortSignal))
+  expect(api.output).toHaveBeenCalledTimes(2)
+})
+
+test('a mismatched terminal response can be retried without showing another run or claiming an empty result', async () => {
+  vi.mocked(api.output)
+    .mockResolvedValueOnce({ ...page, run_id: 'other', content: 'foreign' })
+    .mockResolvedValueOnce({ ...page, content: 'saved' })
+  render(<RunOutput {...outputProps} run={{ ...run, state: 'completed', resource_state: 'quiescent' }}/>)
+  const retry = await screen.findByRole('button', { name: 'Retry output' })
+  expect(props.onError).toHaveBeenCalledOnce()
+  expect(screen.queryByText(/foreign|No output recorded/)).toBeNull()
+  fireEvent.click(retry)
+  await screen.findByText('saved')
+  expect(api.output).toHaveBeenLastCalledWith('r', '', expect.any(AbortSignal))
+  expect(api.output).toHaveBeenCalledTimes(2)
 })
