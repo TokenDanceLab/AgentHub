@@ -7,6 +7,7 @@ import (
 	"flag"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -68,7 +69,11 @@ func TestCallerAndExternal(t *testing.T) {
 
 func snapshot(t *testing.T, b BootstrapInfo, origin, token string, status int) string {
 	t.Helper()
-	req, err := http.NewRequestWithContext(t.Context(), "GET", b.BaseURL+"/v2/snapshot", nil)
+	endpoint := b.BaseURL + "/v2/snapshot"
+	if b.DemoWorkID != "" {
+		endpoint += "?work_id=" + url.QueryEscape(b.DemoWorkID)
+	}
+	req, err := http.NewRequestWithContext(t.Context(), "GET", endpoint, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

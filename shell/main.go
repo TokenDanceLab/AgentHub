@@ -17,7 +17,10 @@ import (
 //go:embed icon.png
 var icon []byte
 
-const frontend = "mygo://localhost"
+const (
+	frontend     = "mygo://localhost"
+	workbenchURL = frontend + "/"
+)
 
 func webOrigin() string {
 	if runtime.GOOS == "windows" {
@@ -79,7 +82,7 @@ func run() (err error) {
 	mygo.BindAs("HostService", h)
 	mygo.App.WhenReady(func() {
 		w := mygo.NewWindow(mygo.WindowOptions{
-			Title: "AgentHub", URL: frontend + "/", Width: 1360, Height: 880, MinWidth: 800, MinHeight: 580,
+			Title: "AgentHub", URL: workbenchURL, Width: 1360, Height: 880, MinWidth: 800, MinHeight: 580,
 			Frameless: true, BackgroundColor: "#1a1a20", StateKey: "main",
 		})
 		w.Page().OnWillNavigate(func(e *mygo.NavigateEvent) {
@@ -93,12 +96,12 @@ func run() (err error) {
 			}
 			return nil
 		})
-		setupTray(w)
+		setupTray(w, watchRenderer(w))
 	})
 	return mygo.App.Run()
 }
 
-func setupTray(w *mygo.Window) {
+func setupTray(w *mygo.Window, recovery *renderRecovery) {
 	show := func() {
 		w.Show()
 		if w.IsMinimized() {
@@ -110,8 +113,12 @@ func setupTray(w *mygo.Window) {
 		ID: "agenthub", Icon: icon, ToolTip: "AgentHub",
 		Menu: mygo.NewMenu([]*mygo.MenuItem{
 			{ID: "show", Label: "Show AgentHub", Click: func(*mygo.MenuItem, *mygo.Window) { show() }},
+			recovery.retry,
 			{ID: "hide", Label: "Hide", Click: func(*mygo.MenuItem, *mygo.Window) { w.Hide() }},
-			{ID: "quit", Label: "Quit", Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
+			{ID: "quit", Label: "Quit", Click: func(*mygo.MenuItem, *mygo.Window) {
+				recovery.stop() // Quit posts the quit sequence to the UI thread.
+				mygo.App.Quit()
+			}},
 		}),
 	})
 	if err != nil {
