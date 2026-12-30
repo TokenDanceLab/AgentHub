@@ -24,7 +24,7 @@ type client struct {
 	abort   context.CancelCauseFunc
 	session atomic.Pointer[sdk.SessionId]
 	// One client per prompt. Retain only announced edit paths, never file bodies.
-	edits sync.Map // sdk.ToolCallId -> []string
+	edits sync.Map // sdk.ToolCallId -> []string as of request arrival
 }
 
 func (c *client) bound(id sdk.SessionId) bool {
@@ -55,31 +55,13 @@ func (c *client) SessionUpdate(_ context.Context, n sdk.SessionNotification) err
 	case u.ToolCall != nil:
 		call := u.ToolCall
 		id, status = call.ToolCallId, call.Status
-		c.edits.Delete(id)
-		if id != "" && call.Kind == sdk.ToolKindEdit {
-			c.edits.Store(id, diffPaths(nil, call.Content))
-		}
 		if err := emit(domain.TurnEvent{Kind: "tool_call", CallID: string(id), Summary: cmp.Or(call.Title, string(call.Kind))}); err != nil {
 			return err
 		}
-	case u.ToolCallUpdate != nil:
-		update := u.ToolCallUpdate
-		id = update.ToolCallId
-		if update.Status != nil {
-			status = *update.Status
-		}
-		// A provided collection replaces the previous diff, even when
-		// explicitly empty. A status-only notification leaves it unchanged.
-		if update.Kind != nil && *update.Kind != sdk.ToolKindEdit {
-			c.edits.Delete(id)
-		} else if update.Content != nil && id != "" {
-			if _, known := c.edits.Load(id); known || update.Kind != nil {
-				c.edits.Store(id, diffPaths(nil, update.Content))
-			}
-		}
+	case u.ToolCallUpdate != nil && u.ToolCallUpdate.Status != nil:
+		id, status = u.ToolCallUpdate.ToolCallId, *u.ToolCallUpdate.Status
 	}
 	if status == sdk.ToolCallStatusCompleted || status == sdk.ToolCallStatusFailed {
-		c.edits.Delete(id)
 		return emit(domain.TurnEvent{Kind: "tool_result", CallID: string(id), Summary: string(status)})
 	}
 	return nil
@@ -99,6 +81,7 @@ func (c *client) RequestPermission(ctx context.Context, p sdk.RequestPermissionR
 	if !c.bound(p.SessionId) || ctx.Err() != nil {
 		return denied, nil
 	}
+	announced, _ := c.edits.LoadAndDelete(p.ToolCall.ToolCallId)
 	var once sdk.PermissionOptionId
 	for _, option := range p.Options {
 		if option.Kind == sdk.PermissionOptionKindAllowOnce {
@@ -158,14 +141,13 @@ func (c *client) RequestPermission(ctx context.Context, p sdk.RequestPermissionR
 	// Some agents announce a diff before sending a pathless edit request.
 	// Validate its paths for display only, after classifying the request on
 	// its own. A notification must never qualify a request for a run grant.
-	if tier == domain.PermissionTierT2 && kind == string(sdk.ToolKindEdit) && len(paths) == 0 {
-		if announced, ok := c.edits.Load(call.ToolCallId); ok {
-			for _, path := range announced.([]string) {
-				if _, err := pathguard.ResolveWithin(c.req.WorktreeRoot, path); path == "" || err != nil {
-					return denied, nil
-				}
-				paths = append(paths, path)
+	if tier == domain.PermissionTierT2 && kind == string(sdk.ToolKindEdit) && len(paths) == 0 && call.Content == nil && call.Locations == nil {
+		reported, _ := announced.([]string)
+		for _, path := range reported {
+			if _, err := pathguard.ResolveWithin(c.req.WorktreeRoot, path); path == "" || err != nil {
+				return denied, nil
 			}
+			paths = append(paths, path)
 		}
 	}
 	// Only persist action metadata. Raw arguments can contain file bodies or credentials.

@@ -57,7 +57,8 @@ func initialize(ctx context.Context, h *client, s domain.ProcStreams) (*sdk.Clie
 	// SetLogger can run. Gate the first Read until SetLogger finishes so shutdown
 	// logging cannot race with SetLogger.
 	ready := make(chan struct{})
-	conn := sdk.NewClientSideConnection(h, s.Stdin, &gatedReader{ready: ready, inner: s.Stdout})
+	reader := &gatedReader{ready: ready, inner: s.Stdout}
+	conn := sdk.NewClientSideConnection(h, s.Stdin, io.TeeReader(reader, &editObserver{client: h}))
 	conn.SetLogger(slog.New(slog.NewTextHandler(io.Discard, nil)))
 	close(ready)
 	resp, err := conn.Initialize(ctx, sdk.InitializeRequest{ProtocolVersion: sdk.ProtocolVersionNumber, ClientInfo: &sdk.Implementation{Name: "agenthub", Version: "1"}})

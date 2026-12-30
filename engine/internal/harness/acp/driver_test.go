@@ -523,61 +523,61 @@ func TestPreStartFailureReturnsQuiescent(t *testing.T) {
 }
 
 func TestPendingEditContextNeverExpandsPermission(t *testing.T) {
-	ctx := t.Context()
-	id := sdk.SessionId("session")
+	const initial = `{"sessionUpdate":"tool_call","toolCallId":"edit","kind":"edit","content":[{"type":"diff","path":"fixture-secret.go","newText":"private body"}]}`
+	const change = `{"sessionUpdate":"tool_call_update","toolCallId":"edit","content":[{"type":"diff","path":"new.go","newText":"private body"}]}`
+	const outside = `{"sessionUpdate":"tool_call_update","toolCallId":"edit","content":[{"type":"diff","path":"one.go"},{"type":"diff","path":"../outside"}]}`
+	const request = `{"id":1,"method":"session/request_permission","params":{"sessionId":"session","toolCall":{"toolCallId":"edit","kind":"edit"}}}` + "\n"
 	for _, tc := range []struct {
-		name                                        string
-		badPath, otherSession, otherCall, completed bool
-		update                                      *sdk.SessionToolCallUpdate
-		expected                                    string
+		name, update, expected string
+		clear                  bool
 	}{
-		{name: "announced diff", expected: "[REDACTED].go"},
-		{name: "new diff", update: &sdk.SessionToolCallUpdate{Content: []sdk.ToolCallContent{sdk.ToolDiffContent("new.go", "body")}}, expected: "new.go"},
-		{name: "content cleared", update: &sdk.SessionToolCallUpdate{Content: []sdk.ToolCallContent{}}},
-		{name: "status only", update: &sdk.SessionToolCallUpdate{Status: sdk.Ptr(sdk.ToolCallStatusInProgress)}, expected: "[REDACTED].go"},
-		{name: "kind changed", update: &sdk.SessionToolCallUpdate{Kind: sdk.Ptr(sdk.ToolKindRead)}},
-		{name: "outside", badPath: true},
-		{name: "wrong session", otherSession: true},
-		{name: "wrong call", otherCall: true},
-		{name: "completed", completed: true},
+		{"announced", "", "[REDACTED].go", false},
+		{"new diff", change, "new.go", false},
+		{"content cleared", `{"sessionUpdate":"tool_call_update","toolCallId":"edit","content":[]}`, "", false},
+		{"request cleared", "", "", true},
+		{"status only", `{"sessionUpdate":"tool_call_update","toolCallId":"edit","status":"in_progress"}`, "[REDACTED].go", false},
+		{"kind changed", `{"sessionUpdate":"tool_call_update","toolCallId":"edit","kind":"read"}`, "", false},
+		{"outside", outside, "", false},
+		{"completed", `{"sessionUpdate":"tool_call_update","toolCallId":"edit","status":"completed"}`, "", false},
+		{"wrong session", "", "", false},
+		{"wrong call", "", "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, _, req, s, _ := fixture(t, "codex-acp", "allow")
-			c := &client{req: req, sink: s, ctx: ctx}
-			c.session.Store(&id)
-			call := sdk.StartToolCall("call", "Edit", sdk.WithStartKind(sdk.ToolKindEdit))
-			call.ToolCall.Content = []sdk.ToolCallContent{sdk.ToolDiffContent("fixture-secret.go", "private body")}
-			if tc.badPath {
-				call.ToolCall.Content = append(call.ToolCall.Content, sdk.ToolDiffContent("../outside", "body"))
+			c := &client{req: req, sink: s, ctx: t.Context()}
+			c.session.Store(new(sdk.SessionId("session")))
+			update := func(body string) string {
+				return `{"method":"session/update","params":{"sessionId":"session","update":` + body + "}}\n"
 			}
-			announced := id
-			if tc.otherSession {
-				announced = "other"
+			lines := update(initial)
+			if tc.name == "wrong session" {
+				lines = strings.Replace(lines, `"session"`, `"other"`, 1)
 			}
-			send := func(u sdk.SessionUpdate) {
-				t.Helper()
-				if err := c.SessionUpdate(ctx, sdk.SessionNotification{SessionId: announced, Update: u}); err != nil {
+			if tc.name == "wrong call" {
+				lines = strings.Replace(lines, `"edit"`, `"other"`, 1)
+			}
+			if tc.update != "" {
+				lines += update(tc.update)
+			}
+			// Even a newer notification already in the same read cannot change the
+			// approval that came before it. Leave SDK callbacks queued until later.
+			lines += request + update(outside)
+			observer := &editObserver{client: c}
+			for _, chunk := range []string{lines[:6], lines[6:17], lines[17:]} {
+				if _, err := io.WriteString(observer, chunk); err != nil {
 					t.Fatal(err)
 				}
 			}
-			send(call)
-			if tc.update != nil {
-				tc.update.ToolCallId = "call"
-				send(sdk.SessionUpdate{ToolCallUpdate: tc.update})
-			}
-			if tc.completed {
-				send(sdk.UpdateToolCall("call", sdk.WithUpdateStatus(sdk.ToolCallStatusCompleted)))
-			}
-			p := sdk.RequestPermissionRequest{SessionId: id, ToolCall: sdk.ToolCallUpdate{ToolCallId: "call", Kind: sdk.Ptr(sdk.ToolKindEdit)},
+			p := sdk.RequestPermissionRequest{SessionId: "session", ToolCall: sdk.ToolCallUpdate{ToolCallId: "edit", Kind: sdk.Ptr(sdk.ToolKindEdit)},
 				Options: []sdk.PermissionOption{{Kind: sdk.PermissionOptionKindAllowOnce, Name: "Once", OptionId: "once"}}}
-			if tc.otherCall {
-				p.ToolCall.ToolCallId = "other"
+			if tc.clear {
+				p.ToolCall.Content = []sdk.ToolCallContent{}
 			}
-			got, err := c.RequestPermission(ctx, p)
+			got, err := c.RequestPermission(t.Context(), p)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if tc.badPath {
+			if tc.update == outside {
 				if got.Outcome.Cancelled == nil || len(s.requests) != 0 {
 					t.Fatal("untrusted paths reached approval")
 				}
@@ -595,8 +595,7 @@ func TestPendingEditContextNeverExpandsPermission(t *testing.T) {
 			if tc.expected != "" {
 				want = []string{tc.expected}
 			}
-			if r.Tier != domain.PermissionTierT2 || r.ScopeKey != "" || !slices.Equal(meta.Paths, want) ||
-				strings.Contains(r.PayloadJSON, "private body") || strings.Contains(r.PayloadJSON, "fixture-secret") {
+			if r.Tier != domain.PermissionTierT2 || r.ScopeKey != "" || !slices.Equal(meta.Paths, want) || strings.Contains(r.PayloadJSON, "private body") || strings.Contains(r.PayloadJSON, "fixture-secret") {
 				t.Fatalf("unexpected permission context: %+v", r)
 			}
 		})
