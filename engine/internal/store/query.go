@@ -10,6 +10,7 @@ import (
 type scanner interface{ Scan(...any) error }
 type queryer interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
 func list[T any](ctx context.Context, q queryer, scan func(scanner) (T, error), query string, args ...any) ([]T, error) {
@@ -41,15 +42,25 @@ func (s *Store) GetRepo(ctx context.Context, id string) (domain.Repo, error) {
 }
 
 func (s *Store) ListRepos(ctx context.Context) ([]domain.Repo, error) {
-	return list(ctx, s.db, scanRepo, repos+" ORDER BY created_at,repo_id")
+	return listRepos(ctx, s.db)
 }
 
-const works = `SELECT work_id,repo_id,title,goal,adapter_kind,worktree_path,branch_name,
-	base_commit,target_branch,state,created_at,updated_at FROM works`
+func listRepos(ctx context.Context, q queryer) ([]domain.Repo, error) {
+	return list(ctx, q, scanRepo, repos+" ORDER BY created_at,repo_id")
+}
+
+const workColumns = `work_id,repo_id,title,goal,adapter_kind,worktree_path,branch_name,
+	base_commit,target_branch,state,created_at,updated_at`
+const works = "SELECT " + workColumns + " FROM works"
+const workOrder = " ORDER BY updated_at DESC,work_id"
+
+func workFields(w *domain.Work) []any {
+	return []any{&w.WorkID, &w.RepoID, &w.Title, &w.Goal, &w.AdapterKind, &w.WorktreePath, &w.BranchName,
+		&w.BaseCommit, &w.TargetBranch, &w.State, &w.CreatedAt, &w.UpdatedAt}
+}
 
 func scanWork(row scanner) (w domain.Work, err error) {
-	err = dbError(row.Scan(&w.WorkID, &w.RepoID, &w.Title, &w.Goal, &w.AdapterKind, &w.WorktreePath, &w.BranchName,
-		&w.BaseCommit, &w.TargetBranch, &w.State, &w.CreatedAt, &w.UpdatedAt))
+	err = dbError(row.Scan(workFields(&w)...))
 	return
 }
 
@@ -58,7 +69,7 @@ func (s *Store) GetWork(ctx context.Context, id string) (domain.Work, error) {
 }
 
 func (s *Store) ListWorks(ctx context.Context, repoID string) ([]domain.Work, error) {
-	return list(ctx, s.db, scanWork, works+" WHERE (?='' OR repo_id=?) ORDER BY updated_at DESC,work_id", repoID, repoID)
+	return list(ctx, s.db, scanWork, works+" WHERE (?='' OR repo_id=?)"+workOrder, repoID, repoID)
 }
 
 const runs = `SELECT run_id,work_id,attempt,kind,harness_id,instruction,harness_session_ref,
@@ -75,7 +86,11 @@ func (s *Store) GetRun(ctx context.Context, id string) (domain.Run, error) {
 }
 
 func (s *Store) ListRunsByWork(ctx context.Context, id string) ([]domain.Run, error) {
-	return list(ctx, s.db, scanRun, runs+" WHERE work_id=? ORDER BY attempt", id)
+	return listRunsByWork(ctx, s.db, id)
+}
+
+func listRunsByWork(ctx context.Context, q queryer, id string) ([]domain.Run, error) {
+	return list(ctx, q, scanRun, runs+" WHERE work_id=? ORDER BY attempt", id)
 }
 
 func (s *Store) ListDrainingRuns(ctx context.Context) ([]domain.Run, error) {
@@ -83,7 +98,11 @@ func (s *Store) ListDrainingRuns(ctx context.Context) ([]domain.Run, error) {
 }
 
 func (s *Store) ListPendingInteractions(ctx context.Context, workID string) ([]domain.Interaction, error) {
-	return list(ctx, s.db, func(row scanner) (i domain.Interaction, err error) {
+	return listPendingInteractions(ctx, s.db, workID)
+}
+
+func listPendingInteractions(ctx context.Context, q queryer, workID string) ([]domain.Interaction, error) {
+	return list(ctx, q, func(row scanner) (i domain.Interaction, err error) {
 		err = row.Scan(&i.InteractionID, &i.RunID, &i.RequestID, &i.Kind, &i.Tier, &i.ScopeKey, &i.ActionSummary,
 			&i.PayloadJSON, &i.State, &i.DecisionJSON, &i.CreatedAt, &i.DecidedAt)
 		return
@@ -117,11 +136,19 @@ func (s *Store) GetActiveRevision(ctx context.Context, workID string) (domain.Re
 }
 
 func (s *Store) ListRevisionsByWork(ctx context.Context, workID string) ([]domain.Revision, error) {
-	return list(ctx, s.db, scanRevision, revisions+" WHERE work_id=? ORDER BY seq", workID)
+	return listRevisionsByWork(ctx, s.db, workID)
+}
+
+func listRevisionsByWork(ctx context.Context, q queryer, workID string) ([]domain.Revision, error) {
+	return list(ctx, q, scanRevision, revisions+" WHERE work_id=? ORDER BY seq", workID)
 }
 
 func (s *Store) ListChecksByRevision(ctx context.Context, revisionID string) ([]domain.Check, error) {
-	return list(ctx, s.db, func(row scanner) (c domain.Check, err error) {
+	return listChecksByRevision(ctx, s.db, revisionID)
+}
+
+func listChecksByRevision(ctx context.Context, q queryer, revisionID string) ([]domain.Check, error) {
+	return list(ctx, q, func(row scanner) (c domain.Check, err error) {
 		err = row.Scan(&c.CheckID, &c.RevisionID, &c.ContentDigest, &c.RunID, &c.CheckName, &c.CommandDigest,
 			&c.Status, &c.ExitCode, &c.EvidenceJSON, &c.Stale, &c.StartedAt, &c.FinishedAt)
 		return
@@ -129,8 +156,12 @@ func (s *Store) ListChecksByRevision(ctx context.Context, revisionID string) ([]
 		evidence_json,stale,started_at,finished_at FROM checks WHERE revision_id=? ORDER BY check_id`, revisionID)
 }
 
-func (s *Store) GetActiveDecision(ctx context.Context, id string) (d domain.Decision, err error) {
-	err = dbError(s.db.QueryRowContext(ctx, `SELECT decision_id,revision_id,content_digest,target_digest,verdict,
+func (s *Store) GetActiveDecision(ctx context.Context, id string) (domain.Decision, error) {
+	return getActiveDecision(ctx, s.db, id)
+}
+
+func getActiveDecision(ctx context.Context, q queryer, id string) (d domain.Decision, err error) {
+	err = dbError(q.QueryRowContext(ctx, `SELECT decision_id,revision_id,content_digest,target_digest,verdict,
 		comment,stale,decided_at FROM decisions WHERE revision_id=? AND stale=0`, id).Scan(
 		&d.DecisionID, &d.RevisionID, &d.ContentDigest, &d.TargetDigest, &d.Verdict, &d.Comment, &d.Stale, &d.DecidedAt))
 	return
@@ -154,7 +185,11 @@ func (s *Store) GetDeliveryByIdempotencyKey(ctx context.Context, key string) (do
 }
 
 func (s *Store) ListDeliveriesByWork(ctx context.Context, workID string) ([]domain.Delivery, error) {
-	return list(ctx, s.db, scanDelivery, deliveries+" WHERE work_id=? ORDER BY created_at,delivery_id", workID)
+	return listDeliveriesByWork(ctx, s.db, workID)
+}
+
+func listDeliveriesByWork(ctx context.Context, q queryer, workID string) ([]domain.Delivery, error) {
+	return list(ctx, q, scanDelivery, deliveries+" WHERE work_id=? ORDER BY created_at,delivery_id", workID)
 }
 
 const events = "SELECT seq,work_id,run_id,event_type,payload_json,created_at FROM events"
@@ -172,7 +207,11 @@ func (s *Store) ListEventsSince(ctx context.Context, workID string, after int64,
 }
 
 func (s *Store) LatestEventSeq(ctx context.Context) (int64, error) {
+	return latestEventSeq(ctx, s.db)
+}
+
+func latestEventSeq(ctx context.Context, q queryer) (int64, error) {
 	var seq int64
-	err := s.db.QueryRowContext(ctx, "SELECT coalesce(max(seq),0) FROM events").Scan(&seq)
+	err := q.QueryRowContext(ctx, "SELECT coalesce(max(seq),0) FROM events").Scan(&seq)
 	return seq, dbError(err)
 }

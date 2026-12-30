@@ -46,6 +46,10 @@ type DeliveryProbe interface {
 type Store interface {
 	ReconcileStore
 
+	// ReadSnapshot reads the event cursor, repos, works, summaries and optional
+	// selection from one committed view. An unknown nonempty ID returns NOT_FOUND.
+	ReadSnapshot(ctx context.Context, selectedWorkID string) (EngineSnapshot, error)
+
 	CreateRepo(ctx context.Context, repo Repo) error
 	GetRepo(ctx context.Context, repoID string) (Repo, error)
 	ListRepos(ctx context.Context) ([]Repo, error)
