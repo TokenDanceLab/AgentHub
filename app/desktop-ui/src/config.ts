@@ -10,6 +10,7 @@
 import { version as packageVersion } from '../package.json';
 
 const defaultEdgeHost = '127.0.0.1:3210';
+const embeddedEdgeUrl = `http://${defaultEdgeHost}`;
 
 function resolveEdgeUrl(): string {
   // 1. Query param (highest priority — for port-forwarding / temporary overrides)
@@ -52,6 +53,20 @@ function resolveWsUrl(): string {
 export function getEdgeBaseUrl(): string {
   return resolveEdgeUrl();
 }
+
+/** True when the resolved API target is the embedded Desktop daemon. */
+export function isEmbeddedLocalEdgeTarget(): boolean {
+  return isEmbeddedLocalEdgeUrl(resolveEdgeUrl());
+}
+
+export function isEmbeddedLocalEdgeUrl(value: string): boolean {
+  try {
+    return new URL(value).href === `${embeddedEdgeUrl}/`;
+  } catch {
+    return false;
+  }
+}
+
 export function getEdgeWsUrl(): string {
   return resolveWsUrl();
 }

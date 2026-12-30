@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/TokenDanceLab/AgentHub/daemon/internal/events"
 	debugpkg "github.com/TokenDanceLab/AgentHub/pkg/debug"
 
 	"github.com/TokenDanceLab/AgentHub/daemon/internal/jwtutil"
@@ -34,8 +35,7 @@ import (
 // Query access_token is intentionally not accepted: it leaks into proxy logs,
 // browser history, and Referer headers. Clients must migrate to Bearer,
 // X-AgentHub-Edge-Token, or Sec-WebSocket-Protocol.
-// #nosec G101 -- constant WS subprotocol marker, not a credential
-const WSEdgeBearerSubprotocol = "agenthub.edge.bearer.v1"
+const WSEdgeBearerSubprotocol = events.WSEdgeBearerSubprotocol
 
 // authTokenCandidates extracts all possible auth tokens from a request.
 //
