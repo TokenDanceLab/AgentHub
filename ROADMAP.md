@@ -2,21 +2,21 @@
 
 > Architecture: [docs/architecture.md](docs/architecture.md) · Decisions: [docs/decisions.md](docs/decisions.md) · Quickstart: [docs/developer-quickstart.md](docs/developer-quickstart.md)
 
-AgentHub is an open-source, chat-native multi-agent engineering workspace: teammates and AI coding agents collaborate in shared conversations around code diffs, live previews, approvals, and artifacts, backed by a local-first execution daemon (`daemon/`) and a self-hostable collaboration server (`server/`).
+AgentHub helps developers run coding agents in separate Git worktrees, inspect each change, and deliver the revision they reviewed. The current development priority is the local workbench shared by the browser and desktop hosts.
 
-## Current Foundation
+## Local workbench
 
-- **Single-binary pure-Go Desktop (`desktop/`)**: Native WebView host (`CGO_ENABLED=0`) embedding `daemon/embedded` in-process with OS keyring storage, OIDC loopback callback, and allowlisted workspace access.
-- **Local ADE Data Plane (`daemon/`)**: First-class Git worktree isolation (`/v1/worktrees`, per-run `worktreeIsolation`), two deep runtime seams (**ACP** for Claude Code / Codex / OpenCode and **Direct SDK** for OpenAI / Anthropic), SQLite event log, and `Thread → Turn → Item` projection (`GET /v1/runs/{id}/items`).
-- **Collaboration Control Plane (`server/`)**: Multi-user IM, standard OIDC authentication, device pairing/relay, delivery outbox, and deterministic approval intents/receipts.
-- **Unified Web & Desktop Frontend (`app/`)**: React 19 + TypeScript workspace sharing `@agenthub/shared` and `@agenthub/workbench` over `assistant-ui` with a single live data path.
+- **Parallel work.** Keep each task editable in its own worktree. An agent that is still writing or draining must never interfere with the review of another task.
+- **Review and delivery.** Bind checks, approval and delivery to the same revision and target. After a restart, show which checks need to run again and which deliveries need verification.
+- **Daily use.** Validate multi-turn work with installed ACP and CLI harnesses, including permission requests, cancellation and session resumption. Track protocol initialization and model-backed tasks separately.
+- **Recovery.** Keep bounded, redacted run output available when switching tasks or reopening the workbench. Make missing history and truncation explicit.
+- **Distribution.** Verify native desktop behavior on Windows, macOS and Linux before making platform-specific release claims.
 
-## Next
+See the [local workbench architecture](docs/architecture.md#local-workbench) and [source quickstart](docs/developer-quickstart.en.md#workbench-demo).
 
-- **Worktree Diff & Review UI**: Surface per-thread Git worktree branches, inline diffs, apply/discard actions, and cleanup directly inside the workbench.
-- **Unified Stream & Approval UX**: Connect the frontend transcript to `GET /v1/runs/{id}/items` and separate approval intent vs. daemon receipt states, with live run steering and cancellation.
-- **Packaged Desktop & Live ACP Verification**: End-to-end verification of packaged single-binary desktop builds across Windows/macOS/Linux with real ACP CLIs (`claude`, `codex`, `opencode`).
-- **Contract Automation & Dead-Code Gates**: Introduce `knip` for frontend dead-code prevention and evaluate OpenAPI-to-TypeScript / `mygo generate` code generation to reduce hand-maintained types.
+## Collaboration stack
+
+The existing collaboration stack uses `app/`, `desktop/`, `daemon/` and `server/`. Its control plane routes messages and approvals. Execution stays local to the daemon. Keep the two execution paths separate while evaluating the local workbench.
 
 ## Future
 
@@ -27,4 +27,4 @@ AgentHub is an open-source, chat-native multi-agent engineering workspace: teamm
 
 - `server/` remains a collaboration and orchestration control plane and never executes model turns directly.
 - Routing, retries, timeouts, and approvals stay in deterministic state machines rather than LLM prompts.
-- Own REST + typed WebSocket contracts (`api/`) remain the product protocol; external protocols (MCP, ACP) map at clear adapter boundaries.
+- The local workbench uses REST and SSE. The collaboration stack retains its REST and WebSocket contracts in `api/`.

@@ -2,9 +2,27 @@
 
 > 主入口。规则见 [../AGENTS.md](../AGENTS.md)；长期路线图见 [../ROADMAP.md](../ROADMAP.md)；身份与安全见 [architecture/auth-identity.md](architecture/auth-identity.md)；部署与 CI 见 [architecture/deployment-and-ci.md](architecture/deployment-and-ci.md)。
 
-## 产品定位
+<a id="local-workbench"></a>
+## 本地工作台
 
-AgentHub 是 **IM 优先的多 Agent 协作工作台 + ADE（Agent Development Environment）数据面**：上层让真人与 AI Agent 在共享会话/群聊中围绕 Diff、Preview、Approval、Artifact 协作（消息即任务流，聊天即工作台）；底层数据面（`daemon/`）负责本地运行环境、并发 Git Worktree 隔离、多 Runtime 适配与持久化事件日志。
+浏览器和 MyGo 桌面窗口共用 `ui/`。命令行和桌面宿主通过 `engine/embedded` 打开同一个本地引擎实现。一个 Work 代表一次任务，拥有独立的 Git 工作树。一次 Run 可以产生一个新的 Revision。用户审阅的是冻结的修订，操作前引擎再核对工作树内容。
+
+| 模块 | 调用方可以依赖的行为 |
+|---|---|
+| `engine/internal/store` | `ReadSnapshot` 在同一个 SQLite 读事务中读取事件序号、仓库、任务列表、摘要和所选任务的证据。读取失败会返回错误。 |
+| `engine/internal/domain` | `ReviewChecks` 只看同一修订和指纹的证据。至少一项有效检查通过，所有有效检查均通过，且每项中断检查都有同名有效通过记录，才满足检查条件。 |
+| `engine/internal/app` | 同一 Work 的写运行登记、终态捕获和审阅命令串行准入。Agent 写入或进程树尚未静默时，捕获、同步、发起检查、批准和新交付返回 `409 WORK_BUSY`。不同 Work 各自推进。 |
+| `engine/internal/adapter/git` | 计算内容与目标指纹，计划和执行 Git 写入，并通过只读核验区分已生效、未生效和无法确认。 |
+
+### 恢复审阅与交付
+
+`GET /v2/snapshot?work_id=…` 返回的 `selected.review` 对应最新修订。无修订时省略该字段。客户端以 `revision_id` 匹配当前选择，用 `checks_passed` 和 `rerun_checks` 展示检查结论和待重跑项。审批绑定交付模式、目标分支及基线，`approved_mode` 从已保存的目标指纹恢复。没有可验证的批准时，界面不得猜测模式。历史修订只读。
+
+`allowed_actions` 供界面展示。引擎处理写请求时重新验证当前条件。批准和交付必须通过同一套检查，缺少有效通过记录时返回 `409 CHECKS_REQUIRED`。浏览器刷新、切换任务或引擎重启后，Local Apply 仍要求用户确认目标、基线提交和完整修订指纹。
+
+交付进入 `committing` 后，客户端断开不应丢失已取得的 Git 结果。引擎在独立限时内写回结算，保留同一幂等键的回执。若结果仍为 `committing` 或 `uncertain`，调用 `POST /v2/deliveries`，提交 `{"op":"probe","delivery_id":"…"}` 只读核对 Git 并更新回执。核验不会重新执行交付。
+
+下文说明已有的多人协作栈，其前端与执行路径独立于本地工作台。
 
 ## 3-Stack 结构
 
