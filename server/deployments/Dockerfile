@@ -22,6 +22,7 @@ COPY pkg/go.mod pkg/go.sum ./pkg/
 COPY daemon/go.mod daemon/go.sum ./daemon/
 COPY engine/go.mod engine/go.sum ./engine/
 COPY desktop/go.mod desktop/go.sum ./desktop/
+COPY shell/go.mod shell/go.sum ./shell/
 COPY server/go.mod server/go.sum ./server/
 RUN cd server && go mod download
 

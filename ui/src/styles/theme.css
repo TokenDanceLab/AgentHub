@@ -1,0 +1,183 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:is([data-theme="dark"] *));
+
+:root {
+  color-scheme: light;
+  --background: #f5f6f8;
+  --foreground: #14171f;
+  --surface: #ffffff;
+  --surface-dim: #eef0f4;
+  --surface-elevated: #ffffff;
+  --surface-hover: #e8ebf0;
+  --muted: #eceef2;
+  --muted-foreground: #555b69;
+  --subtle-foreground: #687082;
+  --border: rgba(20, 23, 31, 0.1);
+  --border-strong: rgba(20, 23, 31, 0.18);
+  --primary: #0071bc;
+  --primary-hover: #005d9b;
+  --primary-foreground: #ffffff;
+  --primary-soft: rgba(0, 113, 188, 0.1);
+  --success: #1d8a4e;
+  --success-bg: rgba(29, 138, 78, 0.1);
+  --success-border: rgba(29, 138, 78, 0.28);
+  --warning: #a96d08;
+  --warning-bg: rgba(169, 109, 8, 0.1);
+  --warning-border: rgba(169, 109, 8, 0.3);
+  --destructive: #c43737;
+  --destructive-foreground: #ffffff;
+  --destructive-bg: rgba(196, 55, 55, 0.09);
+  --destructive-border: rgba(196, 55, 55, 0.28);
+  --info: #2563eb;
+  --info-bg: rgba(37, 99, 235, 0.09);
+  --ring: rgba(0, 113, 188, 0.45);
+  --diff-add-bg: rgba(29, 138, 78, 0.1);
+  --diff-add-text: #115e34;
+  --diff-del-bg: rgba(196, 55, 55, 0.09);
+  --diff-del-text: #991f1f;
+  --diff-hunk-bg: rgba(0, 113, 188, 0.08);
+  --diff-hunk-text: #005d9b;
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Cascadia Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --background: #14151a;
+  --foreground: #e5e7ec;
+  --surface: #1b1d24;
+  --surface-dim: #17181f;
+  --surface-elevated: #232630;
+  --surface-hover: #292c38;
+  --muted: #20222b;
+  --muted-foreground: #9ca3b4;
+  --subtle-foreground: #7e8598;
+  --border: rgba(255, 255, 255, 0.075);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --primary: #29abe2;
+  --primary-hover: #4ec0ee;
+  --primary-foreground: #071924;
+  --primary-soft: rgba(41, 171, 226, 0.13);
+  --success: #5cc97f;
+  --success-bg: rgba(92, 201, 127, 0.11);
+  --success-border: rgba(92, 201, 127, 0.3);
+  --warning: #e0b04f;
+  --warning-bg: rgba(224, 176, 79, 0.12);
+  --warning-border: rgba(224, 176, 79, 0.34);
+  --destructive: #ee7474;
+  --destructive-foreground: #1a0909;
+  --destructive-bg: rgba(238, 116, 116, 0.11);
+  --destructive-border: rgba(238, 116, 116, 0.32);
+  --info: #78a9ff;
+  --info-bg: rgba(120, 169, 255, 0.11);
+  --ring: rgba(41, 171, 226, 0.55);
+  --diff-add-bg: rgba(92, 201, 127, 0.11);
+  --diff-add-text: #8ce5a6;
+  --diff-del-bg: rgba(238, 116, 116, 0.11);
+  --diff-del-text: #f7a1a1;
+  --diff-hunk-bg: rgba(41, 171, 226, 0.1);
+  --diff-hunk-text: #7bd2f5;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-surface: var(--surface);
+  --color-surface-dim: var(--surface-dim);
+  --color-surface-elevated: var(--surface-elevated);
+  --color-surface-hover: var(--surface-hover);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-subtle-foreground: var(--subtle-foreground);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-soft: var(--primary-soft);
+  --color-success: var(--success);
+  --color-success-bg: var(--success-bg);
+  --color-success-border: var(--success-border);
+  --color-warning: var(--warning);
+  --color-warning-bg: var(--warning-bg);
+  --color-warning-border: var(--warning-border);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-bg: var(--destructive-bg);
+  --color-destructive-border: var(--destructive-border);
+  --color-info: var(--info);
+  --color-info-bg: var(--info-bg);
+  --color-ring: var(--ring);
+  --color-diff-add-bg: var(--diff-add-bg);
+  --color-diff-add-text: var(--diff-add-text);
+  --color-diff-del-bg: var(--diff-del-bg);
+  --color-diff-del-text: var(--diff-del-text);
+  --color-diff-hunk-bg: var(--diff-hunk-bg);
+  --color-diff-hunk-text: var(--diff-hunk-text);
+
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    background-color: var(--primary-soft);
+    color: var(--foreground);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 1px;
+  }
+
+  ::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: var(--border-strong);
+    border-radius: 9999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--subtle-foreground);
+  }
+}
+
+.app-drag {
+  --app-region: drag;
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+
+.app-no-drag {
+  --app-region: no-drag;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}

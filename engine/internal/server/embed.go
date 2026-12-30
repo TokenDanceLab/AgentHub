@@ -14,16 +14,20 @@ import (
 )
 
 // PlaceholderMarker identifies the tracked development placeholder index.html.
-// Release builds replace ui/dist with the built Vite cockpit bundle so this
+// Release builds populate ui/bundle with the built Vite cockpit bundle so this
 // marker is absent from the embedded filesystem.
 const PlaceholderMarker = "AgentHub review cockpit bundle is not embedded in this build."
 
-//go:embed all:ui/dist
+//go:embed all:ui
 var embeddedUI embed.FS
 
-// EmbeddedUIFS returns the embedded static filesystem rooted at ui/dist.
+// EmbeddedUIFS serves the generated bundle when present, otherwise the development placeholder.
 func EmbeddedUIFS() fs.FS {
-	sub, err := fs.Sub(embeddedUI, "ui/dist")
+	root := "ui/dist"
+	if _, err := fs.Stat(embeddedUI, "ui/bundle/index.html"); err == nil {
+		root = "ui/bundle"
+	}
+	sub, err := fs.Sub(embeddedUI, root)
 	if err != nil {
 		return embeddedUI
 	}
@@ -78,7 +82,7 @@ func ValidateUIBundle(fsys fs.FS) error {
 		return fmt.Errorf("embedded UI missing index.html: %w", err)
 	}
 	if strings.Contains(string(raw), PlaceholderMarker) {
-		return errors.New("embedded UI still contains placeholder index.html; build ui/ and sync ui/dist into engine/internal/server/ui/dist")
+		return errors.New("embedded UI still contains placeholder index.html; build ui/ and sync ui/dist into engine/internal/server/ui/bundle")
 	}
 	entries, err := fs.ReadDir(fsys, "assets")
 	if err != nil {

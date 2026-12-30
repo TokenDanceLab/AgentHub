@@ -14,6 +14,28 @@
 | Docker | Local PostgreSQL + Redis infrastructure (or self-hosted Compose) |
 | Git 2.40+ & OpenSSL | Worktrees and generating a local random JWT secret |
 
+## Workbench demo
+
+From the repository root, use Git, Go, Node.js and pnpm as listed above. The demo runs a scripted agent in a temporary Git repository. It needs no model credentials, database server or Docker. Build the shared UI once, then choose a host.
+
+```sh
+pnpm --dir ui install --frozen-lockfile
+pnpm --dir ui build
+pnpm --dir ui run bundle
+
+# Browser
+go run ./engine/cmd/agenthub demo
+
+# MyGo desktop (Windows with WebView2)
+go run ./shell --demo
+```
+
+Review each permission request, inspect the diff, run `go-test`, then approve and deliver to a branch or apply locally. Both modes operate inside the temporary repository. Stop the browser demo with Ctrl+C. Use `demo --print-only` to open the one-time link manually or `demo --keep-temp` to inspect Git state after exit. Rebuild and bundle after editing the UI.
+
+### UI development with live reload
+
+Run `go run ./engine/cmd/agenthub serve --addr 127.0.0.1:5176 --allow <repository-root>` from the repository root and `pnpm --dir ui dev` in another terminal. In the one-time login URL printed by the engine, change only the port to `5175` and open it in the browser. Keep the host as `127.0.0.1`. Vite proxies pairing, API calls and SSE to the local engine. Get another link with `agenthub open --print-only` if needed.
+
 ## Clone & Workspace
 
 ```bash

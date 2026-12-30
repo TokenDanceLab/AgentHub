@@ -34,6 +34,10 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) bool {
 	if ok && matches(auth, s.bearer) {
 		return true
 	}
+	if origin := r.Header.Get("Origin"); origin != "" && origin != "http://"+s.Addr() {
+		reject(w, domain.ErrCodeUnauthorized)
+		return false
+	}
 	cookie, err := r.Cookie(sessionCookie)
 	if err != nil || !matches(cookie.Value, s.session) {
 		reject(w, domain.ErrCodeUnauthorized)

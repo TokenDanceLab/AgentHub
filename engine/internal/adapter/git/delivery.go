@@ -66,13 +66,13 @@ func (s targetSpec) applied() (domain.DeliveryObservation, error) {
 
 func (a *Adapter) validate(ctx context.Context, in domain.DeliveryIntent) (targetSpec, error) {
 	var s targetSpec
-	if len(a.roots) == 0 {
+	if !a.hasRoots() {
 		return s, denied()
 	}
 	if json.Unmarshal([]byte(in.TargetSpecJSON), &s) != nil {
 		return s, invalid()
 	}
-	repo, err := a.repository(ctx, s.RepoRoot)
+	repo, err := a.Repository(ctx, s.RepoRoot)
 	if err != nil {
 		return s, err
 	}

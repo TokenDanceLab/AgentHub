@@ -14,6 +14,29 @@
 | Docker | 本地基础设施 |
 | Git 2.40+；OpenSSL | worktree 与生成本地 JWT secret |
 
+<a id="workbench-demo"></a>
+## 本地工作台演示
+
+在仓库根目录运行以下命令。只需上表中的 Git、Go、Node.js 和 pnpm。演示在临时 Git 仓库中运行预设脚本，无需模型凭据、数据库服务或 Docker。构建一次前端后任选一个入口。
+
+```sh
+pnpm --dir ui install --frozen-lockfile
+pnpm --dir ui build
+pnpm --dir ui run bundle
+
+# Browser
+go run ./engine/cmd/agenthub demo
+
+# MyGo desktop (Windows with WebView2)
+go run ./shell --demo
+```
+
+逐项确认权限，查看差异，运行 `go-test`，再批准并交付到新分支或应用到本地。两种模式都只操作演示仓库。浏览器模式用 Ctrl+C 停止。需要手动打开一次性链接时用 `demo --print-only`，需要在退出后核对 Git 状态时用 `demo --keep-temp`。修改前端后重新执行构建和打包命令。
+
+### 前端热更新
+
+在仓库根目录运行 `go run ./engine/cmd/agenthub serve --addr 127.0.0.1:5176 --allow <仓库根目录>`，另开终端运行 `pnpm --dir ui dev`。把引擎打印的一次性登录链接中的端口改成 `5175`，保留主机名 `127.0.0.1`，再用浏览器打开。Vite 会把配对、API 和 SSE 请求转给本地引擎。链接失效时可用 `agenthub open --print-only` 获取新链接。
+
 ## 获取代码
 
 ```bash

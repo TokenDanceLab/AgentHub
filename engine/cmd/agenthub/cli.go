@@ -16,13 +16,8 @@ import (
 	"syscall"
 	"time"
 
-	gitadapter "github.com/TokenDanceLab/AgentHub/engine/internal/adapter/git"
+	"github.com/TokenDanceLab/AgentHub/engine/embedded"
 	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
-	"github.com/TokenDanceLab/AgentHub/engine/internal/harness"
-	"github.com/TokenDanceLab/AgentHub/engine/internal/proc"
-	"github.com/TokenDanceLab/AgentHub/engine/internal/reconcile"
-	"github.com/TokenDanceLab/AgentHub/engine/internal/server"
-	"github.com/TokenDanceLab/AgentHub/engine/internal/store"
 )
 
 type runtimeInfo struct {
@@ -52,92 +47,74 @@ func runServe(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		return 2
 	}
 
-	st, err := store.Open(*dataDir)
+	inst, err := embedded.Start(ctx, embedded.Options{
+		DataDir:          *dataDir,
+		Addr:             *addr,
+		AllowRoots:       allow,
+		HarnessConfig:    *harnessCfg,
+		UIDir:            *uiDir,
+		WriteRuntimeFile: true,
+	})
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "open store: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "serve: %v\n", err)
 		return 1
 	}
-	defer func() { _ = st.Close() }()
+	return serveUntilStopped(ctx, inst, false, stdout, stderr)
+}
 
-	if len(allow) == 0 {
-		if repos, err := st.ListRepos(ctx); err == nil {
-			for _, r := range repos {
-				allow = append(allow, r.RootPath)
-			}
+func runDemo(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("demo", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	printOnly := fs.Bool("print-only", false, "print a one-time URL without opening the browser")
+	keep := fs.Bool("keep-temp", false, "retain the demo repository and engine state after exit")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if fs.NArg() != 0 {
+		_, _ = fmt.Fprintln(stderr, "demo takes no positional arguments")
+		return 2
+	}
+	demo, err := embedded.StartDemo(ctx, embedded.DemoOptions{KeepTemp: *keep})
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "demo: %v\n", err)
+		return 1
+	}
+	_, _ = fmt.Fprintf(stdout, "Demo repository: %s\nPress Ctrl+C to stop.\n", demo.RepoPath)
+	return serveUntilStopped(ctx, demo.Instance, !*printOnly, stdout, stderr)
+}
+
+func serveUntilStopped(ctx context.Context, inst *embedded.Instance, launch bool, stdout, stderr io.Writer) (status int) {
+	defer func() {
+		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := inst.Shutdown(shutCtx); err != nil {
+			_, _ = fmt.Fprintf(stderr, "shutdown: %v\n", err)
+			status = 1
+		}
+	}()
+
+	_, loginURL, _, err := inst.IssuePairCode()
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "issue pair code: %v\n", err)
+		return 1
+	}
+	_, _ = fmt.Fprintf(stdout, "agenthub listening on %s\nopen: %s\n", inst.URL(), loginURL)
+
+	if launch {
+		if err := openBrowserURL(loginURL); err != nil {
+			_, _ = fmt.Fprintf(stderr, "Could not open browser (%v). Open the URL above manually.\n", err)
 		}
 	}
-	adapter := gitadapter.New(gitadapter.AdapterConfig{
-		Allowlist:    allow,
-		SnapshotRoot: filepath.Join(*dataDir, "snapshots"),
-	})
-
-	rec, err := reconcile.New(st, reconcile.Options{
-		Inspector: proc.NewInspector(),
-		Probe:     adapter,
-	})
-	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "init reconciler: %v\n", err)
-		return 1
-	}
-	if _, err := rec.Run(ctx); err != nil {
-		_, _ = fmt.Fprintf(stderr, "startup reconcile: %v\n", err)
-		return 1
-	}
-
-	profiles, err := harness.LoadProfiles(*harnessCfg)
-	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "load harnesses: %v\n", err)
-		return 1
-	}
-	svc, err := newEngineService(engineServiceOptions{
-		Store:       st,
-		Adapter:     adapter,
-		Profiles:    profiles,
-		Supervisors: proc.NewSupervisor,
-	})
-	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "init engine service: %v\n", err)
-		return 1
-	}
-	defer svc.Shutdown()
-
-	staticHandler := server.EmbeddedStaticHandler()
-	if strings.TrimSpace(*uiDir) != "" {
-		staticHandler = server.NewStaticHandler(os.DirFS(*uiDir))
-	}
-	srv, err := server.New(svc, server.Options{Addr: *addr, StaticHandler: staticHandler})
-	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "start server: %v\n", err)
-		return 1
-	}
-	rtPath := filepath.Join(*dataDir, "runtime.json")
-	rtBytes, err := json.Marshal(runtimeInfo{Addr: srv.Addr(), Token: srv.BearerToken(), PID: os.Getpid()})
-	if err != nil {
-		_ = srv.Shutdown(context.Background())
-		return 1
-	}
-	if err := os.WriteFile(rtPath, rtBytes, 0o600); err != nil {
-		_, _ = fmt.Fprintf(stderr, "write runtime info: %v\n", err)
-		_ = srv.Shutdown(context.Background())
-		return 1
-	}
-	defer func() { _ = os.Remove(rtPath) }()
-
-	code, _ := srv.IssuePairCode()
-	_, _ = fmt.Fprintf(stdout, "agenthub listening on http://%s\nopen: http://%s/auth/callback?code=%s\n", srv.Addr(), srv.Addr(), code)
-
 	sigCtx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	errCh := make(chan error, 1)
-	go func() { errCh <- srv.Serve() }()
 
 	select {
 	case <-sigCtx.Done():
-		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_ = srv.Shutdown(shutCtx)
 		return 0
-	case err := <-errCh:
+	case err := <-inst.Err():
 		if err != nil {
 			_, _ = fmt.Fprintf(stderr, "serve: %v\n", err)
 			return 1

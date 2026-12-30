@@ -1,9 +1,29 @@
-export type Repo = { repo_id: string; root_path: string; default_branch: string; state: string }
+export type Repo = {
+  repo_id: string
+  root_path: string
+  default_branch: string
+  state: string
+}
+
 export type Harness = {
   id: string
   display_name: string
-  capabilities: { interactive_permissions: boolean; session_resume: boolean }
+  protocol?: string
+  capabilities: {
+    interactive_permissions: boolean
+    session_resume: boolean
+    structured_stream?: boolean
+  }
 }
+
+export type HarnessProbeResult = {
+  harness_id: string
+  protocol: string
+  available: boolean
+  version?: string
+  reason?: string
+}
+
 export type Work = {
   work_id: string
   repo_id: string
@@ -15,16 +35,19 @@ export type Work = {
   target_branch: string
   state: 'open' | 'delivered' | 'archived'
 }
+
 export type Run = {
   run_id: string
   attempt: number
   kind: 'agent' | 'check'
   harness_id: string
+  harness_session_ref?: string
   instruction: string
   state: string
   resource_state: 'active' | 'draining' | 'quiescent'
   error_message?: string
 }
+
 export type Interaction = {
   interaction_id: string
   run_id: string
@@ -35,6 +58,7 @@ export type Interaction = {
   payload_json: string
   state: string
 }
+
 export type Revision = {
   work_id: string
   revision_id: string
@@ -43,6 +67,7 @@ export type Revision = {
   base_commit: string
   state: 'draft' | 'verified' | 'check_failed' | 'approved' | 'rejected' | 'delivered' | 'stale'
 }
+
 export type DiffFile = {
   path: string
   change: string
@@ -52,10 +77,12 @@ export type DiffFile = {
   deletions: number
   patch?: string
 }
-type Diff = Pick<Revision, 'revision_id' | 'content_digest'> & {
+
+export type RevisionDiff = Pick<Revision, 'revision_id' | 'content_digest'> & {
   files: DiffFile[] | null
   next_cursor?: string
 }
+
 export type Check = {
   check_id: string
   revision_id: string
@@ -65,7 +92,8 @@ export type Check = {
   status: string
   evidence_json: string
 }
-type Decision = {
+
+export type Decision = {
   decision_id: string
   revision_id: string
   content_digest: string
@@ -73,7 +101,9 @@ type Decision = {
   verdict: 'accept' | 'reject'
   stale: boolean
 }
+
 export type Mode = 'branch' | 'local_apply'
+
 export type Delivery = {
   delivery_id: string
   revision_id: string
@@ -84,7 +114,7 @@ export type Delivery = {
   receipt_json?: string
   error_code?: string
 }
-// Go nil slices encode as null, including on an empty engine.
+
 export type Detail = {
   work: Work
   runs: Run[] | null
@@ -96,7 +126,12 @@ export type Detail = {
   allowed_actions: string[] | null
   blockers: string[] | null
 }
-export type WorkSummary = { badge: string; harness_id?: string }
+
+export type WorkSummary = {
+  badge: string
+  harness_id?: string
+}
+
 export type EngineSnapshot = {
   seq: number
   repos: Repo[] | null
@@ -108,65 +143,128 @@ export type EngineSnapshot = {
 }
 
 export class ApiError extends Error {
-  constructor(readonly status: number, readonly code: string, message: string,
-              readonly details: Record<string, unknown> | null = null) {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+    readonly details: Record<string, unknown> | null = null,
+  ) {
     super(message)
   }
 }
 
+type TransportConfig = {
+  baseURL: string
+  bearerToken: string | null
+}
+
+let transport: TransportConfig = { baseURL: '', bearerToken: null }
+
+export function configureTransport(next: TransportConfig) {
+  transport = { baseURL: next.baseURL.replace(/\/$/, ''), bearerToken: next.bearerToken }
+}
+
+export function getTransport(): Readonly<TransportConfig> {
+  return transport
+}
+
 async function request<T>(path: string, body?: object, signal?: AbortSignal): Promise<T> {
-  const response = await fetch('/v2/' + path, {
-    mode: 'same-origin', redirect: 'error', signal,
-    ...(body && {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-AgentHub-CSRF': '1' },
-      body: JSON.stringify(body),
-    }),
-  })
+  const url = `${transport.baseURL}/v2/${path}`
+  const headers: Record<string, string> = {}
+  if (transport.bearerToken) {
+    headers['Authorization'] = `Bearer ${transport.bearerToken}`
+  }
+  if (body) {
+    headers['Content-Type'] = 'application/json'
+    headers['X-AgentHub-CSRF'] = '1'
+  }
+  const init: RequestInit = {
+    mode: transport.baseURL ? 'cors' : 'same-origin',
+    redirect: 'error',
+    signal,
+    ...(Object.keys(headers).length > 0 ? { headers } : {}),
+    ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
+  }
+  const response = await fetch(url, init)
   if (!response.ok) {
     const error = await response.json().catch(() => null)
-    throw new ApiError(response.status, error?.code ?? 'HTTP_ERROR',
-      error?.message ?? response.statusText, error?.details)
+    throw new ApiError(
+      response.status,
+      error?.code ?? 'HTTP_ERROR',
+      error?.message ?? response.statusText,
+      error?.details ?? null,
+    )
   }
   return response.json()
 }
 
 const id = encodeURIComponent
 const binding = (r: Revision) => ({
-  work_id: r.work_id, revision_id: r.revision_id, expected_revision_digest: r.content_digest,
+  work_id: r.work_id,
+  revision_id: r.revision_id,
+  expected_revision_digest: r.content_digest,
 })
-type NewWork = Pick<Work, 'repo_id' | 'title' | 'goal'> & { harness_id: string; start_run: boolean }
-type Answer = 'approved_once' | 'approved_for_run' | 'rejected' | 'answered'
+
+export type NewWorkInput = Pick<Work, 'repo_id' | 'title' | 'goal'> & {
+  target_branch?: string
+  harness_id: string
+  start_run: boolean
+}
+
+export type InteractionDecision = 'approved_once' | 'approved_for_run' | 'rejected' | 'answered'
 
 export const api = {
   snapshot: (work = '', signal?: AbortSignal) =>
     request<EngineSnapshot>('snapshot' + (work ? '?work_id=' + id(work) : ''), undefined, signal),
   pair: (code: string) => request<{ ok: boolean }>('pair', { code }),
+  probeHarness: (harnessId: string) =>
+    request<HarnessProbeResult>('harnesses/' + id(harnessId) + '/probe', {}),
   register: (root_path: string, default_branch: string) =>
     request<Repo>('repos', { root_path, default_branch }),
-  create: (input: NewWork) => request<{ work: Work; run: Run | null }>('works', input),
+  create: (input: NewWorkInput) => request<{ work: Work; run: Run | null }>('works', input),
   start: (work: string, harness_id: string, instruction: string, resume_session: boolean) =>
     request<Run>('works/' + id(work) + '/runs', { harness_id, instruction, resume_session }),
-  cancel: (run: string) => request('runs/' + id(run) + '/cancel', {}),
+  cancel: (run: string) => request<{ ok: boolean }>('runs/' + id(run) + '/cancel', {}),
   capture: (work: string) => request<Revision>('works/' + id(work) + '/revisions', {}),
   sync: (work: string) => request<Revision>('works/' + id(work) + '/sync-base', {}),
-  output: (run: string, signal: AbortSignal) =>
+  output: (run: string, signal?: AbortSignal) =>
     request<{ run_id: string; content: string; truncated: boolean; next_cursor?: string }>(
-      'runs/' + id(run) + '/output', undefined, signal),
-  decide: (item: Interaction, decision: Answer, answer?: string) =>
-    request('interactions/' + id(item.interaction_id) + '/decide', {
-      run_id: item.run_id, decision, answer,
+      'runs/' + id(run) + '/output',
+      undefined,
+      signal,
+    ),
+  decide: (item: Interaction, decision: InteractionDecision, answer?: string) =>
+    request<{ ok: boolean }>('interactions/' + id(item.interaction_id) + '/decide', {
+      run_id: item.run_id,
+      decision,
+      answer,
     }),
-  diff: (revision: string, digest: string, cursor: string, signal: AbortSignal) =>
-    request<Diff>('revisions/' + id(revision) + '/diff?content_digest=' + id(digest) +
-      (cursor ? '&cursor=' + id(cursor) : ''), undefined, signal),
+  diff: (revision: string, digest: string, cursor: string, signal?: AbortSignal) =>
+    request<RevisionDiff>(
+      'revisions/' +
+        id(revision) +
+        '/diff?content_digest=' +
+        id(digest) +
+        (cursor ? '&cursor=' + id(cursor) : ''),
+      undefined,
+      signal,
+    ),
   check: (r: Revision, check_name: string) =>
     request<Check>('checks', { ...binding(r), check_name }),
   approve: (r: Revision, mode: Mode, comment: string) =>
-    request<Decision>('decisions', { ...binding(r), mode, verdict: 'accept', comment: comment || undefined }),
+    request<Decision>('decisions', {
+      ...binding(r),
+      mode,
+      verdict: 'accept',
+      comment: comment || undefined,
+    }),
   deliver: (r: Revision, mode: Mode, decision_id: string) =>
     request<Delivery>('deliveries', {
-      ...binding(r), op: 'deliver', mode, decision_id, idempotency_key: crypto.randomUUID(),
+      ...binding(r),
+      op: 'deliver',
+      mode,
+      decision_id,
+      idempotency_key: crypto.randomUUID(),
     }),
   probe: (delivery_id: string) => request<Delivery>('deliveries', { op: 'probe', delivery_id }),
 }
