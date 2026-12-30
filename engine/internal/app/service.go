@@ -758,7 +758,7 @@ func (s *Service) StartCheck(ctx context.Context, in domain.StartCheckInput) (do
 	}
 	now := domain.NowMillis()
 	startedAt := now
-	checkRun, err := s.store.CreateRun(ctx, domain.Run{
+	checkRun := domain.Run{
 		RunID:         domain.NewUUIDv7(),
 		WorkID:        work.WorkID,
 		Kind:          domain.RunKindCheck,
@@ -768,9 +768,6 @@ func (s *Service) StartCheck(ctx context.Context, in domain.StartCheckInput) (do
 		ResourceState: domain.ResourceStateActive,
 		CreatedAt:     now,
 		StartedAt:     &startedAt,
-	})
-	if err != nil {
-		return domain.Check{}, err
 	}
 	chk := domain.Check{
 		CheckID:       domain.NewUUIDv7(),
@@ -783,20 +780,7 @@ func (s *Service) StartCheck(ctx context.Context, in domain.StartCheckInput) (do
 		EvidenceJSON:  `{}`,
 		StartedAt:     &startedAt,
 	}
-	if err := s.store.CreateCheck(ctx, chk); err != nil {
-		// The run already owns the worktree, even if the client disconnected.
-		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
-		finished := domain.NowMillis()
-		next := domain.Run{
-			State: domain.RunStateFailed, ResourceState: domain.ResourceStateQuiescent, FinishedAt: &finished,
-		}
-		if ctx.Err() != nil {
-			next.State = domain.RunStateCancelled
-		}
-		if releaseErr := s.store.TransitionRun(cleanup, checkRun.RunID, domain.RunStateRunning, next); releaseErr != nil {
-			return domain.Check{}, errors.Join(err, releaseErr)
-		}
+	if err := s.store.CreateCheckRun(ctx, checkRun, chk); err != nil {
 		return domain.Check{}, err
 	}
 

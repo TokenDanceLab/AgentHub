@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -33,6 +34,54 @@ func checkEvent(t *testing.T, events <-chan domain.LiveEvent, id string) string 
 				return e.EventType
 			}
 		}
+	}
+}
+
+func TestCheckRegistrationRollsBackWithRun(t *testing.T) {
+	f := newRunFixture(t, nil)
+	ctx := t.Context()
+	id := f.work.WorkID
+	requireOK(t, os.WriteFile(filepath.Join(f.work.WorktreePath, "hello.txt"), []byte("edit"), 0600))
+	rev, err := f.svc.CaptureRevision(ctx, id)
+	requireOK(t, err)
+	input := domain.StartCheckInput{WorkID: id, RevisionID: rev.RevisionID, ExpectedRevisionDigest: rev.ContentDigest, CheckName: "status"}
+	pass := func() {
+		t.Helper()
+		check, err := f.svc.StartCheck(ctx, input)
+		requireOK(t, err)
+		if got := checkEvent(t, f.events, *check.RunID); got != "check.passed" {
+			t.Fatalf("check did not complete: %s", got)
+		}
+	}
+	pass()
+	before, err := f.st.ReadSnapshot(ctx, id)
+	requireOK(t, err)
+	f.execSQL(t, "CREATE TRIGGER no_compensation BEFORE UPDATE OF state ON runs BEGIN SELECT RAISE(ABORT,'blocked'); END")
+	for _, fault := range []string{
+		"BEFORE INSERT ON runs BEGIN SELECT RAISE(IGNORE); END",
+		"BEFORE INSERT ON checks BEGIN SELECT RAISE(ABORT,'rejected'); END",
+		"BEFORE INSERT ON checks BEGIN SELECT RAISE(IGNORE); END",
+		"BEFORE INSERT ON events WHEN NEW.event_type='check.created' BEGIN SELECT RAISE(ABORT,'rejected'); END",
+	} {
+		f.execSQL(t, "CREATE TRIGGER no_registration "+fault)
+		if check, err := f.svc.StartCheck(ctx, input); err == nil || check.RunID != nil {
+			t.Fatalf("registration returned a live check: %+v, %v", check, err)
+		}
+		after, err := f.st.ReadSnapshot(ctx, id)
+		requireOK(t, err)
+		if !reflect.DeepEqual(before, after) {
+			t.Fatalf("registration changed the run, prior evidence or audit cursor: runs=%d checks=%d seq=%d", len(after.Selected.Runs), len(after.Selected.Checks), after.Seq)
+		}
+		_, err = f.st.GetIdleWork(ctx, id)
+		requireOK(t, err)
+		f.execSQL(t, "DROP TRIGGER no_registration")
+	}
+	f.execSQL(t, "DROP TRIGGER no_compensation")
+	pass()
+	after, err := f.svc.GetSnapshot(ctx, id)
+	requireOK(t, err)
+	if len(after.Selected.Runs) != 2 || after.Selected.Runs[1].Attempt != 2 || !after.Selected.Review.ChecksPassed {
+		t.Fatalf("retry did not restore a passing check: %+v", after.Selected)
 	}
 }
 

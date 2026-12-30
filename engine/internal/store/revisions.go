@@ -104,6 +104,14 @@ func refreshChecks(ctx context.Context, tx *sql.Tx, id string, state domain.Revi
 }
 
 func (s *Store) CreateCheck(ctx context.Context, c domain.Check) error {
+	return s.createCheck(ctx, c, nil)
+}
+
+func (s *Store) CreateCheckRun(ctx context.Context, run domain.Run, c domain.Check) error {
+	return s.createCheck(ctx, c, &run)
+}
+
+func (s *Store) createCheck(ctx context.Context, c domain.Check, owner *domain.Run) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		r, err := current(ctx, tx, c.RevisionID, c.ContentDigest)
 		if err != nil {
@@ -117,13 +125,21 @@ func (s *Store) CreateCheck(ctx context.Context, c domain.Check) error {
 		if activeInflight {
 			return domain.NewError(domain.ErrCodeWorkBusy, "check already in progress")
 		}
+		if owner != nil {
+			if owner.RunID == "" || owner.RunID != optionalID(c.RunID) || owner.WorkID != r.WorkID ||
+				owner.Kind != domain.RunKindCheck || owner.State != domain.RunStateRunning || c.Status != domain.CheckStatusRunning || c.Stale {
+				return domain.NewError(domain.ErrCodeInvalidRequest, "check requires a matching active run")
+			}
+			if err := insertRun(ctx, tx, owner); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.ExecContext(ctx, `UPDATE checks SET stale=1 WHERE revision_id=? AND check_name=?
 			AND stale=0 AND status NOT IN ('queued','running')`, c.RevisionID, c.CheckName); err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO checks VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, c.CheckID, c.RevisionID, c.ContentDigest, c.RunID,
-			c.CheckName, c.CommandDigest, c.Status, c.ExitCode, c.EvidenceJSON, c.Stale, c.StartedAt, c.FinishedAt)
-		if err != nil {
+		if err := cas(ctx, tx, domain.ErrCodeInvalidRequest, `INSERT INTO checks VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, c.CheckID, c.RevisionID, c.ContentDigest, c.RunID,
+			c.CheckName, c.CommandDigest, c.Status, c.ExitCode, c.EvidenceJSON, c.Stale, c.StartedAt, c.FinishedAt); err != nil {
 			return err
 		}
 		if err := refreshChecks(ctx, tx, r.RevisionID, r.State); err != nil {

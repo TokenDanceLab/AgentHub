@@ -314,9 +314,9 @@ type cancelCheckRegistration struct {
 	cancel context.CancelFunc
 }
 
-func (s cancelCheckRegistration) CreateCheck(ctx context.Context, check domain.Check) error {
+func (s cancelCheckRegistration) CreateCheckRun(ctx context.Context, run domain.Run, check domain.Check) error {
 	s.cancel()
-	return s.Store.CreateCheck(ctx, check)
+	return s.Store.CreateCheckRun(ctx, run, check)
 }
 
 func TestCancelledCheckRegistrationReleasesWork(t *testing.T) {
@@ -331,6 +331,9 @@ func TestCancelledCheckRegistrationReleasesWork(t *testing.T) {
 	})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled registration: %v", err)
+	}
+	if d := f.selected(t); len(d.Runs) != 0 || len(d.Checks) != 0 {
+		t.Fatalf("cancelled registration left %d runs and %d checks", len(d.Runs), len(d.Checks))
 	}
 	if _, err := svc.CaptureRevision(t.Context(), f.work.WorkID); err != nil {
 		t.Fatalf("abandoned check still owns worktree: %v", err)
