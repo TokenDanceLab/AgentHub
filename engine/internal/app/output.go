@@ -177,17 +177,34 @@ func (s *Service) GetRunOutput(ctx context.Context, runID, cursor string) (domai
 }
 
 // Caller holds the work lock through settlement and any automatic capture.
-func (s *Service) saveAgentResult(ctx context.Context, run, next domain.Run, page domain.RunOutputPage) bool {
+func (s *Service) saveAgentResult(ctx context.Context, run, next domain.Run, page domain.RunOutputPage, capture *domain.Revision) {
 	save := func(state domain.RunState) error {
-		return s.store.TransitionRunWithOutput(ctx, run.RunID, state, next, page)
+		return s.store.TransitionRunWithOutput(ctx, run.RunID, state, next, page, capture)
 	}
-	if save(domain.RunStateRunning) == nil {
-		return true
+	err := save(domain.RunStateRunning)
+	if err != nil {
+		// A permission request may have raced the last frame. Never replace
+		// a terminal result already recorded by recovery.
+		if current, readErr := s.store.GetRun(ctx, run.RunID); readErr == nil {
+			if current.State.IsTerminal() {
+				return
+			}
+			err = save(current.State)
+			if err != nil && capture != nil {
+				// The transaction rolled back. Keep the output even if a new
+				// revision cannot be committed alongside it.
+				failCapture(&next, err)
+				capture = nil
+				err = save(current.State)
+			}
+		}
 	}
-	// A permission request may have raced the last frame. Re-read its actual
-	// state and retry once, including transient store errors.
-	if current, err := s.store.GetRun(ctx, run.RunID); err == nil && save(current.State) == nil {
-		return true
+	if err == nil {
+		if capture != nil {
+			s.publish(domain.LiveEvent{Kind: "change", EventType: "revision.captured", WorkID: run.WorkID})
+		}
+		s.publish(domain.LiveEvent{Kind: "change", EventType: "run." + string(next.State), WorkID: run.WorkID, RunID: run.RunID})
+		return
 	}
 
 	// A full page can exceed remaining disk capacity. A small failure receipt
@@ -203,7 +220,6 @@ func (s *Service) saveAgentResult(ctx context.Context, run, next domain.Run, pag
 		s.runsMu.Unlock()
 		s.publish(domain.LiveEvent{Kind: "change", EventType: "run.storage_blocked", WorkID: run.WorkID, RunID: run.RunID})
 	}
-	return false
 }
 
 // Preserve resource_state so an unconfirmed process tree still blocks writers.
@@ -220,6 +236,8 @@ func (s *Service) recordOutputFailure(ctx context.Context, id string, next domai
 	s.runsMu.Lock()
 	delete(s.runs, id)
 	s.runsMu.Unlock()
-	s.publish(domain.LiveEvent{Kind: "change", EventType: "run.failed", WorkID: current.WorkID, RunID: id})
+	if !current.State.IsTerminal() {
+		s.publish(domain.LiveEvent{Kind: "change", EventType: "run.failed", WorkID: current.WorkID, RunID: id})
+	}
 	return nil
 }

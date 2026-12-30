@@ -10,15 +10,6 @@ import (
 	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
 )
 
-func hasWriter(runs []domain.Run) bool {
-	for _, r := range runs {
-		if r.Kind == domain.RunKindAgent && r.ResourceState != domain.ResourceStateQuiescent {
-			return true
-		}
-	}
-	return false
-}
-
 func (s *Service) acquireReview(ctx context.Context, id string) (domain.Work, func(), error) {
 	unlock := s.lockWork(id)
 	work, err := s.store.GetIdleWork(ctx, id)
@@ -87,11 +78,25 @@ func (s *Service) GetSnapshot(ctx context.Context, selectedWorkID string) (domai
 }
 
 func projectReview(d *domain.WorkDetail) {
-	writer := hasWriter(d.Runs)
-	if writer {
+	var writer, checking, draining bool
+	for _, run := range d.Runs {
+		if run.ResourceState == domain.ResourceStateQuiescent {
+			continue
+		}
+		if run.Kind == domain.RunKindAgent {
+			writer = true
+		} else {
+			checking = true
+			draining = draining || run.ResourceState == domain.ResourceStateDraining
+		}
+	}
+	switch {
+	case writer:
 		d.AllowedActions = append(d.AllowedActions, "cancel_run")
 		d.Blockers = append(d.Blockers, "agent run in progress")
-	} else {
+	case draining:
+		d.Blockers = append(d.Blockers, "waiting for check processes to exit")
+	case !checking:
 		d.AllowedActions = append(d.AllowedActions, "start_run", "capture_revision", "sync_base")
 	}
 	if len(d.Interactions) > 0 {
@@ -121,7 +126,7 @@ func projectReview(d *domain.WorkDetail) {
 		return
 	}
 	d.AllowedActions = append(d.AllowedActions, "start_check")
-	if !review.ChecksPassed {
+	if checking || !review.ChecksPassed {
 		return
 	}
 	switch r.State {

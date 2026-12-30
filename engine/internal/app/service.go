@@ -388,7 +388,7 @@ func (s *Service) StartRun(ctx context.Context, in domain.StartRunInput) (domain
 	}
 	unlock := s.lockWork(in.WorkID)
 	defer unlock()
-	work, err := s.store.GetWork(ctx, in.WorkID)
+	work, err := s.store.GetIdleWork(ctx, in.WorkID)
 	if err != nil {
 		return domain.Run{}, err
 	}
@@ -479,8 +479,11 @@ func (s *Service) executeAgentRun(ctx context.Context, work domain.Work, run dom
 		// Binding a different, non-loadable session must supersede it.
 		next.HarnessSessionRef = &resumeID
 	}
-	if !res.Quiescent && err != nil {
+	if !res.Quiescent {
 		next.ResourceState = domain.ResourceStateDraining
+		if err == nil {
+			err = domain.NewError(domain.ErrCodeProcessTreeUnconfirmed, "could not confirm the agent process exited")
+		}
 	}
 	if err != nil {
 		if errors.Is(err, context.Canceled) || ctx.Err() != nil {
@@ -496,15 +499,40 @@ func (s *Service) executeAgentRun(ctx context.Context, work domain.Work, run dom
 
 	unlock := s.lockWork(work.WorkID)
 	defer unlock()
+	var capture *domain.Revision
+	if next.State == domain.RunStateCompleted {
+		captureCtx, stop := context.WithTimeout(ctx, 30*time.Second)
+		rev, changed, captureErr := s.prepareRevision(captureCtx, work, domain.RevisionSourceRun, &run.RunID)
+		stop()
+		switch {
+		case ctx.Err() != nil:
+			next.State = domain.RunStateCancelled
+		case captureErr != nil:
+			failCapture(&next, captureErr)
+		case changed:
+			capture = &rev
+		}
+	}
+	// A cancelled or timed-out snapshot must not consume the output write budget.
 	transCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if !s.saveAgentResult(transCtx, run, next, output) {
-		return
+	s.saveAgentResult(transCtx, run, next, output, capture)
+}
+
+func failCapture(next *domain.Run, cause error) {
+	// The underlying Git or storage error can contain private paths or output.
+	action := "Check the worktree and available storage"
+	switch domain.CodeOf(cause) {
+	case domain.ErrCodeSnapshotTooLarge:
+		action = "Exclude oversized files from the change"
+	case domain.ErrCodeWorkBusy:
+		action = "Wait for worktree edits to finish"
+	case domain.ErrCodeUnsupportedSnapshot, domain.ErrCodePathDenied:
+		action = "Check file paths, links and the Git index"
 	}
-	if next.State == domain.RunStateCompleted && next.ResourceState == domain.ResourceStateQuiescent {
-		_, _ = s.captureRevisionInternal(transCtx, work, domain.RevisionSourceRun, &run.RunID)
-	}
-	s.publish(domain.LiveEvent{Kind: "change", EventType: "run." + string(next.State), WorkID: work.WorkID, RunID: run.RunID})
+	next.State = domain.RunStateFailed
+	next.ErrorCode = new("REVISION_CAPTURE_FAILED")
+	next.ErrorMessage = new("The agent finished, but no revision was saved. " + action + ", then use Capture revision.")
 }
 
 func (s *Service) CancelRun(ctx context.Context, runID string) error {
@@ -535,23 +563,33 @@ func (s *Service) CaptureRevision(ctx context.Context, workID string) (domain.Re
 		return domain.Revision{}, err
 	}
 	defer unlock()
-	return s.captureRevisionInternal(ctx, work, domain.RevisionSourceSubmit, nil)
+	return s.captureRevisionInternal(ctx, work, domain.RevisionSourceSubmit)
 }
 
-func (s *Service) captureRevisionInternal(ctx context.Context, work domain.Work, source domain.RevisionSource, sourceRunID *string) (domain.Revision, error) {
+// prepareRevision freezes Git content outside the database transaction.
+// The bool reports whether the caller needs to persist a new revision.
+func (s *Service) prepareRevision(ctx context.Context, work domain.Work, source domain.RevisionSource, sourceRunID *string) (domain.Revision, bool, error) {
 	ref, _, err := s.workRef(ctx, work)
 	if err != nil {
-		return domain.Revision{}, err
+		return domain.Revision{}, false, err
 	}
 	snap, err := s.adapter.ComputeRevision(ctx, ref)
 	if err != nil {
-		return domain.Revision{}, err
+		return domain.Revision{}, false, err
 	}
-	// If active revision already matches this digest, return it without spawning redundant revisions.
-	if active, err := s.store.GetActiveRevision(ctx, work.WorkID); err == nil && active.ContentDigest == snap.ContentDigest {
-		return active, nil
+	active, err := s.store.GetActiveRevision(ctx, work.WorkID)
+	switch {
+	case domain.HasCode(err, domain.ErrCodeNotFound):
+		if source == domain.RevisionSourceRun && snap.Summary.FilesChanged == 0 {
+			return domain.Revision{}, false, nil
+		}
+	case err != nil:
+		return domain.Revision{}, false, err
+	case active.ContentDigest == snap.ContentDigest:
+		return active, false, nil
 	}
-	rev, err := s.store.CaptureRevision(ctx, domain.Revision{
+	// Reverting an existing change still needs to supersede its old approval.
+	return domain.Revision{
 		RevisionID:      domain.NewUUIDv7(),
 		WorkID:          work.WorkID,
 		Source:          source,
@@ -562,7 +600,15 @@ func (s *Service) captureRevisionInternal(ctx context.Context, work domain.Work,
 		DiffSummaryJSON: cmp.Or(snap.DiffSummaryJSON, "{}"),
 		State:           domain.RevisionStateDraft,
 		CreatedAt:       domain.NowMillis(),
-	})
+	}, true, nil
+}
+
+func (s *Service) captureRevisionInternal(ctx context.Context, work domain.Work, source domain.RevisionSource) (domain.Revision, error) {
+	rev, changed, err := s.prepareRevision(ctx, work, source, nil)
+	if err != nil || !changed {
+		return rev, err
+	}
+	rev, err = s.store.CaptureRevision(ctx, rev)
 	if err != nil {
 		return domain.Revision{}, err
 	}
@@ -647,7 +693,7 @@ func (s *Service) SyncBase(ctx context.Context, workID string) (domain.Revision,
 		return domain.Revision{}, err
 	}
 	work.BaseCommit = newBase
-	return s.captureRevisionInternal(ctx, work, domain.RevisionSourceSyncBase, nil)
+	return s.captureRevisionInternal(ctx, work, domain.RevisionSourceSyncBase)
 }
 
 func (s *Service) GetRevisionDiff(ctx context.Context, req domain.DiffRequest) (domain.RevisionDiff, error) {
@@ -683,11 +729,12 @@ func (s *Service) StartCheck(ctx context.Context, in domain.StartCheckInput) (do
 	if !ok {
 		return domain.Check{}, domain.NewError(domain.ErrCodeInvalidRequest, "unknown check template "+in.CheckName)
 	}
-	work, unlock, err := s.acquireReview(ctx, in.WorkID)
+	unlock := s.lockWork(in.WorkID)
+	defer unlock()
+	work, err := s.store.GetWorkForCheck(ctx, in.WorkID)
 	if err != nil {
 		return domain.Check{}, err
 	}
-	defer unlock()
 	rev, err := s.verifyFresh(ctx, work, in.RevisionID, in.ExpectedRevisionDigest)
 	if err != nil {
 		return domain.Check{}, err
@@ -720,10 +767,19 @@ func (s *Service) StartCheck(ctx context.Context, in domain.StartCheckInput) (do
 		StartedAt:     &startedAt,
 	}
 	if err := s.store.CreateCheck(ctx, chk); err != nil {
+		// The run already owns the worktree, even if the client disconnected.
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
 		finished := domain.NowMillis()
-		_ = s.store.TransitionRun(ctx, checkRun.RunID, domain.RunStateRunning, domain.Run{
+		next := domain.Run{
 			State: domain.RunStateFailed, ResourceState: domain.ResourceStateQuiescent, FinishedAt: &finished,
-		})
+		}
+		if ctx.Err() != nil {
+			next.State = domain.RunStateCancelled
+		}
+		if releaseErr := s.store.TransitionRun(cleanup, checkRun.RunID, domain.RunStateRunning, next); releaseErr != nil {
+			return domain.Check{}, errors.Join(err, releaseErr)
+		}
 		return domain.Check{}, err
 	}
 
@@ -851,7 +907,7 @@ func (s *Service) executeCheck(ctx context.Context, work domain.Work, rev domain
 	defer unlock()
 	finalCtx, done := context.WithTimeout(context.Background(), 30*time.Second)
 	defer done()
-	current, verifyErr := s.store.GetIdleWork(finalCtx, work.WorkID)
+	current, verifyErr := s.store.GetWorkForCheck(finalCtx, work.WorkID)
 	if verifyErr == nil {
 		_, verifyErr = s.verifyFresh(finalCtx, current, rev.RevisionID, rev.ContentDigest)
 	}
