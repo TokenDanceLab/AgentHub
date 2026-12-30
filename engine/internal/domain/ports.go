@@ -53,6 +53,7 @@ type Store interface {
 	CreateWork(ctx context.Context, work Work) error
 	GetWork(ctx context.Context, workID string) (Work, error)
 	ListWorks(ctx context.Context, repoID string) ([]Work, error)
+	UpdateWorkBaseCommit(ctx context.Context, workID, baseCommit string, updatedAt int64) error
 
 	CreateRun(ctx context.Context, run Run) (Run, error)
 	GetRun(ctx context.Context, runID string) (Run, error)
@@ -86,9 +87,11 @@ type Store interface {
 	// bindings match identically.
 	PlanDelivery(ctx context.Context, del Delivery) (Delivery, bool, error)
 	BeginDeliveryCommit(ctx context.Context, deliveryID, expectedRevisionDigest, phasePayloadJSON string, nowMillis int64) error
+	FailPlannedDelivery(ctx context.Context, deliveryID string, code ErrorCode, nowMillis int64) error
 	FinishDelivery(ctx context.Context, deliveryID string, obs DeliveryObservation, nowMillis int64) error
 	GetDelivery(ctx context.Context, deliveryID string) (Delivery, error)
 	GetDeliveryByIdempotencyKey(ctx context.Context, idempotencyKey string) (Delivery, error)
+	ListDeliveriesByWork(ctx context.Context, workID string) ([]Delivery, error)
 
 	ListEventsSince(ctx context.Context, workID string, afterSeq int64, limit int) ([]Event, error)
 	LatestEventSeq(ctx context.Context) (int64, error)

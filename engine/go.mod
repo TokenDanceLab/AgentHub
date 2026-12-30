@@ -3,6 +3,8 @@ module github.com/TokenDanceLab/AgentHub/engine
 go 1.27.3
 
 require (
+	github.com/TokenDanceLab/AgentHub/pkg v0.0.0
+	github.com/coder/acp-go-sdk v0.13.5
 	golang.org/x/sys v0.50.0
 	modernc.org/sqlite v1.56.0
 )
@@ -17,3 +19,5 @@ require (
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.11.0 // indirect
 )
+
+replace github.com/TokenDanceLab/AgentHub/pkg => ../pkg

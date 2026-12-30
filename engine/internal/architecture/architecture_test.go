@@ -82,7 +82,7 @@ func allowed(dir, dep string, test, external bool) bool {
 	switch dir {
 	case "internal/domain":
 		switch dep {
-		case "bytes", "cmp", "context", "crypto", "crypto/hmac", "crypto/rand", "crypto/sha256", "crypto/sha512", "crypto/subtle", "errors", "fmt", "maps", "math", "math/big", "math/bits", "slices", "sort", "strconv", "strings", "sync", "sync/atomic", "time", "unicode", "unicode/utf8":
+		case "bytes", "cmp", "context", "crypto", "crypto/hmac", "crypto/rand", "crypto/sha256", "crypto/sha512", "crypto/subtle", "errors", "fmt", "io", "maps", "math", "math/big", "math/bits", "slices", "sort", "strconv", "strings", "sync", "sync/atomic", "time", "unicode", "unicode/utf8":
 			return true
 		case "testing":
 			return test
@@ -125,6 +125,12 @@ func scan(root string, shared bool) []string {
 		seen["internal/domain"] = false
 		seen["internal/store"] = false
 		seen["internal/reconcile"] = false
+		seen["internal/proc"] = false
+		seen["internal/harness"] = false
+		seen["internal/harness/acp"] = false
+		seen["internal/harness/cli"] = false
+		seen["internal/adapter/git"] = false
+		seen["internal/server"] = false
 		seen["internal/architecture"] = false
 		seen["cmd/agenthub"] = false
 	}
@@ -251,8 +257,12 @@ func TestGuardFixtures(t *testing.T) {
 		t.Helper()
 		root := t.TempDir()
 		write(root, "internal/architecture/doc.go", "package architecture")
+		write(root, "internal/proc/doc.go", "package proc")
 		write(root, "internal/harness/doc.go", "package harness")
 		write(root, "internal/harness/acp/a.go", fmt.Sprintf("package acp\nimport %q", acp))
+		write(root, "internal/harness/cli/doc.go", "package cli")
+		write(root, "internal/adapter/git/doc.go", "package gitadapter")
+		write(root, "internal/server/doc.go", "package server")
 		write(root, "internal/reconcile/doc.go", fmt.Sprintf("package reconcile\nimport %q", domain))
 		write(root, "internal/domain/id.go", "package domain\nimport \"crypto/rand\"")
 		write(root, "internal/domain/id_test.go", fmt.Sprintf("package domain_test\nimport (\n%q\n\"testing\"\n)", domain))
@@ -302,7 +312,7 @@ func TestGuardFixtures(t *testing.T) {
 	for _, tc := range []struct{ file, want string }{
 		{"internal/unknown/u.go", "unknown engine package"},
 		{"internal/store/go.mod", "nested module"},
-		{"internal/proc/README.md", "missing package or no Go files"},
+		{"internal/mcp/README.md", "missing package or no Go files"},
 	} {
 		t.Run(tc.want, func(t *testing.T) {
 			root := fixture()

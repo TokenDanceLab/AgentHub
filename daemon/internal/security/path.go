@@ -2,8 +2,9 @@ package security
 
 import (
 	"errors"
-	"path/filepath"
 	"strings"
+
+	"github.com/TokenDanceLab/AgentHub/pkg/pathguard"
 )
 
 // Path-containment sentinels used by REST and MCP workDir allowlist checks
@@ -18,37 +19,18 @@ var (
 )
 
 // NormalizedRealPath returns the absolute, symlink-resolved, cleaned form of path.
-// Callers must use this before containment checks so symlink escapes cannot pass
-// an Abs+Rel-only allowlist.
 func NormalizedRealPath(path string) (string, error) {
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		return "", err
-	}
-	realPath, err := filepath.EvalSymlinks(abs)
-	if err != nil {
-		return "", err
-	}
-	return filepath.Clean(realPath), nil
+	return pathguard.NormalizedRealPath(path)
 }
 
 // IsPathWithin reports whether path is the root itself or a descendant of root.
-// Both arguments should already be cleaned absolute paths (preferably
-// NormalizedRealPath results).
 func IsPathWithin(root, path string) bool {
-	rel, err := filepath.Rel(root, path)
-	if err != nil {
-		return false
-	}
-	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel))
+	return pathguard.IsPathWithin(root, path)
 }
 
 // ValidateWorkDirAgainstAllowlist enforces the shared REST/MCP workDir policy:
 // non-empty allowlist required, both workDir and each root resolved via
 // EvalSymlinks, then IsPathWithin containment.
-//
-// Empty workDir is the caller's responsibility (REST optional paths allow it;
-// run-start requires it). This function assumes workDir is already non-empty.
 func ValidateWorkDirAgainstAllowlist(workDir string, allowlist []string) error {
 	if len(allowlist) == 0 {
 		return ErrWorkspaceAllowlistEmpty

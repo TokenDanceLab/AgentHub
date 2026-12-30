@@ -1,0 +1,554 @@
+package server
+
+import (
+	"bufio"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/cookiejar"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
+)
+
+type fakeService struct {
+	snapshotErr  error
+	events       chan domain.LiveEvent
+	subscribed   chan context.Context
+	subscribeErr error
+}
+
+func (f *fakeService) GetSnapshot(_ context.Context, id string) (domain.EngineSnapshot, error) {
+	return domain.EngineSnapshot{Seq: 7, Works: []domain.Work{{WorkID: id}}}, f.snapshotErr
+}
+
+func (*fakeService) RegisterRepo(_ context.Context, in domain.RegisterRepoInput) (domain.Repo, error) {
+	return domain.Repo{RootPath: in.RootPath, DefaultBranch: in.DefaultBranch}, nil
+}
+
+func (*fakeService) CreateWork(_ context.Context, in domain.CreateWorkInput) (domain.Work, *domain.Run, error) {
+	work := domain.Work{RepoID: in.RepoID, Title: in.Title, Goal: in.Goal}
+	if !in.StartRun {
+		return work, nil, nil
+	}
+	return work, &domain.Run{HarnessID: in.HarnessID}, nil
+}
+
+func (*fakeService) StartRun(_ context.Context, in domain.StartRunInput) (domain.Run, error) {
+	return domain.Run{WorkID: in.WorkID, HarnessID: in.HarnessID, Instruction: in.Instruction}, nil
+}
+
+func (*fakeService) CancelRun(_ context.Context, id string) error {
+	if id != "r" {
+		return domain.NewError(domain.ErrCodeNotFound, "unknown run")
+	}
+	return nil
+}
+
+func (*fakeService) GetRunOutput(_ context.Context, id, cursor string) (domain.RunOutputPage, error) {
+	return domain.RunOutputPage{RunID: id, Content: cursor}, nil
+}
+
+func (*fakeService) CaptureRevision(_ context.Context, id string) (domain.Revision, error) {
+	return domain.Revision{WorkID: id, Source: domain.RevisionSourceSubmit}, nil
+}
+
+func (*fakeService) SyncBase(_ context.Context, id string) (domain.Revision, error) {
+	return domain.Revision{WorkID: id, Source: domain.RevisionSourceSyncBase}, nil
+}
+
+func (*fakeService) GetRevisionDiff(_ context.Context, req domain.DiffRequest) (domain.RevisionDiff, error) {
+	return domain.RevisionDiff{WorkID: req.WorkID, RevisionID: req.RevisionID, ContentDigest: req.ContentDigest, NextCursor: req.Cursor}, nil
+}
+
+func (*fakeService) DecideInteraction(_ context.Context, in domain.DecideInteractionInput) error {
+	if in.InteractionID != "i" || in.RunID != "r" || in.Decision != domain.InteractionStateApprovedOnce {
+		return domain.NewError(domain.ErrCodeInteractionClosed, "interaction closed")
+	}
+	return nil
+}
+
+func (*fakeService) StartCheck(_ context.Context, in domain.StartCheckInput) (domain.Check, error) {
+	return domain.Check{RevisionID: in.RevisionID, ContentDigest: in.ExpectedRevisionDigest, CheckName: in.CheckName}, nil
+}
+
+func (*fakeService) RecordDecision(_ context.Context, in domain.RecordDecisionInput) (domain.Decision, error) {
+	return domain.Decision{Verdict: in.Verdict, TargetDigest: in.TargetDigest, ContentDigest: in.ExpectedRevisionDigest}, nil
+}
+
+func (*fakeService) Deliver(_ context.Context, in domain.DeliverInput) (domain.Delivery, error) {
+	return domain.Delivery{DeliveryID: in.DeliveryID, WorkID: in.WorkID, Mode: in.Mode, IdempotencyKey: in.IdempotencyKey}, nil
+}
+
+func (*fakeService) ListHarnesses(context.Context) ([]domain.HarnessProfile, error) {
+	return []domain.HarnessProfile{{ID: "h"}}, nil
+}
+
+func (*fakeService) ProbeHarness(_ context.Context, id string) (domain.ProbeResult, error) {
+	return domain.ProbeResult{HarnessID: id, Available: true}, nil
+}
+
+func (f *fakeService) SubscribeEvents(ctx context.Context) (<-chan domain.LiveEvent, error) {
+	if f.subscribeErr != nil {
+		return nil, f.subscribeErr
+	}
+	f.subscribed <- ctx
+	return f.events, nil
+}
+
+type loopback struct {
+	*Server
+	url    string
+	client *http.Client
+}
+
+func start(t *testing.T, svc *fakeService, opts Options) *loopback {
+	t.Helper()
+	s, err := New(svc, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- s.Serve() }()
+	client := &http.Client{
+		Transport:     &http.Transport{},
+		Timeout:       5 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	t.Cleanup(func() {
+		client.CloseIdleConnections()
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if err := s.Shutdown(ctx); err != nil {
+			t.Error(err)
+		}
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	})
+	return &loopback{s, "http://" + s.Addr(), client}
+}
+
+func (l *loopback) request(t *testing.T, method, path, body string) *http.Request {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), method, l.url+path, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if method == "POST" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	return req
+}
+
+func (l *loopback) cli(t *testing.T, method, path, body string) *http.Request {
+	t.Helper()
+	req := l.request(t, method, path, body)
+	req.Header.Set("Authorization", "Bearer "+l.BearerToken())
+	return req
+}
+
+func (l *loopback) do(t *testing.T, req *http.Request, status int, code string) (*http.Response, string) {
+	t.Helper()
+	resp, err := l.client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != status {
+		t.Fatalf("%s %s: got %d %s, want %d", req.Method, req.URL.Path, resp.StatusCode, body, status)
+	}
+	if resp.Header.Get("Access-Control-Allow-Origin") != "" || resp.Header.Get("Cache-Control") != "no-store" {
+		t.Errorf("unexpected response headers on %s", req.URL.Path)
+	}
+	if code != "" {
+		var p problem
+		if err := json.Unmarshal(body, &p); err != nil || string(p.Code) != code || p.Message == "" {
+			t.Fatalf("want %s, got %s", code, body)
+		}
+	}
+	return resp, string(body)
+}
+
+func TestLoopbackOnly(t *testing.T) {
+	for _, addr := range []string{"0.0.0.0:0", ":0", "[::1]:0", "127.0.0.2:0", "localhost:0", "192.0.2.1:0", "127.0.0.1:65536"} {
+		if s, err := New(&fakeService{}, Options{Addr: addr}); err == nil {
+			_ = s.Shutdown(t.Context())
+			t.Fatalf("accepted %s", addr)
+		}
+	}
+	l := start(t, &fakeService{}, Options{StaticHandler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "mounted")
+	})})
+	res, body := l.do(t, l.request(t, "GET", "/app", ""), 200, "")
+	if body != "mounted" || res.Header.Get("Content-Security-Policy") != "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'" || res.Header.Get("Referrer-Policy") != "no-referrer" {
+		t.Fatal("missing static handler or browser protection")
+	}
+	l.do(t, l.request(t, "GET", "/v2/unknown", ""), 401, "UNAUTHORIZED")
+	l.do(t, l.cli(t, "GET", "/v2/unknown", ""), 404, "NOT_FOUND")
+}
+
+func checkCookie(t *testing.T, resp *http.Response) {
+	t.Helper()
+	cookies := resp.Cookies()
+	if len(cookies) != 1 {
+		t.Fatal("expected one cookie")
+	}
+	c := cookies[0]
+	raw, err := base64.RawURLEncoding.DecodeString(c.Value)
+	if err != nil || len(raw) != 32 || c.Name != "ah_session" || c.Domain != "" || c.Path != "/" || !c.HttpOnly || c.SameSite != http.SameSiteStrictMode || c.Secure {
+		t.Fatal("invalid loopback cookie")
+	}
+}
+
+func TestCallbackRefreshAndRestart(t *testing.T) {
+	l := start(t, &fakeService{}, Options{})
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.client.Jar = jar
+	before := time.Now()
+	code, exp := l.IssuePairCode()
+	raw, err := base64.RawURLEncoding.DecodeString(code)
+	if err != nil || len(raw) != 16 || exp.Before(before.Add(time.Minute)) || exp.After(time.Now().Add(time.Minute)) {
+		t.Fatal("invalid pairing token or lifetime")
+	}
+	path := "/auth/callback?code=" + code
+	spoof := l.request(t, "GET", path, "")
+	spoof.Host = "example.com"
+	l.do(t, spoof, 403, "HOST_DENIED")
+	l.do(t, l.request(t, "HEAD", path, ""), 401, "")
+	resp, _ := l.do(t, l.request(t, "GET", path, ""), 302, "")
+	checkCookie(t, resp)
+	if resp.Header.Get("Location") != "/" || resp.Header.Get("Referrer-Policy") != "no-referrer" {
+		t.Fatal("unclean callback redirect")
+	}
+	l.do(t, l.request(t, "GET", path, ""), 401, "UNAUTHORIZED")
+	for range 3 {
+		_, html := l.do(t, l.request(t, "GET", "/", ""), 200, "")
+		if !strings.Contains(html, "AgentHub") {
+			t.Fatal("missing placeholder")
+		}
+		l.do(t, l.request(t, "GET", "/v2/snapshot", ""), 200, "")
+	}
+	next := start(t, &fakeService{}, Options{})
+	next.client.Jar = jar
+	req := next.request(t, "GET", "/v2/snapshot", "")
+	if len(jar.Cookies(req.URL)) != 1 {
+		t.Fatal("missing previous cookie")
+	}
+	next.do(t, req, 401, "UNAUTHORIZED")
+	req = next.request(t, "GET", "/v2/snapshot", "")
+	req.Header.Set("Authorization", "Bearer "+l.BearerToken())
+	next.do(t, req, 401, "UNAUTHORIZED")
+}
+
+func TestManualPairAndGuards(t *testing.T) {
+	l := start(t, &fakeService{}, Options{})
+	code, _ := l.IssuePairCode()
+	body := fmt.Sprintf(`{"code":%q}`, code)
+	req := l.request(t, "POST", "/v2/pair", body)
+	l.do(t, req, 403, "ORIGIN_DENIED")
+	req = l.request(t, "POST", "/v2/pair", body)
+	req.Header.Set("Origin", l.url)
+	resp, got := l.do(t, req, 200, "")
+	checkCookie(t, resp)
+	if strings.TrimSpace(got) != `{"ok":true}` {
+		t.Fatal(got)
+	}
+	l.do(t, l.request(t, "GET", "/auth/callback?code="+code, ""), 401, "UNAUTHORIZED")
+	cookie := resp.Cookies()[0]
+	token, err := base64.RawURLEncoding.DecodeString(l.BearerToken())
+	if len(token) != 32 || err != nil || cookie.Value == l.BearerToken() {
+		t.Fatal("invalid bearer")
+	}
+	l.do(t, l.request(t, "GET", "/v2/snapshot", ""), 401, "UNAUTHORIZED")
+	req = l.cli(t, "GET", "/v2/snapshot", "")
+	req.Host = "127.0.0.1:1"
+	l.do(t, req, 403, "HOST_DENIED")
+	for _, origin := range []string{"null", "https://example.com", l.url + "/", "", "http://localhost:8080"} {
+		req = l.cli(t, "GET", "/v2/snapshot", "")
+		req.Header.Set("Origin", origin)
+		l.do(t, req, 403, "ORIGIN_DENIED")
+	}
+	req = l.cli(t, "POST", "/v2/repos", "{}")
+	req.Header.Add("Origin", l.url)
+	req.Header.Add("Origin", "null")
+	l.do(t, req, 403, "ORIGIN_DENIED")
+	for _, tc := range []struct {
+		origin, csrf string
+		status       int
+		code         string
+	}{
+		{"", "1", 403, "CSRF_REQUIRED"}, {l.url, "", 403, "CSRF_REQUIRED"}, {l.url, "0", 403, "CSRF_REQUIRED"},
+		{"null", "1", 403, "ORIGIN_DENIED"}, {l.url, "1", 201, ""},
+	} {
+		req = l.request(t, "POST", "/v2/repos", `{"root_path":"repo"}`)
+		req.AddCookie(cookie)
+		if tc.origin != "" {
+			req.Header.Set("Origin", tc.origin)
+		}
+		if tc.csrf != "" {
+			req.Header.Set("X-AgentHub-CSRF", tc.csrf)
+		}
+		l.do(t, req, tc.status, tc.code)
+	}
+	req = l.request(t, "GET", "/v2/snapshot", "")
+	req.Header.Set("Authorization", "Bearer "+cookie.Value)
+	l.do(t, req, 401, "UNAUTHORIZED")
+	req = l.cli(t, "POST", "/v2/repos", "{}")
+	req.Header.Set("Origin", l.url)
+	l.do(t, req, 201, "")
+}
+
+func TestConcurrentSingleUseAndExpiry(t *testing.T) {
+	l := start(t, &fakeService{}, Options{})
+	code, _ := l.IssuePairCode()
+	const attempts = 12
+	results := make(chan int, attempts)
+	ready := make(chan struct{})
+	for i := range attempts {
+		req := l.request(t, "GET", "/auth/callback?code="+code, "")
+		if i%2 == 0 {
+			req = l.request(t, "POST", "/v2/pair", fmt.Sprintf(`{"code":%q}`, code))
+			req.Header.Set("Origin", l.url)
+		}
+		go func() {
+			<-ready
+			resp, err := l.client.Do(req)
+			if err != nil {
+				results <- 0
+				return
+			}
+			_, _ = io.Copy(io.Discard, resp.Body)
+			_ = resp.Body.Close()
+			results <- resp.StatusCode
+		}()
+	}
+	close(ready)
+	success := 0
+	for range attempts {
+		switch status := <-results; status {
+		case 200, 302:
+			success++
+		case 401:
+		default:
+			t.Fatalf("unexpected status %d", status)
+		}
+	}
+	if success != 1 {
+		t.Fatalf("redeemed %d times", success)
+	}
+	for range 31 {
+		if code, _ = l.IssuePairCode(); code == "" {
+			t.Fatal("early rate limit")
+		}
+	}
+	if other, expiry := l.IssuePairCode(); other != "" || !expiry.IsZero() {
+		t.Fatal("issuance not rate limited")
+	}
+	// Expire the outstanding codes without a minute-long wall-clock wait.
+	l.pairs.mu.Lock()
+	for i := range l.pairs.issued {
+		l.pairs.issued[i].expires = time.Now().Add(-time.Second)
+	}
+	l.pairs.mu.Unlock()
+	l.do(t, l.request(t, "GET", "/auth/callback?code="+code, ""), 401, "UNAUTHORIZED")
+	if code, _ = l.IssuePairCode(); code == "" {
+		t.Fatal("expired codes counted against limit")
+	}
+}
+
+func TestRequestBounds(t *testing.T) {
+	l := start(t, &fakeService{}, Options{})
+	for _, body := range []string{"", "null", "[]", `{"extra":true}`, "{}{}", "{}garbage", "{", " {} \n 0", `{"root_path":3}`} {
+		l.do(t, l.cli(t, "POST", "/v2/repos", body), 400, "INVALID_REQUEST")
+	}
+	for path, body := range map[string]string{
+		"/v2/runs/r/cancel":         `{"extra":1}`,
+		"/v2/works/w/runs":          `{"work_id":"other"}`,
+		"/v2/interactions/i/decide": `{"interaction_id":"other"}`,
+		"/v2/deliveries":            `{"op":"unknown"}`,
+	} {
+		l.do(t, l.cli(t, "POST", path, body), 400, "INVALID_REQUEST")
+	}
+	full := "{}" + strings.Repeat(" ", (1<<20)-2)
+	l.do(t, l.cli(t, "POST", "/v2/repos", full), 201, "")
+	l.do(t, l.cli(t, "POST", "/v2/repos", full+" "), 413, "REQUEST_TOO_LARGE")
+	req := l.cli(t, "POST", "/v2/runs/r/cancel", "!"+full)
+	req.ContentLength = -1
+	l.do(t, req, 413, "REQUEST_TOO_LARGE")
+	req = l.cli(t, "GET", "/v2/snapshot", full+" ")
+	req.ContentLength = -1
+	l.do(t, req, 413, "REQUEST_TOO_LARGE")
+}
+
+func TestBearerREST(t *testing.T) {
+	l := start(t, &fakeService{}, Options{})
+	for _, tc := range []struct {
+		method, path, body string
+		status             int
+		want               any
+	}{
+		{"GET", "/v2/snapshot?work_id=w", "", 200, domain.EngineSnapshot{Seq: 7, Works: []domain.Work{{WorkID: "w"}}}},
+		{"GET", "/v2/revisions/v/diff?work_id=w&content_digest=d&cursor=a%2Bb", "", 200, domain.RevisionDiff{RevisionID: "v", WorkID: "w", ContentDigest: "d", NextCursor: "a+b"}},
+		{"GET", "/v2/runs/r/output?cursor=2", "", 200, domain.RunOutputPage{RunID: "r", Content: "2"}},
+		{"GET", "/v2/harnesses", "", 200, map[string]any{"harnesses": []domain.HarnessProfile{{ID: "h"}}}},
+		{"POST", "/v2/harnesses/h/probe", "", 200, domain.ProbeResult{HarnessID: "h", Available: true}},
+		{"POST", "/v2/repos", `{"root_path":"repo","default_branch":"main"}`, 201, domain.Repo{RootPath: "repo", DefaultBranch: "main"}},
+		{"POST", "/v2/works", `{"repo_id":"repo","title":"title","goal":"goal","start_run":true,"harness_id":"h"}`, 201, map[string]any{"work": domain.Work{RepoID: "repo", Title: "title", Goal: "goal"}, "run": domain.Run{HarnessID: "h"}}},
+		{"POST", "/v2/works", `{"repo_id":"repo"}`, 201, map[string]any{"work": domain.Work{RepoID: "repo"}, "run": nil}},
+		{"POST", "/v2/works/w/runs", `{"instruction":"fix","harness_id":"h"}`, 202, domain.Run{WorkID: "w", Instruction: "fix", HarnessID: "h"}},
+		{"POST", "/v2/runs/r/cancel", "", 202, map[string]bool{"ok": true}},
+		{"POST", "/v2/works/w/revisions", "{}", 201, domain.Revision{WorkID: "w", Source: domain.RevisionSourceSubmit}},
+		{"POST", "/v2/works/w/sync-base", "", 201, domain.Revision{WorkID: "w", Source: domain.RevisionSourceSyncBase}},
+		{"POST", "/v2/interactions/i/decide", `{"run_id":"r","decision":"approved_once"}`, 200, map[string]bool{"ok": true}},
+		{"POST", "/v2/checks", `{"work_id":"w","revision_id":"v","expected_revision_digest":"d","check_name":"lint"}`, 202, domain.Check{CheckName: "lint", RevisionID: "v", ContentDigest: "d"}},
+		{"POST", "/v2/decisions", `{"verdict":"accept","target_digest":"t","expected_revision_digest":"d"}`, 201, domain.Decision{Verdict: "accept", TargetDigest: "t", ContentDigest: "d"}},
+		{"POST", "/v2/deliveries", `{"op":"deliver","mode":"branch","work_id":"w","idempotency_key":"k"}`, 202, domain.Delivery{Mode: "branch", WorkID: "w", IdempotencyKey: "k"}},
+		{"POST", "/v2/deliveries", `{"op":"probe","delivery_id":"del","work_id":"w"}`, 200, domain.Delivery{WorkID: "w", DeliveryID: "del"}},
+	} {
+		resp, body := l.do(t, l.cli(t, tc.method, tc.path, tc.body), tc.status, "")
+		expected, err := json.Marshal(tc.want)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got, want any
+		if resp.Header.Get("Content-Type") != "application/json" || json.Unmarshal([]byte(body), &got) != nil || json.Unmarshal(expected, &want) != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s: got %s, want %s", tc.path, body, expected)
+		}
+	}
+}
+
+func TestDomainErrors(t *testing.T) {
+	for _, tc := range []struct {
+		code   domain.ErrorCode
+		status int
+	}{
+		{domain.ErrCodeStaleRevision, 409}, {domain.ErrCodeWorkBusy, 409},
+		{domain.ErrCodeInteractionClosed, 409}, {domain.ErrCodeTargetMoved, 409},
+		{domain.ErrCodeDeliveryUncertain, 409}, {domain.ErrCodeIdempotencyConflict, 409},
+		{domain.ErrCodeMainWorktreeProtected, 403}, {domain.ErrCodeNotFound, 404},
+		{domain.ErrCodeSnapshotTooLarge, 413}, {domain.ErrCodeUnsupportedSnapshot, 422},
+		{domain.ErrCodeStoreBusy, 503}, {domain.ErrCodeHarnessAuthUnavailable, 503},
+	} {
+		de := domain.WrapError(tc.code, "public message", errors.New("private cause"))
+		de.Details = map[string]any{"revision": "v"}
+		l := start(t, &fakeService{snapshotErr: fmt.Errorf("private wrapper: %w", de)}, Options{})
+		_, body := l.do(t, l.cli(t, "GET", "/v2/snapshot", ""), tc.status, string(tc.code))
+		var p problem
+		if err := json.Unmarshal([]byte(body), &p); err != nil || p.Message != "public message" || p.Details["revision"] != "v" || strings.Contains(body, "private") {
+			t.Fatal(body)
+		}
+	}
+	l := start(t, &fakeService{snapshotErr: errors.New("internal failure detail")}, Options{})
+	_, body := l.do(t, l.cli(t, "GET", "/v2/snapshot", ""), 500, "INTERNAL_ERROR")
+	if strings.Contains(body, "internal failure detail") {
+		t.Fatal(body)
+	}
+}
+
+func TestSSE(t *testing.T) {
+	for _, end := range []string{"disconnect", "shutdown", "source closed"} {
+		t.Run(end, func(t *testing.T) {
+			f := &fakeService{events: make(chan domain.LiveEvent, 3), subscribed: make(chan context.Context, 1)}
+			opts := Options{}
+			if end == "disconnect" {
+				opts.HeartbeatInterval = 20 * time.Millisecond
+			}
+			// The default heartbeat is longer than the client timeout. Receiving
+			// headers before sending any event therefore requires an initial flush.
+			l := start(t, f, opts)
+			code, _ := l.IssuePairCode()
+			pair, _ := l.do(t, l.request(t, "GET", "/auth/callback?code="+code, ""), 302, "")
+			req := l.request(t, "GET", "/v2/events", "")
+			req.AddCookie(pair.Cookies()[0])
+			resp, err := l.client.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = resp.Body.Close() }()
+			if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "text/event-stream" || resp.Header.Get("Cache-Control") != "no-store" {
+				t.Fatal(resp.Status)
+			}
+			ctx := <-f.subscribed
+			f.events <- domain.LiveEvent{Kind: "delta\nevent: injected"}
+			events := []domain.LiveEvent{
+				{Kind: "delta", RunID: "r", Delta: "text\n\ndata: still text"},
+				{Kind: "change", WorkID: "w", Seq: 4, EventType: "run.finished"},
+			}
+			for _, event := range events {
+				f.events <- event
+			}
+			reader := bufio.NewReader(resp.Body)
+			read := func() string {
+				line, err := reader.ReadString('\n')
+				if err != nil {
+					t.Fatal(err)
+				}
+				return line
+			}
+			heartbeat := false
+			for len(events) > 0 || end == "disconnect" && !heartbeat {
+				line := read()
+				if line == ": keepalive\n" {
+					heartbeat = true
+				} else {
+					if len(events) == 0 || line != "event: "+events[0].Kind+"\n" {
+						t.Fatalf("bad SSE event %q", line)
+					}
+					data := read()
+					var got domain.LiveEvent
+					if !strings.HasPrefix(data, "data: ") || json.Unmarshal([]byte(data[6:]), &got) != nil || got != events[0] {
+						t.Fatal(data)
+					}
+					events = events[1:]
+				}
+				if read() != "\n" {
+					t.Fatal("missing SSE delimiter")
+				}
+			}
+			switch end {
+			case "disconnect":
+				if err := resp.Body.Close(); err != nil {
+					t.Fatal(err)
+				}
+			case "shutdown":
+				timeout, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+				defer cancel()
+				if err := l.Shutdown(timeout); err != nil {
+					t.Fatal(err)
+				}
+			case "source closed":
+				close(f.events)
+			}
+			if end != "disconnect" {
+				if _, err := io.Copy(io.Discard, reader); err != nil {
+					t.Fatal(err)
+				}
+			}
+			select {
+			case <-ctx.Done():
+			case <-time.After(2 * time.Second):
+				t.Fatal("subscription not cancelled")
+			}
+		})
+	}
+}
+
+func TestSubscribeFailure(t *testing.T) {
+	l := start(t, &fakeService{subscribeErr: domain.NewError(domain.ErrCodeStoreBusy, "busy")}, Options{})
+	l.do(t, l.cli(t, "GET", "/v2/events", ""), 503, "STORE_BUSY")
+}
