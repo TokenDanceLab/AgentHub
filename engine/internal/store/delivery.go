@@ -145,11 +145,16 @@ func (s *Store) SettleCommittingDelivery(ctx context.Context, id, bootID string,
 	changed := false
 	err := s.write(ctx, func(tx *sql.Tx) error {
 		d, err := scanDelivery(tx.QueryRowContext(ctx, deliveries+" WHERE delivery_id=?", id))
-		if err != nil || d.State != domain.DeliveryStateCommitting {
+		if err != nil {
 			return err
 		}
+		settleable := d.State == domain.DeliveryStateCommitting ||
+			(bootID == "" && d.State == domain.DeliveryStateUncertain && state != domain.DeliveryStateUncertain)
+		if !settleable {
+			return nil
+		}
 		if err := cas(ctx, tx, domain.ErrCodeTargetBusy, `UPDATE deliveries SET state=?,receipt_json=nullif(?,''),
-			error_code=nullif(?,''),updated_at=? WHERE delivery_id=? AND state='committing'`, state, obs.ReceiptJSON, code, now, id); err != nil {
+			error_code=nullif(?,''),updated_at=? WHERE delivery_id=? AND state=?`, state, obs.ReceiptJSON, code, now, id, d.State); err != nil {
 			return err
 		}
 		if state == domain.DeliveryStateCommitted {

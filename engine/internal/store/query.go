@@ -153,6 +153,10 @@ func (s *Store) GetDeliveryByIdempotencyKey(ctx context.Context, key string) (do
 	return scanDelivery(s.db.QueryRowContext(ctx, deliveries+" WHERE idempotency_key=?", key))
 }
 
+func (s *Store) ListDeliveriesByWork(ctx context.Context, workID string) ([]domain.Delivery, error) {
+	return list(ctx, s.db, scanDelivery, deliveries+" WHERE work_id=? ORDER BY created_at,delivery_id", workID)
+}
+
 const events = "SELECT seq,work_id,run_id,event_type,payload_json,created_at FROM events"
 
 func scanEvent(row scanner) (e domain.Event, err error) {

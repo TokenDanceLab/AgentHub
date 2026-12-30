@@ -32,6 +32,16 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 0
 	case "recover":
 		return runRecover(ctx, args[1:], stdout, stderr)
+	case "serve":
+		return runServe(ctx, args[1:], stdout, stderr)
+	case "submit":
+		return runSubmit(ctx, args[1:], stdout, stderr)
+	case "harness":
+		return runHarnessCLI(ctx, args[1:], stdout, stderr)
+	case "work":
+		return runWorkCLI(ctx, args[1:], stdout, stderr)
+	case "deliver":
+		return runDeliverCLI(ctx, args[1:], stdout, stderr)
 	case "-h", "--help", "help":
 		printUsage(stdout)
 		return 0
@@ -103,7 +113,12 @@ func defaultDataDir() string {
 }
 
 func printUsage(w io.Writer) {
-	_, _ = fmt.Fprintln(w, "usage: agenthub <recover|version> [flags]")
-	_, _ = fmt.Fprintln(w, "  recover --data-dir <dir>   acquire exclusive lock, open SQLite WAL, and run startup reconciliation")
-	_, _ = fmt.Fprintln(w, "  version                    print engine version")
+	_, _ = fmt.Fprintln(w, "usage: agenthub <serve|recover|work|submit|deliver|harness|version> [flags]")
+	_, _ = fmt.Fprintln(w, "  serve    --data-dir <dir> [--addr 127.0.0.1:0] [--allow <repo>...]")
+	_, _ = fmt.Fprintln(w, "  recover  --data-dir <dir>")
+	_, _ = fmt.Fprintln(w, "  work     <create|list> [flags]")
+	_, _ = fmt.Fprintln(w, "  submit   --work <work-id>")
+	_, _ = fmt.Fprintln(w, "  deliver  --work <id> --revision <id> --digest <sha> --decision <id> [--mode branch|local_apply]")
+	_, _ = fmt.Fprintln(w, "  harness  <list|probe> [flags]")
+	_, _ = fmt.Fprintln(w, "  version  print engine version")
 }

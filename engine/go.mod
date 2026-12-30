@@ -3,13 +3,13 @@ module github.com/TokenDanceLab/AgentHub/engine
 go 1.27.3
 
 require (
+	github.com/TokenDanceLab/AgentHub/pkg v0.0.0
+	github.com/coder/acp-go-sdk v0.13.5
 	golang.org/x/sys v0.50.0
 	modernc.org/sqlite v1.56.0
 )
 
 require (
-	github.com/TokenDanceLab/AgentHub/pkg v0.0.0
-	github.com/coder/acp-go-sdk v0.13.5 // indirect
 	github.com/dustin/go-humanize v1.0.1 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect

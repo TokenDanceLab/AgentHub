@@ -56,6 +56,15 @@ func (s *Store) CreateWork(ctx context.Context, w domain.Work) error {
 	})
 }
 
+func (s *Store) UpdateWorkBaseCommit(ctx context.Context, workID, baseCommit string, updatedAt int64) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		if err := cas(ctx, tx, domain.ErrCodeNotFound, `UPDATE works SET base_commit=?,updated_at=? WHERE work_id=?`, baseCommit, updatedAt, workID); err != nil {
+			return err
+		}
+		return audit(ctx, tx, workID, "", "work.base_synced", payload{"base_commit": baseCommit}, updatedAt)
+	})
+}
+
 func (s *Store) CreateRun(ctx context.Context, r domain.Run) (domain.Run, error) {
 	err := s.write(ctx, func(tx *sql.Tx) error {
 		if r.Attempt == 0 {
