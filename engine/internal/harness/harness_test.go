@@ -17,11 +17,29 @@ import (
 func TestLoadProfiles(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "harnesses.json")
 	profiles, err := LoadProfiles(path)
-	if err != nil || len(profiles) != 6 {
-		t.Fatal(profiles, err)
+	if err != nil {
+		t.Fatal(err)
 	}
+	builtins := NewRegistry(profiles)
+	for _, id := range []string{"codex-acp", "claude-acp", "opencode-acp", "agy", "tdagent-acp"} {
+		p, ok := builtins.Get(id)
+		if !ok || p.Protocol != "acp" || !p.Capabilities.SessionResume {
+			t.Errorf("%s should negotiate session loading: %+v", id, p)
+		}
+	}
+	td, ok := builtins.Get("tdagent-acp")
+	if !ok || td.DisplayName != "TokenDance Agent (ACP)" || td.Executable != "tdagent" ||
+		!slices.Equal(td.Args, []string{"acp"}) || td.PromptMode != "acp" || td.OutputFormat != "acp" ||
+		!td.Capabilities.Streaming || td.Capabilities.InteractivePermissions ||
+		!slices.Equal(td.AuthEnvKeys, []string{"AGENT_BASE_URL", "AGENT_MODEL", "AGENT_API_KEY"}) {
+		t.Fatalf("unexpected tdagent profile: %+v", td)
+	}
+	builtinCount := len(profiles)
 	conf := `{"profiles":[{"id":"codex-acp","executable":"custom-codex","args":["--acp"]},
-  {"id":"pi","args":[],"capabilities":{"interactive_permissions":true}},
+  {"id":"claude-acp","capabilities":{"session_resume":false}},
+  {"id":"pi","args":[],"capabilities":{"interactive_permissions":true,"session_resume":true}},
+  {"id":"custom-acp","executable":"my-acp","protocol":"acp","capabilities":{"streaming":true}},
+  {"id":"disabled-acp","executable":"my-acp","protocol":"acp","capabilities":{"session_resume":false}},
   {"id":"custom","executable":"my-cli","protocol":"cli","prompt_mode":"stdin"}]}`
 	if err := os.WriteFile(path, []byte(conf), 0600); err != nil {
 		t.Fatal(err)
@@ -32,8 +50,16 @@ func TestLoadProfiles(t *testing.T) {
 	}
 	registry := NewRegistry(profiles)
 	list := registry.List()
-	if len(list) != 7 {
+	if len(list) != builtinCount+3 {
 		t.Fatal(list)
+	}
+	for id, want := range map[string]bool{
+		"codex-acp": true, "claude-acp": false, "custom-acp": true, "disabled-acp": false,
+		"pi": false, "dsh": false, "custom": false,
+	} {
+		if p, ok := registry.Get(id); !ok || p.Capabilities.SessionResume != want {
+			t.Errorf("%s: want session_resume=%t, got %+v", id, want, p)
+		}
 	}
 	list[0].Args[0] = "changed"
 	codex, ok := registry.Get("codex-acp")

@@ -356,11 +356,12 @@ type RunIdentity struct {
 }
 
 type ProbeResult struct {
-	HarnessID string `json:"harness_id"`
-	Protocol  string `json:"protocol"`
-	Available bool   `json:"available"`
-	Version   string `json:"version,omitempty"`
-	Reason    string `json:"reason,omitempty"`
+	HarnessID     string `json:"harness_id"`
+	Protocol      string `json:"protocol"`
+	Available     bool   `json:"available"`
+	Version       string `json:"version,omitempty"`
+	Reason        string `json:"reason,omitempty"`
+	SessionResume bool   `json:"session_resume,omitempty"`
 }
 
 type TurnRequest struct {
@@ -379,10 +380,11 @@ type TurnEvent struct {
 }
 
 type TurnResult struct {
-	SessionID  string
-	StopReason string
-	ExitCode   int
-	Quiescent  bool
+	SessionID     string
+	SessionResume bool // The bound session supports loading in a later turn.
+	StopReason    string
+	ExitCode      int
+	Quiescent     bool
 }
 
 type PermissionRequest struct {

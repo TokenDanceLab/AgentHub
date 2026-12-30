@@ -14,7 +14,8 @@ import (
 )
 
 func BuiltInProfiles() []domain.HarnessProfile {
-	acp := domain.HarnessCapabilities{Streaming: true, InteractivePermissions: true}
+	// SessionResume permits negotiation. Only initialize can confirm support.
+	acp := domain.HarnessCapabilities{Streaming: true, InteractivePermissions: true, SessionResume: true}
 	cli := domain.HarnessCapabilities{Streaming: true}
 	return []domain.HarnessProfile{
 		{
@@ -30,6 +31,11 @@ func BuiltInProfiles() []domain.HarnessProfile {
 			AuthEnvKeys: []string{"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "OPENROUTER_API_KEY", "GEMINI_API_KEY"},
 		},
 		{ID: "agy", DisplayName: "Antigravity (ACP)", Protocol: "acp", Executable: "agy", PromptMode: "acp", OutputFormat: "acp", Capabilities: acp},
+		{
+			ID: "tdagent-acp", DisplayName: "TokenDance Agent (ACP)", Protocol: "acp", Executable: "tdagent", Args: []string{"acp"}, PromptMode: "acp", OutputFormat: "acp",
+			AuthEnvKeys:  []string{"AGENT_BASE_URL", "AGENT_MODEL", "AGENT_API_KEY"},
+			Capabilities: domain.HarnessCapabilities{Streaming: true, SessionResume: true},
+		},
 		{ID: "pi", DisplayName: "Pi", Protocol: "cli", Executable: "pi", Args: []string{"-p", "--mode", "json", "{{prompt}}"}, PromptMode: "arg", OutputFormat: "stream-json", Capabilities: cli},
 		{ID: "dsh", DisplayName: "DeepSeek Harness", Protocol: "cli", Executable: "dsh", PromptMode: "arg", OutputFormat: "text", Capabilities: cli},
 	}
@@ -66,7 +72,8 @@ func LoadProfiles(configPath string) ([]domain.HarnessProfile, error) {
 	}
 	for _, raw := range cfg.Profiles {
 		var key struct {
-			ID string `json:"id"`
+			ID       string `json:"id"`
+			Protocol string `json:"protocol"`
 		}
 		if err := json.Unmarshal(raw, &key); err != nil {
 			return nil, err
@@ -80,6 +87,9 @@ func LoadProfiles(configPath string) ([]domain.HarnessProfile, error) {
 			profiles = append(profiles, domain.HarnessProfile{DisplayName: key.ID})
 		}
 		p := &profiles[i]
+		if key.Protocol == "acp" && p.Protocol != "acp" {
+			p.Capabilities.SessionResume = true
+		}
 		dec := json.NewDecoder(bytes.NewReader(raw))
 		dec.DisallowUnknownFields()
 		if err := dec.Decode(p); err != nil {

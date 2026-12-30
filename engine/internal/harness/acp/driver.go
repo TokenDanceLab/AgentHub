@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -78,14 +79,20 @@ func protocolError(message string, err error) error {
 	return domain.NewError(domain.ErrCodeHarnessUnavailable, "ACP "+message)
 }
 
+func canResume(p domain.HarnessProfile, init sdk.InitializeResponse) bool {
+	return p.Capabilities.SessionResume && init.AgentCapabilities.LoadSession
+}
+
 func (d *Driver) Probe(ctx context.Context, p domain.HarnessProfile) (domain.ProbeResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	result := domain.ProbeResult{HarnessID: p.ID, Protocol: d.Protocol()}
 	req := domain.TurnRequest{Owner: domain.RunIdentity{RunID: domain.NewUUIDv7()}, WorktreeRoot: os.TempDir()}
 	p.AuthEnvKeys = nil
+	var resumable bool
 	_, err := d.runtime.Run(ctx, p, req, func(ctx context.Context, s domain.ProcStreams) (domain.TurnResult, error) {
 		_, resp, err := initialize(ctx, &client{}, s)
+		resumable = canResume(p, resp)
 		if err == nil && resp.AgentInfo != nil {
 			result.Version = resp.AgentInfo.Version
 		}
@@ -97,6 +104,7 @@ func (d *Driver) Probe(ctx context.Context, p domain.HarnessProfile) (domain.Pro
 		err = domain.WrapError(domain.ErrCodeHarnessUnavailable, "ACP probe failed. Check that the launcher supports ACP.", err)
 	}
 	result.Available = err == nil
+	result.SessionResume = result.Available && resumable
 	if err != nil {
 		result.Reason = err.Error()
 	}
@@ -104,10 +112,10 @@ func (d *Driver) Probe(ctx context.Context, p domain.HarnessProfile) (domain.Pro
 }
 
 func (d *Driver) RunTurn(ctx context.Context, p domain.HarnessProfile, req domain.TurnRequest, sink domain.TurnSink) (domain.TurnResult, error) {
-	if sink == nil || req.WorktreeRoot == "" {
-		return domain.TurnResult{Quiescent: true}, domain.NewError(domain.ErrCodeInvalidRequest, "ACP requires a worktree and sink")
+	if sink == nil || !filepath.IsAbs(req.WorktreeRoot) {
+		return domain.TurnResult{Quiescent: true}, domain.NewError(domain.ErrCodeInvalidRequest, "ACP requires an absolute worktree path and sink")
 	}
-	return d.runtime.Run(ctx, p, req, func(ctx context.Context, s domain.ProcStreams) (domain.TurnResult, error) {
+	res, err := d.runtime.Run(ctx, p, req, func(ctx context.Context, s domain.ProcStreams) (domain.TurnResult, error) {
 		var result domain.TurnResult
 		ctx, abort := context.WithCancelCause(ctx)
 		defer abort(nil)
@@ -116,9 +124,10 @@ func (d *Driver) RunTurn(ctx context.Context, p domain.HarnessProfile, req domai
 		if err != nil {
 			return result, err
 		}
+		resumable := canResume(p, init)
 		id := sdk.SessionId(req.ResumeSessionID)
 		if id != "" {
-			if !p.Capabilities.SessionResume || !init.AgentCapabilities.LoadSession {
+			if !resumable {
 				return result, domain.NewError(domain.ErrCodeHarnessUnavailable, "ACP session loading unavailable")
 			}
 			_, err = conn.LoadSession(ctx, sdk.LoadSessionRequest{Cwd: req.WorktreeRoot, SessionId: id, McpServers: []sdk.McpServer{}})
@@ -131,11 +140,14 @@ func (d *Driver) RunTurn(ctx context.Context, p domain.HarnessProfile, req domai
 			return result, protocolError("session binding failed", err)
 		}
 		result.SessionID = string(id)
+		result.SessionResume = resumable
 		d.sessions.Store(req.Owner, func(ctx context.Context) { _ = conn.Cancel(ctx, sdk.CancelNotification{SessionId: id}) })
 		defer d.sessions.Delete(req.Owner)
 		if err := sink.Emit(ctx, domain.TurnEvent{Kind: "session_bound", SessionID: result.SessionID}); err != nil {
 			return result, err
 		}
+		// LoadSession drains replay notifications before returning. Only forward
+		// updates for the new prompt after that barrier and session_bound.
 		h.session.Store(&id)
 		prompt, err := conn.Prompt(ctx, sdk.PromptRequest{SessionId: id, Prompt: []sdk.ContentBlock{sdk.TextBlock(req.Instruction)}})
 		if ctx.Err() != nil {
@@ -147,4 +159,8 @@ func (d *Driver) RunTurn(ctx context.Context, p domain.HarnessProfile, req domai
 		result.StopReason = string(prompt.StopReason)
 		return result, nil
 	})
+	if err == nil && res.StopReason == string(sdk.StopReasonCancelled) {
+		err = context.Canceled
+	}
+	return res, err
 }
