@@ -13,6 +13,18 @@ export {
 } from './dialog'
 export { Input } from './input'
 export { Popover, PopoverContent, PopoverTrigger } from './popover'
+export {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectScrollDownButton,
+  SelectScrollUpButton,
+  SelectSeparator,
+  SelectTrigger,
+  SelectValue,
+} from './select'
 export { Separator } from './separator'
 export { Tabs, TabsContent, TabsList, TabsTrigger } from './tabs'
 export { Textarea } from './textarea'
