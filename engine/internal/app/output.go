@@ -212,24 +212,35 @@ func (s *Service) saveAgentResult(ctx context.Context, run, next domain.Run, pag
 	next.State = domain.RunStateFailed
 	next.ErrorCode = new("RUN_OUTPUT_UNAVAILABLE")
 	next.ErrorMessage = new("Could not save run output. Check storage and inspect the worktree before retrying.")
-	if s.recordOutputFailure(ctx, run.RunID, next) != nil {
-		// Stop can retry the receipt after storage recovers. Drop the text,
-		// frame index and environment filter now that the child has exited.
+	s.saveFailure(ctx, run, pendingFailure{run: next})
+}
+
+func (s *Service) saveFailure(ctx context.Context, run domain.Run, failure pendingFailure) {
+	if s.recordFailure(ctx, run.RunID, failure) != nil {
+		// Stop retries the receipt after storage recovers. Drop process output
+		// and environment filters now that the child has exited.
 		s.runsMu.Lock()
-		s.runs[run.RunID] = activeRun{pending: &next}
+		s.runs[run.RunID] = activeRun{pending: &failure}
 		s.runsMu.Unlock()
 		s.publish(domain.LiveEvent{Kind: "change", EventType: "run.storage_blocked", WorkID: run.WorkID, RunID: run.RunID})
 	}
 }
 
 // Preserve resource_state so an unconfirmed process tree still blocks writers.
-func (s *Service) recordOutputFailure(ctx context.Context, id string, next domain.Run) error {
+func (s *Service) recordFailure(ctx context.Context, id string, failure pendingFailure) error {
 	current, err := s.store.GetRun(ctx, id)
 	if err != nil {
 		return err
 	}
+	event := "run.failed"
 	if !current.State.IsTerminal() {
-		if err := s.store.TransitionRun(ctx, id, current.State, next); err != nil {
+		if failure.check != nil {
+			event = "check.failed"
+			err = s.store.FinishCheck(ctx, *failure.check, failure.run, nil)
+		} else {
+			err = s.store.TransitionRun(ctx, id, current.State, failure.run)
+		}
+		if err != nil {
 			return err
 		}
 	}
@@ -237,7 +248,7 @@ func (s *Service) recordOutputFailure(ctx context.Context, id string, next domai
 	delete(s.runs, id)
 	s.runsMu.Unlock()
 	if !current.State.IsTerminal() {
-		s.publish(domain.LiveEvent{Kind: "change", EventType: "run.failed", WorkID: current.WorkID, RunID: id})
+		s.publish(domain.LiveEvent{Kind: "change", EventType: event, WorkID: current.WorkID, RunID: id})
 	}
 	return nil
 }

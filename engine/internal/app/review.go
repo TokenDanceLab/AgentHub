@@ -67,9 +67,15 @@ func (s *Service) GetSnapshot(ctx context.Context, selectedWorkID string) (domai
 	if snap.Selected != nil {
 		for i := range snap.Selected.Runs {
 			r := &snap.Selected.Runs[i]
-			if !r.State.IsTerminal() && s.activeRun(r.RunID).pending != nil {
-				r.ErrorCode = new("RUN_OUTPUT_UNAVAILABLE")
+			if r.State.IsTerminal() {
+				continue
+			}
+			if pending := s.activeRun(r.RunID).pending; pending != nil {
+				r.ErrorCode = pending.run.ErrorCode
 				r.ErrorMessage = new("The agent stopped but storage is unavailable. Restore storage and click Stop run to finish.")
+				if pending.check != nil {
+					r.ErrorMessage = new("The check stopped but storage is unavailable. Restore storage and click Stop check to finish.")
+				}
 			}
 		}
 		projectReview(snap.Selected)
