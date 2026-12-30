@@ -239,7 +239,7 @@ func TestProbeDeadline(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 250*time.Millisecond)
 	defer cancel()
 	probe, err := d.Probe(ctx, p)
-	if probe.Available || !errors.Is(err, context.DeadlineExceeded) || !s.cancelled.Load() {
+	if probe.Available || !domain.HasCode(err, domain.ErrCodeHarnessUnavailable) || !errors.Is(err, context.DeadlineExceeded) || !s.cancelled.Load() {
 		t.Fatal(probe, err, s.cancelled.Load())
 	}
 }

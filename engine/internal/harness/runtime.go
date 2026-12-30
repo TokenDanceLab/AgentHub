@@ -35,7 +35,7 @@ func (r *Runtime) Run(ctx context.Context, p domain.HarnessProfile, req domain.T
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
-	exe, err := ResolveExecutable(p.Executable)
+	exe, args, err := ResolveCommand(p.Executable, p.Args)
 	if err != nil {
 		return result, err
 	}
@@ -62,7 +62,12 @@ func (r *Runtime) Run(ctx context.Context, p domain.HarnessProfile, req domain.T
 		return result, domain.NewError(domain.ErrCodeHarnessUnavailable, "missing process supervisor")
 	}
 	defer func() { _ = supervisor.Close() }()
-	streams, err := supervisor.Start(ctx, domain.ProcSpec{ScopeID: req.Owner.RunID, Dir: req.WorktreeRoot, Executable: exe, Args: p.Args, Env: env, Grace: 2 * time.Second})
+	// ACP discovery owns a supervisor but has no persisted work/run to attach to.
+	scopeID := req.Owner.RunID
+	if req.Owner.WorkID == "" {
+		scopeID = ""
+	}
+	streams, err := supervisor.Start(ctx, domain.ProcSpec{ScopeID: scopeID, Dir: req.WorktreeRoot, Executable: exe, Args: args, Env: env, Grace: 2 * time.Second})
 	if err != nil {
 		if domain.HasCode(err, domain.ErrCodeProcessTreeUnconfirmed) {
 			return domain.TurnResult{Quiescent: false}, err
