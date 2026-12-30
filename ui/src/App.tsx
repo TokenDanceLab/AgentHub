@@ -94,12 +94,12 @@ function Workbench({ host, unauthorized, dark, toggle }: {
     return () => window.removeEventListener('keydown', shortcut)
   }, [])
 
-  function choose(id: string) {
+  function choose(id: string, message = '') {
     setModal(undefined)
     setPane('run')
     setTab('diff')
     if (filter && snapshot?.works?.find(w => w.work_id === id)?.repo_id !== filter) setFilter('')
-    select(id)
+    select(id, message)
   }
   function registered(repo: Repo) {
     setModal(undefined)

@@ -351,8 +351,19 @@ func (s *Service) CreateWork(ctx context.Context, in domain.CreateWorkInput) (do
 	if err != nil {
 		return domain.Work{}, nil, err
 	}
+	if in.StartRun {
+		if strings.TrimSpace(in.HarnessID) == "" {
+			return domain.Work{}, nil, domain.NewError(domain.ErrCodeInvalidRequest, "choose a harness or create work without a run")
+		}
+		if _, ok := s.harnesses.Get(in.HarnessID); !ok {
+			return domain.Work{}, nil, domain.NewError(domain.ErrCodeHarnessUnavailable, "unknown harness")
+		}
+	}
 	workID := domain.NewUUIDv7()
-	targetBranch := cmp.Or(strings.TrimSpace(in.TargetBranch), repo.DefaultBranch)
+	targetBranch := strings.TrimPrefix(cmp.Or(strings.TrimSpace(in.TargetBranch), repo.DefaultBranch), "refs/heads/")
+	if targetBranch == "" {
+		return domain.Work{}, nil, domain.NewError(domain.ErrCodeInvalidTarget, "choose a local target branch")
+	}
 	ref, err := s.adapter.PrepareWorktree(ctx, domain.WorktreeSpec{
 		RepoRoot:      repo.RootPath,
 		WorkID:        workID,
@@ -391,7 +402,9 @@ func (s *Service) CreateWork(ctx context.Context, in domain.CreateWorkInput) (do
 		Instruction: cmp.Or(work.Goal, work.Title),
 	})
 	if err != nil {
-		return work, nil, err
+		problem := domain.WrapError(cmp.Or(domain.CodeOf(err), domain.ErrorCode("INTERNAL_ERROR")), "Work created, but the run could not start. Retry from this work item.", err)
+		problem.Details = map[string]any{"created_work_id": work.WorkID}
+		return work, nil, problem
 	}
 	return work, &started, nil
 }

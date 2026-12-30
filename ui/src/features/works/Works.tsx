@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { FolderGit2, Plus } from 'lucide-react'
 import { Button, Input, Textarea } from '@/components/ui'
-import { api, type Repo } from '@/lib/api'
+import { api, ApiError, type Repo } from '@/lib/api'
 import { useControls } from '../shell/controls'
 
 export function repoName(repo: Repo) {
@@ -68,7 +68,7 @@ function useHarnessProbe(id: string) {
 }
 
 export function WorkForm({ filter, harness, choose }: {
-  filter: string; harness: string; choose: (id: string) => void
+  filter: string; harness: string; choose: (id: string, notice?: string) => void
 }) {
   const { snapshot, submit, locked } = useControls()
   const [start, setStart] = useState(true)
@@ -87,10 +87,15 @@ export function WorkForm({ filter, harness, choose }: {
     const field = (key: string) => String(data.get(key) ?? '').trim()
     const target = field('target_branch')
     void submit(async () => {
-      const { work } = await api.create({ repo_id: repo.repo_id, harness_id: harnessId,
-        ...(target && { target_branch: target }),
-        title: field('title'), goal: field('goal'), start_run: start })
-      choose(work.work_id)
+      try {
+        const { work } = await api.create({ repo_id: repo.repo_id, harness_id: harnessId,
+          ...(target && { target_branch: target }),
+          title: field('title'), goal: field('goal'), start_run: start })
+        choose(work.work_id)
+      } catch (error) {
+        if (!(error instanceof ApiError) || typeof error.details?.created_work_id !== 'string') throw error
+        choose(error.details.created_work_id, error.message)
+      }
     })
   }}>
     <label>Repository<select className="ah-field" name="repo" required value={repo?.repo_id ?? ''}
@@ -131,7 +136,7 @@ export function RepoForm({ registered }: { registered: (repo: Repo) => void }) {
     <p>Choose a Git repository authorized with <code>--allow</code> when starting the engine.</p>
     <label>Repository path<Input name="path" required placeholder="/path/to/repository"/></label>
     <label>Default branch<Input name="branch" placeholder="Auto-detect" aria-describedby="default-hint"/></label>
-    <p id="default-hint" className="text-muted-foreground">Leave blank to let the engine detect the repository’s default branch.</p>
+    <p id="default-hint" className="text-muted-foreground">Leave blank to let the engine use the currently checked-out branch.</p>
     <Button variant="default" type="submit" disabled={locked}>Register repository</Button>
   </form>
 }

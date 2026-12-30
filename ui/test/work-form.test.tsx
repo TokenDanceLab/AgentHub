@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 import { RepoForm, WorkForm } from '@/features/works/Works'
 import { useControls } from '@/features/shell/controls'
-import { api, type HarnessProbeResult } from '@/lib/api'
+import { api, ApiError, type HarnessProbeResult } from '@/lib/api'
 
 vi.mock('@/features/shell/controls', () => ({ useControls: vi.fn() }))
 
@@ -118,4 +118,12 @@ test('work can be created without a configured harness', async () => {
   await user.click(button)
   expect(probe).not.toHaveBeenCalled()
   expect(create).toHaveBeenCalledWith(expect.objectContaining({ harness_id: '', start_run: false }))
+})
+
+test('a saved work item remains selected if its run cannot start', async () => {
+  const { user, button, choose, create } = open(['demo'])
+  create.mockRejectedValueOnce(new ApiError(503, 'STORE_BUSY', 'Work saved', { created_work_id: 'saved' }))
+  await user.click(button)
+  expect(choose).toHaveBeenCalledWith('saved', 'Work saved')
+  expect(create).toHaveBeenCalledOnce()
 })
