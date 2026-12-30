@@ -16,6 +16,8 @@
 | 文档入口、链接、反引号路径存在性、行数预算 | `scripts/verify/verify-doc-ssot.py` | checks.yml → validate |
 | OpenAPI 与 Hub router 一致 | `scripts/verify/verify-openapi-contract.py` | checks.yml → validate |
 | Hub 纯包依赖方向与 handler 不直连 repository | `server/internal/architecture/architecture_test.go` | checks.yml → go-server |
+| Engine 依赖方向、零旧栈回流与零 CGO 守卫（旧守卫不扫描 `engine/`） | `engine/internal/architecture/architecture_test.go` | checks.yml → engine-check（聚合至 backend-required） |
+| Engine CI 聚合逻辑 fail-closed 行为自测 | `scripts/verify/tests/test_engine_aggregation.py` | checks.yml → validate |
 | 前端包依赖方向（`pnpm lint:boundaries`） | `app/eslint.boundaries.config.mjs` | checks.yml → frontend-check |
 | shared REST 客户端与 Hub router 合同一致 | `scripts/verify/verify-shared-rest-contract.py` | checks.yml → validate |
 | Design token 唯一来源与 surface 薄 re-export | `app/shared/src/styles/surfaceStyles.test.ts` | checks.yml → frontend-check |

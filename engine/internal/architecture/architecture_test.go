@@ -32,7 +32,7 @@ const (
 // Exact non-stdlib edges. The composition root and proc have family rules below.
 var packages = map[string][]string{
 	"internal/domain":       nil,
-	"internal/store":        {domain, sqlite, "golang.org/x/sys/windows", "golang.org/x/sys/unix"},
+	"internal/store":        {domain, sqlite, sqlite + "/lib", "golang.org/x/sys/windows", "golang.org/x/sys/unix"},
 	"internal/reconcile":    {domain},
 	"internal/proc":         {domain, repo + "pkg/winjob"},
 	"internal/harness":      {domain, proc},
@@ -123,7 +123,10 @@ func scan(root string, shared bool) []string {
 	seen := map[string]bool{}
 	if !shared {
 		seen["internal/domain"] = false
+		seen["internal/store"] = false
+		seen["internal/reconcile"] = false
 		seen["internal/architecture"] = false
+		seen["cmd/agenthub"] = false
 	}
 	err := filepath.WalkDir(root, func(filename string, d fs.DirEntry, err error) error {
 		if err != nil {
