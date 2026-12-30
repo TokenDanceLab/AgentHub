@@ -59,6 +59,11 @@ func TestWorktreesKeepMainCheckoutClean(t *testing.T) {
 func TestConcurrentWorktreeCreation(t *testing.T) {
 	t.Parallel()
 	repo := newRepo(t)
+	createConcurrentWorktrees(t, repo)
+}
+
+func createConcurrentWorktrees(t *testing.T, repo string) {
+	t.Helper()
 	start := make(chan struct{})
 	results := make(chan error, 2)
 	for range cap(results) {
@@ -77,6 +82,92 @@ func TestConcurrentWorktreeCreation(t *testing.T) {
 	}
 	if got := run(t, repo, "status", "--porcelain"); got != "" {
 		t.Fatalf("concurrent creation left main dirty: %q", got)
+	}
+}
+
+func legacyWorktree(t *testing.T, repo string) string {
+	t.Helper()
+	tree, err := worktree.NewManager([]string{repo}).Create(t.Context(), worktree.CreateRequest{
+		RepoRoot: repo, ThreadID: domain.NewUUIDv7(),
+	})
+	must(t, err)
+	return tree.Path
+}
+
+func TestLegacyWorktreesKeepMainCheckoutClean(t *testing.T) {
+	t.Parallel()
+	repo := newRepo(t)
+	old := legacyWorktree(t, repo)
+	legacyWorktree(t, repo)
+	put(t, old, "pending", "preserve")
+	if got := run(t, repo, "status", "--porcelain"); got != "?? .agenthub-worktrees/" {
+		t.Fatalf("expected a visible legacy directory, got %q", got)
+	}
+	createConcurrentWorktrees(t, repo)
+	run(t, repo, "add", "-A")
+	if got := run(t, repo, "diff", "--cached", "--name-only"); got != "" {
+		t.Fatalf("staged legacy paths: %q", got)
+	}
+	if run(t, old, "status", "--porcelain") != "?? pending" || read(t, old, "pending") != "preserve" {
+		t.Fatal("changed or hid pending worktree edits")
+	}
+}
+
+func TestLegacyWorktreeOwnership(t *testing.T) {
+	for _, kind := range []string{"empty", "mixed", "unregistered", "non-uuid", "foreign", "renamed", "stale", "replaced", "user-rules", "index", "head"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			repo := newRepo(t)
+			parent := filepath.Join(repo, worktree.WorktreesDirName)
+			ignore := filepath.Join(parent, ".gitignore")
+			must(t, os.Mkdir(parent, 0700))
+			var old string
+			if kind != "empty" {
+				old = legacyWorktree(t, repo)
+			}
+			switch kind {
+			case "mixed":
+				put(t, parent, "notes", "mine")
+			case "unregistered":
+				must(t, os.Mkdir(filepath.Join(parent, domain.NewUUIDv7()), 0700))
+			case "non-uuid":
+				run(t, repo, "worktree", "add", "-b", worktree.BranchName("manual"), "--", filepath.Join(parent, "manual"), "HEAD")
+			case "foreign":
+				id := domain.NewUUIDv7()
+				run(t, newRepo(t), "worktree", "add", "-b", worktree.BranchName(id), "--", filepath.Join(parent, id), "HEAD")
+			case "renamed":
+				run(t, old, "branch", "-m", "personal")
+			case "stale", "replaced":
+				must(t, os.Rename(old, filepath.Join(repo, "moved")))
+				if kind == "stale" {
+					must(t, os.Mkdir(old, 0700))
+				} else {
+					// Same registered path and branch, but another repository owns the checkout.
+					run(t, newRepo(t), "worktree", "add", "-b", worktree.BranchName(filepath.Base(old)), "--", old, "HEAD")
+				}
+			case "user-rules":
+				put(t, parent, ".gitignore", "my-rules\n")
+			case "index", "head":
+				put(t, parent, ".gitignore", "deleted\n")
+				run(t, repo, "add", "--", ignore)
+				if kind == "head" {
+					run(t, repo, "commit", "-qm", "user rules")
+					run(t, repo, "rm", "--", ignore)
+				} else {
+					must(t, os.Remove(ignore))
+				}
+			}
+			a := New(AdapterConfig{Allowlist: []string{repo}})
+			_, err := a.PrepareWorktree(t.Context(), domain.WorktreeSpec{RepoRoot: repo, WorkID: domain.NewUUIDv7()})
+			must(t, err)
+			if kind == "user-rules" {
+				if read(t, parent, ".gitignore") != "my-rules\n" {
+					t.Fatal("changed user rules")
+				}
+			} else if !absent(ignore) {
+				t.Fatal("added rules without a verified legacy directory")
+			}
+		})
 	}
 }
 
