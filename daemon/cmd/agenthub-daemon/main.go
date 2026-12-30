@@ -33,6 +33,13 @@ func main() {
 		}
 		return
 	}
+	if cfg.ACPReadiness {
+		if err := runACPReadiness(context.Background(), cfg, os.Stdout); err != nil {
+			slog.Error("ACP readiness failed", "err", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if cfg.Enroll {
 		if err := enrollDevice(cfg, os.Stdout); err != nil {
 			slog.Error("Edge pairing failed", "reason", err)

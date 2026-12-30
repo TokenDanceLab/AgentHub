@@ -43,6 +43,8 @@ type OpenAISDKAdapter struct {
 	unavailMsg string
 }
 
+var _ adapters.InProcessAdapter = (*OpenAISDKAdapter)(nil)
+
 // NewOpenAISDKAdapter creates a new OpenAI SDK adapter.
 // An empty apiKey or "env" reads OPENAI_API_KEY.
 // An empty baseURL reads OPENAI_BASE_URL before using the provider default.
@@ -141,6 +143,10 @@ func (a *OpenAISDKAdapter) PreflightCheck() error {
 func (a *OpenAISDKAdapter) NeedsStdin() bool { return false }
 
 func (a *OpenAISDKAdapter) Available() bool { return a.available }
+
+// RunsInProcess reports that ParseStream makes direct HTTP calls and does not
+// need the sentinel command returned by BuildCommand.
+func (a *OpenAISDKAdapter) RunsInProcess() bool { return true }
 
 // ParseStream is the main entry point for the OpenAI SDK adapter.
 // It ignores the stdout/stdin pipes and makes a direct HTTP call to the

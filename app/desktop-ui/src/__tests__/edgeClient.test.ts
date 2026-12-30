@@ -218,6 +218,7 @@ describe('edgeClient', () => {
         projectId: 'proj_local',
         threadId: 'thread_local',
         status: 'queued',
+        workDir: '/workspace/project/.agenthub-worktrees/thread_local',
       };
       vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
         ok: true,
@@ -229,6 +230,7 @@ describe('edgeClient', () => {
       expect(result.status).toBe('queued');
       expect(result.projectId).toBe('proj_local');
       expect(result.threadId).toBe('thread_local');
+      expect(result.workDir).toBe('/workspace/project/.agenthub-worktrees/thread_local');
     });
 
     it('sends Edge auth token when one is stored locally', async () => {
@@ -316,6 +318,54 @@ describe('edgeClient', () => {
           }),
         }),
       );
+    });
+
+    it.each([true, false])(
+      'preserves explicit worktreeIsolation=%s in the request body',
+      async (worktreeIsolation) => {
+        const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+          ok: true,
+          json: () => Promise.resolve({
+            runId: 'run_abc123',
+            projectId: 'proj_local',
+            threadId: 'thread_local',
+            status: 'queued',
+          }),
+        } as Response);
+
+        await startRun({
+          prompt: 'isolate this run',
+          workDir: '/workspace/project',
+          worktreeIsolation,
+        });
+
+        const init = fetchSpy.mock.calls[0]?.[1] as RequestInit;
+        expect(JSON.parse(String(init.body))).toEqual({
+          prompt: 'isolate this run',
+          workDir: '/workspace/project',
+          worktreeIsolation,
+        });
+      },
+    );
+
+    it('omits worktreeIsolation when it is not requested', async () => {
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({
+          runId: 'run_abc123',
+          projectId: 'proj_local',
+          threadId: 'thread_local',
+          status: 'queued',
+        }),
+      } as Response);
+
+      await startRun({
+        prompt: 'keep the legacy directory',
+        workDir: '/workspace/project',
+      });
+
+      const init = fetchSpy.mock.calls[0]?.[1] as RequestInit;
+      expect(JSON.parse(String(init.body))).not.toHaveProperty('worktreeIsolation');
     });
 
     it('returns raw data with exactly one drift warning when projectId/threadId are missing', async () => {

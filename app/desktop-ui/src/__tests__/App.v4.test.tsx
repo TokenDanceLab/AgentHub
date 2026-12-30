@@ -291,12 +291,13 @@ describe('Desktop App v4 root', () => {
     mockedCreateEventStream.mockReturnValue(createMockEventStream());
     mockedUseHealth.mockReturnValue({
       online: true,
+      checking: false,
       health: {
         status: 'ok',
         version: 'test',
       },
       lastError: null,
-      refetch: refetchHealth,
+      refetch: refetchHealth.mockResolvedValue('online'),
     } as ReturnType<typeof useHealth>);
     mockAuthSession(null);
     mockedUseHubEventStream.mockReturnValue({
@@ -417,7 +418,7 @@ describe('Desktop App v4 root', () => {
     } as ReturnType<typeof useThreadPins>);
   });
 
-  it('shows the Desktop login card before entering the workbench', () => {
+  it('shows the local-first Desktop entry card without requiring an account', () => {
     renderWithProviders(<App />);
 
     expect(screen.getByRole('group', { name: windowControlsLabel })).toBeInTheDocument();
@@ -429,19 +430,21 @@ describe('Desktop App v4 root', () => {
     expect(screen.queryByRole('button', { name: goBackLabel })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: goForwardLabel })).not.toBeInTheDocument();
     expect(screen.getByRole('main', { name: desktopEntryLabel })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: '登录 AgentHub' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '在本地开始使用 AgentHub' })).toBeInTheDocument();
+    expect(screen.getByText(/无需登录即可在本机工作/)).toBeInTheDocument();
     expect(screen.getByAltText('AgentHub')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '切换主题' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '进入本地工作台' })).toBeEnabled();
     expect(screen.getByRole('button', { name: '使用 OIDC 登录' })).toBeInTheDocument();
     expect(screen.getByTestId('account-logo')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '使用 Demo 模式继续' })).not.toBeInTheDocument();
     expect(screen.queryByRole('navigation', { name: globalRailLabel })).not.toBeInTheDocument();
   });
 
-  it('enters a Desktop workbench from the login card', () => {
+  it('enters the Desktop workbench from the local entry without authentication', () => {
     renderWithProviders(<App />);
 
-    fireEvent.click(screen.getByRole('button', { name: '连接本地 Daemon' }));
+    fireEvent.click(screen.getByRole('button', { name: '进入本地工作台' }));
 
     const desktopNavigation = screen.getByRole('group', { name: navControlsLabel });
     expect(desktopNavigation).toBeInTheDocument();
@@ -472,11 +475,10 @@ describe('Desktop App v4 root', () => {
 
   });
 
-  it('enters the workbench when clicking Connect Local Edge', () => {
+  it('enters the workbench when clicking the local workspace action', () => {
     renderWithProviders(<App />);
 
-    // The "连接 Local Edge" button should be enabled since edgeOnline is true in mock
-    const edgeButton = screen.getByRole('button', { name: '连接本地 Daemon' });
+    const edgeButton = screen.getByRole('button', { name: '进入本地工作台' });
     expect(edgeButton).toBeEnabled();
 
     fireEvent.click(edgeButton);
@@ -486,9 +488,10 @@ describe('Desktop App v4 root', () => {
 
   });
 
-  it('disables Connect Local Edge when Edge is offline', () => {
+  it('keeps the offline entry recoverable without exposing raw transport errors', () => {
     mockedUseHealth.mockReturnValue({
       online: false,
+      checking: false,
       health: null,
       lastError: 'Local Edge health check failed',
       refetch: refetchHealth,
@@ -496,8 +499,14 @@ describe('Desktop App v4 root', () => {
 
     renderWithProviders(<App />);
 
-    const edgeButton = screen.getByRole('button', { name: '本地 Daemon 未运行' });
-    expect(edgeButton).toBeDisabled();
+    const retryButton = screen.getByRole('button', { name: '重新检测连接' });
+    expect(retryButton).toBeEnabled();
+    expect(screen.getByRole('status')).toHaveTextContent('请先启动本地 Daemon，再重新检测连接');
+    expect(screen.getByRole('status')).not.toHaveTextContent('3210');
+    expect(screen.queryByText('Local Edge health check failed')).not.toBeInTheDocument();
+
+    fireEvent.click(retryButton);
+    expect(refetchHealth).toHaveBeenCalledTimes(1);
   });
 
   it('logs out the real Desktop session before returning to the login card', async () => {
@@ -534,7 +543,7 @@ describe('Desktop App v4 root', () => {
 
     await waitFor(() => {
       expect(logout).toHaveBeenCalledTimes(1);
-      expect(screen.getByRole('heading', { name: '登录 AgentHub' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: '在本地开始使用 AgentHub' })).toBeInTheDocument();
     });
     expect(testQueryClient.getQueryData(['private-session'])).toBeUndefined();
     expect(screen.queryByRole('navigation', { name: globalRailLabel })).not.toBeInTheDocument();

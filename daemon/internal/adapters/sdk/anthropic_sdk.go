@@ -44,6 +44,8 @@ type AnthropicSDKAdapter struct {
 	unavailMsg string
 }
 
+var _ adapters.InProcessAdapter = (*AnthropicSDKAdapter)(nil)
+
 // NewAnthropicSDKAdapter creates a new Anthropic SDK adapter.
 // An empty apiKey or "env" reads ANTHROPIC_API_KEY.
 // An empty baseURL reads ANTHROPIC_BASE_URL before using the provider default.
@@ -147,6 +149,10 @@ func (a *AnthropicSDKAdapter) PreflightCheck() error {
 func (a *AnthropicSDKAdapter) NeedsStdin() bool { return false }
 
 func (a *AnthropicSDKAdapter) Available() bool { return a.available }
+
+// RunsInProcess reports that ParseStream makes direct HTTP calls and does not
+// need the sentinel command returned by BuildCommand.
+func (a *AnthropicSDKAdapter) RunsInProcess() bool { return true }
 
 // ParseStream is the main entry point for the Anthropic SDK adapter.
 // It ignores the stdout/stdin pipes (they belong to the no-op sentinel command)

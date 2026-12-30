@@ -12,6 +12,11 @@ const (
 // was full. The payload is a *GapPayload.
 const GapEventType = "system.gap"
 
+// WSEdgeBearerSubprotocol is the fixed Sec-WebSocket-Protocol marker for Edge
+// event-stream clients that carry their Edge token in the same header.
+// #nosec G101 -- constant WS subprotocol marker, not a credential
+const WSEdgeBearerSubprotocol = "agenthub.edge.bearer.v1"
+
 // GapPayload describes a range of dropped events for a subscriber.
 type GapPayload struct {
 	FirstDroppedSeq int64 `json:"firstDroppedSeq"`

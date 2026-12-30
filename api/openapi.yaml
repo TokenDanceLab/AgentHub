@@ -9721,7 +9721,7 @@ components:
           description: Explicit working directory required for a new run; must be within the Edge workspace allowlist.
         worktreeIsolation:
           type: boolean
-          description: Opt-in per-run Git worktree isolation. When true, the daemon provisions or reuses an isolated linked worktree under <workDir>/.agenthub-worktrees/<threadId> and fails closed on allowlist or git errors.
+          description: Optional opt-in per-run Git worktree isolation. When true, the daemon provisions or reuses an isolated linked worktree under <workDir>/.agenthub-worktrees/<threadId> and fails closed on allowlist or git errors; false and omission keep legacy workDir behavior.
         includePartial:
           type: boolean
           description: Include partial stream_event messages for real-time deltas (Claude Code --include-partial-messages).
@@ -10670,6 +10670,9 @@ components:
         finishedAt:
           type: string
           format: date-time
+        workDir:
+          type: string
+          description: Executor-resolved working directory when available. With worktreeIsolation=true this is the isolated linked worktree path. Omitted when no working directory was resolved.
         callbackOwner:
           type: string
           enum: [edge, desktop]

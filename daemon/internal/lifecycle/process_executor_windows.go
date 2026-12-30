@@ -5,36 +5,70 @@ package lifecycle
 import (
 	"os"
 	"os/exec"
-	"syscall"
+
+	"github.com/TokenDanceLab/AgentHub/daemon/internal/winjob"
 )
 
-// setResourceLimits applies OS-level resource limits to a child process.
-// On Windows, this sets CREATE_NEW_PROCESS_GROUP so the child starts in a
-// new process group. Graceful interrupt can then target the group; force kill
-// uses TerminateProcess on the direct child.
-func setResourceLimits(cmd *exec.Cmd) {
-	if cmd.SysProcAttr == nil {
-		cmd.SysProcAttr = &syscall.SysProcAttr{}
-	}
-	cmd.SysProcAttr.CreationFlags = syscall.CREATE_NEW_PROCESS_GROUP
+// managedProcess keeps the ProcessExecutor's Windows process-tree operations
+// thin while sharing the Job Object lifecycle with other Windows callers.
+type managedProcess struct {
+	*winjob.Process
 }
+
+func (p *managedProcess) osProcess() *os.Process {
+	if p == nil || p.Process == nil {
+		return nil
+	}
+	return p.Process.OSProcess()
+}
+
+// waitProcessTreeReleased waits until the exit watcher observes zero active
+// job processes and closes all owned kernel handles. Callers still own process
+// reaping through exec.Cmd.Wait.
+func (p *managedProcess) waitProcessTreeReleased() {
+	if p == nil || p.Process == nil {
+		return
+	}
+	p.Process.WaitReleased()
+}
+
+// waitAfterForceKill waits for the exit watcher without issuing a second
+// os.Process.Wait that could steal the run goroutine's Cmd.Wait.
+func (p *managedProcess) waitAfterForceKill() error {
+	p.waitProcessTreeReleased()
+	return nil
+}
+
+func startManagedProcess(cmd *exec.Cmd) (*managedProcess, error) {
+	process, err := winjob.Start(cmd)
+	if err != nil {
+		return nil, err
+	}
+	return &managedProcess{Process: process}, nil
+}
+
+// setResourceLimits is intentionally a no-op on Windows: winjob.Start owns
+// the suspended-start and process-group creation flags so every caller assigns
+// the process to its Job Object before the primary thread can execute.
+func setResourceLimits(_ *exec.Cmd) {}
 
 // signalProcessGraceful requests a cooperative shutdown. On Windows,
 // Process.Signal(os.Interrupt) is not fully supported for arbitrary
-// processes and may return an error; the force path then escalates to Kill.
-func signalProcessGraceful(proc *os.Process) error {
-	if proc == nil {
+// processes and may return an error; the force path then terminates the job.
+func signalProcessGraceful(proc *managedProcess) error {
+	process := proc.osProcess()
+	if process == nil {
 		return nil
 	}
-	return proc.Signal(os.Interrupt)
+	return process.Signal(os.Interrupt)
 }
 
-// killProcessTree force-terminates the direct child process. Grandchildren
-// may still require Job Object containment; CREATE_NEW_PROCESS_GROUP
-// alone does not make TerminateProcess cascade.
-func killProcessTree(proc *os.Process) error {
-	if proc == nil {
+// killProcessTree terminates every process assigned to the job. The exit
+// watcher owns closing the job handle and waits for active-process-zero before
+// releasing the tree.
+func killProcessTree(proc *managedProcess) error {
+	if proc == nil || proc.Process == nil {
 		return nil
 	}
-	return proc.Kill()
+	return proc.Process.Kill()
 }
