@@ -16,7 +16,15 @@ func ClassifyAction(worktreeRoot, kind, title, targetPath string, rawInput map[s
 	if worktreeRoot == "" {
 		return high, "", false
 	}
-	root, err := os.OpenRoot(worktreeRoot)
+	absBase, err := filepath.Abs(worktreeRoot)
+	if err != nil {
+		return high, "", false
+	}
+	realBase, err := filepath.EvalSymlinks(absBase)
+	if err != nil {
+		return high, "", false
+	}
+	root, err := os.OpenRoot(realBase)
 	if err != nil {
 		return high, "", false
 	}
@@ -29,7 +37,7 @@ func ClassifyAction(worktreeRoot, kind, title, targetPath string, rawInput map[s
 		paths = append(paths, targetPath)
 	}
 	for _, p := range paths {
-		if !within(root, worktreeRoot, p) {
+		if !within(root, absBase, realBase, p) {
 			return high, "", false
 		}
 	}
@@ -110,7 +118,7 @@ func ActionPaths(raw map[string]any) ([]string, bool) {
 
 // Root.Stat follows links under the root and rejects escaping symlinks.
 // New files may not exist, but neither a dangling link nor traversal is safe.
-func within(root *os.Root, base, p string) bool {
+func within(root *os.Root, absBase, realBase, p string) bool {
 	if strings.TrimSpace(p) == "" || strings.ContainsAny(p, "\x00\r\n") {
 		return false
 	}
@@ -120,8 +128,8 @@ func within(root *os.Root, base, p string) bool {
 		}
 	}
 	if filepath.IsAbs(p) {
-		rel, err := filepath.Rel(base, p)
-		if err != nil {
+		rel, ok := relativeToBase(absBase, realBase, p)
+		if !ok {
 			return false
 		}
 		p = rel
@@ -141,5 +149,40 @@ func within(root *os.Root, base, p string) bool {
 			return false
 		}
 		p = filepath.Dir(p)
+	}
+}
+
+func relativeToBase(absBase, realBase, absPath string) (string, bool) {
+	for _, base := range []string{realBase, absBase} {
+		if rel, err := filepath.Rel(base, absPath); err == nil && filepath.IsLocal(rel) {
+			return rel, true
+		}
+	}
+	resolved, ok := resolveExistingPrefix(absPath)
+	if !ok {
+		return "", false
+	}
+	rel, err := filepath.Rel(realBase, resolved)
+	return rel, err == nil && filepath.IsLocal(rel)
+}
+
+func resolveExistingPrefix(absPath string) (string, bool) {
+	cur := filepath.Clean(absPath)
+	var tail []string
+	for {
+		realCur, err := filepath.EvalSymlinks(cur)
+		if err == nil {
+			resolved := filepath.Clean(realCur)
+			for i := len(tail) - 1; i >= 0; i-- {
+				resolved = filepath.Join(resolved, tail[i])
+			}
+			return filepath.Clean(resolved), true
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return "", false
+		}
+		tail = append(tail, filepath.Base(cur))
+		cur = parent
 	}
 }

@@ -5,7 +5,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -130,6 +132,38 @@ func TestLinkEscape(t *testing.T) {
 	}
 	if _, _, allowed := ClassifyAction(root, "write", "", "link/new", nil); allowed {
 		t.Fatal("symlink escape accepted")
+	}
+}
+
+func TestClassifyAliasedRoot(t *testing.T) {
+	realRoot := t.TempDir()
+	canonRoot, err := filepath.EvalSymlinks(realRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	canonTarget := filepath.Join(canonRoot, "src", "new.txt")
+	if runtime.GOOS == "windows" && len(canonRoot) >= 2 && canonRoot[1] == ':' {
+		altRoot := strings.ToLower(canonRoot[:1]) + canonRoot[1:]
+		if altRoot == canonRoot {
+			altRoot = strings.ToUpper(canonRoot[:1]) + canonRoot[1:]
+		}
+		tier, scope, allowed := ClassifyAction(altRoot, "edit", "edit", canonTarget, map[string]any{"file_path": "src/new.txt"})
+		if !allowed || tier != domain.PermissionTierT1 || scope != "file:write" {
+			t.Fatalf("case-aliased Windows root rejected canonical target: allowed=%v tier=%s scope=%q", allowed, tier, scope)
+		}
+	}
+	aliasParent := t.TempDir()
+	aliasRoot := filepath.Join(aliasParent, "alias")
+	if err := os.Symlink(realRoot, aliasRoot); err != nil {
+		return
+	}
+	tier, scope, allowed := ClassifyAction(aliasRoot, "edit", "edit", canonTarget, map[string]any{"file_path": "src/new.txt"})
+	if !allowed || tier != domain.PermissionTierT1 || scope != "file:write" {
+		t.Fatalf("aliased root rejected canonical target: allowed=%v tier=%s scope=%q", allowed, tier, scope)
+	}
+	outsideTarget := filepath.Join(t.TempDir(), "escape.txt")
+	if _, _, allowed := ClassifyAction(aliasRoot, "edit", "edit", outsideTarget, nil); allowed {
+		t.Fatal("outside path accepted under aliased root")
 	}
 }
 
