@@ -145,7 +145,6 @@ func TestBindingPersistsOnlyNegotiatedNonSecretReferences(t *testing.T) {
 		{"enabled", true, true, "session-1", "session-1"},
 		{"disabled profile", false, true, "session-1", ""},
 		{"no capability", true, false, "session-1", ""},
-		{"redacted", true, true, "ref-" + secret, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			recorder := &sessionBindingStore{}
@@ -166,6 +165,19 @@ func TestBindingPersistsOnlyNegotiatedNonSecretReferences(t *testing.T) {
 				t.Fatal("binding leaked into run output")
 			}
 		})
+	}
+	for _, id := range []string{"", "ref-" + secret} {
+		recorder := &sessionBindingStore{}
+		sink := liveSink(nil)
+		sink.svc.store = recorder
+		sink.canResume = true
+		if err := sink.configure([]string{"AGENT_MODEL=" + secret}); err != nil {
+			t.Fatal(err)
+		}
+		err := sink.Emit(t.Context(), domain.TurnEvent{Kind: "session_bound", SessionID: id, SessionResume: true})
+		if !domain.HasCode(err, domain.ErrCodeHarnessUnavailable) || strings.Contains(err.Error(), secret) || recorder.run != "" || sink.finish().Content != "" {
+			t.Fatal("unsafe session reference must stop the prompt without recording or disclosing it")
+		}
 	}
 	recorder := &sessionBindingStore{failure: errors.New(secret)}
 	sink := liveSink(nil)

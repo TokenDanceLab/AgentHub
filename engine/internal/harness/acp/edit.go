@@ -11,7 +11,8 @@ import (
 // The SDK dispatches permission requests concurrently with queued updates.
 // Observe the original line order so the display uses the last diff before
 // the request, even if a handler runs late. Never change the stream or the
-// authorization inputs. Only the SDK's reader goroutine writes this index.
+// authorization inputs. The same stream confirms the restore response before
+// the SDK can return it. Only the SDK's reader goroutine writes the edit index.
 type editObserver struct {
 	client  *client
 	partial []byte
@@ -37,6 +38,10 @@ func (o *editObserver) Write(p []byte) (int, error) {
 }
 
 func (o *editObserver) observe(line []byte) {
+	if o.client.session.Load() == nil {
+		o.client.observeRestore(line)
+		return
+	}
 	// Read only routing and path fields. Do not retain diff bodies or raw input.
 	var frame struct {
 		Method string

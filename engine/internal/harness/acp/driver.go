@@ -74,7 +74,7 @@ func initialize(ctx context.Context, h *client, s domain.ProcStreams) (*sdk.Clie
 	// logging cannot race with SetLogger.
 	ready := make(chan struct{})
 	reader := &gatedReader{ready: ready, inner: s.Stdout}
-	conn := sdk.NewClientSideConnection(h, s.Stdin, io.TeeReader(reader, &editObserver{client: h}))
+	conn := sdk.NewClientSideConnection(h, sessionInput{h, s.Stdin}, io.TeeReader(reader, &editObserver{client: h}))
 	conn.SetLogger(slog.New(slog.NewTextHandler(io.Discard, nil)))
 	close(ready)
 	resp, err := conn.Initialize(ctx, sdk.InitializeRequest{ProtocolVersion: sdk.ProtocolVersionNumber, ClientInfo: &sdk.Implementation{Name: "agenthub", Version: "1"}})
@@ -123,7 +123,7 @@ func (d *Driver) Probe(ctx context.Context, p domain.HarnessProfile) (domain.Pro
 	p.AuthEnvKeys = nil
 	var method string
 	_, err := d.runtime.Run(ctx, p, req, func(ctx context.Context, s domain.ProcStreams) (domain.TurnResult, error) {
-		_, resp, err := initialize(ctx, &client{}, s)
+		_, resp, err := initialize(ctx, &client{ctx: ctx}, s)
 		method = sessionResumeMethod(p, resp.AgentCapabilities)
 		if err == nil && resp.AgentInfo != nil {
 			result.Version = resp.AgentInfo.Version
@@ -178,14 +178,14 @@ func (d *Driver) RunTurn(ctx context.Context, p domain.HarnessProfile, req domai
 		default:
 			return result, domain.NewError(domain.ErrCodeHarnessUnavailable, "ACP runner advertised neither session/resume nor session/load. Check the runner configuration or start a new session. No prompt was sent.")
 		}
-		if err != nil {
+		if err != nil || (req.ResumeSessionID != "" && !h.restored.Load()) {
 			return result, protocolError("could not restore the session. Check the runner's session storage or start a new session. No prompt was sent.", err)
+		}
+		if err := sink.Emit(ctx, domain.TurnEvent{Kind: "session_bound", SessionID: string(id), SessionResume: method != ""}); err != nil {
+			return result, err
 		}
 		result.SessionID = string(id)
 		result.SessionResume = method != ""
-		if err := sink.Emit(ctx, domain.TurnEvent{Kind: "session_bound", SessionID: result.SessionID, SessionResume: result.SessionResume}); err != nil {
-			return result, err
-		}
 		active := &activePrompt{
 			stopEvents: stopEvents,
 			notify:     func(ctx context.Context) error { return conn.Cancel(ctx, sdk.CancelNotification{SessionId: id}) },

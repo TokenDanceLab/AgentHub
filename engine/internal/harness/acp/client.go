@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"io"
 	"maps"
 	"regexp"
 	"strings"
@@ -17,13 +18,67 @@ import (
 )
 
 type client struct {
-	req     domain.TurnRequest
-	sink    domain.TurnSink
-	ctx     context.Context
-	abort   context.CancelCauseFunc
-	session atomic.Pointer[sdk.SessionId]
+	req       domain.TurnRequest
+	sink      domain.TurnSink
+	ctx       context.Context
+	abort     context.CancelCauseFunc
+	session   atomic.Pointer[sdk.SessionId]
+	restoreID atomic.Uint64
+	restored  atomic.Bool
 	// One client per prompt. Retain only announced edit paths, never file bodies.
 	edits pendingEdits
+}
+
+// The SDK writes one serialized JSON-RPC frame at a time under its write
+// lock. Check at that boundary as cancellation may win during encoding.
+type sessionInput struct {
+	client *client
+	stdin  io.Writer
+}
+
+func (w sessionInput) Write(frame []byte) (int, error) {
+	c := w.client
+	restoring := c.req.ResumeSessionID != "" && c.session.Load() == nil
+	if restoring || c.ctx.Err() != nil {
+		var request struct {
+			Method string
+			ID     json.RawMessage
+		}
+		if err := json.Unmarshal(frame, &request); err != nil {
+			return 0, err
+		}
+		switch request.Method {
+		case sdk.AgentMethodSessionPrompt:
+			if err := context.Cause(c.ctx); err != nil {
+				return 0, err
+			}
+		case sdk.AgentMethodSessionLoad, sdk.AgentMethodSessionResume:
+			var id uint64
+			if err := json.Unmarshal(request.ID, &id); err != nil {
+				return 0, err
+			}
+			c.restoreID.Store(id)
+		}
+	}
+	return w.stdin.Write(frame)
+}
+
+// Missing and null results decode to the same zero value as {} in the
+// typed SDK. Only the first response for the restore request can confirm it.
+func (c *client) observeRestore(line []byte) {
+	id := c.restoreID.Load()
+	if id == 0 {
+		return
+	}
+	var response struct {
+		ID     uint64
+		Method string
+		Result *struct{}
+	}
+	if json.Unmarshal(line, &response) == nil && response.Method == "" && response.ID == id {
+		c.restoreID.Store(0)
+		c.restored.Store(response.Result != nil)
+	}
 }
 
 func (c *client) bound(id sdk.SessionId) bool {

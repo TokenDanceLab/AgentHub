@@ -59,8 +59,11 @@ func (s *runSink) Emit(ctx context.Context, ev domain.TurnEvent) error {
 		return context.Canceled
 	}
 	if ev.Kind == "session_bound" {
-		if !s.canResume || !ev.SessionResume || ev.SessionID == "" || s.Redact(ev.SessionID) != ev.SessionID {
+		if !s.canResume || !ev.SessionResume {
 			return nil
+		}
+		if ev.SessionID == "" || s.Redact(ev.SessionID) != ev.SessionID {
+			return domain.NewError(domain.ErrCodeHarnessUnavailable, "The runner returned a session reference that cannot be saved safely. Check the runner configuration. No prompt was sent.")
 		}
 		if err := s.svc.store.BindRunSession(ctx, s.workID, s.runID, ev.SessionID); err != nil {
 			if ctx.Err() != nil {
