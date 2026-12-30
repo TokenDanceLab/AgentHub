@@ -179,3 +179,23 @@ test.each([
   expect(panel.queryByRole('button', { name: /Stop/ })).toBeNull()
   expect(posts).toEqual([])
 })
+
+test('a failed save after stopping still lets the user close the check once storage recovers', async () => {
+  const user = await openChecks()
+  await user.click(button('Stop go-test'))
+  expect(button('Stop go-test').disabled).toBe(true)
+  detail.runs = [{ ...run, error_code: 'CHECK_RESULT_UNAVAILABLE', error_message: 'Restore storage and stop again.' }]
+  await refresh()
+  expect(screen.getByRole('alert').textContent).toContain('Restore storage')
+  expect(button('Approve').disabled).toBe(true)
+  respond = () => {
+    detail.runs = [{ ...run, state: 'failed', resource_state: 'quiescent' }]
+    detail.checks = [{ ...check, status: 'failed' }]
+    return Response.json({ ok: true })
+  }
+  await user.click(button('Stop go-test'))
+  expect(posts.map(p => p.path)).toEqual(['/v2/runs/test-run/cancel', '/v2/runs/test-run/cancel'])
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(button('Retry go-test').disabled).toBe(false)
+  expect(button('Approve').disabled).toBe(true)
+})

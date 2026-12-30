@@ -49,6 +49,7 @@ export type Run = {
   instruction: string
   state: string
   resource_state: 'active' | 'draining' | 'quiescent'
+  error_code?: string
   error_message?: string
 }
 
