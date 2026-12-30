@@ -29,8 +29,12 @@ jobs:
   changes:
     name: Detect changed paths
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       go: ${{ steps.filter.outputs.go }}
+      engine: ${{ steps.filter.outputs.engine }}
       frontend: ${{ steps.filter.outputs.frontend }}
       docs_or_contracts: ${{ steps.filter.outputs.docs_or_contracts }}
     steps:
@@ -46,7 +50,19 @@ jobs:
               - 'daemon/**'
               - 'pkg/**'
               - 'desktop/**'
+              - 'engine/go.mod'
+              - 'engine/go.sum'
               - 'go.work*'
+            engine:
+              - 'engine/**'
+              - 'pkg/**'
+              - 'go.work*'
+              - 'daemon/go.mod'
+              - 'desktop/go.mod'
+              - 'server/go.mod'
+              - 'Makefile'
+              - 'scripts/verify/**'
+              - '.github/workflows/checks.yml'
             frontend:
               - 'app/**'
             docs_or_contracts:
@@ -115,6 +131,7 @@ jobs:
           python scripts/verify/verify-doc-ssot.py --self-test
           python scripts/verify/verify-ci-invariants.py --self-test
           python scripts/verify/verify-ci-invariants.py
+          python scripts/verify/tests/test_engine_aggregation.py
           python scripts/verify/tests/test_verify_release_gate.py
           python scripts/verify/tests/test_verify_openapi_contract.py
           python scripts/verify/tests/test_verify_shared_rest_contract.py
@@ -243,6 +260,46 @@ jobs:
           go test ./... -count=1 -timeout=10m
           go build ./cmd/agenthub-desktop
 
+  # ── Engine (path filtered, aggregated by backend-required) ──
+  engine-check:
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.engine == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      CGO_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+          cache-dependency-path: |
+            engine/go.sum
+            pkg/go.sum
+            go.work.sum
+      - name: Engine tests and build
+        shell: bash
+        run: |
+          go -C engine vet ./...
+          go -C engine test ./... -count=1 -timeout=10m
+          GOWORK=off go -C engine build -trimpath -o "$RUNNER_TEMP/agenthub$(go env GOEXE)" ./cmd/agenthub
+      - name: Engine security and race
+        if: runner.os == 'Linux'
+        shell: bash
+        working-directory: engine
+        run: |
+          go install github.com/securego/gosec/v2/cmd/gosec@05b9c4c0a7f49e421d7a459922a11bc0c0dd7197
+          set -o pipefail
+          ~/go/bin/gosec -fmt=json ./... 2>/dev/null | bash ../scripts/verify/verify-gosec-gates.sh
+          bash ../scripts/verify/run-govulncheck.sh | bash ../scripts/verify/verify-vulnerability-gates.sh govulncheck
+          CGO_ENABLED=1 go test -race ./... -count=1 -timeout=15m
+
   # ── Backend L1 integration (path filtered) ───
   backend-integration:
     name: Backend integration (PostgreSQL + Redis + e2e-local)
@@ -297,7 +354,7 @@ jobs:
   # ── Backend-required: fail-closed aggregator ──
   backend-required:
     name: backend-required
-    needs: [changes, go-daemon, go-server, backend-integration]
+    needs: [changes, go-daemon, go-server, backend-integration, engine-check]
     if: always()
     runs-on: ubuntu-latest
     env:
@@ -307,14 +364,23 @@ jobs:
       DAEMON_RESULT: ${{ needs.go-daemon.result }}
       SERVER_RESULT: ${{ needs.go-server.result }}
       INTEGRATION_RESULT: ${{ needs.backend-integration.result }}
+      ENGINE_SELECTED: ${{ needs.changes.outputs.engine }}
+      ENGINE_RESULT: ${{ needs.engine-check.result }}
     steps:
       - name: Assert backend L0/L1 matrix
         run: |
           if [ "$EVENT_NAME" != "workflow_dispatch" ] && [ "$CHANGES_STATUS" != "success" ]; then
             echo "::error::changes job result: $CHANGES_STATUS; cannot decide backend gates"; exit 1
           fi
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] || [ "$ENGINE_SELECTED" = "true" ]; then
+            if [ "$ENGINE_RESULT" != "success" ]; then
+              echo "::error::engine-check result: $ENGINE_RESULT"; exit 1
+            fi
+          elif [ "$ENGINE_SELECTED" != "false" ] || [ "$ENGINE_RESULT" != "skipped" ]; then
+            echo "::error::Unexpected engine selection '$ENGINE_SELECTED' and result '$ENGINE_RESULT'"; exit 1
+          fi
           if [ "$EVENT_NAME" != "workflow_dispatch" ] && [ "$CHANGE_RESULT" != "true" ]; then
-            echo "Backend L0/L1 not selected by path filter; treating as successful no-op."; exit 0
+            echo "No legacy Go changes selected by path filter."; exit 0
           fi
           for pair in "go-daemon:$DAEMON_RESULT" "go-server:$SERVER_RESULT" "backend-integration:$INTEGRATION_RESULT"; do
             if [ "${pair##*:}" != "success" ]; then echo "::error::${pair%%:*} result: ${pair##*:}"; exit 1; fi

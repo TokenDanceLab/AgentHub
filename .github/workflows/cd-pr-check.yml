@@ -9,6 +9,9 @@ on:
       - "server/**/Dockerfile*"
       - "server/configs/config.docker.yaml"
       - ".dockerignore"
+      - "engine/go.mod"
+      - "engine/go.sum"
+      - "go.work*"
       - ".github/workflows/cd-*.yml"
 
       - ".github/workflows/release.yml"

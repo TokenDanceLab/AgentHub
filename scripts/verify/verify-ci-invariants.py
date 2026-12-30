@@ -68,6 +68,7 @@ POLICY = {
                     "test_check_secrets.sh",
                     "verify-doc-ssot.py --self-test",
                     "verify-ci-invariants.py --self-test",
+                    "test_engine_aggregation.py",
                 ),
             },
         },
@@ -120,8 +121,36 @@ def step_named(job, name):
     return next((step for step in job_steps(job) if str(step.get("name", "")) == name), None)
 
 
+def check_engine(jobs, errors):
+    engine = jobs.get("engine-check")
+    if not isinstance(engine, dict):
+        errors.append("checks.yml: missing engine-check")
+        return
+    matrix = (engine.get("strategy") or {}).get("matrix") or {}
+    if engine.get("runs-on") != "${{ matrix.os }}" or not {"ubuntu-latest", "windows-latest"}.issubset(matrix.get("os") or []):
+        errors.append("checks.yml: engine-check must run the Linux and Windows matrix")
+    steps = job_steps(engine)
+    if advisory(engine) or any(advisory(step) for step in steps):
+        errors.append("checks.yml: engine-check cannot be advisory")
+    for script in ("verify-gosec-gates.sh", "run-govulncheck.sh"):
+        if not any(command_invokes(step, script) and step.get("if") in (None, "runner.os == 'Linux'") for step in steps):
+            errors.append(f"checks.yml: engine-check does not run {script} on Linux")
+
+    backend = jobs.get("backend-required") or {}
+    if "engine-check" not in (backend.get("needs") or []):
+        errors.append("checks.yml: backend-required must depend on engine-check")
+    for key, expression in (
+        ("ENGINE_SELECTED", "${{ needs.changes.outputs.engine }}"),
+        ("ENGINE_RESULT", "${{ needs.engine-check.result }}"),
+    ):
+        if (backend.get("env") or {}).get(key) != expression:
+            errors.append(f"checks.yml: backend-required must map {key} to {expression}")
+
+
 def check_workflow(name, workflow, requirements, errors):
     jobs = workflow.get("jobs") or {}
+    if name == "checks.yml":
+        check_engine(jobs, errors)
     for job_name in requirements["required_jobs"]:
         if not isinstance(jobs.get(job_name), dict):
             errors.append(f"{name}: required job '{job_name}' is missing")
@@ -307,6 +336,32 @@ def run_self_test():
         )
         if (expected is None and errors) or (expected and not any(expected in error for error in errors)):
             raise AssertionError(f"expected {expected!r} for {image}, {gate}, got {errors!r}")
+
+    engine = {
+        "runs-on": "${{ matrix.os }}",
+        "strategy": {"matrix": {"os": ["ubuntu-latest", "windows-latest"]}},
+        "steps": [{"run": "bash verify-gosec-gates.sh\nbash run-govulncheck.sh", "if": "runner.os == 'Linux'"}],
+    }
+    backend = {
+        "needs": ["engine-check"],
+        "env": {"ENGINE_SELECTED": "${{ needs.changes.outputs.engine }}", "ENGINE_RESULT": "${{ needs.engine-check.result }}"},
+    }
+    for job, aggregator, expected in (
+        (engine, backend, None),
+        (None, backend, "missing engine-check"),
+        (engine | {"strategy": {"matrix": {"os": ["ubuntu-latest"]}}}, backend, "matrix"),
+        (engine | {"runs-on": "windows-latest"}, backend, "matrix"),
+        (engine | {"continue-on-error": True}, backend, "advisory"),
+        (engine | {"steps": [{"run": "bash run-govulncheck.sh"}]}, backend, "verify-gosec-gates.sh"),
+        (engine | {"steps": [{"run": "bash verify-gosec-gates.sh"}]}, backend, "run-govulncheck.sh"),
+        (engine, backend | {"needs": ["changes"]}, "depend on engine-check"),
+        (engine, backend | {"env": {}}, "ENGINE_SELECTED"),
+        (engine, backend | {"env": backend["env"] | {"ENGINE_RESULT": "${{ needs.go-server.result }}"}}, "ENGINE_RESULT"),
+    ):
+        errors = []
+        check_engine({"engine-check": job, "backend-required": aggregator}, errors)
+        if (expected is None and errors) or (expected and not any(expected in error for error in errors)):
+            raise AssertionError(f"expected {expected!r} for {job}, {aggregator}, got {errors!r}")
 
     print("CI invariant self-test ok")
 

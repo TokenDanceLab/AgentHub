@@ -10,6 +10,8 @@ on:
       - "daemon/go.sum"
       - "desktop/go.mod"
       - "desktop/go.sum"
+      - "engine/go.mod"
+      - "engine/go.sum"
       - "pkg/**"
       - "go.*"
       - ".github/workflows/cd-server.yml"
