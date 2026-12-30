@@ -129,11 +129,13 @@ type jsonStream struct {
 	stopReason string
 }
 
-func (s *jsonStream) assistant(value any) {
+func (s *jsonStream) assistant(value any) bool {
 	msg, _ := value.(map[string]any)
 	if reason, _ := msg["stopReason"].(string); msg["role"] == "assistant" && reason != "" {
 		s.stopReason = reason
+		return true
 	}
+	return false
 }
 
 func (s *jsonStream) parseLine(format, line string) domain.TurnEvent {
@@ -155,19 +157,21 @@ func (s *jsonStream) parseLine(format, line string) domain.TurnEvent {
 		}
 		return domain.TurnEvent{Kind: event, CallID: cmp.Or(field("toolCallId"), field("tool_call_id"), field("call_id"), field("id")), Summary: cmp.Or(field("toolName"), field("name"), field("title"), field("summary"), field("result"))}
 	case "message_end", "turn_end":
-		s.assistant(m["message"])
-		return domain.TurnEvent{}
+		if s.assistant(m["message"]) {
+			return domain.TurnEvent{}
+		}
 	case "agent_end":
 		messages, _ := m["messages"].([]any)
-		for _, message := range messages {
-			s.assistant(message)
+		for _, message := range slices.Backward(messages) {
+			if s.assistant(message) {
+				return domain.TurnEvent{}
+			}
 		}
-		return domain.TurnEvent{}
 	case "agent_settled":
 		if m["aborted"] == true {
 			s.stopReason = "aborted"
+			return domain.TurnEvent{}
 		}
-		return domain.TurnEvent{}
 	case "message_update":
 		update, _ := m["assistantMessageEvent"].(map[string]any)
 		if update["type"] != "text_delta" {

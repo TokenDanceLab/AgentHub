@@ -28,22 +28,26 @@ type runtimeInfo struct {
 
 type multiFlag []string
 
-func (m *multiFlag) String() string     { return strings.Join(*m, ",") }
-func (m *multiFlag) Set(v string) error { *m = append(*m, v); return nil }
+func (m *multiFlag) String() string { return strings.Join(*m, ",") }
+func (m *multiFlag) Set(v string) error {
+	if !validServeValue(v) {
+		return errors.New("expected a repository path")
+	}
+	*m = append(*m, v)
+	return nil
+}
+
+func validServeValue(value string) bool {
+	value = strings.TrimSpace(value)
+	return value != "" && !strings.HasPrefix(value, "-")
+}
 
 func runServe(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	dataDir := fs.String("data-dir", defaultDataDir(), "engine data directory")
 	addr := fs.String("addr", "127.0.0.1:0", "loopback listen address")
-	var harnessCfg string
-	fs.Func("harnesses", "JSON harness profiles file", func(path string) error {
-		if strings.TrimSpace(path) == "" {
-			return errors.New("expected a path")
-		}
-		harnessCfg = path
-		return nil
-	})
+	harnessCfg := fs.String("harnesses", "", "JSON harness profiles file")
 	uiDir := fs.String("ui-dir", "", "optional local ui/dist directory (defaults to embedded cockpit)")
 	var allow multiFlag
 	fs.Var(&allow, "allow", "allowlisted repository root (repeatable)")
@@ -59,11 +63,24 @@ func runServe(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		return 2
 	}
 
+	// flag accepts the next option as a string value. A missing path must
+	// not silently swallow the requested profile or repository allowlist.
+	var invalid string
+	fs.Visit(func(f *flag.Flag) {
+		if !validServeValue(f.Value.String()) {
+			invalid = f.Name
+		}
+	})
+	if invalid != "" {
+		_, _ = fmt.Fprintf(stderr, "serve: --%s requires a value\n", invalid)
+		return 2
+	}
+
 	inst, err := embedded.Start(ctx, embedded.Options{
 		DataDir:          *dataDir,
 		Addr:             *addr,
 		AllowRoots:       allow,
-		HarnessConfig:    harnessCfg,
+		HarnessConfig:    *harnessCfg,
 		UIDir:            *uiDir,
 		WriteRuntimeFile: true,
 	})

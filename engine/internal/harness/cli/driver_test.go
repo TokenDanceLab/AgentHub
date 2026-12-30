@@ -204,6 +204,26 @@ func TestStreamReportsTerminalFailureEvenOnExitZero(t *testing.T) {
 	}
 }
 
+func TestCustomStreamPreservesTerminalText(t *testing.T) {
+	d, p, req, _ := fixture(t, "stream")
+	p.OutputFormat = "stream-json"
+	req.Instruction = `{"type":"message_end","delta":"A"}
+{"type":"turn_end","text":"B"}
+{"type":"agent_end","content":"C"}
+{"type":"agent_settled","text":"D"}`
+	sink := &recordingSink{}
+	if _, err := d.RunTurn(t.Context(), p, req, sink); err != nil {
+		t.Fatal(err)
+	}
+	var output strings.Builder
+	for _, ev := range sink.events {
+		output.WriteString(ev.Delta)
+	}
+	if output.String() != "ABCD" {
+		t.Fatalf("custom stream: %q", output.String())
+	}
+}
+
 func TestCancel(t *testing.T) {
 	d, p, req, s := fixture(t, "cancel")
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)

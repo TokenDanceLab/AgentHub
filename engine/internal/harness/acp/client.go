@@ -57,15 +57,26 @@ func (c *client) SessionUpdate(_ context.Context, n sdk.SessionNotification) err
 		id, status = call.ToolCallId, call.Status
 		c.edits.Delete(id)
 		if id != "" && call.Kind == sdk.ToolKindEdit {
-			if paths := diffPaths(nil, call.Content); len(paths) > 0 {
-				c.edits.Store(id, paths)
-			}
+			c.edits.Store(id, diffPaths(nil, call.Content))
 		}
 		if err := emit(domain.TurnEvent{Kind: "tool_call", CallID: string(id), Summary: cmp.Or(call.Title, string(call.Kind))}); err != nil {
 			return err
 		}
-	case u.ToolCallUpdate != nil && u.ToolCallUpdate.Status != nil:
-		id, status = u.ToolCallUpdate.ToolCallId, *u.ToolCallUpdate.Status
+	case u.ToolCallUpdate != nil:
+		update := u.ToolCallUpdate
+		id = update.ToolCallId
+		if update.Status != nil {
+			status = *update.Status
+		}
+		// A provided collection replaces the previous diff, even when
+		// explicitly empty. A status-only notification leaves it unchanged.
+		if update.Kind != nil && *update.Kind != sdk.ToolKindEdit {
+			c.edits.Delete(id)
+		} else if update.Content != nil && id != "" {
+			if _, known := c.edits.Load(id); known || update.Kind != nil {
+				c.edits.Store(id, diffPaths(nil, update.Content))
+			}
+		}
 	}
 	if status == sdk.ToolCallStatusCompleted || status == sdk.ToolCallStatusFailed {
 		c.edits.Delete(id)

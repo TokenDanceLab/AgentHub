@@ -31,3 +31,21 @@ func TestServeRejectsInvalidExplicitProfilesBeforeOpeningStore(t *testing.T) {
 		}
 	}
 }
+
+func TestServeDoesNotTreatOptionsAsPaths(t *testing.T) {
+	t.Chdir(t.TempDir())
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	var stderr bytes.Buffer
+	for _, args := range [][]string{
+		{"--data-dir", "--harnesses=offline.json"},
+		{"--data-dir", "data", "--allow", ".", "--allow", "--harnesses=offline.json"},
+	} {
+		if code := runServe(ctx, args, io.Discard, &stderr); code != 2 {
+			t.Fatalf("run without requested profiles, exit %d", code)
+		}
+	}
+	if entries, err := os.ReadDir("."); err != nil || len(entries) > 0 {
+		t.Fatal("invalid command wrote engine data")
+	}
+}

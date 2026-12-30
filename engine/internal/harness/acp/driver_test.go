@@ -528,8 +528,14 @@ func TestPendingEditContextNeverExpandsPermission(t *testing.T) {
 	for _, tc := range []struct {
 		name                                        string
 		badPath, otherSession, otherCall, completed bool
+		update                                      *sdk.SessionToolCallUpdate
+		expected                                    string
 	}{
-		{name: "announced diff"},
+		{name: "announced diff", expected: "[REDACTED].go"},
+		{name: "new diff", update: &sdk.SessionToolCallUpdate{Content: []sdk.ToolCallContent{sdk.ToolDiffContent("new.go", "body")}}, expected: "new.go"},
+		{name: "content cleared", update: &sdk.SessionToolCallUpdate{Content: []sdk.ToolCallContent{}}},
+		{name: "status only", update: &sdk.SessionToolCallUpdate{Status: sdk.Ptr(sdk.ToolCallStatusInProgress)}, expected: "[REDACTED].go"},
+		{name: "kind changed", update: &sdk.SessionToolCallUpdate{Kind: sdk.Ptr(sdk.ToolKindRead)}},
 		{name: "outside", badPath: true},
 		{name: "wrong session", otherSession: true},
 		{name: "wrong call", otherCall: true},
@@ -555,6 +561,10 @@ func TestPendingEditContextNeverExpandsPermission(t *testing.T) {
 				}
 			}
 			send(call)
+			if tc.update != nil {
+				tc.update.ToolCallId = "call"
+				send(sdk.SessionUpdate{ToolCallUpdate: tc.update})
+			}
 			if tc.completed {
 				send(sdk.UpdateToolCall("call", sdk.WithUpdateStatus(sdk.ToolCallStatusCompleted)))
 			}
@@ -582,8 +592,8 @@ func TestPendingEditContextNeverExpandsPermission(t *testing.T) {
 				t.Fatal(err)
 			}
 			var want []string
-			if !tc.completed && !tc.otherSession && !tc.otherCall {
-				want = []string{"[REDACTED].go"}
+			if tc.expected != "" {
+				want = []string{tc.expected}
 			}
 			if r.Tier != domain.PermissionTierT2 || r.ScopeKey != "" || !slices.Equal(meta.Paths, want) ||
 				strings.Contains(r.PayloadJSON, "private body") || strings.Contains(r.PayloadJSON, "fixture-secret") {
