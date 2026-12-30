@@ -356,12 +356,13 @@ type RunIdentity struct {
 }
 
 type ProbeResult struct {
-	HarnessID     string `json:"harness_id"`
-	Protocol      string `json:"protocol"`
-	Available     bool   `json:"available"`
-	Version       string `json:"version,omitempty"`
-	Reason        string `json:"reason,omitempty"`
-	SessionResume bool   `json:"session_resume,omitempty"`
+	HarnessID           string `json:"harness_id"`
+	Protocol            string `json:"protocol"`
+	Available           bool   `json:"available"`
+	Version             string `json:"version,omitempty"`
+	Reason              string `json:"reason,omitempty"`
+	SessionResume       bool   `json:"session_resume,omitempty"`
+	SessionResumeMethod string `json:"session_resume_method,omitempty"` // "resume" | "load"
 }
 
 type TurnRequest struct {
@@ -372,11 +373,12 @@ type TurnRequest struct {
 }
 
 type TurnEvent struct {
-	Kind      string
-	CallID    string
-	Summary   string
-	Delta     string
-	SessionID string
+	Kind          string
+	CallID        string
+	Summary       string
+	Delta         string
+	SessionID     string
+	SessionResume bool // Negotiated on session_bound, before the prompt is sent.
 }
 
 type TurnResult struct {

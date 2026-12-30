@@ -122,27 +122,41 @@ func (a *agent) Initialize(_ context.Context, p sdk.InitializeRequest) (sdk.Init
 	if p.ProtocolVersion != sdk.ProtocolVersionNumber {
 		return sdk.InitializeResponse{}, errors.New("wrong version")
 	}
-	load := a.mode != "acp" && (a.mode != "capability-lost" || os.Getenv("TEST_ACP_CHILD") == "probe")
-	resp := sdk.InitializeResponse{ProtocolVersion: sdk.ProtocolVersionNumber, AgentCapabilities: sdk.AgentCapabilities{LoadSession: load}}
+	caps := sdk.AgentCapabilities{LoadSession: a.mode != "acp" && a.mode != "resume-only"}
+	if a.mode == "resume-only" || a.mode == "both" {
+		caps.SessionCapabilities.Resume = &sdk.SessionResumeCapabilities{}
+	}
+	resp := sdk.InitializeResponse{ProtocolVersion: sdk.ProtocolVersionNumber, AgentCapabilities: caps}
 	if a.mode != "no-info" {
 		resp.AgentInfo = &sdk.Implementation{Name: "fixture", Version: "1.2"}
 	}
 	return resp, nil
 }
 
-func checkSession(cwd string, servers []sdk.McpServer) {
+func checkSession(cwd string, servers []sdk.McpServer, requireList bool) {
 	dir, err := os.Getwd()
-	if err != nil || os.Getenv("TEST_ACP_CHILD") != "run" || !filepath.IsAbs(cwd) || !strings.EqualFold(dir, cwd) || servers == nil || len(servers) > 0 {
+	if err != nil || os.Getenv("TEST_ACP_CHILD") != "run" || !filepath.IsAbs(cwd) || !strings.EqualFold(dir, cwd) || (requireList && servers == nil) || len(servers) > 0 {
 		os.Exit(6)
 	}
 }
 
 func (a *agent) NewSession(_ context.Context, p sdk.NewSessionRequest) (sdk.NewSessionResponse, error) {
-	checkSession(p.Cwd, p.McpServers)
+	checkSession(p.Cwd, p.McpServers, true)
 	return sdk.NewSessionResponse{SessionId: "session"}, nil
 }
+func (a *agent) ResumeSession(_ context.Context, p sdk.ResumeSessionRequest) (sdk.ResumeSessionResponse, error) {
+	checkSession(p.Cwd, p.McpServers, false) // mcpServers is optional for session/resume.
+	switch p.SessionId {
+	case "session":
+		return sdk.ResumeSessionResponse{}, nil
+	case "auth":
+		return sdk.ResumeSessionResponse{}, sdk.NewAuthRequired("private session details")
+	default:
+		return sdk.ResumeSessionResponse{}, &sdk.RequestError{Code: -32601, Message: "private session details", Data: "fixture-secret"}
+	}
+}
 func (a *agent) LoadSession(ctx context.Context, p sdk.LoadSessionRequest) (sdk.LoadSessionResponse, error) {
-	checkSession(p.Cwd, p.McpServers)
+	checkSession(p.Cwd, p.McpServers, true)
 	if p.SessionId != "session" {
 		return sdk.LoadSessionResponse{}, errors.New("private session details")
 	}
@@ -159,8 +173,16 @@ func (a *agent) Prompt(ctx context.Context, p sdk.PromptRequest) (sdk.PromptResp
 		os.Exit(7)
 	}
 	mode := p.Prompt[0].Text.Text
+	if mode == "prompt-failed" {
+		return sdk.PromptResponse{}, sdk.NewInternalError("private prompt details")
+	}
 	if mode == "peer-cancel" {
 		return sdk.PromptResponse{StopReason: sdk.StopReasonCancelled}, nil
+	}
+	if a.mode == "resume-only" {
+		if err := a.conn.SessionUpdate(ctx, sdk.SessionNotification{SessionId: "other", Update: sdk.UpdateAgentMessageText("unrelated output")}); err != nil {
+			return sdk.PromptResponse{}, err
+		}
 	}
 	send := func(update sdk.SessionUpdate) {
 		if err := a.conn.SessionUpdate(ctx, sdk.SessionNotification{SessionId: p.SessionId, Update: update}); err != nil {
@@ -222,6 +244,7 @@ func (a *agent) Prompt(ctx context.Context, p sdk.PromptRequest) (sdk.PromptResp
 
 type sink struct {
 	events   []domain.TurnEvent
+	onBound  func() error
 	requests chan domain.PermissionRequest
 	mode     string
 }
@@ -232,6 +255,9 @@ func (*sink) Redact(text string) string {
 
 func (s *sink) Emit(_ context.Context, e domain.TurnEvent) error {
 	s.events = append(s.events, e)
+	if e.Kind == "session_bound" && s.onBound != nil {
+		return s.onBound()
+	}
 	return nil
 }
 func (s *sink) RequestPermission(ctx context.Context, r domain.PermissionRequest) (domain.InteractionOutcome, error) {
@@ -301,25 +327,28 @@ func TestProbeDeadline(t *testing.T) {
 
 func TestSessionResumeNegotiation(t *testing.T) {
 	for _, tc := range []struct {
-		name, profile string
-		want          bool
+		name, profile, peer, method string
+		disabled                    bool
 	}{
-		{"no agent info", "codex-acp", true},
-		{"profile disabled", "codex-acp", false},
-		{"read-only peer", "tdagent-acp", false},
+		{"load only without agent info", "codex-acp", "no-info", "load", false},
+		{"resume only", "claude-acp", "resume-only", "resume", false},
+		{"both", "codex-acp", "both", "resume", false},
+		{"profile disabled", "codex-acp", "both", "", true},
+		{"read-only peer", "tdagent-acp", "", "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d, p, req, s, supervisor := fixture(t, tc.profile, "hello")
-			switch tc.name {
-			case "no agent info":
-				p.Args = []string{"no-info"}
-			case "profile disabled":
+			if tc.peer != "" {
+				p.Args = []string{tc.peer}
+			}
+			if tc.disabled {
 				p.Capabilities.SessionResume = false
 			}
+			want := tc.method != ""
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
 			probe, err := d.Probe(ctx, p)
-			if err != nil || !probe.Available || probe.SessionResume != tc.want {
+			if err != nil || !probe.Available || probe.SessionResume != want {
 				t.Fatal(probe, err)
 			}
 			raw, err := json.Marshal(probe)
@@ -327,12 +356,19 @@ func TestSessionResumeNegotiation(t *testing.T) {
 			if err != nil || json.Unmarshal(raw, &fields) != nil {
 				t.Fatal(string(raw), err)
 			}
-			if value, present := fields["session_resume"]; present != tc.want || (present && value != true) {
+			if value, present := fields["session_resume"]; present != want || (present && value != true) {
+				t.Fatalf("unexpected probe JSON: %s", raw)
+			}
+			if method, present := fields["session_resume_method"]; present != want || (present && method != tc.method) {
 				t.Fatalf("unexpected probe JSON: %s", raw)
 			}
 			res, err := d.RunTurn(ctx, p, req, s)
-			if err != nil || !res.Quiescent || res.SessionID != "session" || res.SessionResume != tc.want {
+			if err != nil || !res.Quiescent || res.SessionID != "session" || res.SessionResume != want {
 				t.Fatal(res, err)
+			}
+			bound := domain.TurnEvent{Kind: "session_bound", SessionID: res.SessionID, SessionResume: want}
+			if len(s.events) == 0 || s.events[0] != bound {
+				t.Fatalf("unexpected binding: %+v", s.events)
 			}
 			if !slices.Equal(supervisor.requests, []string{"initialize", "initialize", "session/new", "session/prompt"}) {
 				t.Fatal(supervisor.requests)
@@ -345,39 +381,86 @@ func TestSessionResumeNegotiation(t *testing.T) {
 }
 
 func TestResumeNeverFallsBackToNew(t *testing.T) {
-	for _, mode := range []string{"profile-disabled", "capability-lost", "load-failed"} {
-		t.Run(mode, func(t *testing.T) {
+	for _, tc := range []struct {
+		name, peer, id, bind string
+		code                 domain.ErrorCode
+	}{
+		{"profile-disabled", "both", "session", "", domain.ErrCodeHarnessUnavailable},
+		{"capability-lost", "acp", "session", "", domain.ErrCodeHarnessUnavailable},
+		{"load-failed", "load-only", "missing", "session/load", domain.ErrCodeHarnessUnavailable},
+		{"resume-rejected", "both", "missing", "session/resume", domain.ErrCodeHarnessUnavailable},
+		{"resume-auth", "resume-only", "auth", "session/resume", domain.ErrCodeHarnessAuthUnavailable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			d, p, req, s, supervisor := fixture(t, "codex-acp", "resume")
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
-			if mode == "capability-lost" {
-				p.Args = []string{"capability-lost"}
-			}
 			if probe, err := d.Probe(ctx, p); err != nil || !probe.SessionResume {
 				t.Fatal(probe, err)
 			}
-			req.ResumeSessionID = "session"
+			// The new process can advertise different capabilities than the probe.
+			p.Args = []string{tc.peer}
+			p.Capabilities.SessionResume = tc.name != "profile-disabled"
+			req.ResumeSessionID = tc.id
 			want := []string{"initialize", "initialize"}
-			switch mode {
-			case "profile-disabled":
-				p.Capabilities.SessionResume = false
-			case "load-failed":
-				req.ResumeSessionID = "missing"
-				want = append(want, "session/load")
+			if tc.bind != "" {
+				want = append(want, tc.bind)
 			}
 			res, err := d.RunTurn(ctx, p, req, s)
-			if !domain.HasCode(err, domain.ErrCodeHarnessUnavailable) || strings.Contains(err.Error(), "private session details") ||
-				!res.Quiescent || res.SessionID != "" || res.SessionResume || len(s.events) != 0 || !slices.Equal(supervisor.requests, want) {
+			if !domain.HasCode(err, tc.code) || strings.Contains(err.Error(), "private session details") || strings.Contains(err.Error(), "fixture-secret") ||
+				!res.Quiescent || res.SessionID != "" || res.SessionResume || len(s.events) != 0 || len(s.requests) != 0 || !slices.Equal(supervisor.requests, want) {
 				t.Fatalf("result=%+v err=%v events=%+v requests=%v", res, err, s.events, supervisor.requests)
 			}
 		})
 	}
 }
 
+func TestSessionBindingMustBeRecordedBeforePrompt(t *testing.T) {
+	writeErr := errors.New("could not record binding")
+	for _, tc := range []struct {
+		name, id, bind string
+		wantErr        error
+	}{
+		{"new", "", "session/new", writeErr},
+		{"resume", "session", "session/resume", writeErr},
+		{"cancelled while recording", "session", "session/resume", context.Canceled},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, p, req, s, supervisor := fixture(t, "codex-acp", "hello")
+			p.Args = []string{"resume-only"}
+			req.ResumeSessionID = tc.id
+			s.onBound = func() error {
+				if tc.wantErr == context.Canceled {
+					return d.Cancel(t.Context(), req.Owner)
+				}
+				return writeErr
+			}
+			res, err := d.RunTurn(t.Context(), p, req, s)
+			want := []domain.TurnEvent{{Kind: "session_bound", SessionID: "session", SessionResume: true}}
+			if !errors.Is(err, tc.wantErr) || !res.Quiescent || !slices.Equal(s.events, want) ||
+				!slices.Equal(supervisor.requests, []string{"initialize", tc.bind}) {
+				t.Fatalf("result=%+v err=%v events=%+v requests=%v", res, err, s.events, supervisor.requests)
+			}
+		})
+	}
+}
+
+func TestPromptFailureAfterResumeIsNotRetried(t *testing.T) {
+	d, p, req, s, supervisor := fixture(t, "codex-acp", "prompt-failed")
+	p.Args = []string{"both"}
+	req.ResumeSessionID = "session"
+	res, err := d.RunTurn(t.Context(), p, req, s)
+	if !domain.HasCode(err, domain.ErrCodeHarnessUnavailable) || strings.Contains(err.Error(), "private prompt details") ||
+		!res.Quiescent || res.SessionID != req.ResumeSessionID || !res.SessionResume ||
+		!slices.Equal(supervisor.requests, []string{"initialize", "session/resume", "session/prompt"}) {
+		t.Fatalf("result=%+v err=%v requests=%v", res, err, supervisor.requests)
+	}
+}
+
 func TestAbnormalExitAfterReply(t *testing.T) {
 	d, p, req, s, _ := fixture(t, "codex-acp", "hello")
 	p.Args = []string{"exit-error"}
-	if probe, err := d.Probe(t.Context(), p); !domain.HasCode(err, domain.ErrCodeHarnessUnavailable) || probe.Available || probe.SessionResume {
+	if probe, err := d.Probe(t.Context(), p); !domain.HasCode(err, domain.ErrCodeHarnessUnavailable) || probe.Available || probe.SessionResume || probe.SessionResumeMethod != "" {
 		t.Fatal(probe, err)
 	}
 	res, err := d.RunTurn(t.Context(), p, req, s)
@@ -395,11 +478,19 @@ func TestRejectRelativeCwd(t *testing.T) {
 }
 
 func TestPeerCancelledTurn(t *testing.T) {
-	d, p, req, s, _ := fixture(t, "codex-acp", "peer-cancel")
+	d, p, req, s, supervisor := fixture(t, "codex-acp", "peer-cancel")
 	req.ResumeSessionID = "session"
 	res, err := d.RunTurn(t.Context(), p, req, s)
-	if !errors.Is(err, context.Canceled) || !res.Quiescent || res.ExitCode != 0 || res.StopReason != "cancelled" {
+	if !errors.Is(err, context.Canceled) || !res.Quiescent || res.ExitCode != 0 || res.StopReason != "cancelled" || !res.SessionResume || res.SessionID != req.ResumeSessionID {
 		t.Fatal(res, err)
+	}
+	p.Args = []string{"resume-only"}
+	req.Owner.RunID = "next"
+	req.ResumeSessionID, req.Instruction = res.SessionID, "next"
+	res, err = d.RunTurn(t.Context(), p, req, s)
+	want := []string{"initialize", "session/load", "session/prompt", "initialize", "session/resume", "session/prompt"}
+	if err != nil || !res.Quiescent || res.StopReason != "end_turn" || res.SessionID != req.ResumeSessionID || !slices.Equal(supervisor.requests, want) {
+		t.Fatal(res, err, supervisor.requests)
 	}
 }
 
@@ -411,13 +502,18 @@ func TestACPTurn(t *testing.T) {
 		{"allow", "once", domain.PermissionTierT1}, {"reject", "cancelled", domain.PermissionTierT1},
 		{"error", "cancelled", domain.PermissionTierT1}, {"unlink", "once", domain.PermissionTierT2},
 		{"escape", "cancelled", ""}, {"second-path", "cancelled", ""}, {"no-once", "cancelled", ""}, {"mismatch", "cancelled", ""},
-		{"resume", "once", domain.PermissionTierT1},
+		{"load-only", "once", domain.PermissionTierT1}, {"resume-only", "once", domain.PermissionTierT1}, {"both", "once", domain.PermissionTierT1},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
 			d, p, req, s, supervisor := fixture(t, "codex-acp", tc.mode)
 			bind := "session/new"
-			if tc.mode == "resume" {
+			switch tc.mode {
+			case "load-only":
 				bind = "session/load"
+				req.ResumeSessionID = "session"
+			case "resume-only", "both":
+				p.Args = []string{tc.mode}
+				bind = "session/resume"
 				req.ResumeSessionID = "session"
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -430,7 +526,7 @@ func TestACPTurn(t *testing.T) {
 				t.Fatal(supervisor.requests)
 			}
 			want := []domain.TurnEvent{
-				{Kind: "session_bound", SessionID: "session"},
+				{Kind: "session_bound", SessionID: "session", SessionResume: true},
 				{Kind: "text_delta", SessionID: "session", Delta: tc.mode},
 				{Kind: "tool_call", SessionID: "session", CallID: "call", Summary: "edit"},
 				{Kind: "text_delta", SessionID: "session", Delta: tc.reply},

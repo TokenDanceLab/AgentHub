@@ -75,13 +75,28 @@ func initialize(ctx context.Context, h *client, s domain.ProcStreams) (*sdk.Clie
 func protocolError(message string, err error) error {
 	var rpc *sdk.RequestError
 	if errors.As(err, &rpc) && rpc.Code == -32000 {
-		return domain.NewError(domain.ErrCodeHarnessAuthUnavailable, "ACP authentication required")
+		return domain.NewError(domain.ErrCodeHarnessAuthUnavailable, "ACP authentication required. Sign in to the runner before continuing.")
 	}
 	return domain.NewError(domain.ErrCodeHarnessUnavailable, "ACP "+message)
 }
 
-func canResume(p domain.HarnessProfile, init sdk.InitializeResponse) bool {
-	return p.Capabilities.SessionResume && init.AgentCapabilities.LoadSession
+const (
+	methodResume = "resume"
+	methodLoad   = "load"
+)
+
+func sessionResumeMethod(p domain.HarnessProfile, caps sdk.AgentCapabilities) string {
+	if !p.Capabilities.SessionResume {
+		return ""
+	}
+	// The workbench already has the history. Prefer binding without replay.
+	if caps.SessionCapabilities.Resume != nil {
+		return methodResume
+	}
+	if caps.LoadSession {
+		return methodLoad
+	}
+	return ""
 }
 
 func (d *Driver) Probe(ctx context.Context, p domain.HarnessProfile) (domain.ProbeResult, error) {
@@ -90,10 +105,10 @@ func (d *Driver) Probe(ctx context.Context, p domain.HarnessProfile) (domain.Pro
 	result := domain.ProbeResult{HarnessID: p.ID, Protocol: d.Protocol()}
 	req := domain.TurnRequest{Owner: domain.RunIdentity{RunID: domain.NewUUIDv7()}, WorktreeRoot: os.TempDir()}
 	p.AuthEnvKeys = nil
-	var resumable bool
+	var method string
 	_, err := d.runtime.Run(ctx, p, req, func(ctx context.Context, s domain.ProcStreams) (domain.TurnResult, error) {
 		_, resp, err := initialize(ctx, &client{}, s)
-		resumable = canResume(p, resp)
+		method = sessionResumeMethod(p, resp.AgentCapabilities)
 		if err == nil && resp.AgentInfo != nil {
 			result.Version = resp.AgentInfo.Version
 		}
@@ -105,9 +120,11 @@ func (d *Driver) Probe(ctx context.Context, p domain.HarnessProfile) (domain.Pro
 		err = domain.WrapError(domain.ErrCodeHarnessUnavailable, "ACP probe failed. Check that the launcher supports ACP.", err)
 	}
 	result.Available = err == nil
-	result.SessionResume = result.Available && resumable
 	if err != nil {
 		result.Reason = err.Error()
+	} else {
+		result.SessionResume = method != ""
+		result.SessionResumeMethod = method
 	}
 	return result, err
 }
@@ -125,26 +142,37 @@ func (d *Driver) RunTurn(ctx context.Context, p domain.HarnessProfile, req domai
 		if err != nil {
 			return result, err
 		}
-		resumable := canResume(p, init)
+		method := sessionResumeMethod(p, init.AgentCapabilities)
 		id := sdk.SessionId(req.ResumeSessionID)
-		if id != "" {
-			if !resumable {
-				return result, domain.NewError(domain.ErrCodeHarnessUnavailable, "ACP session loading unavailable")
+		switch {
+		case id == "":
+			sess, err := conn.NewSession(ctx, sdk.NewSessionRequest{Cwd: req.WorktreeRoot, McpServers: []sdk.McpServer{}})
+			if err != nil || sess.SessionId == "" {
+				return result, protocolError("could not start a session. Check the runner configuration. No prompt was sent.", err)
 			}
-			_, err = conn.LoadSession(ctx, sdk.LoadSessionRequest{Cwd: req.WorktreeRoot, SessionId: id, McpServers: []sdk.McpServer{}})
-		} else {
-			var sess sdk.NewSessionResponse
-			sess, err = conn.NewSession(ctx, sdk.NewSessionRequest{Cwd: req.WorktreeRoot, McpServers: []sdk.McpServer{}})
 			id = sess.SessionId
+		case method == methodResume:
+			_, err = conn.ResumeSession(ctx, sdk.ResumeSessionRequest{Cwd: req.WorktreeRoot, SessionId: id})
+		case method == methodLoad:
+			_, err = conn.LoadSession(ctx, sdk.LoadSessionRequest{Cwd: req.WorktreeRoot, SessionId: id, McpServers: []sdk.McpServer{}})
+		case !p.Capabilities.SessionResume:
+			return result, domain.NewError(domain.ErrCodeHarnessUnavailable, "ACP session continuation is disabled. Enable it in the runner profile or start a new session. No prompt was sent.")
+		default:
+			return result, domain.NewError(domain.ErrCodeHarnessUnavailable, "ACP runner advertised neither session/resume nor session/load. Check the runner configuration or start a new session. No prompt was sent.")
 		}
-		if err != nil || id == "" {
-			return result, protocolError("session binding failed", err)
+		if err != nil {
+			return result, protocolError("could not restore the session. Check the runner's session storage or start a new session. No prompt was sent.", err)
 		}
 		result.SessionID = string(id)
-		result.SessionResume = resumable
+		result.SessionResume = method != ""
 		d.sessions.Store(req.Owner, func(ctx context.Context) { _ = conn.Cancel(ctx, sdk.CancelNotification{SessionId: id}) })
 		defer d.sessions.Delete(req.Owner)
-		if err := sink.Emit(ctx, domain.TurnEvent{Kind: "session_bound", SessionID: result.SessionID}); err != nil {
+		if err := sink.Emit(ctx, domain.TurnEvent{Kind: "session_bound", SessionID: result.SessionID, SessionResume: result.SessionResume}); err != nil {
+			return result, err
+		}
+		// The SDK writes a request before checking its context. Recording the
+		// binding can take long enough for the user to cancel the turn.
+		if err := context.Cause(ctx); err != nil {
 			return result, err
 		}
 		// LoadSession drains replay notifications before returning. Only forward
