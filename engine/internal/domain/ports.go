@@ -106,6 +106,8 @@ type Store interface {
 // Harness protocol-neutral execution ports (implemented in M1).
 
 type TurnSink interface {
+	// Redact masks environment values in display fields before encoding or truncation.
+	Redact(text string) string
 	Emit(ctx context.Context, ev TurnEvent) error
 	RequestPermission(ctx context.Context, req PermissionRequest) (InteractionOutcome, error)
 }

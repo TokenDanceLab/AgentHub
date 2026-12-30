@@ -176,6 +176,11 @@ func (a *agent) Prompt(ctx context.Context, p sdk.PromptRequest) (sdk.PromptResp
 		ToolCallId: "call", Kind: sdk.Ptr(sdk.ToolKindEdit), Title: sdk.Ptr("edit"), RawInput: map[string]any{"file_path": "src/new.txt"}},
 		Options: []sdk.PermissionOption{{Kind: sdk.PermissionOptionKindAllowAlways, Name: "Always", OptionId: "always"}, {Kind: sdk.PermissionOptionKindAllowOnce, Name: "Once", OptionId: "once"}}}
 	switch mode {
+	case "metadata":
+		permission.ToolCall.ToolCallId = "call-fixture-secret"
+		permission.ToolCall.Title = sdk.Ptr("show fixture-secret")
+		permission.ToolCall.Kind = sdk.Ptr(sdk.ToolKindExecute)
+		permission.ToolCall.RawInput = map[string]any{"file_path": "src/fixture-secret.go", "command": "echo fixture-secret"}
 	case "escape":
 		permission.ToolCall.RawInput = map[string]any{"path": "../escape"}
 	case "second-path":
@@ -219,6 +224,10 @@ type sink struct {
 	events   []domain.TurnEvent
 	requests chan domain.PermissionRequest
 	mode     string
+}
+
+func (*sink) Redact(text string) string {
+	return strings.ReplaceAll(text, "fixture-secret", "[REDACTED]")
 }
 
 func (s *sink) Emit(_ context.Context, e domain.TurnEvent) error {
@@ -447,6 +456,29 @@ func TestACPTurn(t *testing.T) {
 				t.Fatalf("fs callback: %v", err)
 			}
 		})
+	}
+}
+
+func TestPermissionMasksDisplayFieldsAfterClassification(t *testing.T) {
+	d, p, req, s, _ := fixture(t, "codex-acp", "metadata")
+	if _, err := d.RunTurn(t.Context(), p, req, s); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case r := <-s.requests:
+		if r.Tier != domain.PermissionTierT2 || filepath.Base(r.TargetPath) != "fixture-secret.go" {
+			t.Fatalf("classification or target was altered: %+v", r)
+		}
+		var payload struct {
+			Command string
+			Paths   []string
+		}
+		if json.Unmarshal([]byte(r.PayloadJSON), &payload) != nil || payload.Command != "echo [REDACTED]" ||
+			!slices.Equal(payload.Paths, []string{"src/[REDACTED].go"}) || strings.Contains(r.ActionSummary+r.PayloadJSON, "fixture-secret") {
+			t.Fatalf("unmasked permission: %s / %s", r.ActionSummary, r.PayloadJSON)
+		}
+	default:
+		t.Fatal("missing permission request")
 	}
 }
 

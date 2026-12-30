@@ -89,7 +89,8 @@ func (s *Store) ListWorks(ctx context.Context, repoID string) ([]domain.Work, er
 	return list(ctx, s.db, scanWork, works+" WHERE (?='' OR repo_id=?)"+workOrder, repoID, repoID)
 }
 
-const runs = `SELECT run_id,work_id,attempt,kind,harness_id,instruction,harness_session_ref,
+const runs = `SELECT run_id,work_id,attempt,kind,harness_id,instruction,
+	CASE WHEN session_resumable THEN harness_session_ref END,
 	process_scope_json,state,resource_state,created_at,started_at,finished_at,error_code,error_message FROM runs`
 
 func scanRun(row scanner) (r domain.Run, err error) {

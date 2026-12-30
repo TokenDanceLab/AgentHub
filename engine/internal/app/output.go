@@ -45,6 +45,8 @@ func (s *runSink) configure(env []string) error {
 	return nil
 }
 
+func (s *runSink) Redact(text string) string { return s.filter.Text(text) }
+
 func (s *runSink) RequestPermission(ctx context.Context, req domain.PermissionRequest) (domain.InteractionOutcome, error) {
 	return s.svc.broker.RequestPermission(ctx, req)
 }
@@ -96,7 +98,7 @@ func (s *runSink) append(text string, ev domain.TurnEvent) {
 	}
 	s.svc.publish(domain.LiveEvent{
 		Kind: "delta", Seq: s.seq, EventType: "run." + cmp.Or(ev.Kind, "text_delta"),
-		WorkID: s.workID, RunID: s.runID, Delta: text, Summary: s.filter.Text(ev.Summary),
+		WorkID: s.workID, RunID: s.runID, Delta: text, Summary: s.Redact(ev.Summary),
 	})
 }
 
@@ -125,7 +127,7 @@ func replay(page domain.RunOutputPage, sizes []int, cursor string) (domain.RunOu
 	}
 	since, err := strconv.ParseInt(cursor, 10, 64)
 	seq, _ := strconv.ParseInt(page.NextCursor, 10, 64)
-	if err != nil || since < 0 || since > seq {
+	if err != nil || since < 0 || since > seq || strconv.FormatInt(since, 10) != cursor {
 		return domain.RunOutputPage{}, domain.NewError(domain.ErrCodeInvalidRequest, "invalid run output cursor")
 	}
 	count := seq - since
@@ -147,7 +149,11 @@ func replay(page domain.RunOutputPage, sizes []int, cursor string) (domain.RunOu
 }
 
 func (s *Service) GetRunOutput(ctx context.Context, runID, cursor string) (domain.RunOutputPage, error) {
-	if out := s.activeRun(runID).output; out != nil {
+	active := s.activeRun(runID)
+	if active.pending != nil {
+		return domain.RunOutputPage{RunID: runID, Unavailable: true}, nil
+	}
+	if out := active.output; out != nil {
 		out.mu.Lock()
 		defer out.mu.Unlock()
 		return replay(out.snapshot(), out.sizes, cursor)
@@ -168,4 +174,52 @@ func (s *Service) GetRunOutput(ctx context.Context, runID, cursor string) (domai
 		}
 	}
 	return replay(page, nil, cursor)
+}
+
+// Caller holds the work lock through settlement and any automatic capture.
+func (s *Service) saveAgentResult(ctx context.Context, run, next domain.Run, page domain.RunOutputPage) bool {
+	save := func(state domain.RunState) error {
+		return s.store.TransitionRunWithOutput(ctx, run.RunID, state, next, page)
+	}
+	if save(domain.RunStateRunning) == nil {
+		return true
+	}
+	// A permission request may have raced the last frame. Re-read its actual
+	// state and retry once, including transient store errors.
+	if current, err := s.store.GetRun(ctx, run.RunID); err == nil && save(current.State) == nil {
+		return true
+	}
+
+	// A full page can exceed remaining disk capacity. A small failure receipt
+	// can still release the work without implying successful capture.
+	next.State = domain.RunStateFailed
+	next.ErrorCode = new("RUN_OUTPUT_UNAVAILABLE")
+	next.ErrorMessage = new("Could not save run output. Check storage and inspect the worktree before retrying.")
+	if s.recordOutputFailure(ctx, run.RunID, next) != nil {
+		// Stop can retry the receipt after storage recovers. Drop the text,
+		// frame index and environment filter now that the child has exited.
+		s.runsMu.Lock()
+		s.runs[run.RunID] = activeRun{pending: &next}
+		s.runsMu.Unlock()
+		s.publish(domain.LiveEvent{Kind: "change", EventType: "run.storage_blocked", WorkID: run.WorkID, RunID: run.RunID})
+	}
+	return false
+}
+
+// Preserve resource_state so an unconfirmed process tree still blocks writers.
+func (s *Service) recordOutputFailure(ctx context.Context, id string, next domain.Run) error {
+	current, err := s.store.GetRun(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !current.State.IsTerminal() {
+		if err := s.store.TransitionRun(ctx, id, current.State, next); err != nil {
+			return err
+		}
+	}
+	s.runsMu.Lock()
+	delete(s.runs, id)
+	s.runsMu.Unlock()
+	s.publish(domain.LiveEvent{Kind: "change", EventType: "run.failed", WorkID: current.WorkID, RunID: id})
+	return nil
 }

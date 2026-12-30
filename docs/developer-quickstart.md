@@ -50,10 +50,12 @@ go run ./shell --demo
 使用提供 `cmd/tdagent` 的 [Agent SDK 源码](https://github.com/TokenDanceLab/agent-sdk-go)，在 SDK 仓库执行 `go install ./cmd/tdagent`，确保 `tdagent` 在工作台的 `PATH` 中。要离线验证，保存下面的内容为 `harnesses.json`。
 
 ```json
-[{"id":"tdagent-acp","args":["acp","--offline"]}]
+[{"id":"tdagent-acp","args":["acp","--offline"],"auth_env_keys":[]}]
 ```
 
-运行 `go run ./engine/cmd/agenthub serve --allow <仓库根目录> --harnesses harnesses.json`，在 **New Work** 里选择 **TokenDance Agent (ACP)**。离线模式返回预设文本。默认命令 `tdagent acp` 使用 `AGENT_BASE_URL`、`AGENT_MODEL` 和可选的 `AGENT_API_KEY`。首版只读，每轮新建会话。
+运行 `go run ./engine/cmd/agenthub serve --allow <仓库根目录> --harnesses harnesses.json`，在 **New Work** 里选择 **TokenDance Agent (ACP)**。离线模式返回预设文本。连接模型时移除离线配置，启动工作台前设置 `AGENT_BASE_URL`（含 `/v1`）、`AGENT_MODEL` 和可选的 `AGENT_API_KEY`。默认命令 `tdagent acp` 使用 Responses。自定义启动程序需要显式列出允许传入的 `auth_env_keys`。
+
+首版每轮新建会话，只能搜索和读取当前工作树中的 Go 文件。提问和请求读取的内容会发送到所选模型服务，请只使用适合该服务的仓库。
 
 ### 前端热更新
 

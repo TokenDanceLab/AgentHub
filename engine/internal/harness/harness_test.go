@@ -82,6 +82,32 @@ func TestLoadProfiles(t *testing.T) {
 	}
 }
 
+func TestCustomTokenDanceLauncherRequiresExplicitCredentials(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "harnesses.json")
+	for _, tc := range []struct {
+		fields     string
+		auth, args []string
+	}{
+		{`"protocol":"acp","executable":"custom"`, nil, nil},
+		{`"protocol":"cli","executable":"custom"`, nil, nil},
+		{`"executable":"custom"`, nil, []string{"acp"}},
+		{`"executable":"custom","auth_env_keys":["CUSTOM_TOKEN"]`, []string{"CUSTOM_TOKEN"}, []string{"acp"}},
+		{`"args":["acp","--offline"]`, []string{"AGENT_BASE_URL", "AGENT_MODEL", "AGENT_API_KEY"}, []string{"acp", "--offline"}},
+	} {
+		if err := os.WriteFile(path, []byte(`[{"id":"tdagent-acp",`+tc.fields+`}]`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		profiles, err := LoadProfiles(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, ok := NewRegistry(profiles).Get("tdagent-acp")
+		if !ok || !slices.Equal(p.AuthEnvKeys, tc.auth) || !slices.Equal(p.Args, tc.args) {
+			t.Errorf("%s: unexpected credential or argument inheritance: %+v", tc.fields, p)
+		}
+	}
+}
+
 type echoDriver struct{ cancelled domain.RunIdentity }
 
 func (*echoDriver) Protocol() string { return "custom" }

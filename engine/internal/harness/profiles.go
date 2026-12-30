@@ -72,8 +72,9 @@ func LoadProfiles(configPath string) ([]domain.HarnessProfile, error) {
 	}
 	for _, raw := range cfg.Profiles {
 		var key struct {
-			ID       string `json:"id"`
-			Protocol string `json:"protocol"`
+			ID         string `json:"id"`
+			Protocol   string `json:"protocol"`
+			Executable string `json:"executable"`
 		}
 		if err := json.Unmarshal(raw, &key); err != nil {
 			return nil, err
@@ -87,6 +88,14 @@ func LoadProfiles(configPath string) ([]domain.HarnessProfile, error) {
 			profiles = append(profiles, domain.HarnessProfile{DisplayName: key.ID})
 		}
 		p := &profiles[i]
+		// Before this built-in existed, a complete profile under this ID ran
+		// a custom executable with no implicit provider credentials or args.
+		if key.ID == "tdagent-acp" && key.Executable != "" {
+			if key.Protocol != "" {
+				*p = domain.HarnessProfile{DisplayName: key.ID}
+			}
+			p.AuthEnvKeys = nil
+		}
 		if key.Protocol == "acp" && p.Protocol != "acp" {
 			p.Capabilities.SessionResume = true
 		}

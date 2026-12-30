@@ -134,9 +134,15 @@ func (c *client) RequestPermission(ctx context.Context, p sdk.RequestPermissionR
 	// cannot be misled by a benign display title.
 	displayCmd := ""
 	if rawCmd, ok := raw["command"].(string); ok && strings.TrimSpace(rawCmd) != "" {
-		displayCmd = sanitizeCommandForApproval(rawCmd)
+		displayCmd = sanitizeCommandForApproval(c.sink.Redact(rawCmd))
 	}
-	meta := map[string]any{"kind": kind, "paths": paths, "call_id": call.ToolCallId}
+	// Keep the authorization decision and the resolved target bound to the
+	// original input. Only display metadata crosses the persistence boundary.
+	title, kind = c.sink.Redact(title), c.sink.Redact(kind)
+	for i, path := range paths {
+		paths[i] = c.sink.Redact(path)
+	}
+	meta := map[string]any{"kind": kind, "paths": paths, "call_id": c.sink.Redact(string(call.ToolCallId))}
 	if displayCmd != "" {
 		meta["command"] = displayCmd
 	}

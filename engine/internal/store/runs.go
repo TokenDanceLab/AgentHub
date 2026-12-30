@@ -74,7 +74,9 @@ func (s *Store) CreateRun(ctx context.Context, r domain.Run) (domain.Run, error)
 				return err
 			}
 		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO runs VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, r.RunID, r.WorkID, r.Attempt, r.Kind,
+		_, err := tx.ExecContext(ctx, `INSERT INTO runs(run_id,work_id,attempt,kind,harness_id,instruction,
+            harness_session_ref,process_scope_json,state,resource_state,created_at,started_at,finished_at,error_code,error_message)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, r.RunID, r.WorkID, r.Attempt, r.Kind,
 			r.HarnessID, r.Instruction, r.HarnessSessionRef, r.ProcessScopeJSON, r.State, r.ResourceState, r.CreatedAt,
 			r.StartedAt, r.FinishedAt, r.ErrorCode, r.ErrorMessage)
 		if err != nil {
@@ -107,7 +109,7 @@ func (s *Store) TransitionRun(ctx context.Context, runID string, expected domain
 }
 
 func (s *Store) TransitionRunWithOutput(ctx context.Context, runID string, expected domain.RunState, next domain.Run, output domain.RunOutputPage) error {
-	if !next.State.IsTerminal() || runID == "" || output.RunID != runID || (next.RunID != "" && next.RunID != runID) {
+	if !next.State.IsTerminal() || output.Unavailable || output.Reset || runID == "" || output.RunID != runID || (next.RunID != "" && next.RunID != runID) {
 		return domain.NewError(domain.ErrCodeInvalidRequest, "output requires a matching terminal run")
 	}
 	if len(output.Content) > 256<<10 || !utf8.ValidString(output.Content) {
@@ -132,9 +134,9 @@ func (s *Store) transitionRun(ctx context.Context, runID string, expected domain
 			return domain.NewError(domain.ErrCodeWorkBusy, "run already terminated")
 		}
 		if err := cas(ctx, tx, domain.ErrCodeWorkBusy, `UPDATE runs SET state=?,resource_state=?,started_at=coalesce(?,started_at),
-			finished_at=?,error_code=?,error_message=?,harness_session_ref=coalesce(?,harness_session_ref),
+			finished_at=?,error_code=?,error_message=?,harness_session_ref=coalesce(?,harness_session_ref),session_resumable=?,
 			process_scope_json=coalesce(?,process_scope_json) WHERE run_id=? AND state=?`, next.State, next.ResourceState,
-			next.StartedAt, next.FinishedAt, next.ErrorCode, next.ErrorMessage, next.HarnessSessionRef, next.ProcessScopeJSON, runID, expected); err != nil {
+			next.StartedAt, next.FinishedAt, next.ErrorCode, next.ErrorMessage, next.HarnessSessionRef, next.HarnessSessionRef != nil, next.ProcessScopeJSON, runID, expected); err != nil {
 			return err
 		}
 		at := domain.NowMillis()

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"path/filepath"
 	"testing"
@@ -14,12 +15,27 @@ import (
 
 // The driver reports the session handed to it so this test exercises the
 // workbench's choice across different works, harnesses and engine lifetimes.
-type sessionDriver struct{ domain.HarnessDriver }
+type sessionDriver struct {
+	domain.HarnessDriver
+	turn     chan context.Context
+	notified bool
+}
 
-func (sessionDriver) Protocol() string                                 { return "sessions" }
-func (sessionDriver) Cancel(context.Context, domain.RunIdentity) error { return nil }
-func (sessionDriver) RunTurn(ctx context.Context, _ domain.HarnessProfile, req domain.TurnRequest, sink domain.TurnSink) (domain.TurnResult, error) {
+func (*sessionDriver) Protocol() string { return "sessions" }
+func (d *sessionDriver) Cancel(context.Context, domain.RunIdentity) error {
+	select {
+	case turn := <-d.turn:
+		d.notified = turn.Err() == nil
+	default:
+	}
+	return nil
+}
+
+func (d *sessionDriver) RunTurn(ctx context.Context, _ domain.HarnessProfile, req domain.TurnRequest, sink domain.TurnSink) (domain.TurnResult, error) {
 	result := domain.TurnResult{Quiescent: true, SessionResume: req.Instruction != "unsupported", SessionID: req.Owner.RunID}
+	if req.Instruction == "cancel" {
+		d.turn <- ctx
+	}
 	if err := sink.Emit(ctx, domain.TurnEvent{Kind: "text_delta", Delta: "loaded=" + req.ResumeSessionID}); err != nil {
 		return result, err
 	}
@@ -37,6 +53,7 @@ func TestContinuationAndReplayAfterRestart(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	root, data := initTempGitRepo(t), t.TempDir()
+	driver := &sessionDriver{turn: make(chan context.Context, 1)}
 	open := func() (*engineService, *store.Store) {
 		t.Helper()
 		st, err := store.Open(data)
@@ -48,7 +65,8 @@ func TestContinuationAndReplayAfterRestart(t *testing.T) {
 			Profiles: []domain.HarnessProfile{
 				{ID: "one", Protocol: "sessions", Capabilities: caps},
 				{ID: "two", Protocol: "sessions", Capabilities: caps},
-			}, ExtraDrivers: []domain.HarnessDriver{sessionDriver{}},
+			},
+			ExtraDrivers: []domain.HarnessDriver{driver},
 		})
 		requireOK(t, err)
 		t.Cleanup(svc.Shutdown)
@@ -89,6 +107,9 @@ func TestContinuationAndReplayAfterRestart(t *testing.T) {
 	first := turn("one", "start", false, domain.RunStateCompleted)
 	failed := turn("two", "fail", false, domain.RunStateFailed)
 	cancelled := turn("two", "cancel", false, domain.RunStateCancelled)
+	if !driver.notified {
+		t.Fatal("process cancelled before the driver could notify the agent")
+	}
 	svc.Shutdown()
 	requireOK(t, st.Close())
 	svc, st = open()
@@ -130,4 +151,76 @@ func TestContinuationAndReplayAfterRestart(t *testing.T) {
 	if _, err := svc.StartRun(ctx, domain.StartRunInput{WorkID: w.WorkID, HarnessID: "one", ResumeSession: true}); !domain.HasCode(err, domain.ErrCodeInvalidRequest) {
 		t.Fatalf("unexpected fallback to older session: %v", err)
 	}
+}
+
+func TestRunOutputWriteFailureReleasesWork(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	root, data := initTempGitRepo(t), t.TempDir()
+	st, err := store.Open(data)
+	requireOK(t, err)
+	defer func() { _ = st.Close() }()
+	svc, err := newEngineService(engineServiceOptions{
+		Store: st, Adapter: gitadapter.New(gitadapter.AdapterConfig{Allowlist: []string{root}, SnapshotRoot: filepath.Join(data, "snapshots")}),
+		Profiles:     []domain.HarnessProfile{{ID: "test", Protocol: "sessions"}},
+		ExtraDrivers: []domain.HarnessDriver{&sessionDriver{}},
+	})
+	requireOK(t, err)
+	defer svc.Shutdown()
+	repo, err := svc.RegisterRepo(ctx, domain.RegisterRepoInput{RootPath: root})
+	requireOK(t, err)
+	work, _, err := svc.CreateWork(ctx, domain.CreateWorkInput{RepoID: repo.RepoID, Title: "Recover after storage failure"})
+	requireOK(t, err)
+	peer, err := sql.Open("sqlite", filepath.Join(data, "engine.db"))
+	requireOK(t, err)
+	defer func() { _ = peer.Close() }()
+	exec := func(q string) {
+		t.Helper()
+		_, err := peer.ExecContext(ctx, q)
+		requireOK(t, err)
+	}
+	events, err := svc.SubscribeEvents(ctx)
+	requireOK(t, err)
+	start := func(want string) string {
+		t.Helper()
+		r, err := svc.StartRun(ctx, domain.StartRunInput{WorkID: work.WorkID, HarnessID: "test"})
+		requireOK(t, err)
+		for event := range events {
+			if event.RunID == r.RunID && event.EventType == want {
+				return r.RunID
+			}
+		}
+		t.Fatalf("missing %s", want)
+		return ""
+	}
+	checkFailed := func(id string) {
+		t.Helper()
+		r, err := st.GetRun(ctx, id)
+		requireOK(t, err)
+		if r.State != domain.RunStateFailed || r.ResourceState != domain.ResourceStateQuiescent || r.ErrorCode == nil || *r.ErrorCode != "RUN_OUTPUT_UNAVAILABLE" {
+			t.Fatalf("did not finalize failed run: %+v", r)
+		}
+		page, err := svc.GetRunOutput(ctx, id, "")
+		requireOK(t, err)
+		if !page.Unavailable {
+			t.Fatal("uncommitted output still visible")
+		}
+	}
+	exec("CREATE TRIGGER no_output BEFORE INSERT ON run_outputs BEGIN SELECT RAISE(ABORT,'no space'); END")
+	checkFailed(start("run.failed"))
+	exec("CREATE TRIGGER no_receipt BEFORE UPDATE OF state ON runs WHEN NEW.state='failed' BEGIN SELECT RAISE(ABORT,'no space'); END")
+	id := start("run.storage_blocked")
+	snap, err := svc.GetSnapshot(ctx, work.WorkID)
+	requireOK(t, err)
+	if snap.Selected.Runs[1].ErrorMessage == nil || len(snap.Selected.Revisions) != 0 {
+		t.Fatal("missing retry notice or unexpected automatic capture")
+	}
+	if err := svc.CancelRun(ctx, id); err == nil {
+		t.Fatal("reported success while storage was blocked")
+	}
+	exec("DROP TRIGGER no_receipt")
+	requireOK(t, svc.CancelRun(ctx, id))
+	checkFailed(id)
+	exec("DROP TRIGGER no_output")
+	start("run.completed")
 }

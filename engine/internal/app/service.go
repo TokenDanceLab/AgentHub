@@ -189,6 +189,7 @@ type activeRun struct {
 	cancel  context.CancelFunc
 	harness string
 	output  *runSink
+	pending *domain.Run // terminal failure awaiting a writable store
 }
 
 func (s *Service) activeRun(id string) activeRun {
@@ -200,7 +201,9 @@ func (s *Service) activeRun(id string) activeRun {
 func (s *Service) Shutdown() {
 	s.runsMu.Lock()
 	for _, run := range s.runs {
-		run.cancel()
+		if run.cancel != nil {
+			run.cancel()
+		}
 	}
 	s.runsMu.Unlock()
 	s.wg.Wait()
@@ -442,7 +445,9 @@ func (s *Service) StartRun(ctx context.Context, in domain.StartRunInput) (domain
 		defer func() {
 			cancel()
 			s.runsMu.Lock()
-			delete(s.runs, run.RunID)
+			if s.runs[run.RunID].pending == nil {
+				delete(s.runs, run.RunID)
+			}
 			s.runsMu.Unlock()
 		}()
 		s.executeAgentRun(runCtx, work, run, resumeID, sink)
@@ -466,7 +471,7 @@ func (s *Service) executeAgentRun(ctx context.Context, work domain.Work, run dom
 		ResourceState: domain.ResourceStateQuiescent,
 		FinishedAt:    &finished,
 	}
-	if res.SessionResume && res.SessionID != "" {
+	if res.SessionResume && res.SessionID != "" && sink.Redact(res.SessionID) == res.SessionID {
 		sid := res.SessionID
 		next.HarnessSessionRef = &sid
 	}
@@ -479,7 +484,7 @@ func (s *Service) executeAgentRun(ctx context.Context, work domain.Work, run dom
 		} else {
 			next.State = domain.RunStateFailed
 			code := string(cmp.Or(domain.CodeOf(err), domain.ErrCodeHarnessUnavailable))
-			msg := sink.filter.Text(err.Error())
+			msg := sink.Redact(err.Error())
 			next.ErrorCode = &code
 			next.ErrorMessage = &msg
 		}
@@ -487,13 +492,10 @@ func (s *Service) executeAgentRun(ctx context.Context, work domain.Work, run dom
 
 	unlock := s.lockWork(work.WorkID)
 	defer unlock()
-	// Current state may be running or waiting_interaction; try running first, then waiting_interaction.
 	transCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if trErr := s.store.TransitionRunWithOutput(transCtx, run.RunID, domain.RunStateRunning, next, output); trErr != nil {
-		if !domain.HasCode(trErr, domain.ErrCodeWorkBusy) || s.store.TransitionRunWithOutput(transCtx, run.RunID, domain.RunStateWaitingInteraction, next, output) != nil {
-			return
-		}
+	if !s.saveAgentResult(transCtx, run, next, output) {
+		return
 	}
 	if next.State == domain.RunStateCompleted && next.ResourceState == domain.ResourceStateQuiescent {
 		_, _ = s.captureRevisionInternal(transCtx, work, domain.RevisionSourceRun, &run.RunID)
@@ -507,12 +509,18 @@ func (s *Service) CancelRun(ctx context.Context, runID string) error {
 		return err
 	}
 	active := s.activeRun(runID)
-	cancel, hid := active.cancel, active.harness
-	if cancel != nil {
-		cancel()
+	if active.pending != nil {
+		unlock := s.lockWork(run.WorkID)
+		defer unlock()
+		return s.recordOutputFailure(ctx, runID, *active.pending)
 	}
-	if hid != "" {
-		_ = s.harnesses.Cancel(ctx, hid, domain.RunIdentity{WorkID: run.WorkID, RunID: run.RunID, Attempt: run.Attempt})
+	// Give the driver its bounded notification window while stdin is open.
+	// Cancelling the owner context first would let the supervisor close it.
+	if active.harness != "" {
+		_ = s.harnesses.Cancel(ctx, active.harness, domain.RunIdentity{WorkID: run.WorkID, RunID: run.RunID, Attempt: run.Attempt})
+	}
+	if active.cancel != nil {
+		active.cancel()
 	}
 	return nil
 }

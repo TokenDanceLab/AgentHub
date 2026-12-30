@@ -16,20 +16,28 @@ func TestRunOutputMigration(t *testing.T) {
 	_, err := legacy.db.Exec(migrationV1)
 	must(t, err)
 	w := work(t, legacy, repo(t, legacy))
-	r, err := legacy.CreateRun(ctx, run(w, domain.RunKindAgent))
-	must(t, err)
 	done := domain.Run{State: domain.RunStateCompleted, ResourceState: domain.ResourceStateQuiescent, FinishedAt: new(int64(6))}
-	must(t, legacy.TransitionRun(ctx, r.RunID, r.State, done))
+	old := run(w, domain.RunKindAgent)
+	old.State, old.ResourceState, old.FinishedAt = done.State, done.ResourceState, done.FinishedAt
+	old.HarnessSessionRef = new("legacy-unconfirmed")
+	r, err := legacy.CreateRun(ctx, old)
+	must(t, err)
 	plan(t, legacy, candidate(t, legacy, w))
-	before := snapshot(t, legacy, w.WorkID)
+	before := snapshot(t, legacy, "")
 	history, err := legacy.ListEventsSince(ctx, "", 0, 0)
 	must(t, err)
 	must(t, legacy.db.Close())
 
 	s := open(t, dir)
 	equal(t, scalar[int](t, s, "PRAGMA user_version"), 2)
-	if !reflect.DeepEqual(before, snapshot(t, s, w.WorkID)) {
+	if !reflect.DeepEqual(before, snapshot(t, s, "")) {
 		t.Fatal("migration changed the work snapshot")
+	}
+	equal(t, scalar[string](t, s, "SELECT harness_session_ref FROM runs"), "legacy-unconfirmed")
+	r.HarnessSessionRef = nil
+	detail := snapshot(t, s, w.WorkID).Selected
+	if !reflect.DeepEqual(detail.Runs, []domain.Run{r}) || len(detail.Deliveries) != 1 {
+		t.Fatal("legacy run or delivery changed, or an unconfirmed session was offered for loading")
 	}
 	events, err := s.ListEventsSince(ctx, "", 0, 0)
 	must(t, err)
@@ -156,7 +164,7 @@ func TestRunOutputBoundaries(t *testing.T) {
 	code(t, s.TransitionRunWithOutput(ctx, r.RunID, r.State, other, out), domain.ErrCodeInvalidRequest)
 	maxTail := "\x00" + strings.Repeat("界", (256<<10)/3)
 	for _, bad := range []domain.RunOutputPage{
-		{}, {RunID: "other"}, {RunID: r.RunID, Content: "\xff"}, {RunID: r.RunID, Content: maxTail + "!"},
+		{}, {RunID: "other"}, {RunID: r.RunID, Reset: true}, {RunID: r.RunID, Unavailable: true}, {RunID: r.RunID, Content: "\xff"}, {RunID: r.RunID, Content: maxTail + "!"},
 	} {
 		code(t, s.TransitionRunWithOutput(ctx, r.RunID, r.State, next, bad), domain.ErrCodeInvalidRequest)
 	}
