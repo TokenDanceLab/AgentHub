@@ -91,6 +91,11 @@ func (d *Driver) Probe(ctx context.Context, p domain.HarnessProfile) (domain.Pro
 		}
 		return domain.TurnResult{}, err
 	})
+	if errors.Is(err, context.DeadlineExceeded) && !domain.HasCode(err, domain.ErrCodeProcessTreeUnconfirmed) {
+		err = domain.WrapError(domain.ErrCodeHarnessUnavailable, "ACP initialization timed out. Retry or check the launcher.", err)
+	} else if err != nil && domain.CodeOf(err) == "" {
+		err = domain.WrapError(domain.ErrCodeHarnessUnavailable, "ACP probe failed. Check that the launcher supports ACP.", err)
+	}
 	result.Available = err == nil
 	if err != nil {
 		result.Reason = err.Error()

@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -71,6 +72,19 @@ func snapshot(t *testing.T, b BootstrapInfo, origin, token string, status int) s
 	return string(body)
 }
 
+// Native launchers may have a different worktree and index in their environment.
+func repoGit(ctx context.Context, dir string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = dir
+	cmd.Env = []string{"GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0"}
+	for _, key := range []string{"PATH", "SystemRoot", "TMPDIR", "TEMP", "TMP"} {
+		if v, ok := os.LookupEnv(key); ok {
+			cmd.Env = append(cmd.Env, key+"="+v)
+		}
+	}
+	return cmd
+}
+
 func TestNormalHost(t *testing.T) {
 	ctx := t.Context()
 	data := t.TempDir()
@@ -100,6 +114,12 @@ func TestNormalHost(t *testing.T) {
 	}
 	if out, err := repoGit(ctx, root, "init", "-b", "trunk").CombinedOutput(); err != nil {
 		t.Fatalf("git init: %v %s", err, out)
+	}
+	if _, err := h.PickRepoDirectory(ctx); err == nil {
+		t.Fatal("accepted an unborn branch")
+	}
+	if out, err := repoGit(ctx, root, "-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "core.hooksPath="+os.DevNull, "commit", "--allow-empty", "-m", "initial").CombinedOutput(); err != nil {
+		t.Fatalf("commit: %v %s", err, out)
 	}
 	foreign := t.TempDir()
 	if err := repoGit(ctx, foreign, "init", "-b", "foreign").Run(); err != nil {

@@ -1,0 +1,129 @@
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, expect, test, vi } from 'vitest'
+import { RepoForm, WorkForm } from '@/features/works/Works'
+import { useControls } from '@/features/shell/controls'
+import { api, ApiError, type HarnessProbeResult } from '@/lib/api'
+
+vi.mock('@/features/shell/controls', () => ({ useControls: vi.fn() }))
+
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
+
+const repo = { repo_id: 'one', root_path: '/one', default_branch: 'trunk', state: 'active' }
+const available = { harness_id: 'a', protocol: 'acp', available: true }
+
+function controls(ids: string[]) {
+  vi.mocked(useControls).mockReturnValue({
+    snapshot: {
+      repos: [repo, { ...repo, repo_id: 'two', root_path: '/two', default_branch: 'stable' }],
+      harnesses: ids.map(id => ({ id, display_name: id })),
+    },
+    locked: false,
+    submit: async (command: () => Promise<unknown>) => { await command(); return true },
+  } as ReturnType<typeof useControls>)
+}
+
+function open(ids = ['a', 'b']) {
+  controls(ids)
+  const choose = vi.fn()
+  const create = vi.spyOn(api, 'create').mockResolvedValue({
+    work: { work_id: 'new', repo_id: 'one', title: 'Fix', goal: 'Test', state: 'open',
+      target_branch: 'trunk', base_commit: 'abc', branch_name: 'fix', worktree_path: '/fix' },
+    run: null,
+  })
+  render(<WorkForm filter="one" harness={ids[0] || ''} choose={choose}/>)
+  fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Fix' } })
+  fireEvent.change(screen.getByLabelText('First instruction'), { target: { value: 'Test' } })
+  const button = screen.getByRole<HTMLButtonElement>('button', { name: 'Create work' })
+  return { user: userEvent.setup(), button, choose, create }
+}
+
+test('registration sends an empty branch for engine detection', async () => {
+  controls([])
+  const registered = vi.fn()
+  const register = vi.spyOn(api, 'register').mockResolvedValue(repo)
+  render(<RepoForm registered={registered}/>)
+  const user = userEvent.setup()
+  await user.type(screen.getByLabelText('Repository path'), ' /one ')
+  await user.type(screen.getByLabelText('Default branch'), '  ')
+  await user.click(screen.getByRole('button', { name: 'Register repository' }))
+  expect(register).toHaveBeenCalledWith('/one', '')
+  expect(registered).toHaveBeenCalledWith(repo)
+})
+
+test('switching repositories resets the override and submits the new default implicitly', async () => {
+  vi.spyOn(api, 'probeHarness').mockResolvedValue(available)
+  const { user, button, choose, create } = open()
+  await user.type(screen.getByPlaceholderText('trunk'), 'old')
+  await user.selectOptions(screen.getByLabelText('Repository'), 'two')
+  expect(screen.getByPlaceholderText<HTMLInputElement>('stable').value).toBe('')
+  await user.type(screen.getByLabelText('Target branch'), '  ')
+  await user.click(button)
+  expect(create.mock.calls).toStrictEqual([[{ repo_id: 'two', harness_id: 'a', start_run: true, title: 'Fix', goal: 'Test' }]])
+  expect(choose).toHaveBeenCalledWith('new')
+})
+
+test('a failed probe blocks submission until retry succeeds, preserving the override', async () => {
+  const probe = vi.spyOn(api, 'probeHarness').mockRejectedValueOnce(Error('Engine offline')).mockResolvedValue(available)
+  const { user, button, create } = open()
+  await user.type(screen.getByLabelText('Target branch'), ' release/1 ')
+  expect(screen.getByRole('status').textContent).toContain('Engine offline')
+  expect(button.disabled).toBe(true)
+  fireEvent.submit(button.form!)
+  expect(create).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: 'Retry' }))
+  expect(probe.mock.calls).toEqual([['a'], ['a']])
+  expect(create).not.toHaveBeenCalled()
+  await user.click(button)
+  expect(create).toHaveBeenCalledWith(expect.objectContaining({ target_branch: 'release/1', start_run: true }))
+})
+
+test('a late successful probe cannot unlock another harness', async () => {
+  let resolve!: (value: HarnessProbeResult) => void
+  const pending = new Promise<HarnessProbeResult>(done => { resolve = done })
+  const probe = vi.spyOn(api, 'probeHarness').mockReturnValueOnce(pending)
+    .mockResolvedValue({ ...available, harness_id: 'b', available: false, reason: 'CLI missing' })
+  const { user, button, create } = open()
+  expect(button.disabled).toBe(true)
+  await user.selectOptions(screen.getByLabelText('Harness'), 'b')
+  expect(probe.mock.calls).toEqual([['a'], ['b']])
+  await act(async () => resolve(available))
+  expect(screen.getByRole('status').textContent).toContain('CLI missing')
+  expect(button.disabled).toBe(true)
+  await user.click(screen.getByRole('checkbox'))
+  await user.click(button)
+  expect(create).toHaveBeenCalledWith(expect.objectContaining({ harness_id: 'b', start_run: false }))
+})
+
+test('re-enabling automatic start requires a fresh successful probe', async () => {
+  vi.spyOn(api, 'probeHarness').mockResolvedValueOnce(available).mockReturnValue(new Promise(() => {}))
+  const { user, button, create } = open()
+  await screen.findByText('Harness available.')
+  await user.click(screen.getByRole('checkbox'))
+  await user.click(screen.getByRole('checkbox'))
+  expect(button.disabled).toBe(true)
+  await user.click(screen.getByRole('checkbox'))
+  await user.click(button)
+  expect(create).toHaveBeenCalledWith(expect.objectContaining({ start_run: false }))
+})
+
+test('work can be created without a configured harness', async () => {
+  const probe = vi.spyOn(api, 'probeHarness')
+  const { user, button, create } = open([])
+  expect(button.disabled).toBe(true)
+  await user.click(screen.getByRole('checkbox'))
+  await user.click(button)
+  expect(probe).not.toHaveBeenCalled()
+  expect(create).toHaveBeenCalledWith(expect.objectContaining({ harness_id: '', start_run: false }))
+})
+
+test('a saved work item remains selected if its run cannot start', async () => {
+  const { user, button, choose, create } = open(['demo'])
+  create.mockRejectedValueOnce(new ApiError(503, 'STORE_BUSY', 'Work saved', { created_work_id: 'saved' }))
+  await user.click(button)
+  expect(choose).toHaveBeenCalledWith('saved', 'Work saved')
+  expect(create).toHaveBeenCalledOnce()
+})

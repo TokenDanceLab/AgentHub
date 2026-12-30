@@ -33,6 +33,16 @@ go run ./shell --demo
 
 逐项确认权限，查看差异，运行 `go-test`，再批准并交付到新分支或应用到本地。两种模式都只操作演示仓库。浏览器模式用 Ctrl+C 停止。需要手动打开一次性链接时用 `demo --print-only`，需要在退出后核对 Git 状态时用 `demo --keep-temp`。修改前端后重新执行构建和打包命令。
 
+### 使用自己的 Git 仓库
+
+完成上面的前端构建和打包后，运行 `go run ./shell` 选择本机 Git 仓库，或运行 `go run ./engine/cmd/agenthub serve --allow <仓库根目录>` 打开终端打印的一次性链接。在浏览器中选择 **Add repository**，填写已授权的路径。
+
+仓库需要至少一次提交。分支留空会使用当前检出的本地分支。若 HEAD 处于分离状态，请在浏览器中指定一个本地分支，或先切换分支。重复打开仓库会沿用首次登记的默认分支。可以在 **New Work** 中为单项工作指定其他已有本地分支。
+
+勾选 **Start run immediately** 时，工作台会探测选中的运行器。ACP 只执行协议初始化，不发送提示词。CLI 只检查启动入口。两者均不能证明模型账号可用。Windows 下可直接识别标准 npm Node 启动脚本。其他包装脚本可通过 `serve --harnesses <文件>` 配置实际可执行文件和参数。
+
+手动工作时取消勾选 **Start run immediately**，在执行栏显示的独立工作树中编辑文件，再点 **Capture**。若工作已保存但启动失败，直接在该工作中重试。API 客户端可从 `POST /v2/works` 的错误响应中读取 `details.created_work_id` 找回这项工作。
+
 ### 前端热更新
 
 在仓库根目录运行 `go run ./engine/cmd/agenthub serve --addr 127.0.0.1:5176 --allow <仓库根目录>`，另开终端运行 `pnpm --dir ui dev`。把引擎打印的一次性登录链接中的端口改成 `5175`，保留主机名 `127.0.0.1`，再用浏览器打开。Vite 会把配对、API 和 SSE 请求转给本地引擎。链接失效时可用 `agenthub open --print-only` 获取新链接。

@@ -32,6 +32,16 @@ go run ./shell --demo
 
 Review each permission request, inspect the diff, run `go-test`, then approve and deliver to a branch or apply locally. Both modes operate inside the temporary repository. Stop the browser demo with Ctrl+C. Use `demo --print-only` to open the one-time link manually or `demo --keep-temp` to inspect Git state after exit. Rebuild and bundle after editing the UI.
 
+### Work with a local repository
+
+After building and bundling the UI above, run `go run ./shell` and select a Git repository, or run `go run ./engine/cmd/agenthub serve --allow <repository-root>` and open the printed one-time URL. In the browser, choose **Add repository** and enter the authorized path.
+
+Choose a checkout with at least one commit. Leaving the branch blank uses the checked-out local branch. For a detached HEAD, supply a local branch in the browser or check one out first. Reopening a repository preserves its original default. In **New Work**, you can target another existing local branch without changing that default.
+
+With **Start run immediately** selected, AgentHub checks the chosen harness. ACP probes initialize the protocol without sending a prompt. CLI probes check the launcher only. Neither proves model access. On Windows, standard npm Node wrappers are resolved to their JavaScript entry points. For other wrappers, configure the native executable and arguments in a profile with `serve --harnesses <file>`.
+
+To work manually, clear **Start run immediately**, edit the isolated worktree shown in the run pane, then choose **Capture**. If the engine saves work but fails to start its run, retry from the saved item. API clients can recover it from `details.created_work_id` in the error response to `POST /v2/works`.
+
 ### UI development with live reload
 
 Run `go run ./engine/cmd/agenthub serve --addr 127.0.0.1:5176 --allow <repository-root>` from the repository root and `pnpm --dir ui dev` in another terminal. In the one-time login URL printed by the engine, change only the port to `5175` and open it in the browser. Keep the host as `127.0.0.1`. Vite proxies pairing, API calls and SSE to the local engine. Get another link with `agenthub open --print-only` if needed.

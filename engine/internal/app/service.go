@@ -303,14 +303,40 @@ func (s *Service) RegisterRepo(ctx context.Context, in domain.RegisterRepoInput)
 	if err != nil {
 		return domain.Repo{}, err
 	}
+	// A retry must still pass checkout authorization, even after a restart.
+	lookup := func() (domain.Repo, error) {
+		repos, err := s.store.ListRepos(ctx)
+		if err != nil {
+			return domain.Repo{}, err
+		}
+		for _, existing := range repos {
+			if existing.RootPath == root {
+				return existing, nil
+			}
+		}
+		return domain.Repo{}, nil
+	}
+	if existing, err := lookup(); err != nil || existing.RepoID != "" {
+		return existing, err
+	}
+	branch, err := s.adapter.DefaultBranch(ctx, root, strings.TrimSpace(in.DefaultBranch))
+	if err != nil {
+		return domain.Repo{}, err
+	}
 	repo := domain.Repo{
 		RepoID:        domain.NewUUIDv7(),
 		RootPath:      root,
-		DefaultBranch: cmp.Or(strings.TrimSpace(in.DefaultBranch), "main"),
+		DefaultBranch: branch,
 		State:         domain.RepoStateActive,
 		CreatedAt:     domain.NowMillis(),
 	}
 	if err := s.store.CreateRepo(ctx, repo); err != nil {
+		// A concurrent registration won the unique root_path insert.
+		if domain.HasCode(err, domain.ErrCodeIdempotencyConflict) {
+			if existing, readErr := lookup(); readErr != nil || existing.RepoID != "" {
+				return existing, readErr
+			}
+		}
 		return domain.Repo{}, err
 	}
 	s.publish(domain.LiveEvent{Kind: "change", EventType: "repo.created"})
@@ -325,8 +351,19 @@ func (s *Service) CreateWork(ctx context.Context, in domain.CreateWorkInput) (do
 	if err != nil {
 		return domain.Work{}, nil, err
 	}
+	if in.StartRun {
+		if strings.TrimSpace(in.HarnessID) == "" {
+			return domain.Work{}, nil, domain.NewError(domain.ErrCodeInvalidRequest, "choose a harness or create work without a run")
+		}
+		if _, ok := s.harnesses.Get(in.HarnessID); !ok {
+			return domain.Work{}, nil, domain.NewError(domain.ErrCodeHarnessUnavailable, "unknown harness")
+		}
+	}
 	workID := domain.NewUUIDv7()
-	targetBranch := cmp.Or(strings.TrimSpace(in.TargetBranch), repo.DefaultBranch)
+	targetBranch := strings.TrimPrefix(cmp.Or(strings.TrimSpace(in.TargetBranch), repo.DefaultBranch), "refs/heads/")
+	if targetBranch == "" {
+		return domain.Work{}, nil, domain.NewError(domain.ErrCodeInvalidTarget, "choose a local target branch")
+	}
 	ref, err := s.adapter.PrepareWorktree(ctx, domain.WorktreeSpec{
 		RepoRoot:      repo.RootPath,
 		WorkID:        workID,
@@ -365,7 +402,9 @@ func (s *Service) CreateWork(ctx context.Context, in domain.CreateWorkInput) (do
 		Instruction: cmp.Or(work.Goal, work.Title),
 	})
 	if err != nil {
-		return work, nil, err
+		problem := domain.WrapError(cmp.Or(domain.CodeOf(err), domain.ErrorCode("INTERNAL_ERROR")), "Work created, but the run could not start. Retry from this work item.", err)
+		problem.Details = map[string]any{"created_work_id": work.WorkID}
+		return work, nil, problem
 	}
 	return work, &started, nil
 }

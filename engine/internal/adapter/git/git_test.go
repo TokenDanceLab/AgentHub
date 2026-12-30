@@ -517,3 +517,25 @@ func TestAutoCRLFWorktreeCleanAndIgnoredConflictBlocked(t *testing.T) {
 		t.Fatal("SyncBase overwrote ignored worktree file")
 	}
 }
+
+func TestWorktreeUsesOnlyLocalBranchCommit(t *testing.T) {
+	repo := newRepo(t)
+	a := New(AdapterConfig{Allowlist: []string{repo}})
+	run(t, repo, "tag", "main")
+	run(t, repo, "tag", "release")
+	run(t, repo, "tag", "refs/heads/fake")
+	run(t, repo, "commit", "--allow-empty", "-qm", "advance")
+	spec := domain.WorktreeSpec{RepoRoot: repo, WorkID: "target"}
+	for _, base := range []string{"fake", "release", "main~1"} {
+		spec.BaseRef = base
+		if _, err := a.PrepareWorktree(t.Context(), spec); err == nil {
+			t.Fatalf("accepted non-branch %q", base)
+		}
+	}
+	spec.BaseRef = "main"
+	ref, err := a.PrepareWorktree(t.Context(), spec)
+	must(t, err)
+	if ref.BaseCommit != strings.TrimSpace(run(t, repo, "rev-parse", "HEAD")) {
+		t.Fatal("a tag shadowed the target branch")
+	}
+}

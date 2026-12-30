@@ -37,7 +37,7 @@ func cas(ctx context.Context, tx *sql.Tx, code domain.ErrorCode, query string, a
 
 func (s *Store) CreateRepo(ctx context.Context, r domain.Repo) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "INSERT INTO repos VALUES(?,?,?,?,?)", r.RepoID, r.RootPath, r.DefaultBranch, r.State, r.CreatedAt)
+		err := cas(ctx, tx, domain.ErrCodeIdempotencyConflict, "INSERT INTO repos VALUES(?,?,?,?,?) ON CONFLICT(root_path) DO NOTHING", r.RepoID, r.RootPath, r.DefaultBranch, r.State, r.CreatedAt)
 		if err != nil {
 			return err
 		}

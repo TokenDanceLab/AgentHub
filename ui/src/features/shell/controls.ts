@@ -78,9 +78,9 @@ export function useEngine(initial: string, unauthorized: () => void) {
     }
   }, [refresh])
 
-  function select(work: string) {
+  function select(work: string, message = '') {
     selection.current = work
-    setNotice('')
+    setNotice(message)
     setDelta(null)
     setOnline(false)
     void refresh()

@@ -144,6 +144,41 @@ func (a *Adapter) Repository(ctx context.Context, path string) (string, error) {
 	return root, nil
 }
 
+// DefaultBranch resolves a local branch in a checkout authorized by Repository.
+func (a *Adapter) DefaultBranch(ctx context.Context, root, requested string) (string, error) {
+	if requested == "" {
+		head, err := git(ctx, root, "symbolic-ref", "--quiet", "HEAD")
+		if exitOne(err) {
+			return "", domain.NewError(domain.ErrCodeInvalidRequest, "HEAD is detached; switch to a local branch or specify default_branch")
+		}
+		if err != nil {
+			return "", err
+		}
+		if !strings.HasPrefix(head, "refs/heads/") {
+			return "", domain.NewError(domain.ErrCodeInvalidRequest, "switch HEAD to a local branch or specify default_branch")
+		}
+		requested = head
+	}
+	branch, _, err := localBranch(ctx, root, requested)
+	return branch, err
+}
+
+func localBranch(ctx context.Context, root, requested string) (string, string, error) {
+	ref, err := branchRef(ctx, root, requested)
+	if err != nil {
+		return "", "", domain.NewError(domain.ErrCodeInvalidRequest, "specify a valid local branch name")
+	}
+	// rev-parse can fall back to a tag named refs/heads/<branch>.
+	oid, err := git(ctx, root, "show-ref", "--verify", "--hash", ref)
+	if err != nil || !oidPattern.MatchString(oid) {
+		return "", "", domain.NewError(domain.ErrCodeInvalidRequest, "create the first commit or choose an existing local branch")
+	}
+	if kind, err := git(ctx, root, "cat-file", "-t", oid); err != nil || kind != "commit" {
+		return "", "", domain.NewError(domain.ErrCodeInvalidRequest, "choose a local branch pointing to a valid commit")
+	}
+	return strings.TrimPrefix(ref, "refs/heads/"), oid, nil
+}
+
 func validateCheckout(ctx context.Context, root string) error {
 	dot := filepath.Join(root, ".git")
 	if info, err := os.Lstat(dot); err != nil || !info.IsDir() {
@@ -241,11 +276,14 @@ func (a *Adapter) PrepareWorktree(ctx context.Context, spec domain.WorktreeSpec)
 	}
 	base := spec.BaseRef
 	if base == "" {
-		base = "HEAD"
+		base, err = git(ctx, root, "symbolic-ref", "--quiet", "HEAD")
+		if err != nil {
+			return zero, invalid()
+		}
 	}
-	oid, err := git(ctx, root, "rev-parse", "--verify", "--end-of-options", base+"^{commit}")
-	if err != nil || !oidPattern.MatchString(oid) {
-		return zero, invalid()
+	_, oid, err := localBranch(ctx, root, base)
+	if err != nil {
+		return zero, err
 	}
 	if !checkoutSafe(ctx, root) {
 		return zero, unsupported()

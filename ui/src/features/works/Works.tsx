@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { FolderGit2, Plus } from 'lucide-react'
 import { Button, Input, Textarea } from '@/components/ui'
-import { api, type Repo } from '@/lib/api'
+import { api, ApiError, type Repo } from '@/lib/api'
 import { useControls } from '../shell/controls'
 
 export function repoName(repo: Repo) {
@@ -40,31 +40,89 @@ export function Rail({ filter, create, choose }: {
   </nav>
 }
 
+function useHarnessProbe(id: string) {
+  const [attempt, setAttempt] = useState(0)
+  const [result, setResult] = useState<{ id: string; available: boolean; reason?: string }>()
+  useEffect(() => {
+    setResult(undefined)
+    if (!id) return
+    let active = true
+    api.probeHarness(id).then(probe => {
+      if (!active) return
+      setResult(probe.harness_id === id
+        ? { id, available: probe.available === true, reason: probe.reason }
+        : { id, available: false, reason: 'Unexpected harness response.' })
+    }, error => {
+      if (active) setResult({ id, available: false, reason: error instanceof Error ? error.message : 'Probe failed.' })
+    })
+    return () => { active = false }
+  }, [id, attempt])
+
+  return {
+    probe: result?.id === id ? result : undefined,
+    retry() {
+      setResult(undefined)
+      setAttempt(n => n + 1)
+    },
+  }
+}
+
 export function WorkForm({ filter, harness, choose }: {
-  filter: string; harness: string; choose: (id: string) => void
+  filter: string; harness: string; choose: (id: string, notice?: string) => void
 }) {
   const { snapshot, submit, locked } = useControls()
   const [start, setStart] = useState(true)
+  const [repoId, setRepoId] = useState(filter || snapshot?.selected?.work.repo_id)
+  const [selected, setSelected] = useState(harness)
+  const repo = snapshot?.repos?.find(r => r.repo_id === repoId) ?? snapshot?.repos?.[0]
+  const harnesses = snapshot?.harnesses ?? []
+  const harnessId = harnesses.find(h => h.id === selected)?.id ?? harnesses[0]?.id ?? ''
+  const demo = harnessId === 'demo'
+  const { probe, retry } = useHarnessProbe(start && !demo ? harnessId : '')
+  const disabled = locked || !repo || (start && (!harnessId || (!demo && !probe?.available)))
   return <form className="ah-form" onSubmit={e => {
     e.preventDefault()
+    if (disabled) return
     const data = new FormData(e.currentTarget)
     const field = (key: string) => String(data.get(key) ?? '').trim()
+    const target = field('target_branch')
     void submit(async () => {
-      const { work } = await api.create({ repo_id: field('repo'), harness_id: field('harness'),
-        title: field('title'), goal: field('goal'), start_run: start })
-      choose(work.work_id)
+      try {
+        const { work } = await api.create({ repo_id: repo.repo_id, harness_id: harnessId,
+          ...(target && { target_branch: target }),
+          title: field('title'), goal: field('goal'), start_run: start })
+        choose(work.work_id)
+      } catch (error) {
+        if (!(error instanceof ApiError) || typeof error.details?.created_work_id !== 'string') throw error
+        choose(error.details.created_work_id, error.message)
+      }
     })
   }}>
-    <label>Repository<select className="ah-field" name="repo" required defaultValue={filter || snapshot?.selected?.work.repo_id}>
+    <label>Repository<select className="ah-field" name="repo" required value={repo?.repo_id ?? ''}
+      onChange={e => setRepoId(e.target.value)}>
       {snapshot?.repos?.map(r => <option key={r.repo_id} value={r.repo_id}>{r.root_path}</option>)}
     </select></label>
-    <label>Harness<select className="ah-field" required={start} name="harness" defaultValue={harness}>
-      {snapshot?.harnesses?.map(h => <option key={h.id} value={h.id}>{h.display_name || h.id}</option>)}
+    {!demo && repo && <div>
+      <label>Target branch<Input key={repo.repo_id} name="target_branch" placeholder={repo.default_branch}
+        aria-describedby="branch-hint"/></label>
+      <p id="branch-hint" className="mt-1 text-muted-foreground break-all">Leave blank to use the repository default ({repo.default_branch}).</p>
+    </div>}
+    <label>Harness<select className="ah-field" required={start} name="harness" value={harnessId}
+      onChange={e => setSelected(e.target.value)}>
+      {harnesses.map(h => <option key={h.id} value={h.id}>{h.display_name || h.id}</option>)}
     </select></label>
+    {start && !demo && <div className="flex items-center gap-2">
+      <p role="status" className="break-words min-w-0">{!harnessId ? 'No harness configured.' :
+        !probe ? 'Checking harness…' : probe.available ? 'Harness available.' :
+          'Harness unavailable. ' + (probe.reason || 'Check your installation.')}
+        {(!harnessId || (probe && !probe.available)) && ' Uncheck “Start run immediately” to create work without a run.'}
+      </p>
+      {probe && !probe.available && <Button onClick={retry}>Retry</Button>}
+    </div>}
     <label>Title<Input name="title" required placeholder="Fix empty search results"/></label>
     <label>First instruction<Textarea name="goal" required rows={5} placeholder="Describe the change and how to verify it…"/></label>
     <label><input type="checkbox" checked={start} onChange={e => setStart(e.target.checked)}/> Start run immediately</label>
-    <Button variant="default" disabled={locked || (start && !snapshot?.harnesses?.length)} type="submit">Create work</Button>
+    <Button variant="default" disabled={disabled} type="submit">Create work</Button>
   </form>
 }
 
@@ -77,7 +135,8 @@ export function RepoForm({ registered }: { registered: (repo: Repo) => void }) {
   }}>
     <p>Choose a Git repository authorized with <code>--allow</code> when starting the engine.</p>
     <label>Repository path<Input name="path" required placeholder="/path/to/repository"/></label>
-    <label>Default branch<Input name="branch" placeholder="main"/></label>
+    <label>Default branch<Input name="branch" placeholder="Auto-detect" aria-describedby="default-hint"/></label>
+    <p id="default-hint" className="text-muted-foreground">Leave blank to let the engine use the currently checked-out branch.</p>
     <Button variant="default" type="submit" disabled={locked}>Register repository</Button>
   </form>
 }
