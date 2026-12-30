@@ -26,6 +26,7 @@
 - 每个改动验证调用方可观察的行为和失败路径。异步测试等待实际状态，禁用裸延时。避免模拟被测函数、复述实现或断言源码措辞。性能结论附实测命令。
 - 可见改动保留真实界面截图，验证相关主题、窄屏、键盘与焦点。分开记录脚本演示、协议握手、模型调用、原生窗口和发行包。明确列出跳过及未测项。
 - 从最新 origin/master 开短分支。仓内工作树放在 `.worktrees/`。每个工作树只允许一个写入者，依赖独立安装。并行写集分离，在集成分支统一验收。
-- 一个主题一个 PR。提交与 PR 标题采用 Conventional Commits。禁止直推主干、强推共享分支或绕过检查。仅以 squash 合入，按[贡献署名规范](CONTRIBUTING.md#crediting-contributors)保留作者。核对合入结果后清理本次工作树与分支。
+- 一个主题一个 PR。提交与 PR 标题采用仓库支持的 Conventional Commits。首次推送前用 `bash scripts/verify/verify-commit-messages.sh origin/master HEAD` 检查整个提交范围。类型清单以该脚本为准。
+- 禁止直推主干、强推共享分支或绕过检查。个人分支确需更新已推送的提交历史时，仅用 `--force-with-lease`。仅以 squash 合入，按[贡献署名规范](CONTRIBUTING.md#crediting-contributors)保留作者。核对合入结果后清理本次工作树与分支。
 - 架构代际为 v2。发布遵循[版本与热修规则](docs/architecture/deployment-and-ci.md)，从主干历史创建 SemVer 注解标签。依赖更新配置归 `.github/renovate.json`。
 - 规则、协议或目录职责变化时同步相应文档。新增机器门禁须有 CI 执行点。文档与契约检查使用 `python scripts/verify/verify-doc-ssot.py` 和 `python scripts/verify/verify-openapi-contract.py`。提交前运行 `git diff --check`。
