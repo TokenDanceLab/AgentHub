@@ -315,7 +315,7 @@ func (a *Adapter) prepareWorktreeDir(ctx context.Context, root string, missing b
 	// Don't recreate a tracked directory omitted by a sparse checkout or deleted by the user.
 	created := false
 	if missing {
-		tracked, err := git(ctx, root, "ls-files", "-z", "--", dir)
+		tracked, err := git(ctx, root, "ls-files", "-z", "--with-tree=HEAD", "--", dir)
 		if err != nil {
 			return err
 		}

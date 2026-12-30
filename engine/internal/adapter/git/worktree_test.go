@@ -250,3 +250,23 @@ func TestWorktreeRejectsUnsafeIgnore(t *testing.T) {
 		t.Fatal("restored a deleted tracked directory")
 	}
 }
+
+func TestMissingParentPreservesStagedRuleDeletion(t *testing.T) {
+	t.Parallel()
+	repo := newRepo(t)
+	parent := filepath.Join(repo, worktree.WorktreesDirName)
+	must(t, os.Mkdir(parent, 0700))
+	put(t, parent, ".gitignore", "user rules\n")
+	run(t, repo, "add", "--", worktree.WorktreesDirName)
+	run(t, repo, "commit", "-qm", "Add user rules")
+	run(t, repo, "rm", "--", filepath.Join(parent, ".gitignore"))
+	if !absent(parent) {
+		must(t, os.Remove(parent))
+	}
+	a := New(AdapterConfig{Allowlist: []string{repo}})
+	_, err := a.PrepareWorktree(t.Context(), domain.WorktreeSpec{RepoRoot: repo, WorkID: domain.NewUUIDv7()})
+	checkCode(t, err, domain.ErrCodePathDenied)
+	if !absent(parent) {
+		t.Fatal("recreated a staged user directory")
+	}
+}
