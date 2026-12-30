@@ -1,0 +1,114 @@
+package domain
+
+import "context"
+
+// ReconcileStore is the narrow storage port consumed by internal/reconcile.
+// It deliberately excludes execution and delivery-apply operations.
+type ReconcileStore interface {
+	// FailInflightOnBoot atomically terminates all pending interactions, active
+	// runs, unfinished checks, and planned deliveries in a single transaction.
+	FailInflightOnBoot(ctx context.Context, bootID string, nowMillis int64) (BootFailSummary, error)
+
+	// ListDrainingRuns returns all runs whose resource_state is "draining",
+	// ordered deterministically by run_id ASC.
+	ListDrainingRuns(ctx context.Context) ([]Run, error)
+
+	// MarkRunQuiescent transitions a draining run to quiescent and appends a
+	// run.quiescent audit event. Returns true if the row transitioned.
+	MarkRunQuiescent(ctx context.Context, runID, bootID, evidenceJSON string, nowMillis int64) (bool, error)
+
+	// RecordDrainBlocked records a run.drain_blocked event once per distinct
+	// reasonCode for the run, keeping resource_state="draining".
+	RecordDrainBlocked(ctx context.Context, runID, bootID string, reasonCode ErrorCode, evidenceJSON string, nowMillis int64) (bool, error)
+
+	// ListCommittingDeliveries returns all deliveries in state="committing"
+	// with their persisted phase events, ordered deterministically by delivery_id ASC.
+	ListCommittingDeliveries(ctx context.Context) ([]DeliveryIntent, error)
+
+	// SettleCommittingDelivery atomically transitions a committing delivery to
+	// committed, failed, or uncertain according to obs. When committed, it also
+	// marks the associated revision delivered and updates works.updated_at.
+	// Returns true if the delivery row transitioned.
+	SettleCommittingDelivery(ctx context.Context, deliveryID, bootID string, obs DeliveryObservation, nowMillis int64) (bool, error)
+}
+
+// ProcessInspector inspects and drains a persisted process scope during startup recovery.
+type ProcessInspector interface {
+	InspectAndDrain(ctx context.Context, processScopeJSON string) (DrainProof, error)
+}
+
+// DeliveryProbe performs strictly read-only reconciliation for a committing delivery.
+type DeliveryProbe interface {
+	ProbeDelivery(ctx context.Context, intent DeliveryIntent) (DeliveryObservation, error)
+}
+
+// Store is the complete persistence port implemented by internal/store.
+type Store interface {
+	ReconcileStore
+
+	CreateRepo(ctx context.Context, repo Repo) error
+	GetRepo(ctx context.Context, repoID string) (Repo, error)
+	ListRepos(ctx context.Context) ([]Repo, error)
+
+	CreateWork(ctx context.Context, work Work) error
+	GetWork(ctx context.Context, workID string) (Work, error)
+	ListWorks(ctx context.Context, repoID string) ([]Work, error)
+
+	CreateRun(ctx context.Context, run Run) (Run, error)
+	GetRun(ctx context.Context, runID string) (Run, error)
+	ListRunsByWork(ctx context.Context, workID string) ([]Run, error)
+	UpdateRunScope(ctx context.Context, runID, processScopeJSON string) error
+	TransitionRun(ctx context.Context, runID string, expectedState RunState, next Run) error
+
+	CreateInteraction(ctx context.Context, interaction Interaction) error
+	DecideInteraction(ctx context.Context, interactionID, runID string, state InteractionState, decisionJSON string, nowMillis int64) error
+	HasRunGrant(ctx context.Context, runID, scopeKey string) (bool, error)
+	ListPendingInteractions(ctx context.Context, workID string) ([]Interaction, error)
+
+	// CaptureRevision persists a new immutable Revision for workID.
+	// If an active non-delivered revision exists, it marks that revision and its
+	// checks/decisions stale in the same transaction. Delivered revisions remain
+	// frozen and untouched.
+	CaptureRevision(ctx context.Context, rev Revision) (Revision, error)
+	GetRevision(ctx context.Context, revisionID string) (Revision, error)
+	GetActiveRevision(ctx context.Context, workID string) (Revision, error)
+	ListRevisionsByWork(ctx context.Context, workID string) ([]Revision, error)
+
+	CreateCheck(ctx context.Context, check Check) error
+	CompleteCheck(ctx context.Context, checkID string, status CheckStatus, exitCode *int, evidenceJSON string, markStale bool, finishedAt int64) error
+	ListChecksByRevision(ctx context.Context, revisionID string) ([]Check, error)
+
+	RecordDecision(ctx context.Context, dec Decision) error
+	GetActiveDecision(ctx context.Context, revisionID string) (Decision, error)
+
+	// PlanDelivery enforces idempotency_key replay/conflict and target/decision
+	// uniqueness, returning the existing Delivery when idempotency_key and
+	// bindings match identically.
+	PlanDelivery(ctx context.Context, del Delivery) (Delivery, bool, error)
+	BeginDeliveryCommit(ctx context.Context, deliveryID, expectedRevisionDigest, phasePayloadJSON string, nowMillis int64) error
+	FinishDelivery(ctx context.Context, deliveryID string, obs DeliveryObservation, nowMillis int64) error
+	GetDelivery(ctx context.Context, deliveryID string) (Delivery, error)
+	GetDeliveryByIdempotencyKey(ctx context.Context, idempotencyKey string) (Delivery, error)
+
+	ListEventsSince(ctx context.Context, workID string, afterSeq int64, limit int) ([]Event, error)
+	LatestEventSeq(ctx context.Context) (int64, error)
+	Close() error
+}
+
+// Harness protocol-neutral execution ports (implemented in M1).
+
+type TurnSink interface {
+	Emit(ctx context.Context, ev TurnEvent) error
+	RequestPermission(ctx context.Context, req PermissionRequest) (InteractionOutcome, error)
+}
+
+type HarnessDriver interface {
+	Protocol() string
+	Probe(ctx context.Context, profile HarnessProfile) (ProbeResult, error)
+	RunTurn(ctx context.Context, profile HarnessProfile, req TurnRequest, sink TurnSink) (TurnResult, error)
+	Cancel(ctx context.Context, owner RunIdentity) error
+}
+
+type InteractionBroker interface {
+	RequestPermission(ctx context.Context, req PermissionRequest) (InteractionOutcome, error)
+}
