@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io/fs"
 	"net/http"
@@ -35,6 +36,23 @@ type Options struct {
 	UIDir            string
 	StaticHandler    http.Handler
 	WriteRuntimeFile bool
+}
+
+// BindHostFlags registers the two local paths shared by serve and the desktop.
+// Validate each occurrence while parsing: a missing path must not consume
+// a later option, even if the same flag appears again.
+func (o *Options) BindHostFlags(fs *flag.FlagSet) {
+	bind := func(name, usage string, dest *string) {
+		fs.Func(name, usage, func(value string) error {
+			if v := strings.TrimSpace(value); v == "" || strings.HasPrefix(v, "-") {
+				return fmt.Errorf("--%s requires a path", name)
+			}
+			*dest = value
+			return nil
+		})
+	}
+	bind("data-dir", "engine data directory", &o.DataDir)
+	bind("harnesses", "JSON harness profiles file", &o.HarnessConfig)
 }
 
 // RepoInfo summarizes a host-registered repository without exposing internal domain types.

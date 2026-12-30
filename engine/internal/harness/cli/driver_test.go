@@ -174,7 +174,7 @@ func TestJSONStream(t *testing.T) {
 	}
 }
 func TestStreamReportsTerminalFailureEvenOnExitZero(t *testing.T) {
-	const failed = `{"type":"message_end","message":{"role":"assistant","stopReason":"error","errorMessage":"private response"}}`
+	const failed = `{"type":"message_end","message":{"role":"assistant","stopReason":"error","errorMessage":"private response"},"text":"private response"}`
 	const complete = `{"type":"turn_end","message":{"role":"assistant","stopReason":"stop"}}`
 	for _, tc := range []struct {
 		name, terminal string
@@ -210,7 +210,9 @@ func TestCustomStreamPreservesTerminalText(t *testing.T) {
 	req.Instruction = `{"type":"message_end","delta":"A"}
 {"type":"turn_end","text":"B"}
 {"type":"agent_end","content":"C"}
-{"type":"agent_settled","text":"D"}`
+{"type":"agent_settled","text":"D"}
+{"type":"turn_end","text":"E","message":{"role":"assistant","stopReason":"stop"}}
+{"type":"agent_end","text":"F","messages":[{"role":"assistant","stopReason":"stop"}]}`
 	sink := &recordingSink{}
 	if _, err := d.RunTurn(t.Context(), p, req, sink); err != nil {
 		t.Fatal(err)
@@ -219,7 +221,7 @@ func TestCustomStreamPreservesTerminalText(t *testing.T) {
 	for _, ev := range sink.events {
 		output.WriteString(ev.Delta)
 	}
-	if output.String() != "ABCD" {
+	if output.String() != "ABCDEF" {
 		t.Fatalf("custom stream: %q", output.String())
 	}
 }

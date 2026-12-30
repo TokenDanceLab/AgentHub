@@ -26,31 +26,23 @@ type runtimeInfo struct {
 	PID   int    `json:"pid"`
 }
 
-type multiFlag []string
-
-func (m *multiFlag) String() string { return strings.Join(*m, ",") }
-func (m *multiFlag) Set(v string) error {
-	if !validServeValue(v) {
-		return errors.New("expected a repository path")
-	}
-	*m = append(*m, v)
-	return nil
-}
-
-func validServeValue(value string) bool {
-	value = strings.TrimSpace(value)
-	return value != "" && !strings.HasPrefix(value, "-")
-}
-
 func runServe(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	dataDir := fs.String("data-dir", defaultDataDir(), "engine data directory")
-	addr := fs.String("addr", "127.0.0.1:0", "loopback listen address")
-	harnessCfg := fs.String("harnesses", "", "JSON harness profiles file")
-	uiDir := fs.String("ui-dir", "", "optional local ui/dist directory (defaults to embedded cockpit)")
-	var allow multiFlag
-	fs.Var(&allow, "allow", "allowlisted repository root (repeatable)")
+	opts := embedded.Options{WriteRuntimeFile: true}
+	opts.BindHostFlags(fs)
+	value := func(set func(string)) func(string) error {
+		return func(v string) error {
+			if text := strings.TrimSpace(v); text == "" || strings.HasPrefix(text, "-") {
+				return errors.New("expected a value")
+			}
+			set(v)
+			return nil
+		}
+	}
+	fs.Func("addr", "loopback listen address (default 127.0.0.1:0)", value(func(v string) { opts.Addr = v }))
+	fs.Func("ui-dir", "optional local ui/dist directory", value(func(v string) { opts.UIDir = v }))
+	fs.Func("allow", "allowlisted repository root (repeatable)", value(func(v string) { opts.AllowRoots = append(opts.AllowRoots, v) }))
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -63,27 +55,7 @@ func runServe(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		return 2
 	}
 
-	// flag accepts the next option as a string value. A missing path must
-	// not silently swallow the requested profile or repository allowlist.
-	var invalid string
-	fs.Visit(func(f *flag.Flag) {
-		if !validServeValue(f.Value.String()) {
-			invalid = f.Name
-		}
-	})
-	if invalid != "" {
-		_, _ = fmt.Fprintf(stderr, "serve: --%s requires a value\n", invalid)
-		return 2
-	}
-
-	inst, err := embedded.Start(ctx, embedded.Options{
-		DataDir:          *dataDir,
-		Addr:             *addr,
-		AllowRoots:       allow,
-		HarnessConfig:    *harnessCfg,
-		UIDir:            *uiDir,
-		WriteRuntimeFile: true,
-	})
+	inst, err := embedded.Start(ctx, opts)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "serve: %v\n", err)
 		return 1

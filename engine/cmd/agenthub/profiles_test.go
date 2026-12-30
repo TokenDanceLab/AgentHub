@@ -39,6 +39,7 @@ func TestServeDoesNotTreatOptionsAsPaths(t *testing.T) {
 	var stderr bytes.Buffer
 	for _, args := range [][]string{
 		{"--data-dir", "--harnesses=offline.json"},
+		{"--data-dir", "--harnesses=offline.json", "--data-dir", "data"},
 		{"--data-dir", "data", "--allow", ".", "--allow", "--harnesses=offline.json"},
 	} {
 		if code := runServe(ctx, args, io.Discard, &stderr); code != 2 {

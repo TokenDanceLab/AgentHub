@@ -157,15 +157,19 @@ func (s *jsonStream) parseLine(format, line string) domain.TurnEvent {
 		}
 		return domain.TurnEvent{Kind: event, CallID: cmp.Or(field("toolCallId"), field("tool_call_id"), field("call_id"), field("id")), Summary: cmp.Or(field("toolName"), field("name"), field("title"), field("summary"), field("result"))}
 	case "message_end", "turn_end":
-		if s.assistant(m["message"]) {
+		s.assistant(m["message"])
+		if s.stopReason == "error" || s.stopReason == "aborted" {
 			return domain.TurnEvent{}
 		}
 	case "agent_end":
 		messages, _ := m["messages"].([]any)
 		for _, message := range slices.Backward(messages) {
 			if s.assistant(message) {
-				return domain.TurnEvent{}
+				break
 			}
+		}
+		if s.stopReason == "error" || s.stopReason == "aborted" {
+			return domain.TurnEvent{}
 		}
 	case "agent_settled":
 		if m["aborted"] == true {

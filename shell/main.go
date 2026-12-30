@@ -5,7 +5,6 @@ import (
 	_ "embed"
 	"errors"
 	"flag"
-	"fmt"
 	"log"
 	"os"
 	"runtime"
@@ -29,33 +28,20 @@ func webOrigin() string {
 
 func start(ctx context.Context, fs *flag.FlagSet, args []string) (*HostService, error) {
 	demo := fs.Bool("demo", false, "Run an isolated local demo")
-	dataDir := fs.String("data-dir", "", "engine data directory")
-	harnesses := fs.String("harnesses", "", "optional JSON harness profiles file")
+	opts := embedded.Options{AllowedOrigins: []string{webOrigin()}}
+	opts.BindHostFlags(fs)
 	if err := fs.Parse(args); err != nil {
 		return nil, err
 	}
 	if fs.NArg() != 0 {
 		return nil, errors.New("unexpected positional argument")
 	}
-	var pathErr error
-	fs.Visit(func(f *flag.Flag) {
-		if f.Name != "data-dir" && f.Name != "harnesses" {
-			return
-		}
-		if *demo {
-			pathErr = fmt.Errorf("--demo cannot be combined with --%s", f.Name)
-		} else if v := strings.TrimSpace(f.Value.String()); v == "" || strings.HasPrefix(v, "-") {
-			pathErr = fmt.Errorf("--%s requires a path", f.Name)
-		}
-	})
-	if pathErr != nil {
-		return nil, pathErr
+	if *demo && (opts.DataDir != "" || opts.HarnessConfig != "") {
+		return nil, errors.New("--demo cannot be combined with --data-dir or --harnesses")
 	}
-
-	origins := []string{webOrigin()}
 	h := &HostService{caller: callerURL, pick: pickDirectory, open: mygo.Shell.OpenExternal, demo: *demo}
 	if *demo {
-		d, err := embedded.StartDemo(ctx, embedded.DemoOptions{AllowedOrigins: origins})
+		d, err := embedded.StartDemo(ctx, embedded.DemoOptions{AllowedOrigins: opts.AllowedOrigins})
 		if err != nil {
 			return nil, err
 		}
@@ -63,14 +49,12 @@ func start(ctx context.Context, fs *flag.FlagSet, args []string) (*HostService, 
 		return h, nil
 	}
 
-	if *dataDir != "" {
-		if info, err := os.Stat(strings.TrimSpace(*dataDir)); err == nil && !info.IsDir() {
+	if opts.DataDir != "" {
+		if info, err := os.Stat(strings.TrimSpace(opts.DataDir)); err == nil && !info.IsDir() {
 			return nil, errors.New("--data-dir must be a directory")
 		}
 	}
-	inst, err := embedded.Start(ctx, embedded.Options{
-		DataDir: *dataDir, HarnessConfig: *harnesses, AllowedOrigins: origins,
-	})
+	inst, err := embedded.Start(ctx, opts)
 	if err != nil {
 		return nil, err
 	}

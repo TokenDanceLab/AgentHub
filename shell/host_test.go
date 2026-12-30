@@ -154,7 +154,8 @@ func TestInvalidHostArguments(t *testing.T) {
 	}{
 		{[]string{"--demo", "--harnesses", "missing.json"}, "--demo"},
 		{[]string{"--data-dir", data, "--demo"}, "--demo"},
-		{[]string{"--demo", "--harnesses="}, "--demo"},
+		{[]string{"--demo", "--harnesses="}, "harnesses"},
+		{[]string{"--data-dir", "--harnesses=offline.json", "--data-dir", data}, "data-dir"},
 		{[]string{"--data-dir", "--demo"}, "--data-dir"},
 		{[]string{"--data-dir= "}, "--data-dir"},
 		{[]string{"--harnesses="}, "--harnesses"},
