@@ -3,7 +3,7 @@ import { api, type Detail, type Harness, type Interaction } from './api'
 import { agentRun, useControls } from './controls'
 import { HarnessPicker } from './WorkRail'
 
-type Stream = RefObject<(run: string, text: string) => void>
+type Stream = RefObject<(run: string, text: string, seq?: number) => void>
 
 function Output({ run, stream }: { run: string; stream: Stream }) {
   const { online, report } = useControls()
@@ -14,24 +14,40 @@ function Output({ run, stream }: { run: string; stream: Stream }) {
   useEffect(() => {
     if (!online) return
     const controller = new AbortController()
-    let buffer = ''
+    const buffer: Array<{ text: string; seq?: number }> = []
     let loading = true
-    stream.current = (id, chunk) => {
+    let cursor = 0
+    stream.current = (id, chunk, seq) => {
       if (run !== id) return
-      if (loading) buffer += chunk
-      else setText(value => value + chunk)
+      if (loading) {
+        buffer.push({ text: chunk, seq })
+        return
+      }
+      if (seq !== undefined && seq <= cursor) return
+      if (seq !== undefined) cursor = seq
+      setText(value => value + chunk)
     }
     api.output(run, controller.signal).then(page => {
       if (controller.signal.aborted) return
       loading = false
       setTruncated(page.truncated)
-      // The output endpoint and SSE share no offset. Preserve deltas that
-      // arrived during the read without repeating an already included tail.
-      setText(page.content + (page.content.endsWith(buffer) ? '' : buffer))
+      const parsed = Number(page.next_cursor ?? '')
+      cursor = Number.isFinite(parsed) && parsed > 0 ? parsed : 0
+      let merged = page.content
+      for (const item of buffer) {
+        if (item.seq !== undefined) {
+          if (item.seq <= cursor) continue
+          cursor = item.seq
+          merged += item.text
+        } else if (!merged.endsWith(item.text)) {
+          merged += item.text
+        }
+      }
+      setText(merged)
     }).catch(error => {
       if (!controller.signal.aborted) {
         loading = false
-        setText(value => value + buffer)
+        setText(value => value + buffer.map(item => item.text).join(''))
         report(error)
       }
     })

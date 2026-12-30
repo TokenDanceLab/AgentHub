@@ -11,6 +11,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -124,6 +125,8 @@ type engineService struct {
 	runCancels map[string]context.CancelFunc
 	runHarness map[string]string
 	runOut     map[string]*strings.Builder
+	runSeq     map[string]int64
+	runTrunc   map[string]bool
 
 	subsMu sync.Mutex
 	subs   map[chan domain.LiveEvent]struct{}
@@ -175,6 +178,8 @@ func newEngineService(opts engineServiceOptions) (*engineService, error) {
 		runCancels:  make(map[string]context.CancelFunc),
 		runHarness:  make(map[string]string),
 		runOut:      make(map[string]*strings.Builder),
+		runSeq:      make(map[string]int64),
+		runTrunc:    make(map[string]bool),
 		subs:        make(map[chan domain.LiveEvent]struct{}),
 	}
 	svc.broker = harness.NewInteractionBroker(opts.Store, func(inter domain.Interaction) {
@@ -235,9 +240,9 @@ func (s *engineService) SubscribeEvents(ctx context.Context) (<-chan domain.Live
 	return ch, nil
 }
 
-func (s *engineService) appendOutput(runID, chunk string) {
+func (s *engineService) appendOutput(runID, chunk string) int64 {
 	if chunk == "" {
-		return
+		return 0
 	}
 	const maxRunOutput = 256 << 10
 	s.runsMu.Lock()
@@ -247,13 +252,18 @@ func (s *engineService) appendOutput(runID, chunk string) {
 		b = &strings.Builder{}
 		s.runOut[runID] = b
 	}
+	s.runSeq[runID]++
 	if b.Len() < maxRunOutput {
 		remain := maxRunOutput - b.Len()
 		if len(chunk) > remain {
 			chunk = chunk[:remain]
+			s.runTrunc[runID] = true
 		}
 		_, _ = b.WriteString(chunk)
+	} else {
+		s.runTrunc[runID] = true
 	}
+	return s.runSeq[runID]
 }
 
 func (s *engineService) GetRunOutput(_ context.Context, runID, _ string) (domain.RunOutputPage, error) {
@@ -263,8 +273,14 @@ func (s *engineService) GetRunOutput(_ context.Context, runID, _ string) (domain
 	if ok {
 		content = b.String()
 	}
+	seq := s.runSeq[runID]
+	truncated := s.runTrunc[runID]
 	s.runsMu.Unlock()
-	return domain.RunOutputPage{RunID: runID, Content: content}, nil
+	var cursor string
+	if seq > 0 {
+		cursor = strconv.FormatInt(seq, 10)
+	}
+	return domain.RunOutputPage{RunID: runID, Content: content, Truncated: truncated, NextCursor: cursor}, nil
 }
 
 func (s *engineService) RegisterRepo(ctx context.Context, in domain.RegisterRepoInput) (domain.Repo, error) {
@@ -421,13 +437,15 @@ type runSink struct {
 }
 
 func (rs runSink) Emit(_ context.Context, ev domain.TurnEvent) error {
+	var chunkSeq int64
 	if ev.Delta != "" {
-		rs.svc.appendOutput(rs.runID, ev.Delta)
+		chunkSeq = rs.svc.appendOutput(rs.runID, ev.Delta)
 	} else if ev.Summary != "" {
-		rs.svc.appendOutput(rs.runID, "["+ev.Kind+"] "+ev.Summary+"\n")
+		chunkSeq = rs.svc.appendOutput(rs.runID, "["+ev.Kind+"] "+ev.Summary+"\n")
 	}
 	rs.svc.publish(domain.LiveEvent{
 		Kind:      "delta",
+		Seq:       chunkSeq,
 		EventType: "run." + cmp.Or(ev.Kind, "event"),
 		WorkID:    rs.workID,
 		RunID:     rs.runID,
@@ -1123,12 +1141,17 @@ func (s *engineService) GetSnapshot(ctx context.Context, selectedWorkID string) 
 	if err != nil {
 		return domain.EngineSnapshot{}, err
 	}
+	summaries := make(map[string]domain.WorkSummary, len(works))
+	for _, w := range works {
+		summaries[w.WorkID] = s.summarizeWork(ctx, w)
+	}
 	snap := domain.EngineSnapshot{
 		Seq:            seq,
 		Repos:          repos,
 		Harnesses:      s.harnesses.List(),
 		CheckTemplates: slices.Sorted(maps.Keys(s.checks)),
 		Works:          works,
+		WorkSummaries:  summaries,
 	}
 	if selectedWorkID != "" {
 		detail, err := s.buildWorkDetail(ctx, selectedWorkID)
@@ -1138,6 +1161,46 @@ func (s *engineService) GetSnapshot(ctx context.Context, selectedWorkID string) 
 		snap.Selected = &detail
 	}
 	return snap, nil
+}
+
+func (s *engineService) summarizeWork(ctx context.Context, w domain.Work) domain.WorkSummary {
+	var harnessID string
+	var activeRun bool
+	var waitingRun bool
+	if runs, err := s.store.ListRunsByWork(ctx, w.WorkID); err == nil {
+		for _, r := range runs {
+			if r.ResourceState != domain.ResourceStateQuiescent {
+				activeRun = true
+			}
+			if r.Kind == domain.RunKindAgent {
+				harnessID = r.HarnessID
+				if r.State == domain.RunStateWaitingInteraction {
+					waitingRun = true
+				}
+			}
+		}
+	}
+	if dels, err := s.store.ListDeliveriesByWork(ctx, w.WorkID); err == nil {
+		for _, d := range dels {
+			if d.State == domain.DeliveryStateUncertain {
+				return domain.WorkSummary{Badge: "uncertain", HarnessID: harnessID}
+			}
+		}
+	}
+	if pending, err := s.store.ListPendingInteractions(ctx, w.WorkID); err == nil && len(pending) > 0 || waitingRun {
+		return domain.WorkSummary{Badge: "waiting_interaction", HarnessID: harnessID}
+	}
+	if activeRun {
+		return domain.WorkSummary{Badge: "running", HarnessID: harnessID}
+	}
+	if revs, err := s.store.ListRevisionsByWork(ctx, w.WorkID); err == nil && len(revs) > 0 {
+		state := revs[len(revs)-1].State
+		if state == domain.RevisionStateApproved {
+			return domain.WorkSummary{Badge: "verified", HarnessID: harnessID}
+		}
+		return domain.WorkSummary{Badge: string(state), HarnessID: harnessID}
+	}
+	return domain.WorkSummary{Badge: string(w.State), HarnessID: harnessID}
 }
 
 func (s *engineService) buildWorkDetail(ctx context.Context, workID string) (domain.WorkDetail, error) {

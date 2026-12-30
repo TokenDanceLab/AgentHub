@@ -77,7 +77,7 @@ function Actions({ detail, revision }: { detail: Detail; revision: Revision }) {
     {canApprove && <input aria-label="Approval comment" value={comment} placeholder="Optional approval comment"
       onChange={e => setComment(e.target.value)} />}
     <small>{canApprove ? 'Choose the delivery mode before approving. Approval binds this mode and target.'
-      : 'Use the mode selected at approval. To change it, capture a new revision and verify again.'}</small>
+      : 'Use the mode selected at approval. To change it, modify the worktree first, then capture, verify, and approve the new revision.'}</small>
     {confirm && canDeliver && <section className="stack confirm">
       <h2>Apply V{revision.seq} to {work.target_branch}?</h2>
       <code>{revision.content_digest}</code>

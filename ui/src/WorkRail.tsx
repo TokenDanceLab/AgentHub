@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { api, type Detail, type EngineSnapshot, type Harness, type Work } from './api'
 import { agentRun, useControls } from './controls'
 
@@ -12,31 +12,13 @@ function summary(detail: Detail) {
   return { badge, harness: run?.harness_id }
 }
 
-// Only selected contains runs and review state. Project other visible rows
-// from the same endpoint, discarding their detail after each refresh.
 function WorkRow({ work, snapshot, select }: {
   work: Work; snapshot: EngineSnapshot; select: (id: string) => void
 }) {
-  const { report } = useControls()
   const selected = snapshot.selected?.work.work_id === work.work_id ? snapshot.selected : undefined
-  const [other, setOther] = useState<ReturnType<typeof summary>>()
-  useEffect(() => {
-    if (selected) {
-      setOther(undefined)
-      return
-    }
-    const controller = new AbortController()
-    api.snapshot(work.work_id, controller.signal).then(result => {
-      if (!controller.signal.aborted && result.selected) setOther(summary(result.selected))
-    }).catch(error => {
-      if (!controller.signal.aborted) {
-        setOther(undefined)
-        report(error)
-      }
-    })
-    return () => controller.abort()
-  }, [snapshot, selected, work.work_id, report])
-  const row = selected ? summary(selected) : other
+  const serverSummary = snapshot.work_summaries?.[work.work_id]
+  const row = selected ? summary(selected)
+    : serverSummary ? { badge: serverSummary.badge, harness: serverSummary.harness_id } : undefined
   const status = row?.badge ?? work.state
   return <button className="work" aria-current={!!selected} onClick={() => select(work.work_id)}>
     <strong>{work.title}</strong>

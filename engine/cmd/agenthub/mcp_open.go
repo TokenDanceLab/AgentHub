@@ -178,9 +178,13 @@ func (c *httpMCPClient) do(ctx context.Context, method, path string, body any, d
 		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	const maxMCPResponseBytes = 8 << 20
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxMCPResponseBytes+1))
 	if err != nil {
 		return err
+	}
+	if len(raw) > maxMCPResponseBytes {
+		return domain.NewError(domain.ErrCodeRequestTooLarge, "engine response exceeded 8 MiB limit")
 	}
 	if resp.StatusCode >= 400 {
 		return decodeHTTPError(resp.StatusCode, raw)

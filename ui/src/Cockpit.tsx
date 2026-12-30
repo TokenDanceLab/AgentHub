@@ -16,7 +16,7 @@ export function Cockpit({ unauthorized }: { unauthorized: () => void }) {
   const [busy, setBusy] = useState<string[]>([])
   const selection = useRef('')
   const pending = useRef<AbortController | null>(null)
-  const stream = useRef<(run: string, text: string) => void>(() => {})
+  const stream = useRef<(run: string, text: string, seq?: number) => void>(() => {})
 
   const report = useCallback((error: unknown) => {
     if (error instanceof ApiError) {
@@ -29,7 +29,7 @@ export function Cockpit({ unauthorized }: { unauthorized: () => void }) {
         STALE_REVISION: 'Revision is stale. Review the latest changes and run checks again.',
         INTERACTION_CLOSED: 'This request has already closed.',
         TARGET_MOVED: 'Target branch moved. Sync Base and verify the new revision.',
-        APPROVAL_REQUIRED: 'Choose the approved delivery mode or capture a new revision for approval.',
+        APPROVAL_REQUIRED: 'Choose the approved delivery mode, or modify the worktree before capturing and approving a new revision.',
       }
       setNotice(error.code + ' · ' + (hints[error.code] ?? error.message))
     } else {
@@ -76,7 +76,7 @@ export function Cockpit({ unauthorized }: { unauthorized: () => void }) {
         setOnline(value)
       },
       refresh,
-      delta: (run, text) => stream.current(run, text),
+      delta: (run, text, seq) => stream.current(run, text, seq),
     })
     return () => {
       close()

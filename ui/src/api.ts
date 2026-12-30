@@ -96,10 +96,12 @@ export type Detail = {
   allowed_actions: string[] | null
   blockers: string[] | null
 }
+export type WorkSummary = { badge: string; harness_id?: string }
 export type EngineSnapshot = {
   seq: number
   repos: Repo[] | null
   works: Work[] | null
+  work_summaries?: Record<string, WorkSummary>
   harnesses: Harness[] | null
   check_templates: string[] | null
   selected?: Detail
@@ -149,7 +151,7 @@ export const api = {
   capture: (work: string) => request<Revision>('works/' + id(work) + '/revisions', {}),
   sync: (work: string) => request<Revision>('works/' + id(work) + '/sync-base', {}),
   output: (run: string, signal: AbortSignal) =>
-    request<{ run_id: string; content: string; truncated: boolean }>(
+    request<{ run_id: string; content: string; truncated: boolean; next_cursor?: string }>(
       'runs/' + id(run) + '/output', undefined, signal),
   decide: (item: Interaction, decision: Answer, answer?: string) =>
     request('interactions/' + id(item.interaction_id) + '/decide', {
