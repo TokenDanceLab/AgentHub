@@ -6,7 +6,7 @@ import deepseek from '@lobehub/icons-static-svg/icons/deepseek-color.svg?no-inli
 import opencode from '@lobehub/icons-static-svg/icons/opencode.svg?no-inline'
 import pi from '@lobehub/icons-static-svg/icons/pi.svg?no-inline'
 import logo from '@/assets/agenthub-icon.svg'
-import type { Harness } from '@/lib/api'
+import type { Harness, HarnessProbeResult } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
 // Profile IDs identify the runner. Neither a model name nor a profile label
@@ -28,4 +28,15 @@ export function HarnessLabel({ harness }: { harness: Harness }) {
     <HarnessIcon id={harness.id}/>
     <span className="truncate">{harness.display_name || harness.id}</span>
   </span>
+}
+
+export function HarnessProbeInfo({ result }: { result: HarnessProbeResult }) {
+  if (result.available !== true) return <>Harness unavailable. {result.reason || 'Check your installation.'}</>
+  const session = result.session_resume !== true ? 'New session each turn' :
+    result.session_resume_method === 'resume' ? 'Resume without replay (session/resume)' :
+    result.session_resume_method === 'load' ? 'Load saved history (session/load)' : 'Session resume supported'
+  return <>
+    <span>{result.protocol === 'cli' ? 'Launcher found.' : 'Harness available.'}</span>{' '}
+    {[result.protocol?.toUpperCase(), result.version, session].filter(Boolean).join(' · ')}
+  </>
 }

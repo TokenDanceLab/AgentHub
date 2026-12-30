@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 import { App } from '@/App'
@@ -61,6 +61,33 @@ async function open() {
   return { user, alpha, harnesses, choose, selectSecond, start }
 }
 
+test('offline dialogs cannot probe or launch, and reconnect rechecks only the selected runner', async () => {
+  const probe = vi.spyOn(api, 'probeHarness').mockImplementation(async harness_id => ({
+    harness_id, available: true, protocol: 'acp', version: '0.5.0', session_resume: true, session_resume_method: 'resume',
+  }))
+  const { user } = await open()
+  await user.click(screen.getByRole('button', { name: 'Harnesses' }))
+  const dialog = () => within(screen.getByRole('dialog'))
+  await act(async () => stream.connection(false))
+  expect(dialog().getByRole<HTMLButtonElement>('button', { name: 'Probe all' }).disabled).toBe(true)
+  await act(async () => { stream.connection(true); await stream.refresh() })
+  expect(probe).not.toHaveBeenCalled()
+  await user.keyboard('{Escape}')
+  await user.click(screen.getByRole('button', { name: 'New Work' }))
+  await dialog().findByText(/0\.5\.0.*session\/resume/)
+  const create = dialog().getByRole<HTMLButtonElement>('button', { name: 'Create work' })
+  expect(create.disabled).toBe(false)
+  await act(async () => stream.connection(false))
+  expect(create.disabled).toBe(true)
+  expect(dialog().getByRole('status').textContent).toMatch(/Offline/)
+  await user.click(dialog().getByRole('combobox', { name: 'Harness' }))
+  await user.click(screen.getByRole('option', { name: 'second' }))
+  expect(probe).toHaveBeenCalledExactlyOnceWith('first')
+  await act(async () => { stream.connection(true); await stream.refresh() })
+  expect(probe.mock.calls).toEqual([['first'], ['second']])
+  expect(create.disabled).toBe(false)
+})
+
 test('keeps text and agent per Work through review and switching, scoped to one workbench', async () => {
   const { user, choose, selectSecond } = await open()
   const storage = JSON.stringify(localStorage)
@@ -103,22 +130,139 @@ test('uses the available fallback without discarding an explicit agent choice', 
 test('keeps a draft across runs and rechecks the latest session for the selected agent', async () => {
   const { user, alpha, selectSecond, start } = await open()
   await selectSecond()
+  screen.getByRole('textbox', { description: '' })
   await user.type(input(), 'Continue')
   const previous = { ...run, harness_id: 'second', harness_session_ref: 'confirmed' }
   alpha.runs = [previous, { ...run, run_id: 'two', attempt: 2, resource_state: 'active', state: 'running' }]
   await act(async () => stream.refresh())
   expect(input().disabled).toBe(true)
+  screen.getByRole('textbox', { description: '' })
   expect(input().value).toBe('Continue')
   alpha.runs = [previous, { ...run, run_id: 'two', attempt: 2 }]
   await act(async () => stream.refresh())
   expect(harness().textContent).toBe('second')
   expect(screen.getByLabelText<HTMLInputElement>('Resume session').checked).toBe(true)
+  screen.getByRole('textbox', { description: '' })
   alpha.runs.push({ ...run, run_id: 'three', attempt: 3, harness_id: 'second' })
   await act(async () => stream.refresh())
   expect(screen.queryByLabelText('Resume session')).toBeNull()
+  screen.getByRole('textbox', { description: /starts a new session/ })
   await user.click(screen.getByRole('button', { name: 'Send follow-up' }))
   expect(start).toHaveBeenCalledExactlyOnceWith('Alpha', 'second', 'Continue', false)
   await waitFor(() => expect(input().value).toBe(''))
+})
+
+test('a saved first instruction can be edited when launch failed before creating a turn', async () => {
+  const { user, alpha, start } = await open()
+  alpha.work.goal = 'Fix search\nTest the empty result'
+  await act(async () => stream.refresh())
+  const reuse = screen.getByRole<HTMLButtonElement>('button', { name: /Use in draft.*first instruction/ })
+  await user.type(input(), '  ')
+  expect(reuse.disabled).toBe(true)
+  await user.clear(input())
+  await user.click(reuse)
+  expect(input().value).toBe(alpha.work.goal)
+  expect(document.activeElement).toBe(input())
+  expect(start).not.toHaveBeenCalled()
+  expect(screen.queryByLabelText('Resume session')).toBeNull()
+  await user.keyboard(' too{Enter}')
+  expect(start).toHaveBeenCalledExactlyOnceWith('Alpha', 'first', alpha.work.goal + ' too', false)
+})
+
+test('stopped turns copy only their instruction into an empty draft without switching agents or replaying', async () => {
+  const { user, alpha, choose, selectSecond, start } = await open()
+  const storage = JSON.stringify(localStorage)
+  alpha.runs = ['failed', 'cancelled', 'interrupted'].map((state, i) => ({
+    ...run, work_id: 'Alpha', run_id: state, attempt: i + 1, state,
+    harness_id: i === 1 ? 'second' : 'first', harness_session_ref: state + '-session',
+    instruction: '  Original ' + state + '\nKeep formatting  ',
+  }))
+  alpha.runs.push(
+    { ...run, kind: 'check', run_id: 'check', attempt: 4, state: 'failed', instruction: 'Check only' },
+    { ...run, work_id: 'Beta', run_id: 'other', attempt: 5, state: 'failed', instruction: 'Foreign instruction' },
+  )
+  await act(async () => stream.refresh())
+  const reuse = (n: number) => screen.getByRole<HTMLButtonElement>('button', { name: 'Use in draft from turn ' + n })
+  const resume = () => screen.getByLabelText<HTMLInputElement>('Resume session')
+  expect(screen.queryByText(/Check only|Foreign instruction/)).toBeNull()
+  expect(screen.getAllByRole('button', { name: /Use in draft/ })).toHaveLength(3)
+  expect(resume().checked).toBe(true)
+  screen.getByRole('textbox', { description: /uncheck it to start fresh/ })
+  await user.click(resume())
+  screen.getByRole('textbox', { description: /starts a new session/ })
+  await user.type(input(), 'Unsent')
+  await user.click(reuse(1))
+  expect(input().value).toBe('Unsent')
+  for (const n of [1, 3, 2]) {
+    await user.clear(input())
+    reuse(n).focus()
+    await user.keyboard('{Enter}')
+    expect(document.activeElement).toBe(input())
+    fireEvent.keyDown(input(), { key: 'Enter', repeat: true })
+    expect(input().value).toBe(alpha.runs[n - 1].instruction)
+    expect(harness().textContent).toBe('first')
+    expect(resume().checked).toBe(false)
+    expect(reuse(n).disabled).toBe(true)
+  }
+  expect(start).not.toHaveBeenCalled()
+  await choose('Beta')
+  expect(input().value).toBe('')
+  expect(screen.queryByLabelText('Resume session')).toBeNull()
+  expect(screen.queryByRole('button', { name: /Use in draft/ })).toBeNull()
+  await choose('Alpha')
+  expect(input().value).toBe(alpha.runs[1].instruction)
+  await selectSecond()
+  expect(resume().checked).toBe(true)
+  await user.click(screen.getByRole('button', { name: 'Send follow-up' }))
+  expect(start).toHaveBeenCalledExactlyOnceWith('Alpha', 'second', alpha.runs[1].instruction.trim(), true)
+  expect(JSON.stringify(localStorage)).toBe(storage)
+})
+
+test('completion without changes allows a follow-up and only the selected runner’s own history gets a hint', async () => {
+  const { user, alpha, harnesses, selectSecond, start } = await open()
+  harnesses[0].capabilities.session_resume = false
+  alpha.runs = [{ ...run, work_id: 'Alpha', harness_session_ref: 'old' }]
+  await act(async () => stream.refresh())
+  expect(screen.queryByRole('button', { name: /Use in draft|files? changed/ })).toBeNull()
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(screen.queryByLabelText('Resume session')).toBeNull()
+  screen.getByRole('textbox', { description: /starts a new session/ })
+  await selectSecond()
+  expect(screen.queryByText(/new session/)).toBeNull()
+  expect(screen.queryByLabelText('Resume session')).toBeNull()
+  await user.type(input(), 'Follow up{Enter}')
+  expect(start).toHaveBeenCalledExactlyOnceWith('Alpha', 'second', 'Follow up', false)
+})
+
+test('offline actions stay inert and manual capture works when no runners remain', async () => {
+  const { user, alpha, harnesses, start } = await open()
+  const capture = vi.spyOn(api, 'capture').mockResolvedValue({
+    work_id: 'Alpha', revision_id: 'r1', seq: 1, base_commit: 'abc', content_digest: 'abc', state: 'draft',
+  })
+  alpha.allowed_actions = ['start_run', 'capture_revision']
+  alpha.runs = [{ ...run, state: 'interrupted', harness_session_ref: 'saved' }]
+  await act(async () => stream.refresh())
+  await act(async () => stream.connection(false))
+  const captureButton = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Capture' })
+  const reuse = () => screen.getByRole<HTMLButtonElement>('button', { name: /Use in draft/ })
+  expect(reuse().disabled).toBe(true)
+  expect(screen.getByLabelText<HTMLInputElement>('Resume session').disabled).toBe(true)
+  expect(input().disabled).toBe(true)
+  await user.click(captureButton())
+  expect(capture).not.toHaveBeenCalled()
+  await act(async () => { stream.connection(true); await stream.refresh() })
+  await user.click(reuse())
+  expect(input().value).toBe(run.instruction)
+  harnesses.length = 0
+  await act(async () => stream.refresh())
+  expect(input().disabled).toBe(true)
+  expect(input().value).toBe(run.instruction)
+  expect(screen.queryByLabelText('Resume session')).toBeNull()
+  screen.getByRole('textbox', { description: /isolated worktree.*Capture/ })
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Send follow-up' }).disabled).toBe(true)
+  await user.click(captureButton())
+  expect(capture).toHaveBeenCalledExactlyOnceWith('Alpha')
+  expect(start).not.toHaveBeenCalled()
 })
 
 test('retains rejected input and clears only the submitted Work when a retry succeeds after switching', async () => {

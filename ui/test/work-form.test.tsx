@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 import { Rail, RepoForm, WorkForm } from '@/features/works/Works'
+import { Harnesses } from '@/features/shell/Dialogs'
 import { useControls } from '@/features/shell/controls'
 import { api, ApiError, type HarnessProbeResult } from '@/lib/api'
 
@@ -21,7 +22,7 @@ function controls(ids: string[]) {
       repos: [repo, { ...repo, repo_id: 'two', root_path: '/two', default_branch: 'stable' }],
       harnesses: ids.map(id => ({ id, display_name: id })),
     },
-    locked: false,
+    locked: false, online: true,
     submit: async (command: () => Promise<unknown>) => { await command(); return true },
   } as ReturnType<typeof useControls>)
 }
@@ -52,6 +53,55 @@ test('registration sends an empty branch for engine detection', async () => {
   await user.click(screen.getByRole('button', { name: 'Register repository' }))
   expect(register).toHaveBeenCalledWith('/one', '')
   expect(registered).toHaveBeenCalledWith(repo)
+})
+
+test('Agents waits for an explicit probe and reports each launcher independently', async () => {
+  controls(['a', 'b', 'c', 'd'])
+  const harnesses = vi.mocked(useControls)().snapshot!.harnesses!
+  harnesses[0].display_name = 'Custom (ACP)'
+  harnesses[0].capabilities = { interactive_permissions: true, session_resume: true }
+  let finish!: (result: HarnessProbeResult) => void
+  const probe = vi.spyOn(api, 'probeHarness')
+    .mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    .mockResolvedValueOnce({ ...available, harness_id: 'b', protocol: 'cli' })
+    .mockRejectedValueOnce(new ApiError(503, 'HARNESS_UNAVAILABLE', 'Executable missing'))
+    .mockResolvedValueOnce({ ...available, harness_id: 'a', version: 'wrong agent' })
+  const user = userEvent.setup()
+  render(<Harnesses/>)
+  const status = () => screen.getAllByRole('status').map(node => node.textContent)
+  expect(probe).not.toHaveBeenCalled()
+  expect(status()).toEqual(Array(4).fill('Not probed'))
+  screen.getByRole('button', { name: 'Probe all' }).focus()
+  await user.keyboard('{Enter}')
+  expect(probe.mock.calls).toEqual([['a'], ['b'], ['c'], ['d']])
+  expect(status()[0]).toContain('Probing')
+  expect(status()[1]).toMatch(/Launcher found.*New session/)
+  expect(status()[2]).toContain('Executable missing')
+  expect(status()[3]).toContain('Unexpected harness response')
+  screen.getByText(/Start run immediately.*Capture/)
+  await act(async () => finish({ ...available, version: '1.2.3', session_resume: true, session_resume_method: 'load' }))
+  expect(status()[0]).toMatch(/1\.2\.3.*session\/load/)
+  expect(screen.queryByText(/wrong agent/)).toBeNull()
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Re-probe' }).disabled).toBe(false)
+})
+
+test.each([
+  ['resume', true, /without replay.*session\/resume/],
+  ['load', true, /history.*session\/load/],
+  [undefined, true, /Session resume supported/],
+  ['resume', false, /New session each turn/],
+  [undefined, undefined, /New session each turn/],
+] as const)('New Work shows the negotiated method %s only when resume is confirmed (%s)', async (method, resume, expected) => {
+  const probe = vi.spyOn(api, 'probeHarness').mockResolvedValue({
+    ...available, version: '0.5.0', session_resume: resume, session_resume_method: method,
+  })
+  const { button } = open()
+  expect(button.disabled).toBe(true)
+  expect(screen.getByRole('status').textContent).toContain('Checking')
+  await screen.findByText(/0\.5\.0/)
+  expect(screen.getByRole('status').textContent).toMatch(expected)
+  expect(button.disabled).toBe(false)
+  expect(probe).toHaveBeenCalledExactlyOnceWith('a')
 })
 
 test('switching repositories resets the override and submits the new default implicitly', async () => {
@@ -86,14 +136,16 @@ test('a late successful probe cannot unlock another harness', async () => {
   let resolve!: (value: HarnessProbeResult) => void
   const pending = new Promise<HarnessProbeResult>(done => { resolve = done })
   const probe = vi.spyOn(api, 'probeHarness').mockReturnValueOnce(pending)
-    .mockResolvedValue({ ...available, harness_id: 'b', available: false, reason: 'CLI missing' })
+    .mockResolvedValue({ ...available, harness_id: 'b', available: false, reason: 'CLI missing',
+      session_resume: true, session_resume_method: 'resume' })
   const { user, button, create } = open()
   expect(button.disabled).toBe(true)
   await user.click(screen.getByRole('combobox', { name: 'Harness' }))
   await user.click(screen.getByRole('option', { name: 'b' }))
   expect(probe.mock.calls).toEqual([['a'], ['b']])
-  await act(async () => resolve(available))
-  expect(screen.getByRole('status').textContent).toContain('CLI missing')
+  await act(async () => resolve({ ...available, version: '1.0', session_resume: true }))
+  expect(screen.getByRole('status').textContent).toMatch(/CLI missing.*Start run immediately.*Capture/)
+  expect(screen.getByRole('status').textContent).not.toMatch(/1\.0|session\/resume/)
   expect(button.disabled).toBe(true)
   await user.click(screen.getByRole('checkbox'))
   await user.click(button)
@@ -116,7 +168,9 @@ test('work can be created without a configured harness', async () => {
   const probe = vi.spyOn(api, 'probeHarness')
   const { user, button, create } = open([])
   expect(button.disabled).toBe(true)
+  expect(screen.getByRole('status').textContent).toMatch(/No harness configured.*Capture/)
   await user.click(screen.getByRole('checkbox'))
+  expect(screen.getByRole('status').textContent).toMatch(/isolated worktree.*Capture/)
   await user.click(button)
   expect(probe).not.toHaveBeenCalled()
   expect(create).toHaveBeenCalledWith(expect.objectContaining({ harness_id: '', start_run: false }))

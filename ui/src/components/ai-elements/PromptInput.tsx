@@ -1,11 +1,11 @@
 // Adapted from Vercel AI Elements prompt-input. Local changes and Apache-2.0 terms in LICENSE.
-import type { ComponentProps, HTMLAttributes } from 'react'
+import { useId, type ComponentProps, type HTMLAttributes, type Ref } from 'react'
 import { ArrowUp, Camera, Square } from 'lucide-react'
 import { HarnessLabel } from '@/components/HarnessIcon'
 import { Button, Textarea, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui'
 import { cn } from '@/lib/utils'
 import type { Harness, Run } from '@/lib/api'
-import { usePromptDraft } from './PromptDrafts'
+import type { usePromptDraft } from './PromptDrafts'
 
 export type PromptInputToolsProps = HTMLAttributes<HTMLDivElement>
 
@@ -38,6 +38,8 @@ export const PromptInputSelectTrigger = ({
 )
 
 type Props = {
+  prompt: ReturnType<typeof usePromptDraft>
+  inputRef: Ref<HTMLTextAreaElement>
   harnesses: Harness[]
   defaultHarnessId: string
   run?: Run
@@ -50,31 +52,45 @@ type Props = {
   cancel: () => void
 }
 
-export function PromptInput({ workId, harnesses, defaultHarnessId, run, history, canStart, canCapture, canCancel,
-  start, capture, cancel }: Props & { workId: string }) {
-  const { draft, edit, send } = usePromptDraft(workId)
+export function isStoppedTurn(run: Run) {
+  return run.resource_state === 'quiescent' && ['failed', 'cancelled', 'interrupted'].includes(run.state)
+}
+
+export function PromptInput({ prompt, inputRef, harnesses, defaultHarnessId, run, history, canStart, canCapture, canCancel,
+  start, capture, cancel }: Props) {
+  const { draft, edit, send } = prompt
+  const hintId = useId()
   const harness = [draft.selection, run?.harness_id, defaultHarnessId].map(id =>
     harnesses.find(h => h.id === id)).find(Boolean) ?? harnesses[0]
   const active = run && run.resource_state !== 'quiescent'
-  const resumable = harness?.capabilities.session_resume && history.findLast(r => r.harness_id === harness.id)?.harness_session_ref
-  const resume = draft.resume?.get(harness?.id) ?? true
-  const ready = !!harness && !draft.sending && canStart && !active && !!draft.text.trim()
+  const previous = harness && history.findLast(r => r.harness_id === harness.id)
+  const resumable = !!harness?.capabilities.session_resume && !!previous?.harness_session_ref
+  const resume = resumable && (draft.resume?.get(harness.id) ?? true)
+  let hint = ''
+  if (!harness && canCapture) hint = 'Edit the isolated worktree and select Capture.'
+  if (previous && canStart) {
+    if (!resume) hint = 'Your next message starts a new session.'
+    else if (isStoppedTurn(previous)) hint = 'Keep “Resume session” checked to try again, or uncheck it to start fresh.'
+  }
+  const ready = canStart && !draft.sending && !!draft.text.trim()
 
   return <form className="composer" onSubmit={async event => {
     event.preventDefault()
-    if (ready) await send(harness.id, () => start(harness.id, draft.text.trim(), !!resumable && resume))
+    if (ready) await send(harness.id, () => start(harness.id, draft.text.trim(), resume))
   }}>
-    <Textarea aria-label="Follow-up instruction" rows={2} placeholder={active ? 'Agent is working…' :
+    <Textarea ref={inputRef} aria-label="Follow-up instruction" aria-describedby={hint ? hintId : undefined}
+      rows={2} placeholder={active ? 'Agent is working…' : !harness ? 'No agent configured' :
       run ? 'Ask for a follow-up or describe a change…' : 'What would you like to work on?'}
-      value={draft.text} disabled={!canStart || !!active || !harness} onChange={event => edit({ text: event.target.value })}
+      value={draft.text} disabled={!canStart} onChange={event => edit({ text: event.target.value })}
       onKeyDown={event => {
         if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return
         event.preventDefault()
         if (!event.repeat && ready) event.currentTarget.form?.requestSubmit()
       }}/>
+    {hint && <p id={hintId} role="status" className="mt-1 px-1 text-xs text-muted-foreground">{hint}</p>}
     <div className="composer-footer">
       <PromptInputTools className="flex-1 flex-wrap">
-        <Select disabled={!canStart || !!active} value={harness?.id ?? ''} onValueChange={selection => edit({ selection })}>
+        <Select disabled={!canStart} value={harness?.id ?? ''} onValueChange={selection => edit({ selection })}>
           <PromptInputSelectTrigger aria-label="Harness" className="max-w-full gap-2 px-2" size="sm">
             <SelectValue placeholder="Choose agent"/>
           </PromptInputSelectTrigger>
@@ -83,7 +99,8 @@ export function PromptInput({ workId, harnesses, defaultHarnessId, run, history,
           </SelectContent>
         </Select>
         {resumable && !active && <label className="resume-option">
-          <input type="checkbox" checked={resume} onChange={e => edit({ resume: new Map(draft.resume).set(harness.id, e.target.checked) })}/> Resume session
+          <input type="checkbox" checked={resume} disabled={!canStart} aria-describedby={hint ? hintId : undefined}
+            onChange={e => edit({ resume: new Map(draft.resume).set(harness.id, e.target.checked) })}/> Resume session
         </label>}
       </PromptInputTools>
       <Button variant="ghost" size="sm" disabled={!canCapture} onClick={capture} aria-label="Capture" title="Capture worktree changes">
