@@ -1,6 +1,6 @@
 # AgentHub — run make help for the workbench and collaboration targets.
 .PHONY: test test-ci test-all test-daemon test-daemon-full test-server test-server-full test-daemon-e2e test-teamrun test-oidc test-server-integration e2e-local lint coverage sec bench ci release clean fmt \
-        test-engine build-engine ui-check build-engine-ui build-shell demo test-desktop build-desktop gc-check fe-install fe-dev fe-build fe-test fe-test-changed fe-lint fe-typecheck help
+        test-engine build-engine ui-check ui-bundle build-engine-ui build-shell demo test-desktop build-desktop gc-check fe-install fe-dev fe-build fe-test fe-test-changed fe-lint fe-typecheck help
 
 # ── Help ───────────────────────────────────────────
 
@@ -28,6 +28,7 @@ help:
 	@echo ""
 	@echo "  Local workbench (ui + engine + shell):"
 	@echo "    ui-check        冻结安装、类型检查、单测、Vite 构建"
+	@echo "    ui-bundle       将 Vite 产物嵌入引擎并验证资源"
 	@echo "    build-engine    只编译本地 CLI，未生成资源时使用占位页"
 	@echo "    build-engine-ui 生成并验证真实嵌入资源，构建工作台 CLI"
 	@echo "    build-shell     构建含工作台资源的 MyGo 桌面程序"
@@ -62,16 +63,18 @@ test: test-daemon test-server test-engine
 test-ci:
 	$(MAKE) test-daemon test-server test-engine GO_TEST_FLAGS=-count=1
 
+# Use Make's environment so the same recipe works with cmd.exe and sh.
+test-engine build-engine ui-bundle build-engine-ui build-shell test-desktop build-desktop gc-check: export CGO_ENABLED := 0
+
 test-engine:
-	cd engine && CGO_ENABLED=0 go test ./... $(GO_TEST_FLAGS) -timeout 10m
-	cd pkg && CGO_ENABLED=0 go test ./pathguard ./worktree $(GO_TEST_FLAGS) -timeout 5m
+	go -C engine test ./... $(GO_TEST_FLAGS) -timeout 10m
+	go -C pkg test ./pathguard ./worktree $(GO_TEST_FLAGS) -timeout 5m
 ifeq ($(OS),Windows_NT)
-	cd pkg && CGO_ENABLED=0 go test ./winjob $(GO_TEST_FLAGS) -timeout 5m
+	go -C pkg test ./winjob $(GO_TEST_FLAGS) -timeout 5m
 endif
 
-build-engine:
-	mkdir -p dist
-	cd engine && CGO_ENABLED=0 go build -trimpath -o ../dist/agenthub$(shell go env GOEXE) ./cmd/agenthub
+build-engine build-engine-ui:
+	go -C engine build -trimpath -o ../dist/agenthub$(shell go env GOEXE) ./cmd/agenthub
 
 ui-check:
 	cd ui && pnpm install --frozen-lockfile && pnpm typecheck && pnpm test && pnpm build
@@ -80,13 +83,13 @@ demo: build-engine-ui
 	./dist/agenthub$(shell go env GOEXE) demo
 
 build-shell: build-engine-ui
-	cd shell && CGO_ENABLED=0 go build -trimpath -o ../dist/agenthub-desktop$(shell go env GOEXE) .
+	go -C shell build -trimpath -o ../dist/agenthub-desktop$(shell go env GOEXE) .
 
-build-engine-ui: ui-check
+build-engine-ui: ui-bundle
+
+ui-bundle: ui-check
 	pnpm --dir ui run bundle
-	cd engine && CGO_ENABLED=0 go test -tags release_bundle ./internal/server/... -count=1
-	mkdir -p dist
-	cd engine && CGO_ENABLED=0 go build -trimpath -o ../dist/agenthub$(shell go env GOEXE) ./cmd/agenthub
+	go -C engine test -tags release_bundle ./internal/server/... -count=1
 
 test-daemon:
 	cd daemon && go test ./... -short $(GO_TEST_FLAGS) -timeout 60s
@@ -166,13 +169,13 @@ ci: test lint sec
 # ── Desktop host (pure Go, CGO_ENABLED=0) ───────
 
 test-desktop:
-	cd desktop && CGO_ENABLED=0 go test ./...
+	go -C desktop test ./...
 
 build-desktop:
 	@test -f app/desktop-ui/dist/index.html || (echo "ERROR: app/desktop-ui/dist/index.html missing; run 'make fe-build' first" >&2; exit 1)
 	rm -rf desktop/internal/frontend/dist && mkdir -p desktop/internal/frontend/dist && cp -r app/desktop-ui/dist/. desktop/internal/frontend/dist/
-	cd desktop && CGO_ENABLED=0 go test -tags release_bundle ./internal/frontend/... -count=1
-	cd desktop && CGO_ENABLED=0 go build -o ../bin/agenthub-desktop ./cmd/agenthub-desktop
+	go -C desktop test -tags release_bundle ./internal/frontend/... -count=1
+	go -C desktop build -o ../bin/agenthub-desktop ./cmd/agenthub-desktop
 
 # ── GC check (periodic repository garbage collection) ──
 
@@ -185,8 +188,8 @@ gc-check:
 	python scripts/verify/verify-outbound-client-hygiene.py
 	cd daemon && go test ./internal/architecture/... -count=1
 	cd server && go test ./internal/architecture/... -count=1
-	cd desktop && CGO_ENABLED=0 go test ./internal/architecture/... -count=1
-	cd engine && CGO_ENABLED=0 go test ./internal/architecture/... -count=1
+	go -C desktop test ./internal/architecture/... -count=1
+	go -C engine test ./internal/architecture/... -count=1
 
 # ── Release ─────────────────────────────────────
 
