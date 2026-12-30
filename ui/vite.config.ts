@@ -7,6 +7,7 @@ const engine = 'http://127.0.0.1:5176'
 
 export default defineConfig({
   plugins: [tailwindcss()],
+  build: { license: { fileName: 'licenses.txt' } },
   test: { setupFiles: ['./test/setup.ts'] },
   resolve: {
     alias: {

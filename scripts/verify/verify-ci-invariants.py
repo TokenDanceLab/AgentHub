@@ -14,35 +14,17 @@ from pathlib import Path
 
 import yaml
 
+# GitHub branch protection uses these exact, always-reported names.
+REQUIRED_CHECKS = (
+    "validate", "go-server", "go-daemon", "windows-go", "windows-frontend",
+    "backend-required", "frontend-required",
+)
+
 POLICY = {
     "checks.yml": {
-        "required_jobs": (
-            "validate",
-            "go-server",
-            "go-daemon",
-            "windows-go",
-            "windows-frontend",
-            "backend-required",
-            "frontend-required",
-        ),
-        "must_always_report": (
-            "validate",
-            "go-server",
-            "go-daemon",
-            "windows-go",
-            "windows-frontend",
-            "backend-required",
-            "frontend-required",
-        ),
-        "exact_check_names": (
-            "validate",
-            "go-server",
-            "go-daemon",
-            "windows-go",
-            "windows-frontend",
-            "backend-required",
-            "frontend-required",
-        ),
+        "required_jobs": REQUIRED_CHECKS,
+        "must_always_report": REQUIRED_CHECKS,
+        "exact_check_names": REQUIRED_CHECKS,
         "verifier_jobs": {
             "vuln-scan-js": "verify-vulnerability-gates.sh",
             "vuln-scan-go": "verify-vulnerability-gates.sh",
@@ -182,6 +164,8 @@ def check_ui(jobs, errors):
         if pattern not in (filters.get("ui") or []):
             errors.append(f"checks.yml: ui filter must cover {pattern}")
 
+    if ".github/actions/setup-node-pnpm/**" not in (filters.get("frontend") or []):
+        errors.append("checks.yml: frontend filter must include its setup action")
     job = jobs.get("ui-check") or {}
     condition = "github.event_name == 'workflow_dispatch' || needs.changes.outputs.ui == 'true'"
     if job.get("needs") != "changes" or job.get("if") != condition:
@@ -190,21 +174,19 @@ def check_ui(jobs, errors):
     if advisory(job) or any(advisory(step) or "if" in step for step in steps):
         errors.append("checks.yml: ui-check steps cannot be skipped or made advisory")
     checkouts = [step for step in steps if step.get("uses", "").startswith("actions/checkout@")]
-    build = next((step for step in steps if command_invokes(step, "pnpm install")), None)
+    build = next((step for step in steps if command_invokes(step, "make build-engine-ui")), None)
     if len(checkouts) != 1 or not build or steps.index(checkouts[0]) > steps.index(build):
         errors.append("checks.yml: ui-check must install, build and verify in one checkout")
         return
     defaults = (job.get("defaults") or {}).get("run") or {}
     directory = build.get("working-directory", defaults.get("working-directory"))
-    if directory != "ui" or (build.get("env") or {}).get("CGO_ENABLED") != "0":
-        errors.append("checks.yml: ui-check must build from ui with CGO_ENABLED=0")
+    if directory not in (None, ".") or (build.get("env") or {}).get("CGO_ENABLED") != "0":
+        errors.append("checks.yml: ui-check must build from the repository root with CGO_ENABLED=0")
 
     # The Windows shell must consume the bundle just verified by the Go test.
     lines = (line.strip() for line in build["run"].splitlines())
     for command in (
-        "pnpm install --frozen-lockfile", "pnpm typecheck", "pnpm test", "pnpm build", "pnpm run bundle",
-        "go -C ../engine test -tags release_bundle ./internal/server -run TestEmbeddedReleaseBundleIsRealViteOutput -count=1",
-        "GOOS=windows GOARCH=amd64 go -C ../shell build",
+        "make build-engine-ui", "GOOS=windows GOARCH=amd64 go -C shell build",
     ):
         if not any((line == command or line.startswith(command + " ")) and "||" not in line for line in lines):
             errors.append(f"checks.yml: ui-check missing or out of order: {command}")
@@ -245,6 +227,7 @@ def check_workflow(name, workflow, requirements, errors):
     for job_name, script in requirements.get("verifier_jobs", {}).items():
         job = jobs.get(job_name)
         if not isinstance(job, dict):
+            errors.append(f"{name}: missing verifier job {job_name}")
             continue
         matching = [step for step in job_steps(job) if command_invokes(step, script)]
         if not matching:
@@ -415,6 +398,8 @@ def run_self_test():
             raise AssertionError(f"expected {expected!r} for {name}, got {errors!r}")
 
     check_case("engine-check", {}, None)
+    check_case("vuln-scan-js", None, "missing verifier job vuln-scan-js")
+    check_case("vuln-scan-go", None, "missing verifier job vuln-scan-go")
     check_case("engine-check", None, "missing engine-check")
     check_case("engine-check", {"strategy": {"matrix": {"os": ["ubuntu-latest"]}}}, "matrix")
     check_case("engine-check", {"runs-on": "windows-latest"}, "matrix")
@@ -432,15 +417,14 @@ def run_self_test():
     check_case("ui-check", {"if": "false"}, "must run on UI changes")
     check_case("ui-check", {"continue-on-error": True}, "advisory")
     steps = jobs["ui-check"]["steps"]
-    build = next(step for step in steps if command_invokes(step, "pnpm install"))
+    build = next(step for step in steps if command_invokes(step, "make build-engine-ui"))
     check_case("ui-check", {"steps": [build]}, "one checkout")
     for patch, expected in (
         ({"if": False}, "skipped"),
         ({"env": {"CGO_ENABLED": "1"}}, "CGO_ENABLED=0"),
-        ({"run": build["run"].replace("--frozen-lockfile", "")}, "pnpm install"),
-        ({"run": build["run"].replace("release_bundle", "unused")}, "release_bundle"),
+        ({"run": build["run"].replace("make build-engine-ui", "make build-engine")}, "one checkout"),
         ({"run": build["run"].replace("GOOS=windows", "")}, "GOOS=windows"),
-        ({"run": "pnpm run bundle\n" + build["run"].replace("pnpm run bundle", "")}, "out of order"),
+        ({"run": "\n".join(reversed(build["run"].splitlines()))}, "out of order"),
     ):
         check_case("ui-check", {"steps": [step | patch if step is build else step for step in steps]}, expected)
 

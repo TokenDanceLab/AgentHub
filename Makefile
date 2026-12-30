@@ -1,16 +1,4 @@
-# AgentHub — CI / Pre-push Test Suite
-# Usage: make test        (unit tests, no external deps)
-#        make test-all    (all tests including integration)
-#        make lint        (golangci-lint)
-#        make coverage    (HTML coverage report)
-#        make fe-lint     (frontend eslint + stylelint)
-#        make fe-build    (build frontend web + desktop packages)
-#        make test-desktop (pure-Go desktop host unit tests)
-#        make build-desktop (pure-Go CGO_ENABLED=0 desktop binary)
-#        make gc-check    (doc/CI/contract/architecture GC gate suite)
-#
-#        make release  (via git push tag -> release.yml, not built here)
-#        make help        (show this help)
+# AgentHub — run make help for the workbench and collaboration targets.
 .PHONY: test test-ci test-all test-daemon test-daemon-full test-server test-server-full test-daemon-e2e test-teamrun test-oidc test-server-integration e2e-local lint coverage sec bench ci release clean fmt \
         test-engine build-engine ui-check build-engine-ui build-shell demo test-desktop build-desktop gc-check fe-install fe-dev fe-build fe-test fe-test-changed fe-lint fe-typecheck help
 
@@ -22,12 +10,11 @@ help:
 	@echo "  Backend:"
 	@echo "    test          本地单元测试 (daemon + server 用 -short，engine 全量，复用 Go test cache)"
 	@echo "    test-ci       同 test，但 -count=1 绕过测试缓存（CI 语义）"
-	@echo "    test-all      完整测试 (需 Redis + PG)"
+	@echo "    test-all      引擎与协作后端完整测试 (需 Redis + PG)"
 	@echo "    test-daemon   Daemon 单元测试"
 	@echo "    test-daemon-e2e Daemon→Server 回调冒烟 (零外部依赖, 进程内 mock server)"
 	@echo "    test-server   Server 单元测试"
-	@echo "    test-engine   Engine 单元测试 (CGO_ENABLED=0)"
-	@echo "    build-engine  构建独立 CLI 到 dist/ (CGO_ENABLED=0)"
+	@echo "    test-engine   本地引擎及共享 Git 工具测试 (CGO_ENABLED=0)"
 	@echo "    test-teamrun  团队编排 smoke (零外部依赖, in-memory sqlite)"
 	@echo "    test-oidc     OIDC/scenarios smoke (零外部依赖)"
 	@echo "    test-server-integration  Server 集成 lane (需 PG + Redis)"
@@ -36,24 +23,31 @@ help:
 	@echo "    coverage      覆盖率报告 (HTML + func)"
 	@echo "    sec           gosec + govulncheck"
 	@echo "    bench         Benchmark (本地手动运行，不在 CI required check 内：events+adapters / service+jwtutil)"
-	@echo "    ci            全量 CI: test + lint + sec"
+	@echo "    ci            执行 test、lint、sec，范围见各目标"
 	@echo "    clean         清理测试缓存和覆盖率文件"
 	@echo ""
-	@echo "  Desktop (pure Go, CGO_ENABLED=0):"
+	@echo "  Local workbench (ui + engine + shell):"
+	@echo "    ui-check        冻结安装、类型检查、单测、Vite 构建"
+	@echo "    build-engine    只编译本地 CLI，未生成资源时使用占位页"
+	@echo "    build-engine-ui 生成并验证真实嵌入资源，构建工作台 CLI"
+	@echo "    build-shell     构建含工作台资源的 MyGo 桌面程序"
+	@echo "    demo            构建并启动临时仓库演示"
+	@echo ""
+	@echo "  Collaboration desktop (desktop + app/desktop-ui):"
 	@echo "    test-desktop  桌面宿主单元测试"
 	@echo "    build-desktop 构建单二进制桌面应用（需先 make fe-build）"
 	@echo ""
-	@echo "  Frontend:"
+	@echo "  Collaboration frontend (app):"
 	@echo "    fe-install    pnpm install"
 	@echo "    fe-dev        pnpm dev (desktop-ui :5173)"
 	@echo "    fe-build      build web + desktop-ui"
-	@echo "    fe-test       Vitest 单进程跑全部前端包（比 pnpm -r 更快）"
+	@echo "    fe-test       Vitest 单进程跑 app 工作区（比 pnpm -r 更快）"
 	@echo "    fe-test-changed  只跑受 git 变更影响的 Vitest 用例"
 	@echo "    fe-lint       eslint + stylelint"
-	@echo "    fe-typecheck  tsc --noEmit (全部前端包)"
+	@echo "    fe-typecheck  tsc --noEmit (app 工作区)"
 	@echo ""
 	@echo "  Release:"
-	@echo "    release              发布 = git push tag（触发 release.yml）"
+	@echo "    release       查看发布流程"
 	@echo ""
 	@echo "  GC:"
 	@echo "    gc-check     周期性仓库 GC：doc/CI/contract 门禁 + daemon/server/desktop/engine architecture tests"

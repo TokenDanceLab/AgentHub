@@ -67,6 +67,7 @@ jobs:
               - '.github/workflows/checks.yml'
             frontend:
               - 'app/**'
+              - '.github/actions/setup-node-pnpm/**'
             ui:
               - 'ui/**'
               - 'engine/**'
@@ -444,9 +445,6 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.ui == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: ui
     steps:
       - uses: actions/checkout@v7
         with:
@@ -471,13 +469,8 @@ jobs:
         env:
           CGO_ENABLED: '0'
         run: |
-          pnpm install --frozen-lockfile
-          pnpm typecheck
-          pnpm test
-          pnpm build
-          pnpm run bundle
-          go -C ../engine test -tags release_bundle ./internal/server -run TestEmbeddedReleaseBundleIsRealViteOutput -count=1 -v
-          GOOS=windows GOARCH=amd64 go -C ../shell build -trimpath -o "$RUNNER_TEMP/agenthub-desktop.exe" .
+          make build-engine-ui
+          GOOS=windows GOARCH=amd64 go -C shell build -trimpath -o "$RUNNER_TEMP/agenthub-desktop.exe" .
 
   # ── Frontend-required: fail-closed aggregator ──
   frontend-required:
