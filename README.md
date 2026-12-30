@@ -26,7 +26,21 @@
 
 ## 快速开始
 
-环境要求：Go 1.27.3+、Node.js 24+（`corepack` / `pnpm`）、Docker（启动本地 PostgreSQL 与 Redis）。
+### 1. 首次使用（打包桌面端）
+
+仅在本机体验单人本地工作台时，无需安装 Go、Node.js 或 Docker：直接从 [GitHub Releases](https://github.com/TokenDanceLab/AgentHub/releases) 下载对应平台的桌面安装包（Windows 提供 `x64-setup.exe` / `x64-portable.zip`，Linux 提供 `amd64.deb` / `x86_64.AppImage`，附 `SHA256SUMS` 校验文件），运行即可使用内嵌本地 `daemon`（接入自托管协作服务端见 [开发快速上手](docs/developer-quickstart.md)）。
+
+### 2. 从本地源码启动（开发 / 自托管协作）
+
+环境要求：Go 1.27.3+、Node.js 24+、`pnpm` 10.32.1（见 `app/package.json` `packageManager`）、Docker（启动本地 PostgreSQL 与 Redis）。
+
+先确认 `pnpm` 可用（Node.js 25+ 不再随安装包捆绑 `corepack`，直接通过 `npm` 安装即可）：
+
+```bash
+# 若 pnpm --version 已输出 10.x，可跳过安装步骤
+npm install -g pnpm@10.32.1    # 或在 Node.js 24 上使用：corepack enable && corepack prepare pnpm@10.32.1 --activate
+pnpm --version
+```
 
 ```bash
 # 1. 配置本地环境并启动数据库与缓存
@@ -41,12 +55,12 @@ cd server && go run ./cmd/agenthub-server
 另开终端启动前端开发服务：
 
 ```bash
-# 3. 启动前端开发服务（Desktop :5173，Web 用 corepack pnpm dev:web :5174）
-cd app && corepack enable && corepack pnpm install
-corepack pnpm dev
+# 3. 启动前端开发服务（Desktop :5173，Web 用 pnpm dev:web :5174）
+cd app && pnpm install
+pnpm dev
 ```
 
-可选：在**仓库根目录**构建单二进制桌面应用（输出 `bin/agenthub-desktop`，纯本地内嵌 `daemon` 运行；连接自托管 Server 需按快速上手配置地址与 OIDC）：
+可选：在**仓库根目录**从源码构建单二进制桌面应用（输出 `bin/agenthub-desktop`，纯本地内嵌 `daemon` 运行；连接自托管 Server 需按快速上手配置地址与 OIDC）：
 
 ```bash
 make fe-build && make build-desktop

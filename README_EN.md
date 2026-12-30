@@ -26,7 +26,21 @@
 
 ## Quick Start
 
-Prerequisites: Go 1.27.3+, Node.js 24+ (`corepack` / `pnpm`), and Docker (for local PostgreSQL & Redis).
+### 1. First-Time Use (Packaged Desktop App)
+
+To try AgentHub locally without installing Go, Node.js, or Docker, download a packaged build from [GitHub Releases](https://github.com/TokenDanceLab/AgentHub/releases) (Windows `x64-setup.exe` / `x64-portable.zip`, Linux `amd64.deb` / `x86_64.AppImage`, verified with `SHA256SUMS`). The desktop app embeds the local `daemon` in-process out of the box (see [Developer Quickstart](docs/developer-quickstart.en.md) to connect to a self-hosted Server).
+
+### 2. Run from Local Source (Development / Self-Hosted Collaboration)
+
+Prerequisites: Go 1.27.3+, Node.js 24+, `pnpm` 10.32.1 (pinned in `app/package.json` `packageManager`), and Docker (for local PostgreSQL & Redis).
+
+First make sure `pnpm` is available (Node.js 25+ no longer bundles `corepack`, so install `pnpm` via `npm` if `corepack` is absent):
+
+```bash
+# Skip installation if `pnpm --version` already prints 10.x
+npm install -g pnpm@10.32.1    # Or on Node.js 24: corepack enable && corepack prepare pnpm@10.32.1 --activate
+pnpm --version
+```
 
 ```bash
 # 1. Configure local env and start PostgreSQL & Redis
@@ -41,12 +55,12 @@ cd server && go run ./cmd/agenthub-server
 In another terminal, start the frontend dev server:
 
 ```bash
-# 3. Start frontend dev server (Desktop UI :5173; Web uses corepack pnpm dev:web :5174)
-cd app && corepack enable && corepack pnpm install
-corepack pnpm dev
+# 3. Start frontend dev server (Desktop UI :5173; Web uses `pnpm dev:web` :5174)
+cd app && pnpm install
+pnpm dev
 ```
 
-Optional: from the **repository root**, package the single-binary desktop app (`bin/agenthub-desktop`, runs standalone with embedded `daemon`; see Quickstart to point a packaged build at a self-hosted Server):
+Optional: from the **repository root**, package the single-binary desktop app from source (`bin/agenthub-desktop`, runs standalone with embedded `daemon`; see Quickstart to point a packaged build at a self-hosted Server):
 
 ```bash
 make fe-build && make build-desktop
