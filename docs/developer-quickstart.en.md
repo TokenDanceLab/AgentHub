@@ -7,7 +7,7 @@
 | Tool | Purpose |
 |---|---|
 | Go 1.27.3+ | `server` (collaboration control plane), `daemon` (ADE data plane), `desktop` (pure-Go MyGo host) |
-| Node.js 24+ + corepack | `app/` pnpm workspace (`@agenthub/web`, `@agenthub/desktop`, `@agenthub/workbench`, `@agenthub/shared`) |
+| Node.js 24+ + `pnpm` 10.32.1 | `app/` pnpm workspace (`@agenthub/web`, `@agenthub/desktop`, `@agenthub/workbench`, `@agenthub/shared`); Node 25+ no longer bundles `corepack` — install with `npm install -g pnpm@10.32.1` |
 | PostgreSQL 18.6 | `server` database |
 | Redis 7+ | `server` cache / session / rate-limit store |
 | Python 3.10+ + PyYAML | Doc SSOT, CI invariant, OpenAPI & contract verifiers |
@@ -77,18 +77,19 @@ cd daemon && go run ./cmd/agenthub-daemon --addr 127.0.0.1:3210 --agent-default 
 curl http://127.0.0.1:3210/v1/health
 ```
 
-Install frontend workspace dependencies once from `app/`:
+Ensure `pnpm` is installed (on Node 25+ run `npm install -g pnpm@10.32.1`; on Node 24 `corepack enable && corepack prepare pnpm@10.32.1 --activate` also works), then install frontend workspace dependencies once from `app/`:
 
 ```bash
-cd app && corepack enable && corepack pnpm install
+pnpm --version
+cd app && pnpm install
 ```
 
 Run Vite dev servers:
 
 ```bash
 cd app
-corepack pnpm dev:web    # Web workbench at http://127.0.0.1:5174
-corepack pnpm dev        # Desktop UI renderer at http://127.0.0.1:5173
+pnpm dev:web             # Web workbench at http://127.0.0.1:5174
+pnpm dev                 # Desktop UI renderer at http://127.0.0.1:5173
 ```
 
 ## Package the Single-Binary Pure-Go Desktop App
