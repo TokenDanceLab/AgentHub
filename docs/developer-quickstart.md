@@ -7,7 +7,7 @@
 | 工具 | 用途 |
 |---|---|
 | Go 1.27.3+ | `server`（协作控制面）、`daemon`（本地执行引擎）、`desktop`（MyGo 纯 Go 宿主） |
-| Node.js 24+ + corepack | pnpm workspace 与前端构建 |
+| Node.js 24+ + `pnpm` 10.32.1 | pnpm workspace 与前端构建（Node 25+ 不再捆绑 `corepack`，建议直接 `npm install -g pnpm@10.32.1`） |
 | PostgreSQL 18.6 | Hub 数据库 |
 | Redis 7+ | Hub cache/session |
 | Python 3.10+ + PyYAML | 文档、OpenAPI 合同校验 |
@@ -77,18 +77,19 @@ cd daemon && go run ./cmd/agenthub-daemon --addr 127.0.0.1:3210 --agent-default 
 curl http://127.0.0.1:3210/v1/health
 ```
 
-前端依赖在 `app/` 装一次：
+先确认 `pnpm` 可用（如未安装，Node 25+ 直接用 `npm install -g pnpm@10.32.1`，Node 24 也可用 `corepack enable && corepack prepare pnpm@10.32.1 --activate`），然后在 `app/` 装一次前端依赖：
 
 ```bash
-cd app && corepack enable && corepack pnpm install
+pnpm --version
+cd app && pnpm install
 ```
 
 Web：
 
 ```bash
 cd app
-corepack pnpm dev:web                    # Web 监听 127.0.0.1:5174
-corepack pnpm dev                        # Desktop renderer 监听 127.0.0.1:5173
+pnpm dev:web                             # Web 监听 127.0.0.1:5174
+pnpm dev                                 # Desktop renderer 监听 127.0.0.1:5173
 ```
 
 Desktop 宿主为 MyGo（`desktop/`，纯 Go `CGO_ENABLED=0`，同进程内嵌 `daemon/embedded`）。在仓库根目录打包单文件桌面端：
