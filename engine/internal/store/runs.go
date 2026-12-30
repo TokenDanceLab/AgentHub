@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"strconv"
+	"unicode/utf8"
 
 	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
 )
@@ -101,6 +103,26 @@ func (s *Store) UpdateRunScope(ctx context.Context, runID, scope string) error {
 }
 
 func (s *Store) TransitionRun(ctx context.Context, runID string, expected domain.RunState, next domain.Run) error {
+	return s.transitionRun(ctx, runID, expected, next, nil)
+}
+
+func (s *Store) TransitionRunWithOutput(ctx context.Context, runID string, expected domain.RunState, next domain.Run, output domain.RunOutputPage) error {
+	if !next.State.IsTerminal() || runID == "" || output.RunID != runID || (next.RunID != "" && next.RunID != runID) {
+		return domain.NewError(domain.ErrCodeInvalidRequest, "output requires a matching terminal run")
+	}
+	if len(output.Content) > 256<<10 || !utf8.ValidString(output.Content) {
+		return domain.NewError(domain.ErrCodeInvalidRequest, "output must be valid UTF-8 within 256 KiB")
+	}
+	if cursor := output.NextCursor; cursor != "" {
+		n, err := strconv.ParseInt(cursor, 10, 64)
+		if err != nil || n <= 0 || strconv.FormatInt(n, 10) != cursor {
+			return domain.NewError(domain.ErrCodeInvalidRequest, "invalid output cursor")
+		}
+	}
+	return s.transitionRun(ctx, runID, expected, next, &output)
+}
+
+func (s *Store) transitionRun(ctx context.Context, runID string, expected domain.RunState, next domain.Run, output *domain.RunOutputPage) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		r, err := scanRun(tx.QueryRowContext(ctx, runs+" WHERE run_id=?", runID))
 		if err != nil {
@@ -134,6 +156,12 @@ func (s *Store) TransitionRun(ctx context.Context, runID string, expected domain
 				if err := audit(ctx, tx, r.WorkID, runID, "interaction.cancelled", payload{"interaction_id": id, "reason": "RUN_TERMINATED"}, at); err != nil {
 					return err
 				}
+			}
+		}
+		if output != nil {
+			if err := cas(ctx, tx, domain.ErrCodeInvalidRequest, `INSERT INTO run_outputs(run_id,content,truncated,next_cursor)
+				VALUES(?,?,?,NULLIF(?,''))`, runID, output.Content, output.Truncated, output.NextCursor); err != nil {
+				return err
 			}
 		}
 		return audit(ctx, tx, r.WorkID, runID, "run."+string(next.State), payload{"resource_state": next.ResourceState}, at)

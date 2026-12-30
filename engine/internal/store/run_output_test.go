@@ -1,0 +1,177 @@
+package store
+
+import (
+	"encoding/json"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
+)
+
+func TestRunOutputMigration(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	legacy := &Store{db: snapshotPeer(t, dir)}
+	_, err := legacy.db.Exec(migrationV1)
+	must(t, err)
+	w := work(t, legacy, repo(t, legacy))
+	r, err := legacy.CreateRun(ctx, run(w, domain.RunKindAgent))
+	must(t, err)
+	done := domain.Run{State: domain.RunStateCompleted, ResourceState: domain.ResourceStateQuiescent, FinishedAt: new(int64(6))}
+	must(t, legacy.TransitionRun(ctx, r.RunID, r.State, done))
+	plan(t, legacy, candidate(t, legacy, w))
+	before := snapshot(t, legacy, w.WorkID)
+	history, err := legacy.ListEventsSince(ctx, "", 0, 0)
+	must(t, err)
+	must(t, legacy.db.Close())
+
+	s := open(t, dir)
+	equal(t, scalar[int](t, s, "PRAGMA user_version"), 2)
+	if !reflect.DeepEqual(before, snapshot(t, s, w.WorkID)) {
+		t.Fatal("migration changed the work snapshot")
+	}
+	events, err := s.ListEventsSince(ctx, "", 0, 0)
+	must(t, err)
+	if !reflect.DeepEqual(history, events) {
+		t.Fatal("migration changed the audit history")
+	}
+	_, err = s.GetRunOutput(ctx, r.RunID)
+	code(t, err, domain.ErrCodeNotFound)
+	_, err = s.GetRunOutput(ctx, "missing")
+	code(t, err, domain.ErrCodeNotFound)
+	code(t, s.TransitionRunWithOutput(ctx, r.RunID, done.State, done, domain.RunOutputPage{RunID: r.RunID}), domain.ErrCodeWorkBusy)
+
+	// An explicitly recorded empty output is distinct from a pre-migration run.
+	current, err := s.CreateRun(ctx, run(w, domain.RunKindCheck))
+	must(t, err)
+	empty := domain.RunOutputPage{RunID: current.RunID}
+	must(t, s.TransitionRunWithOutput(ctx, current.RunID, current.State, done, empty))
+	must(t, s.Close())
+	s = open(t, dir)
+	got, err := s.GetRunOutput(ctx, current.RunID)
+	must(t, err)
+	equal(t, got, empty)
+	_, err = s.GetRunOutput(ctx, r.RunID)
+	code(t, err, domain.ErrCodeNotFound)
+}
+
+func TestRunOutputMigrationRejectsBrokenV1(t *testing.T) {
+	dir := t.TempDir()
+	db := snapshotPeer(t, dir)
+	_, err := db.Exec(migrationV1)
+	must(t, err)
+	_, err = db.Exec(`PRAGMA foreign_keys=OFF;
+		INSERT INTO events(work_id,event_type,payload_json,created_at) VALUES('missing','test','{}',1)`)
+	must(t, err)
+	must(t, db.Close())
+
+	_, err = Open(dir)
+	code(t, err, domain.ErrCodeStoreCorrupt)
+	legacy := &Store{db: snapshotPeer(t, dir)}
+	equal(t, scalar[int](t, legacy, "PRAGMA user_version"), 1)
+	equal(t, scalar[int](t, legacy, "SELECT count(*) FROM sqlite_schema WHERE name='run_outputs'"), 0)
+}
+
+func TestRunOutputPersistsOnlyWithTerminalTransition(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	s := open(t, dir)
+	w := work(t, s, repo(t, s))
+	r, err := s.CreateRun(ctx, run(w, domain.RunKindAgent))
+	must(t, err)
+	must(t, s.CreateInteraction(ctx, interaction(r, domain.PermissionTierT1)))
+	before := seq(t, s)
+	next := domain.Run{State: domain.RunStateCancelled, ResourceState: domain.ResourceStateDraining, FinishedAt: new(int64(6))}
+	out := domain.RunOutputPage{RunID: r.RunID, Content: "tail-only [REDACTED] 尾行\n", Truncated: true, NextCursor: "42"}
+	code(t, s.TransitionRunWithOutput(ctx, r.RunID, r.State, next, out), domain.ErrCodeWorkBusy)
+	_, err = s.GetRunOutput(ctx, r.RunID)
+	code(t, err, domain.ErrCodeNotFound)
+	must(t, s.TransitionRunWithOutput(ctx, r.RunID, domain.RunStateWaitingInteraction, next, out))
+	must(t, s.Close())
+
+	s = open(t, dir)
+	late := domain.RunOutputPage{RunID: r.RunID, Content: "late"}
+	for _, expected := range []domain.RunState{domain.RunStateWaitingInteraction, next.State} {
+		code(t, s.TransitionRunWithOutput(ctx, r.RunID, expected, next, late), domain.ErrCodeWorkBusy)
+	}
+	got, err := s.GetRunOutput(ctx, r.RunID)
+	must(t, err)
+	equal(t, got, out)
+	snap := snapshot(t, s, w.WorkID)
+	equal(t, snap.Selected.Runs[0].State, next.State)
+	equal(t, len(snap.Selected.Interactions), 0)
+	events, err := s.ListEventsSince(ctx, "", before, 0)
+	must(t, err)
+	equal(t, len(events), 2)
+	equal(t, events[0].EventType, "interaction.cancelled")
+	equal(t, events[1].EventType, "run.cancelled")
+	data, err := json.Marshal(snap)
+	must(t, err)
+	if strings.Contains(string(data), "tail-only") || strings.Contains(events[0].PayloadJSON+events[1].PayloadJSON, "tail-only") {
+		t.Fatal("run output leaked into the snapshot or audit history")
+	}
+}
+
+func TestRunOutputRollback(t *testing.T) {
+	for _, tc := range []struct{ name, target string }{
+		{"output", "run_outputs"},
+		{"terminal_event", "events WHEN NEW.event_type='run.failed'"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			s := open(t, t.TempDir())
+			w := work(t, s, repo(t, s))
+			r, err := s.CreateRun(ctx, run(w, domain.RunKindAgent))
+			must(t, err)
+			must(t, s.CreateInteraction(ctx, interaction(r, domain.PermissionTierT1)))
+			before := snapshot(t, s, w.WorkID)
+			_, err = s.db.Exec(`CREATE TRIGGER reject_insert BEFORE INSERT ON ` + tc.target + ` BEGIN SELECT RAISE(ABORT,'rejected'); END`)
+			must(t, err)
+			next := domain.Run{State: domain.RunStateFailed, ResourceState: domain.ResourceStateQuiescent, FinishedAt: new(int64(6))}
+			out := domain.RunOutputPage{RunID: r.RunID, Content: "partial", NextCursor: "1"}
+			err = s.TransitionRunWithOutput(ctx, r.RunID, domain.RunStateWaitingInteraction, next, out)
+			code(t, err, domain.ErrCodeInvalidRequest)
+			if !reflect.DeepEqual(before, snapshot(t, s, w.WorkID)) {
+				t.Fatal("failed transition changed run, pending interaction or event cursor")
+			}
+			_, err = s.GetRunOutput(ctx, r.RunID)
+			code(t, err, domain.ErrCodeNotFound)
+		})
+	}
+}
+
+func TestRunOutputBoundaries(t *testing.T) {
+	ctx := t.Context()
+	s := open(t, t.TempDir())
+	r, err := s.CreateRun(ctx, run(work(t, s, repo(t, s)), domain.RunKindAgent))
+	must(t, err)
+	before := seq(t, s)
+	next := r
+	next.State, next.ResourceState, next.FinishedAt = domain.RunStateInterrupted, domain.ResourceStateDraining, new(int64(6))
+	other := next
+	other.RunID = "other"
+	out := domain.RunOutputPage{RunID: r.RunID}
+	code(t, s.TransitionRunWithOutput(ctx, r.RunID, r.State, r, out), domain.ErrCodeInvalidRequest)
+	code(t, s.TransitionRunWithOutput(ctx, r.RunID, r.State, other, out), domain.ErrCodeInvalidRequest)
+	maxTail := "\x00" + strings.Repeat("界", (256<<10)/3)
+	for _, bad := range []domain.RunOutputPage{
+		{}, {RunID: "other"}, {RunID: r.RunID, Content: "\xff"}, {RunID: r.RunID, Content: maxTail + "!"},
+	} {
+		code(t, s.TransitionRunWithOutput(ctx, r.RunID, r.State, next, bad), domain.ErrCodeInvalidRequest)
+	}
+	for _, cursor := range []string{"0", "01", "-1", "+1", " 1", "1.0", "1x", "1\x00", "9223372036854775808"} {
+		out.NextCursor = cursor
+		code(t, s.TransitionRunWithOutput(ctx, r.RunID, r.State, next, out), domain.ErrCodeInvalidRequest)
+	}
+	equal(t, seq(t, s), before)
+	_, err = s.GetRunOutput(ctx, r.RunID)
+	code(t, err, domain.ErrCodeNotFound)
+	out.NextCursor, out.Content = "9223372036854775807", maxTail
+	must(t, s.TransitionRunWithOutput(ctx, r.RunID, r.State, next, out))
+	got, err := s.GetRunOutput(ctx, r.RunID)
+	must(t, err)
+	if got != out {
+		t.Fatalf("boundary output changed: got %d bytes, cursor %q", len(got.Content), got.NextCursor)
+	}
+}

@@ -20,7 +20,10 @@ import (
 )
 
 //go:embed v0001.sql
-var migration string
+var migrationV1 string
+
+//go:embed v0002.sql
+var migrationV2 string
 
 type Store struct {
 	db        *sql.DB
@@ -126,17 +129,19 @@ func (s *Store) openDB(dir string) error {
 		if n != 0 {
 			return domain.NewError(domain.ErrCodeSchemaUnsupported, "nonempty unversioned database")
 		}
-		if _, err := db.Exec(migration); err != nil {
+		if _, err := db.Exec(migrationV1); err != nil {
 			return err
 		}
-	case 1:
+	case 1, 2:
 		var n int
-		if err := db.QueryRow(`SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN
-			('repos','works','runs','interactions','revisions','checks','decisions','deliveries','events')`).Scan(&n); err != nil {
+		var hasOutputs bool
+		if err := db.QueryRow(`SELECT count(*) FILTER (WHERE name IN
+			('repos','works','runs','interactions','revisions','checks','decisions','deliveries','events')),
+			count(*) FILTER (WHERE name='run_outputs') FROM sqlite_schema WHERE type='table'`).Scan(&n, &hasOutputs); err != nil {
 			return err
 		}
-		if n != 9 {
-			return domain.NewError(domain.ErrCodeStoreCorrupt, "missing v0001 tables")
+		if n != 9 || hasOutputs != (version == 2) {
+			return domain.NewError(domain.ErrCodeStoreCorrupt, "tables do not match schema version")
 		}
 	default:
 		return domain.NewError(domain.ErrCodeSchemaUnsupported, fmt.Sprintf("unsupported schema version %d", version))
@@ -156,6 +161,11 @@ func (s *Store) openDB(dir string) error {
 		if !ok || err != nil {
 			return integrityError(q, err)
 		}
+	}
+	// Check existing data before advancing the schema. No historical output is backfilled.
+	if version < 2 {
+		_, err := db.Exec(migrationV2)
+		return err
 	}
 	return nil
 }

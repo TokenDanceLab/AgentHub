@@ -129,11 +129,11 @@ func TestStoreOpenAndLock(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "db #1%")
 	s := open(t, dir)
 	for _, p := range []struct{ name, want string }{
-		{"busy_timeout", "5000"}, {"journal_mode", "wal"}, {"foreign_keys", "1"}, {"synchronous", "2"}, {"temp_store", "2"}, {"user_version", "1"},
+		{"busy_timeout", "5000"}, {"journal_mode", "wal"}, {"foreign_keys", "1"}, {"synchronous", "2"}, {"temp_store", "2"}, {"user_version", "2"},
 	} {
 		equal(t, scalar[string](t, s, "PRAGMA "+p.name), p.want)
 	}
-	equal(t, scalar[int](t, s, "SELECT count(*) FROM pragma_table_list WHERE schema='main' AND strict=1"), 9)
+	equal(t, scalar[int](t, s, "SELECT count(*) FROM pragma_table_list WHERE schema='main' AND strict=1"), 10)
 	equal(t, s.db.Stats().MaxOpenConnections, 1)
 	s.db.SetMaxIdleConns(0)
 	equal(t, scalar[int](t, s, "PRAGMA foreign_keys"), 1)
@@ -160,7 +160,7 @@ func TestStoreOpenAndLock(t *testing.T) {
 	got, err := s.GetRepo(ctx, r.RepoID)
 	must(t, err)
 	equal(t, got, r)
-	_, err = s.db.Exec("PRAGMA user_version=2")
+	_, err = s.db.Exec("PRAGMA user_version=3")
 	must(t, err)
 	must(t, s.Close())
 	for range 2 {
@@ -176,6 +176,7 @@ func TestRejectBrokenDatabase(t *testing.T) {
 	}{
 		{"unversioned", "PRAGMA user_version=0", domain.ErrCodeSchemaUnsupported},
 		{"missing_table", "DROP TABLE events", domain.ErrCodeStoreCorrupt},
+		{"missing_outputs", "DROP TABLE run_outputs", domain.ErrCodeStoreCorrupt},
 		{"orphan", `PRAGMA foreign_keys=OFF; INSERT INTO events(work_id,event_type,payload_json,created_at) VALUES('missing','test','{}',1)`, domain.ErrCodeStoreCorrupt},
 		{"bad_check", `PRAGMA ignore_check_constraints=ON; INSERT INTO repos VALUES('repo','dir','main','broken',1)`, domain.ErrCodeStoreCorrupt},
 	} {

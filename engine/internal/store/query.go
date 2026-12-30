@@ -102,6 +102,13 @@ func (s *Store) GetRun(ctx context.Context, id string) (domain.Run, error) {
 	return scanRun(s.db.QueryRowContext(ctx, runs+" WHERE run_id=?", id))
 }
 
+func (s *Store) GetRunOutput(ctx context.Context, runID string) (domain.RunOutputPage, error) {
+	var output domain.RunOutputPage
+	err := s.db.QueryRowContext(ctx, `SELECT run_id,content,truncated,coalesce(next_cursor,'')
+		FROM run_outputs WHERE run_id=?`, runID).Scan(&output.RunID, &output.Content, &output.Truncated, &output.NextCursor)
+	return output, dbError(err)
+}
+
 func (s *Store) ListRunsByWork(ctx context.Context, id string) ([]domain.Run, error) {
 	return listRunsByWork(ctx, s.db, id)
 }
