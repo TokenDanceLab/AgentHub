@@ -20,6 +20,7 @@ jobs:
   # ── Tag Guard: 发布入口守卫（格式 + master 祖先链）─────
   tag-guard:
     name: Guard tag format & master ancestry
+    if: ${{ !github.event.deleted }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -43,6 +44,10 @@ jobs:
             echo "::error::tag '$GITHUB_REF_NAME' 必须是 annotated tag（当前类型: $tag_type）；请使用 git tag -a $GITHUB_REF_NAME -m \"Release $GITHUB_REF_NAME\""
             exit 1
           fi
+          if [ "$(git rev-parse "refs/tags/$GITHUB_REF_NAME^{commit}")" != "$GITHUB_SHA" ]; then
+            echo "::error::tag '$GITHUB_REF_NAME' no longer points to the triggering commit"
+            exit 1
+          fi
           echo "tag object type ok: annotated tag"
 
       - name: Assert tag matches all app workspace versions
@@ -55,7 +60,7 @@ jobs:
         shell: bash
         run: |
           git fetch origin master --quiet
-          if ! git merge-base --is-ancestor "$GITHUB_REF_NAME" origin/master; then
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/master; then
             echo "::error::tag '$GITHUB_REF_NAME' 不在 master 祖先链上，拒绝触发发布"
             exit 1
           fi
@@ -320,3 +325,17 @@ jobs:
           files: dist/*
           draft: false
           prerelease: ${{ contains(github.ref_name, '-') }}
+
+  server-image:
+    needs: [tag-guard, release-gate, release]
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/cd-image.yml
+    with:
+      image: ghcr.io/tokendancelab/agenthub-server
+      context: .
+      dockerfile: server/deployments/Dockerfile
+      cache-scope: server
+      build-args: VERSION=${{ github.ref_name }}
+      publish-release: true

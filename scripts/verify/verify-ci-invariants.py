@@ -73,7 +73,11 @@ POLICY = {
         },
     },
     "release.yml": {
-        "required_jobs": ("release-gate",),
+        "required_jobs": ("tag-guard", "release-gate", "release", "server-image"),
+        "requires_success": {
+            "release-gate": ("tag-guard",),
+            "server-image": ("tag-guard", "release-gate", "release"),
+        },
         "must_always_report": (),
         "verifier_jobs": {"release-gate": "scripts/release/verify-release-gate.py"},
         "job_scripts": {},
@@ -188,6 +192,18 @@ def check_workflow(name, workflow, requirements, errors):
         if isinstance(job, dict) and str(job.get("environment", "")) != environment:
             errors.append(f"{name}: job '{job_name}' must run in the protected '{environment}' environment")
 
+    for job_name, gates in requirements.get("requires_success", {}).items():
+        job = jobs.get(job_name) or {}
+        needs = job.get("needs") or []
+        if isinstance(needs, str):
+            needs = [needs]
+        # Keep GitHub's default success() condition, including skipped dependencies.
+        if "if" in job:
+            errors.append(f"{name}: job '{job_name}' must use the default success condition")
+        for gate in gates:
+            if gate not in needs or advisory(jobs.get(gate) or {}):
+                errors.append(f"{name}: job '{job_name}' must require success of '{gate}'")
+
 
 def check_script_references(name, workflow, repo_root, errors):
     for job in (workflow.get("jobs") or {}).values():
@@ -274,6 +290,23 @@ def run_self_test():
             raise AssertionError(f"{label}: expected {expected!r}, got {message!r}")
         if not expected and errors:
             raise AssertionError(f"{label}: expected no errors, got {message!r}")
+
+    for image, gate, expected in (
+        ({"needs": "gate"}, {}, None),
+        ({"needs": ["build", "gate"]}, {}, None),
+        ({"needs": "build"}, {}, "must require success"),
+        ({"needs": "gate"}, {"continue-on-error": True}, "must require success"),
+        ({"needs": "gate", "if": "always()"}, {}, "default success condition"),
+    ):
+        errors = []
+        check_workflow(
+            "fixture.yml",
+            {"jobs": {"gate": gate, "image": image}},
+            {"required_jobs": ("image", "gate"), "requires_success": {"image": ("gate",)}},
+            errors,
+        )
+        if (expected is None and errors) or (expected and not any(expected in error for error in errors)):
+            raise AssertionError(f"expected {expected!r} for {image}, {gate}, got {errors!r}")
 
     print("CI invariant self-test ok")
 

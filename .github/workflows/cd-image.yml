@@ -1,7 +1,5 @@
 # Reusable multi-arch image pipeline: build each platform on its native
-# runner, then merge the digests into one manifest. `cd-web.yml` and
-# `cd-server.yml` differ only in their path filters and the inputs below,
-# so the pipeline itself lives in exactly one place.
+# runner, then merge both images into one manifest.
 name: CD - Image
 
 on:
@@ -29,7 +27,12 @@ on:
         type: string
         default: ""
       push-latest:
-        description: Also tag `latest` on master. Only one workflow may own it.
+        description: Tag latest on master (web only).
+        required: false
+        type: boolean
+        default: false
+      publish-release:
+        description: Publish the approved Git tag and, for stable releases, latest.
         required: false
         type: boolean
         default: false
@@ -37,6 +40,11 @@ on:
 permissions:
   contents: read
   packages: write
+
+# A master build of the same commit embeds a SHA instead of a version.
+# Keep it from replacing either architecture during a release.
+env:
+  PLATFORM_IMAGE: ${{ inputs.image }}:sha-${{ github.sha }}${{ inputs.publish-release && '-release' || '' }}
 
 jobs:
   build:
@@ -55,6 +63,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
@@ -74,7 +84,7 @@ jobs:
           push: true
           platforms: ${{ matrix.platform }}
           build-args: ${{ inputs.build-args }}
-          tags: ${{ inputs.image }}:sha-${{ github.sha }}-${{ matrix.suffix }}
+          tags: ${{ env.PLATFORM_IMAGE }}-${{ matrix.suffix }}
           cache-from: type=gha,scope=${{ inputs.cache-scope }}-${{ matrix.suffix }}
           cache-to: type=gha,mode=max,scope=${{ inputs.cache-scope }}-${{ matrix.suffix }}
 
@@ -96,16 +106,18 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: ${{ inputs.image }}
+          # Never let tag metadata infer latest on manual runs or RCs.
+          flavor: latest=false
           tags: |
             type=raw,value=latest,enable=${{ inputs.push-latest && github.ref == 'refs/heads/master' }}
+            type=raw,value=latest,enable=${{ inputs.publish-release && github.ref_type == 'tag' && !contains(github.ref_name, '-') }}
+            type=ref,event=tag,enable=${{ inputs.publish-release }}
             type=raw,value={{date 'YYYYMMDD'}},enable=${{ github.ref == 'refs/heads/master' }}
             type=sha,prefix=,format=short
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
 
       - name: Create multi-arch manifest and push
         run: |
           docker buildx imagetools create \
             $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
-            ${{ inputs.image }}:sha-${{ github.sha }}-amd64 \
-            ${{ inputs.image }}:sha-${{ github.sha }}-arm64
+            "$PLATFORM_IMAGE-amd64" \
+            "$PLATFORM_IMAGE-arm64"

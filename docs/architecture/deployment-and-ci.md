@@ -87,5 +87,7 @@ Docker Compose 宿主机端口默认只绑 `127.0.0.1`（裸机直接运行 `age
 
 ## 镜像与发布边界
 
-- `cd-server.yml` 与 `cd-web.yml` 按路径过滤构建并推送多架构 GHCR 镜像；不自动变更生产运行环境。
+- [Server](../../.github/workflows/cd-server.yml) 和 [Web](../../.github/workflows/cd-web.yml) 在 `master` 相关路径变更或手动触发时复用[多架构镜像构建](../../.github/workflows/cd-image.yml)。两者都发布短 SHA，`master` 另发日期标签，只有 Web 在 `master` 更新 `latest`。手动选择 Git tag 也只发布短 SHA。
+- [Release](../../.github/workflows/release.yml) 在 tag 校验、受保护的 `release` 审批和 GitHub Release 发布全部成功后，用同一提交构建 `ghcr.io/tokendancelab/agenthub-server`。镜像内的版本号和镜像标签均保留完整 Git tag。正式版更新 `latest`，RC 不更新。若镜像构建失败，可在对应的 Release 运行中重试失败的作业。
+- 自托管 [Compose 模板](../../deployments/production/docker-compose.yml) 默认使用 Server 的 `latest`。发布镜像不会自动更新已部署实例。
 - 生产部署需准备镜像 digest、备份与回滚方案；数据库密码、JWT secret 与 OIDC client secret 通过外部 secret store 注入，不写入仓库或镜像。
