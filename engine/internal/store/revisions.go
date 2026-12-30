@@ -47,35 +47,39 @@ func optionalID(id *string) string {
 
 func (s *Store) CaptureRevision(ctx context.Context, r domain.Revision) (domain.Revision, error) {
 	err := s.write(ctx, func(tx *sql.Tx) error {
-		prev, err := scanRevision(tx.QueryRowContext(ctx, revisions+" WHERE work_id=? ORDER BY seq DESC LIMIT 1", r.WorkID))
-		if err != nil && !domain.HasCode(err, domain.ErrCodeNotFound) {
-			return err
-		}
-		r.ParentRevisionID = nil
-		r.Seq = prev.Seq + 1
-		r.State = domain.RevisionStateDraft
-		if prev.Seq > 0 {
-			r.ParentRevisionID = &prev.RevisionID
-		}
-		if prev.Seq > 0 && prev.State != domain.RevisionStateDelivered && prev.State != domain.RevisionStateStale {
-			if err := invalidate(ctx, tx, prev, r.CreatedAt); err != nil {
-				return err
-			}
-		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO revisions VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, r.RevisionID, r.WorkID, r.Seq, r.ParentRevisionID,
-			r.Source, r.SourceRunID, r.BaseCommit, r.HeadCommit, r.ContentDigest, r.DiffSummaryJSON, r.State, r.CreatedAt)
-		if err != nil {
-			return err
-		}
-		if err := cas(ctx, tx, domain.ErrCodeNotFound, "UPDATE works SET updated_at=? WHERE work_id=?", r.CreatedAt, r.WorkID); err != nil {
-			return err
-		}
-		return audit(ctx, tx, r.WorkID, optionalID(r.SourceRunID), "revision.captured", payload{"revision_id": r.RevisionID, "seq": r.Seq}, r.CreatedAt)
+		return captureRevision(ctx, tx, &r)
 	})
 	if err != nil {
 		return domain.Revision{}, err
 	}
 	return r, nil
+}
+
+func captureRevision(ctx context.Context, tx *sql.Tx, r *domain.Revision) error {
+	prev, err := scanRevision(tx.QueryRowContext(ctx, revisions+" WHERE work_id=? ORDER BY seq DESC LIMIT 1", r.WorkID))
+	if err != nil && !domain.HasCode(err, domain.ErrCodeNotFound) {
+		return err
+	}
+	r.ParentRevisionID = nil
+	r.Seq = prev.Seq + 1
+	r.State = domain.RevisionStateDraft
+	if prev.Seq > 0 {
+		r.ParentRevisionID = &prev.RevisionID
+	}
+	if prev.Seq > 0 && prev.State != domain.RevisionStateDelivered && prev.State != domain.RevisionStateStale {
+		if err := invalidate(ctx, tx, prev, r.CreatedAt); err != nil {
+			return err
+		}
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO revisions VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, r.RevisionID, r.WorkID, r.Seq, r.ParentRevisionID,
+		r.Source, r.SourceRunID, r.BaseCommit, r.HeadCommit, r.ContentDigest, r.DiffSummaryJSON, r.State, r.CreatedAt)
+	if err != nil {
+		return err
+	}
+	if err := cas(ctx, tx, domain.ErrCodeNotFound, "UPDATE works SET updated_at=? WHERE work_id=?", r.CreatedAt, r.WorkID); err != nil {
+		return err
+	}
+	return audit(ctx, tx, r.WorkID, optionalID(r.SourceRunID), "revision.captured", payload{"revision_id": r.RevisionID, "seq": r.Seq}, r.CreatedAt)
 }
 
 // Derive the review state from all current checks. A late result must never

@@ -57,6 +57,7 @@ type Store interface {
 	CreateWork(ctx context.Context, work Work) error
 	GetWork(ctx context.Context, workID string) (Work, error)
 	GetIdleWork(ctx context.Context, workID string) (Work, error)
+	GetWorkForCheck(ctx context.Context, workID string) (Work, error)
 	UpdateWorkBaseCommit(ctx context.Context, workID, baseCommit string, updatedAt int64) error
 
 	CreateRun(ctx context.Context, run Run) (Run, error)
@@ -65,9 +66,9 @@ type Store interface {
 	UpdateRunScope(ctx context.Context, runID, processScopeJSON string) error
 	TransitionRun(ctx context.Context, runID string, expectedState RunState, next Run) error
 
-	// TransitionRunWithOutput commits a terminal transition and its caller-redacted
-	// UTF-8 tail (at most 256 KiB) together. Output is only read via GetRunOutput.
-	TransitionRunWithOutput(ctx context.Context, runID string, expected RunState, next Run, output RunOutputPage) error
+	// TransitionRunWithOutput atomically commits a terminal transition, its
+	// redacted UTF-8 tail (at most 256 KiB) and any new revision from this run.
+	TransitionRunWithOutput(ctx context.Context, runID string, expected RunState, next Run, output RunOutputPage, capture *Revision) error
 	// GetRunOutput returns NOT_FOUND when no output was recorded for this run.
 	GetRunOutput(ctx context.Context, runID string) (RunOutputPage, error)
 

@@ -48,13 +48,13 @@ func TestRunOutputMigration(t *testing.T) {
 	code(t, err, domain.ErrCodeNotFound)
 	_, err = s.GetRunOutput(ctx, "missing")
 	code(t, err, domain.ErrCodeNotFound)
-	code(t, s.TransitionRunWithOutput(ctx, r.RunID, done.State, done, domain.RunOutputPage{RunID: r.RunID}), domain.ErrCodeWorkBusy)
+	code(t, s.TransitionRunWithOutput(ctx, r.RunID, done.State, done, domain.RunOutputPage{RunID: r.RunID}, nil), domain.ErrCodeWorkBusy)
 
 	// An explicitly recorded empty output is distinct from a pre-migration run.
 	current, err := s.CreateRun(ctx, run(w, domain.RunKindCheck))
 	must(t, err)
 	empty := domain.RunOutputPage{RunID: current.RunID}
-	must(t, s.TransitionRunWithOutput(ctx, current.RunID, current.State, done, empty))
+	must(t, s.TransitionRunWithOutput(ctx, current.RunID, current.State, done, empty, nil))
 	must(t, s.Close())
 	s = open(t, dir)
 	got, err := s.GetRunOutput(ctx, current.RunID)
@@ -92,16 +92,16 @@ func TestRunOutputPersistsOnlyWithTerminalTransition(t *testing.T) {
 	before := seq(t, s)
 	next := domain.Run{State: domain.RunStateCancelled, ResourceState: domain.ResourceStateDraining, FinishedAt: new(int64(6))}
 	out := domain.RunOutputPage{RunID: r.RunID, Content: "tail-only [REDACTED] 尾行\n", Truncated: true, NextCursor: "42"}
-	code(t, s.TransitionRunWithOutput(ctx, r.RunID, r.State, next, out), domain.ErrCodeWorkBusy)
+	code(t, s.TransitionRunWithOutput(ctx, r.RunID, r.State, next, out, nil), domain.ErrCodeWorkBusy)
 	_, err = s.GetRunOutput(ctx, r.RunID)
 	code(t, err, domain.ErrCodeNotFound)
-	must(t, s.TransitionRunWithOutput(ctx, r.RunID, domain.RunStateWaitingInteraction, next, out))
+	must(t, s.TransitionRunWithOutput(ctx, r.RunID, domain.RunStateWaitingInteraction, next, out, nil))
 	must(t, s.Close())
 
 	s = open(t, dir)
 	late := domain.RunOutputPage{RunID: r.RunID, Content: "late"}
 	for _, expected := range []domain.RunState{domain.RunStateWaitingInteraction, next.State} {
-		code(t, s.TransitionRunWithOutput(ctx, r.RunID, expected, next, late), domain.ErrCodeWorkBusy)
+		code(t, s.TransitionRunWithOutput(ctx, r.RunID, expected, next, late, nil), domain.ErrCodeWorkBusy)
 	}
 	got, err := s.GetRunOutput(ctx, r.RunID)
 	must(t, err)
@@ -138,7 +138,7 @@ func TestRunOutputRollback(t *testing.T) {
 			must(t, err)
 			next := domain.Run{State: domain.RunStateFailed, ResourceState: domain.ResourceStateQuiescent, FinishedAt: new(int64(6))}
 			out := domain.RunOutputPage{RunID: r.RunID, Content: "partial", NextCursor: "1"}
-			err = s.TransitionRunWithOutput(ctx, r.RunID, domain.RunStateWaitingInteraction, next, out)
+			err = s.TransitionRunWithOutput(ctx, r.RunID, domain.RunStateWaitingInteraction, next, out, nil)
 			code(t, err, domain.ErrCodeInvalidRequest)
 			if !reflect.DeepEqual(before, snapshot(t, s, w.WorkID)) {
 				t.Fatal("failed transition changed run, pending interaction or event cursor")
@@ -147,6 +147,50 @@ func TestRunOutputRollback(t *testing.T) {
 			code(t, err, domain.ErrCodeNotFound)
 		})
 	}
+}
+
+func TestRunCaptureCommitsTogetherWithOutput(t *testing.T) {
+	ctx := t.Context()
+	s := open(t, t.TempDir())
+	repository := repo(t, s)
+	w, other := work(t, s, repository), work(t, s, repository)
+	approved := candidate(t, s, w)
+	r, err := s.CreateRun(ctx, run(w, domain.RunKindAgent))
+	must(t, err)
+	next := domain.Run{State: domain.RunStateCompleted, ResourceState: domain.ResourceStateQuiescent, FinishedAt: new(int64(12))}
+	out := domain.RunOutputPage{RunID: r.RunID, Content: "saved", NextCursor: "1"}
+	rev := revision(w, digestB)
+	rev.Source, rev.SourceRunID = domain.RevisionSourceRun, &r.RunID
+	commit := func(revision domain.Revision) error {
+		return s.TransitionRunWithOutput(ctx, r.RunID, r.State, next, out, &revision)
+	}
+	before := snapshot(t, s, w.WorkID)
+	wrong := rev
+	wrong.WorkID = other.WorkID
+	code(t, commit(wrong), domain.ErrCodeInvalidRequest)
+	wrong = rev
+	wrong.SourceRunID = new(domain.NewUUIDv7())
+	code(t, commit(wrong), domain.ErrCodeInvalidRequest)
+	_, err = s.db.Exec("CREATE TRIGGER reject_event BEFORE INSERT ON events WHEN NEW.event_type='revision.captured' BEGIN SELECT RAISE(ABORT,'rejected'); END")
+	must(t, err)
+	code(t, commit(rev), domain.ErrCodeInvalidRequest)
+	if !reflect.DeepEqual(before, snapshot(t, s, w.WorkID)) {
+		t.Fatal("capture failure changed the run, approval or event cursor")
+	}
+	_, err = s.GetRunOutput(ctx, r.RunID)
+	code(t, err, domain.ErrCodeNotFound)
+	_, err = s.db.Exec("DROP TRIGGER reject_event")
+	must(t, err)
+	must(t, commit(rev))
+	after := snapshot(t, s, w.WorkID).Selected
+	equal(t, after.Runs[0].State, domain.RunStateCompleted)
+	equal(t, len(after.Revisions), 2)
+	equal(t, after.Revisions[0].State, domain.RevisionStateStale)
+	equal(t, *after.Revisions[1].ParentRevisionID, approved.RevisionID)
+	equal(t, *after.Revisions[1].SourceRunID, r.RunID)
+	got, err := s.GetRunOutput(ctx, r.RunID)
+	must(t, err)
+	equal(t, got, out)
 }
 
 func TestRunOutputBoundaries(t *testing.T) {
@@ -160,23 +204,23 @@ func TestRunOutputBoundaries(t *testing.T) {
 	other := next
 	other.RunID = "other"
 	out := domain.RunOutputPage{RunID: r.RunID}
-	code(t, s.TransitionRunWithOutput(ctx, r.RunID, r.State, r, out), domain.ErrCodeInvalidRequest)
-	code(t, s.TransitionRunWithOutput(ctx, r.RunID, r.State, other, out), domain.ErrCodeInvalidRequest)
+	code(t, s.TransitionRunWithOutput(ctx, r.RunID, r.State, r, out, nil), domain.ErrCodeInvalidRequest)
+	code(t, s.TransitionRunWithOutput(ctx, r.RunID, r.State, other, out, nil), domain.ErrCodeInvalidRequest)
 	maxTail := "\x00" + strings.Repeat("界", (256<<10)/3)
 	for _, bad := range []domain.RunOutputPage{
 		{}, {RunID: "other"}, {RunID: r.RunID, Reset: true}, {RunID: r.RunID, Unavailable: true}, {RunID: r.RunID, Content: "\xff"}, {RunID: r.RunID, Content: maxTail + "!"},
 	} {
-		code(t, s.TransitionRunWithOutput(ctx, r.RunID, r.State, next, bad), domain.ErrCodeInvalidRequest)
+		code(t, s.TransitionRunWithOutput(ctx, r.RunID, r.State, next, bad, nil), domain.ErrCodeInvalidRequest)
 	}
 	for _, cursor := range []string{"0", "01", "-1", "+1", " 1", "1.0", "1x", "1\x00", "9223372036854775808"} {
 		out.NextCursor = cursor
-		code(t, s.TransitionRunWithOutput(ctx, r.RunID, r.State, next, out), domain.ErrCodeInvalidRequest)
+		code(t, s.TransitionRunWithOutput(ctx, r.RunID, r.State, next, out, nil), domain.ErrCodeInvalidRequest)
 	}
 	equal(t, seq(t, s), before)
 	_, err = s.GetRunOutput(ctx, r.RunID)
 	code(t, err, domain.ErrCodeNotFound)
 	out.NextCursor, out.Content = "9223372036854775807", maxTail
-	must(t, s.TransitionRunWithOutput(ctx, r.RunID, r.State, next, out))
+	must(t, s.TransitionRunWithOutput(ctx, r.RunID, r.State, next, out, nil))
 	got, err := s.GetRunOutput(ctx, r.RunID)
 	must(t, err)
 	if got != out {
