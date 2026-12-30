@@ -3,6 +3,8 @@ package surfacing
 import (
 	"path/filepath"
 	"strings"
+
+	"github.com/TokenDanceLab/AgentHub/daemon/internal/worktree"
 )
 
 // Directories to skip when walking the workdir.
@@ -12,6 +14,7 @@ var skipDirs = map[string]bool{
 	"build": true, "target": true, ".idea": true, ".vscode": true,
 	".cache": true, ".tox": true, "vendor": true,
 	".fingerprint": true, ".cargo": true,
+	worktree.WorktreesDirName: true,
 }
 
 // ── File type classification ─────────────────────────────────────────────
