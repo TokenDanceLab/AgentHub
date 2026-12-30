@@ -98,6 +98,11 @@ Windows PowerShell 配置、独立调试本地 `daemon`、OIDC 登录及生产�
 
 欢迎提交 Issue、建议与 Pull Request，贡献流程见 [CONTRIBUTING.md](CONTRIBUTING.md)，行为准则见 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)；安全漏洞请按 [SECURITY.md](SECURITY.md) 私下报告。
 
+感谢两位早期贡献者和所有参与 AgentHub 开发的伙伴。
+
+- [@Johnny-Cheung](https://github.com/Johnny-Cheung) 开发了早期 Hub 服务端、消息与设备 API，编写了接口文档，并参与桌面聊天和 Web 工作台的集成。
+- [@Xavier-Trump](https://github.com/Xavier-Trump) 参与了 Web 和桌面工作台开发，改进了 Git 工作树隔离、Windows 子进程回收和 ACP 连接诊断。
+
 <a href="https://github.com/TokenDanceLab/AgentHub/graphs/contributors">
   <img src="https://contrib.rocks/image?repo=TokenDanceLab/AgentHub" alt="AgentHub Contributors" />
 </a>

@@ -98,6 +98,11 @@ See [Developer Quickstart](docs/developer-quickstart.en.md) for Windows PowerShe
 
 Issues, discussions, and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) to get started, [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for community guidelines, and [SECURITY.md](SECURITY.md) for private security disclosures.
 
+Thanks to everyone who has worked on AgentHub, including two early contributors.
+
+- [@Johnny-Cheung](https://github.com/Johnny-Cheung) built the early Hub server, developed messaging and device APIs, wrote API documentation, and helped integrate desktop chat and the web workbench.
+- [@Xavier-Trump](https://github.com/Xavier-Trump) helped build the web and desktop workbenches and improved Git worktree isolation, Windows process cleanup, and ACP connection diagnostics.
+
 <a href="https://github.com/TokenDanceLab/AgentHub/graphs/contributors">
   <img src="https://contrib.rocks/image?repo=TokenDanceLab/AgentHub" alt="AgentHub Contributors" />
 </a>

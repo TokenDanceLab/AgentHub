@@ -15,6 +15,10 @@ AgentHub is a standalone open-source repository. Community setup, testing, and P
 - Run focused checks for what you changed (`make test`, `make fe-typecheck`, `make fe-test`, `make test-desktop`, `python scripts/verify/verify-doc-ssot.py`) and note what was tested in the PR description.
 - Follow [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Report security vulnerabilities privately via [SECURITY.md](SECURITY.md).
 
+## Crediting contributors
+
+When you combine work from several authors, link the original PRs or commits in the description. Before merging, check the final squash message for a `Co-authored-by: Name <email>` trailer for each additional author. Use the contributor's GitHub noreply address or an address they chose to publish.
+
 ## License
 
 Apache-2.0. Contributions are licensed under the same terms.
