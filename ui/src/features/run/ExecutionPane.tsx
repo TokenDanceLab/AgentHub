@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
-import { Bot, Check, ChevronDown, ChevronRight, FileDiff, GitBranch, LoaderCircle } from 'lucide-react'
-import logo from '@/assets/agenthub-icon.svg'
+import { Check, ChevronDown, ChevronRight, FileDiff, GitBranch, LoaderCircle } from 'lucide-react'
+import { HarnessIcon } from '@/components/HarnessIcon'
 import { ApprovalCard } from '@/components/ai-elements/ApprovalCard'
 import { Conversation, ConversationContent, ConversationScrollButton } from '@/components/ai-elements/Conversation'
 import { CopyButton, Message, MessageContent } from '@/components/ai-elements/Message'
@@ -104,7 +104,7 @@ function TurnHeader({ run, name, waiting }: { run: Run; name: string; waiting: b
   const done = run.state === 'completed' && !active
   const demo = run.harness_id === 'demo'
   return <div className="turn-heading">
-    {demo || run.harness_id === 'tdagent-acp' ? <img src={logo} alt="" width="21" height="21"/> : <Bot size={19} className="text-primary"/>}
+    <HarnessIcon id={run.harness_id} size={21}/>
     <strong>{demo ? 'AgentHub' : name.replace(/ \(ACP\)$/, '')}</strong>
     {demo && <span>Demo</span>}
     {run.resource_state === 'draining' ? <span>Draining</span> :

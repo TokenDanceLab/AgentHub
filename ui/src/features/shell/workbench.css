@@ -71,14 +71,14 @@
 .work-row { height: 51px; padding-left: 15px; margin-top: 2px; font-size: 12.8px; font-weight: 480; }
 .work-context {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 6px;
   font-size: 11.5px;
   font-weight: 420;
   color: var(--muted-foreground);
 }
 .work-context > :first-child { flex-shrink: 0; }
-.work-context > :last-child::before { content: '·'; margin-right: 6px; }
+.work-context > :last-child::before { content: '·'; margin-right: 2px; }
 .work-row[aria-current=true], .ah-row[aria-current=true] { background: var(--primary-soft); color: var(--foreground); font-weight: 540; }
 .work-status { color: var(--subtle-foreground); }
 .work-row[aria-current=true] svg { color: var(--primary); }

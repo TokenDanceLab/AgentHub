@@ -1,6 +1,7 @@
 // Adapted from Vercel AI Elements prompt-input. Local changes and Apache-2.0 terms in LICENSE.
 import { useState, type ComponentProps, type HTMLAttributes } from 'react'
-import { ArrowUp, Camera, Cpu, Square } from 'lucide-react'
+import { ArrowUp, Camera, Square } from 'lucide-react'
+import { HarnessLabel } from '@/components/HarnessIcon'
 import { Button, Textarea, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui'
 import { cn } from '@/lib/utils'
 import type { Harness, Run } from '@/lib/api'
@@ -79,10 +80,10 @@ function PromptForm({ harnesses, defaultHarnessId, run, history, canStart, canCa
       <PromptInputTools className="flex-1 flex-wrap">
         <Select disabled={!canStart || !!active} value={harness?.id ?? ''} onValueChange={selection => edit({ selection })}>
           <PromptInputSelectTrigger aria-label="Harness" className="max-w-full gap-2 px-2" size="sm">
-            <Cpu size={15}/><SelectValue placeholder="Choose agent"/>
+            <SelectValue placeholder="Choose agent"/>
           </PromptInputSelectTrigger>
           <SelectContent side="top">
-            {harnesses.map(h => <SelectItem key={h.id} value={h.id}>{h.display_name || h.id}</SelectItem>)}
+            {harnesses.map(h => <SelectItem key={h.id} value={h.id}><HarnessLabel harness={h}/></SelectItem>)}
           </SelectContent>
         </Select>
         {resumable && !active && <label className="resume-option">

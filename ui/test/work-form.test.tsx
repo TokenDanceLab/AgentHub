@@ -157,3 +157,23 @@ test('parallel work keeps each outcome and runner attached to the right keyboard
   await user.keyboard('{Enter}')
   expect(choose).toHaveBeenCalledWith('second')
 })
+
+test('runner icons are local, decorative and bound to the profile ID', async () => {
+  vi.spyOn(api, 'probeHarness').mockImplementation(async id => ({ ...available, harness_id: id }))
+  const ids = ['codex-acp', 'claude-acp', 'opencode-acp', 'agy', 'pi', 'dsh']
+  const { user, create, button } = open([...ids, 'custom'])
+  const trigger = screen.getByRole('combobox', { name: 'Harness' })
+  await user.click(trigger)
+  const images = ids.map(name => screen.getByRole('option', { name }).querySelector('img')!)
+  expect(new Set(images.map(image => image.src)).size).toBe(ids.length)
+  for (const image of images) {
+    expect(image.alt).toBe('')
+    expect(new URL(image.src).origin).toBe(location.origin)
+  }
+  const custom = screen.getByRole('option', { name: 'custom' })
+  expect(custom.querySelector('img')).toBeNull()
+  await user.click(screen.getByRole('option', { name: 'pi' }))
+  expect(trigger.querySelector('img')?.src).toBe(images[4].src)
+  await user.click(button)
+  expect(create).toHaveBeenCalledWith(expect.objectContaining({ harness_id: 'pi' }))
+})

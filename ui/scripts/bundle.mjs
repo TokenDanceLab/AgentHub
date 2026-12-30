@@ -6,9 +6,10 @@ await access(new URL('index.html', source))
 await rm(target, { recursive: true, force: true })
 await cp(source, target, { recursive: true })
 
-// Vite collects JS dependencies. Include the source-distributed controls
-// and font licenses alongside them in both embedded hosts.
+// Vite collects JS dependencies. Include the source-distributed controls,
+// icons and font licenses alongside them in both embedded hosts.
 const notices = [
+  '../src/assets/lobe-icons.LICENSE',
   '../src/components/ui/LICENSE',
   '../src/components/ai-elements/LICENSE',
   '../node_modules/@fontsource-variable/inter/LICENSE',

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { HarnessIcon } from '@/components/HarnessIcon'
 import { Button, Input } from '@/components/ui'
 import { api, type HarnessProbeResult } from '@/lib/api'
 import { useControls } from './controls'
@@ -51,7 +52,7 @@ export function Harnesses() {
     {harnesses.map(h => {
       const result = results.find(r => r.harness_id === h.id)
       return <div key={h.id} className="py-3 border-b">
-        <strong>{h.display_name || h.id}</strong>
+        <strong className="inline-flex items-center gap-2 align-middle"><HarnessIcon id={h.id} size={18}/>{h.display_name || h.id}</strong>
         <span className="ml-2 text-muted-foreground">{busy ? 'Probing…' : !result ? 'Not probed' :
           result.available ? result.version || 'Available' : result.reason || 'Unavailable'}</span>
         <code className="block break-all">{result?.protocol}{result?.available && result.session_resume && ' · Session loading supported'}</code>

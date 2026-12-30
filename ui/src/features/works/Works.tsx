@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ChevronRight, CircleCheck, CircleDashed, CircleDot, FolderClosed, FolderPlus, GitPullRequest, LoaderCircle, Plus, Search, ShieldAlert, SquarePen, TriangleAlert } from 'lucide-react'
+import { HarnessIcon, HarnessLabel } from '@/components/HarnessIcon'
 import { Button, Input, Textarea, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui'
 import { api, ApiError, type Repo } from '@/lib/api'
 import { useControls } from '../shell/controls'
@@ -90,7 +91,10 @@ export function Rail({ filter, create, choose, onFilter, add, search, demo }: {
                   <span className="block truncate">{work.title}</span>
                   <span className="work-context">
                     <span>{status}</span>
-                    <span className="truncate">{label || work.target_branch}</span>
+                    <span className="flex min-w-0 items-center gap-1">
+                      {summary?.harness_id && <HarnessIcon id={summary.harness_id} size={13}/>}
+                      <span className="truncate">{label || work.target_branch}</span>
+                    </span>
                   </span>
                 </span>
               </button>
@@ -177,7 +181,7 @@ export function WorkForm({ filter, harness, choose }: {
       <Select name="harness" required={start} value={harnessId} onValueChange={setSelected}>
         <SelectTrigger aria-label="Harness" className="mt-1.5 w-full"><SelectValue placeholder="Choose agent"/></SelectTrigger>
         <SelectContent>
-          {harnesses.map(h => <SelectItem key={h.id} value={h.id}>{h.display_name || h.id}</SelectItem>)}
+          {harnesses.map(h => <SelectItem key={h.id} value={h.id}><HarnessLabel harness={h}/></SelectItem>)}
         </SelectContent>
       </Select>
     </div>
