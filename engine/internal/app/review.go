@@ -74,7 +74,7 @@ func (s *Service) GetSnapshot(ctx context.Context, selectedWorkID string) (domai
 				r.ErrorCode = pending.run.ErrorCode
 				r.ErrorMessage = new("The agent stopped but storage is unavailable. Restore storage and click Stop run to finish.")
 				if pending.check != nil {
-					r.ErrorMessage = new("The check stopped but storage is unavailable. Restore storage and click Stop check to finish.")
+					r.ErrorMessage = new("The check stopped but storage is unavailable. Restore storage and click Stop next to the check to finish.")
 				}
 			}
 		}
