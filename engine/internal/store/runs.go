@@ -1,0 +1,161 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+
+	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
+)
+
+type payload map[string]any
+
+func audit(ctx context.Context, tx *sql.Tx, workID, runID, kind string, data payload, at int64) error {
+	raw, err := json.Marshal(data)
+	if err != nil {
+		return domain.WrapError(domain.ErrCodeInvalidRequest, "invalid event payload", err)
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO events(work_id,run_id,event_type,payload_json,created_at)
+		VALUES(NULLIF(?,''),NULLIF(?,''),?,?,?)`, workID, runID, kind, string(raw), at)
+	return err
+}
+
+func cas(ctx context.Context, tx *sql.Tx, code domain.ErrorCode, query string, args ...any) error {
+	result, err := tx.ExecContext(ctx, query, args...)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return domain.NewError(code, "state precondition failed")
+	}
+	return nil
+}
+
+func (s *Store) CreateRepo(ctx context.Context, r domain.Repo) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "INSERT INTO repos VALUES(?,?,?,?,?)", r.RepoID, r.RootPath, r.DefaultBranch, r.State, r.CreatedAt)
+		if err != nil {
+			return err
+		}
+		return audit(ctx, tx, "", "", "repo.created", payload{"repo_id": r.RepoID}, r.CreatedAt)
+	})
+}
+
+func (s *Store) CreateWork(ctx context.Context, w domain.Work) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO works VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, w.WorkID, w.RepoID, w.Title, w.Goal,
+			w.AdapterKind, w.WorktreePath, w.BranchName, w.BaseCommit, w.TargetBranch, w.State, w.CreatedAt, w.UpdatedAt)
+		if err != nil {
+			return err
+		}
+		return audit(ctx, tx, w.WorkID, "", "work.created", payload{"repo_id": w.RepoID}, w.CreatedAt)
+	})
+}
+
+func (s *Store) CreateRun(ctx context.Context, r domain.Run) (domain.Run, error) {
+	err := s.write(ctx, func(tx *sql.Tx) error {
+		if r.Attempt == 0 {
+			if err := tx.QueryRowContext(ctx, "SELECT coalesce(max(attempt),0)+1 FROM runs WHERE work_id=?", r.WorkID).Scan(&r.Attempt); err != nil {
+				return err
+			}
+		}
+		_, err := tx.ExecContext(ctx, `INSERT INTO runs VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, r.RunID, r.WorkID, r.Attempt, r.Kind,
+			r.HarnessID, r.Instruction, r.HarnessSessionRef, r.ProcessScopeJSON, r.State, r.ResourceState, r.CreatedAt,
+			r.StartedAt, r.FinishedAt, r.ErrorCode, r.ErrorMessage)
+		if err != nil {
+			return err
+		}
+		return audit(ctx, tx, r.WorkID, r.RunID, "run.created", payload{"attempt": r.Attempt, "kind": r.Kind, "state": r.State}, r.CreatedAt)
+	})
+	if err != nil {
+		return domain.Run{}, err
+	}
+	return r, nil
+}
+
+func (s *Store) UpdateRunScope(ctx context.Context, runID, scope string) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		r, err := scanRun(tx.QueryRowContext(ctx, runs+" WHERE run_id=?", runID))
+		if err != nil {
+			return err
+		}
+		if err := cas(ctx, tx, domain.ErrCodeWorkBusy, `UPDATE runs SET process_scope_json=?
+			WHERE run_id=? AND resource_state='active'`, scope, runID); err != nil {
+			return err
+		}
+		return audit(ctx, tx, r.WorkID, runID, "run.scope_updated", payload{}, domain.NowMillis())
+	})
+}
+
+func (s *Store) TransitionRun(ctx context.Context, runID string, expected domain.RunState, next domain.Run) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		r, err := scanRun(tx.QueryRowContext(ctx, runs+" WHERE run_id=?", runID))
+		if err != nil {
+			return err
+		}
+		if expected.IsTerminal() {
+			return domain.NewError(domain.ErrCodeWorkBusy, "run already terminated")
+		}
+		if err := cas(ctx, tx, domain.ErrCodeWorkBusy, `UPDATE runs SET state=?,resource_state=?,started_at=coalesce(?,started_at),
+			finished_at=?,error_code=?,error_message=?,harness_session_ref=coalesce(?,harness_session_ref),
+			process_scope_json=coalesce(?,process_scope_json) WHERE run_id=? AND state=?`, next.State, next.ResourceState,
+			next.StartedAt, next.FinishedAt, next.ErrorCode, next.ErrorMessage, next.HarnessSessionRef, next.ProcessScopeJSON, runID, expected); err != nil {
+			return err
+		}
+		at := domain.NowMillis()
+		if next.FinishedAt != nil {
+			at = *next.FinishedAt
+		} else if next.StartedAt != nil {
+			at = *next.StartedAt
+		}
+		return audit(ctx, tx, r.WorkID, runID, "run."+string(next.State), payload{"resource_state": next.ResourceState}, at)
+	})
+}
+
+func (s *Store) CreateInteraction(ctx context.Context, i domain.Interaction) error {
+	if i.State != domain.InteractionStatePending {
+		return domain.NewError(domain.ErrCodeInvalidRequest, "interaction must start pending")
+	}
+	return s.write(ctx, func(tx *sql.Tx) error {
+		r, err := scanRun(tx.QueryRowContext(ctx, runs+" WHERE run_id=?", i.RunID))
+		if err != nil {
+			return err
+		}
+		if err := cas(ctx, tx, domain.ErrCodeWorkBusy, `UPDATE runs SET state='waiting_interaction'
+			WHERE run_id=? AND state IN ('running','waiting_interaction')`, i.RunID); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO interactions VALUES(?,?,?,?,?,?,?,?,?,NULL,?,NULL)`,
+			i.InteractionID, i.RunID, i.RequestID, i.Kind, i.Tier, i.ScopeKey, i.ActionSummary, i.PayloadJSON, i.State, i.CreatedAt)
+		if err != nil {
+			return err
+		}
+		return audit(ctx, tx, r.WorkID, i.RunID, "interaction.pending", payload{"interaction_id": i.InteractionID}, i.CreatedAt)
+	})
+}
+
+func (s *Store) DecideInteraction(ctx context.Context, id, runID string, state domain.InteractionState, decision string, now int64) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		var workID string
+		err := tx.QueryRowContext(ctx, `SELECT work_id FROM interactions JOIN runs USING(run_id)
+			WHERE interaction_id=? AND run_id=?`, id, runID).Scan(&workID)
+		if err != nil {
+			return err
+		}
+		if err := cas(ctx, tx, domain.ErrCodeInteractionClosed, `UPDATE interactions SET state=?,decision_json=?,decided_at=?
+			WHERE interaction_id=? AND run_id=? AND state='pending'
+			AND EXISTS(SELECT 1 FROM runs WHERE run_id=? AND state='waiting_interaction')`, state, decision, now, id, runID, runID); err != nil {
+			return err
+		}
+		if err := cas(ctx, tx, domain.ErrCodeInteractionClosed, `UPDATE runs SET state=CASE WHEN EXISTS(
+			SELECT 1 FROM interactions WHERE run_id=? AND state='pending') THEN 'waiting_interaction' ELSE 'running' END
+			WHERE run_id=? AND state='waiting_interaction'`, runID, runID); err != nil {
+			return err
+		}
+		return audit(ctx, tx, workID, runID, "interaction."+string(state), payload{"interaction_id": id}, now)
+	})
+}
