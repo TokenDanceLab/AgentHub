@@ -36,8 +36,8 @@ Get-FileHash agenthub-desktop-{{ version | trim_start_matches(pat="v") }}-window
 
 ### 帮助 / Support
 
-- 文档与架构：<https://github.com/TokenDanceLab/AgentHub/tree/master/docs>
-- 问题反馈：<https://github.com/TokenDanceLab/AgentHub/issues>
+- 文档与架构：<https://github.com/TokenDanceLab/agenthub/tree/master/docs>
+- 问题反馈：<https://github.com/TokenDanceLab/agenthub/issues>
 - 变更历史：本文件下方按 Conventional Commits 分组，`BREAKING CHANGE` 置于顶部。
 
 ---
@@ -46,7 +46,7 @@ Get-FileHash agenthub-desktop-{{ version | trim_start_matches(pat="v") }}-window
 ## {{ group }}
 {%- for commit in commits | slice(end=20) %}
 - [{{ commit.message | split(pat="
-") | first }}](https://github.com/TokenDanceLab/AgentHub/commit/{{ commit.id }}) ({{ commit.id | truncate(length=7, end="") }})
+") | first }}](https://github.com/TokenDanceLab/agenthub/commit/{{ commit.id }}) ({{ commit.id | truncate(length=7, end="") }})
 {%- endfor %}
 {% endfor -%}
 """

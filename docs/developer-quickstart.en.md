@@ -39,7 +39,7 @@ Run `go run ./engine/cmd/agenthub serve --addr 127.0.0.1:5176 --allow <repositor
 ## Clone & Workspace
 
 ```bash
-git clone https://github.com/TokenDanceLab/AgentHub.git && cd AgentHub
+git clone https://github.com/TokenDanceLab/agenthub.git && cd agenthub
 git checkout master && git pull --ff-only
 ```
 

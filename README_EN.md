@@ -7,15 +7,15 @@
 
   [中文](README.md) · [Website](https://hub.tokendancelab.com/) · [Quickstart](docs/developer-quickstart.en.md) · [Docs](docs/README.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md)
 
-  [![CI](https://img.shields.io/github/actions/workflow/status/TokenDanceLab/AgentHub/checks.yml?branch=master&style=flat-square&label=CI)](https://github.com/TokenDanceLab/AgentHub/actions/workflows/checks.yml)
-  [![Release](https://img.shields.io/github/v/release/TokenDanceLab/AgentHub?style=flat-square)](https://github.com/TokenDanceLab/AgentHub/releases)
-  [![Stars](https://img.shields.io/github/stars/TokenDanceLab/AgentHub?style=flat-square)](https://github.com/TokenDanceLab/AgentHub/stargazers)
+  [![CI](https://img.shields.io/github/actions/workflow/status/TokenDanceLab/agenthub/checks.yml?branch=master&style=flat-square&label=CI)](https://github.com/TokenDanceLab/agenthub/actions/workflows/checks.yml)
+  [![Release](https://img.shields.io/github/v/release/TokenDanceLab/agenthub?style=flat-square)](https://github.com/TokenDanceLab/agenthub/releases)
+  [![Stars](https://img.shields.io/github/stars/TokenDanceLab/agenthub?style=flat-square)](https://github.com/TokenDanceLab/agenthub/stargazers)
   [![License](https://img.shields.io/badge/license-Apache--2.0-lightgrey?style=flat-square)](LICENSE)
 </div>
 
 <br />
 
-[![AgentHub](https://github.com/TokenDanceLab/AgentHub/releases/download/promo-v1/agenthub-promo-cover.png)](https://github.com/TokenDanceLab/AgentHub/releases/download/promo-v1/agenthub-promo.mp4)
+[![AgentHub](https://github.com/TokenDanceLab/agenthub/releases/download/promo-v1/agenthub-promo-cover.png)](https://github.com/TokenDanceLab/agenthub/releases/download/promo-v1/agenthub-promo.mp4)
 
 ## Highlights
 
@@ -28,7 +28,7 @@
 
 ### 1. First-Time Use (Packaged Desktop App)
 
-To run AgentHub on your own machine without installing Go, Node.js, or Docker, download the latest release ([`v0.7.1`](https://github.com/TokenDanceLab/AgentHub/releases/tag/v0.7.1)) from [GitHub Releases](https://github.com/TokenDanceLab/AgentHub/releases) (Windows `x64-setup.exe` / `x64-portable.zip`, Linux `amd64.deb` / `x86_64.AppImage`, verified with `SHA256SUMS`). Launch it to use the standalone workbench with the embedded local `daemon` out of the box (see [Developer Quickstart](docs/developer-quickstart.en.md) to connect to a self-hosted Server).
+To run AgentHub on your own machine without installing Go, Node.js, or Docker, download the latest release ([`v0.7.1`](https://github.com/TokenDanceLab/agenthub/releases/tag/v0.7.1)) from [GitHub Releases](https://github.com/TokenDanceLab/agenthub/releases) (Windows `x64-setup.exe` / `x64-portable.zip`, Linux `amd64.deb` / `x86_64.AppImage`, verified with `SHA256SUMS`). Launch it to use the standalone workbench with the embedded local `daemon` out of the box (see [Developer Quickstart](docs/developer-quickstart.en.md) to connect to a self-hosted Server).
 
 Try the [local workbench demo](docs/developer-quickstart.en.md#workbench-demo) from source on `master`. Review a change, run Go tests, and deliver it to a temporary Git repository in a browser or the MyGo desktop app. The demo uses a scripted agent and needs no API key. It is not included in `v0.7.1`.
 
@@ -103,8 +103,8 @@ Thanks to everyone who has worked on AgentHub, including two early contributors.
 - [@Johnny-Cheung](https://github.com/Johnny-Cheung) built the early Hub server, developed messaging and device APIs, wrote API documentation, and helped integrate desktop chat and the web workbench.
 - [@Xavier-Trump](https://github.com/Xavier-Trump) helped build the web and desktop workbenches and improved Git worktree isolation, Windows process cleanup, and ACP connection diagnostics.
 
-<a href="https://github.com/TokenDanceLab/AgentHub/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=TokenDanceLab/AgentHub" alt="AgentHub Contributors" />
+<a href="https://github.com/TokenDanceLab/agenthub/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=TokenDanceLab/agenthub" alt="AgentHub Contributors" />
 </a>
 
 ## License

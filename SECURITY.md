@@ -4,7 +4,7 @@
 
 Please **do not** report security vulnerabilities through public GitHub issues.
 
-- **Preferred**: Open a private [GitHub Security Advisory](https://github.com/TokenDanceLab/AgentHub/security/advisories/new).
+- **Preferred**: Open a private [GitHub Security Advisory](https://github.com/TokenDanceLab/agenthub/security/advisories/new).
 - **Email**: Send a private report to [contact@tokendancelab.com](mailto:contact@tokendancelab.com); we acknowledge security reports within 48 hours.
 
 Please include affected components, minimal reproduction steps, and suggested mitigations if available. We follow coordinated responsible disclosure and publish fixes alongside release notes.

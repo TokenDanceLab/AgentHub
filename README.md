@@ -7,15 +7,15 @@
 
   [English](README_EN.md) · [官网](https://hub.tokendancelab.com/) · [快速上手](docs/developer-quickstart.md) · [文档](docs/README.md) · [路线图](ROADMAP.md) · [参与贡献](CONTRIBUTING.md)
 
-  [![CI](https://img.shields.io/github/actions/workflow/status/TokenDanceLab/AgentHub/checks.yml?branch=master&style=flat-square&label=CI)](https://github.com/TokenDanceLab/AgentHub/actions/workflows/checks.yml)
-  [![Release](https://img.shields.io/github/v/release/TokenDanceLab/AgentHub?style=flat-square)](https://github.com/TokenDanceLab/AgentHub/releases)
-  [![Stars](https://img.shields.io/github/stars/TokenDanceLab/AgentHub?style=flat-square)](https://github.com/TokenDanceLab/AgentHub/stargazers)
+  [![CI](https://img.shields.io/github/actions/workflow/status/TokenDanceLab/agenthub/checks.yml?branch=master&style=flat-square&label=CI)](https://github.com/TokenDanceLab/agenthub/actions/workflows/checks.yml)
+  [![Release](https://img.shields.io/github/v/release/TokenDanceLab/agenthub?style=flat-square)](https://github.com/TokenDanceLab/agenthub/releases)
+  [![Stars](https://img.shields.io/github/stars/TokenDanceLab/agenthub?style=flat-square)](https://github.com/TokenDanceLab/agenthub/stargazers)
   [![License](https://img.shields.io/badge/license-Apache--2.0-lightgrey?style=flat-square)](LICENSE)
 </div>
 
 <br />
 
-[![AgentHub](https://github.com/TokenDanceLab/AgentHub/releases/download/promo-v1/agenthub-promo-cover.png)](https://github.com/TokenDanceLab/AgentHub/releases/download/promo-v1/agenthub-promo.mp4)
+[![AgentHub](https://github.com/TokenDanceLab/agenthub/releases/download/promo-v1/agenthub-promo-cover.png)](https://github.com/TokenDanceLab/agenthub/releases/download/promo-v1/agenthub-promo.mp4)
 
 ## 为什么做 AgentHub
 
@@ -28,7 +28,7 @@
 
 ### 1. 首次使用（打包桌面端）
 
-想在自己电脑上直接体验，不需要安装 Go、Node.js 或 Docker：从 [GitHub Releases](https://github.com/TokenDanceLab/AgentHub/releases) 下载最新正式版（当前为 [`v0.7.1`](https://github.com/TokenDanceLab/AgentHub/releases/tag/v0.7.1)，Windows 提供 `x64-setup.exe` / `x64-portable.zip`，Linux 提供 `amd64.deb` / `x86_64.AppImage`，附 `SHA256SUMS` 校验文件），安装或解压运行即可使用内嵌本地 `daemon` 的单人工作台（接入自托管协作服务端见 [开发快速上手](docs/developer-quickstart.md)）。
+想在自己电脑上直接体验，不需要安装 Go、Node.js 或 Docker：从 [GitHub Releases](https://github.com/TokenDanceLab/agenthub/releases) 下载最新正式版（当前为 [`v0.7.1`](https://github.com/TokenDanceLab/agenthub/releases/tag/v0.7.1)，Windows 提供 `x64-setup.exe` / `x64-portable.zip`，Linux 提供 `amd64.deb` / `x86_64.AppImage`，附 `SHA256SUMS` 校验文件），安装或解压运行即可使用内嵌本地 `daemon` 的单人工作台（接入自托管协作服务端见 [开发快速上手](docs/developer-quickstart.md)）。
 
 想体验新工作台，可以从 `master` 源码运行[本地演示](docs/developer-quickstart.md#workbench-demo)。在浏览器或 MyGo 桌面窗口里审阅改动、运行 Go 测试，再交付到临时 Git 仓库。演示使用预设脚本，无需 API Key。正式版 `v0.7.1` 尚未包含这个入口。
 
@@ -103,8 +103,8 @@ Windows PowerShell 配置、独立调试本地 `daemon`、OIDC 登录及生产�
 - [@Johnny-Cheung](https://github.com/Johnny-Cheung) 开发了早期 Hub 服务端、消息与设备 API，编写了接口文档，并参与桌面聊天和 Web 工作台的集成。
 - [@Xavier-Trump](https://github.com/Xavier-Trump) 参与了 Web 和桌面工作台开发，改进了 Git 工作树隔离、Windows 子进程回收和 ACP 连接诊断。
 
-<a href="https://github.com/TokenDanceLab/AgentHub/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=TokenDanceLab/AgentHub" alt="AgentHub Contributors" />
+<a href="https://github.com/TokenDanceLab/agenthub/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=TokenDanceLab/agenthub" alt="AgentHub Contributors" />
 </a>
 
 ## License

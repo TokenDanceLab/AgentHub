@@ -40,7 +40,7 @@ go run ./shell --demo
 ## 获取代码
 
 ```bash
-git clone https://github.com/TokenDanceLab/AgentHub.git && cd AgentHub
+git clone https://github.com/TokenDanceLab/agenthub.git && cd agenthub
 git checkout master && git pull --ff-only
 ```
 
