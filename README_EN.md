@@ -36,6 +36,8 @@ go run ./engine/cmd/agenthub demo
 
 For the MyGo desktop window on Windows, replace the last command with `go run ./shell --demo`. See the [local workbench demo](docs/developer-quickstart.en.md#workbench-demo) for details.
 
+For your own project, run `go run ./shell` to pick a repository or `go run ./engine/cmd/agenthub serve --allow <repository-root>`. Select an installed runner in **New Work**, or [try TokenDance Agent offline and resume after restarting](docs/developer-quickstart.en.md#try-tokendance-agent).
+
 ### 2. Run from Local Source (Development / Self-Hosted Collaboration)
 
 Prerequisites: Go 1.27.3+, Node.js 24+, `pnpm` 10.32.1 (pinned in `app/package.json` `packageManager`), and Docker (for local PostgreSQL & Redis).

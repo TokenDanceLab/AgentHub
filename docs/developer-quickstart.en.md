@@ -50,21 +50,33 @@ Send follow-ups from the run pane. When the latest session for that harness and 
 
 ### Try TokenDance Agent
 
-Install the optional [TokenDance Agent](https://github.com/TokenDanceLab/agent-sdk-go/tree/v0.4.0/cmd/tdagent) and put the Go binary directory on the workbench's `PATH`.
+The optional [TokenDance Agent](https://github.com/TokenDanceLab/agent-sdk-go/tree/v0.5.0/cmd/tdagent) connects over ACP. Install it with Go 1.27.5 or newer and put the Go binary directory on the workbench's `PATH`.
 
 ```sh
-go install github.com/TokenDanceLab/agent-sdk-go/cmd/tdagent@v0.4.0
+go install github.com/TokenDanceLab/agent-sdk-go/cmd/tdagent@v0.5.0
 ```
 
-For an offline check, save this profile as `harnesses.json`.
+For an offline check, save this profile as `harnesses.json` outside the repository. The runner streams your instruction back without contacting a model or using tools.
 
 ```json
 [{"id":"tdagent-acp","args":["acp","--offline"],"auth_env_keys":[]}]
 ```
 
-For desktop, run `go run ./shell --harnesses harnesses.json`. For the browser, run `go run ./engine/cmd/agenthub serve --allow <repository-root> --harnesses harnesses.json`. Choose **TokenDance Agent (ACP)** in **New Work**. Offline mode streams scripted text. To connect a model, remove the offline profile and set `AGENT_BASE_URL` (including `/v1`), `AGENT_MODEL` and optionally `AGENT_API_KEY` before starting the workbench. The default command `tdagent acp` uses Responses. If you override the executable, list its permitted `auth_env_keys` explicitly.
+Run `go run ./shell --harnesses <profile-path>` for desktop or `go run ./engine/cmd/agenthub serve --allow <repository-root> --harnesses <profile-path>` for the browser. Choose **TokenDance Agent (ACP)** in **New Work**. Each turn starts a new process. With this profile you'll see **New session each turn**.
 
-Version `v0.4.0` starts a new session for each run. Its read-only tools search and read Go files in the selected worktree. Choose a repository whose prompts and requested file contents you can share with the configured provider.
+#### Continue after a restart
+
+1. Create a local directory outside the project that only you can access. Use a private folder under your Windows profile or try `mktemp -d` on Unix. Completed conversations are stored in plain text. Use separate directories for different accounts.
+2. Change `args` to `["acp","--offline","--session-dir","/absolute/path/to/sessions"]`. Substitute the absolute path to your directory. Forward slashes also work in Windows JSON paths.
+3. Restart the workbench. In **New Work**, look for `session/resume`, send an instruction and wait for the reply. Quit and reopen the same work with the same profile and data directory. Leave **Resume session** checked and send a follow-up. The original reply should appear once.
+
+Keep the original worktree and session directory in place. If a restore fails, check the profile and retry, or clear **Resume session** to start fresh. After a cancelled, interrupted or failed turn, select **Use in draft** with an empty composer to recover the instruction. Review the worktree before sending it again.
+
+#### Connect a model
+
+Remove the offline profile and set `AGENT_BASE_URL` (including `/v1`), `AGENT_MODEL` and optionally `AGENT_API_KEY` before starting the workbench. The default command `tdagent acp` uses Responses. To resume online, configure a separate `--session-dir` and keep the protocol, endpoint and model unchanged. If you override the executable, list its permitted `auth_env_keys` explicitly.
+
+This version's tools only search and read Go files in the worktree. The provider receives your prompt, previous successful exchanges in the session and requested tool results. Use a repository suitable for that provider. To make changes manually, edit the isolated worktree and select **Capture**.
 
 ### History and review
 
