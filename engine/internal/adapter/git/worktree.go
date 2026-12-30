@@ -87,7 +87,7 @@ func (a *Adapter) currentManager() *worktree.Manager {
 
 // AddAllowRoot authorizes a host-selected directory at runtime (e.g. from a
 // native desktop folder picker). Must only be called by trusted in-process host code.
-func (a *Adapter) AddAllowRoot(root string) (string, error) {
+func (a *Adapter) AddAllowRoot(ctx context.Context, root string) (string, error) {
 	if strings.TrimSpace(root) == "" {
 		return "", denied()
 	}
@@ -95,9 +95,8 @@ func (a *Adapter) AddAllowRoot(root string) (string, error) {
 	if err != nil {
 		return "", denied()
 	}
-	info, err := os.Stat(real)
-	if err != nil || !info.IsDir() {
-		return "", denied()
+	if err := validateCheckout(ctx, real); err != nil {
+		return "", err
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -134,21 +133,28 @@ func (a *Adapter) allowed(path string) (string, error) {
 
 // Require the main checkout's own Git directory, not an arbitrary .git
 // redirect or a parent repository discovered above the requested root.
-func (a *Adapter) repository(ctx context.Context, path string) (string, error) {
+func (a *Adapter) Repository(ctx context.Context, path string) (string, error) {
 	root, err := a.allowed(path)
 	if err != nil {
 		return "", err
 	}
+	if err := validateCheckout(ctx, root); err != nil {
+		return "", err
+	}
+	return root, nil
+}
+
+func validateCheckout(ctx context.Context, root string) error {
 	dot := filepath.Join(root, ".git")
 	if info, err := os.Lstat(dot); err != nil || !info.IsDir() {
-		return "", denied()
+		return denied()
 	}
 	dirs, err := git(ctx, root, "rev-parse", "--absolute-git-dir", "--show-toplevel")
 	dir, top, ok := strings.Cut(dirs, "\n")
 	if err != nil || !ok || !same(filepath.Clean(dir), dot) || !same(filepath.Clean(top), root) {
-		return "", denied()
+		return denied()
 	}
-	return root, nil
+	return nil
 }
 
 func command(ctx context.Context, dir string, args ...string) *exec.Cmd {
@@ -209,7 +215,7 @@ func managerSafe() bool {
 
 func (a *Adapter) PrepareWorktree(ctx context.Context, spec domain.WorktreeSpec) (domain.WorktreeRef, error) {
 	var zero domain.WorktreeRef
-	root, err := a.repository(ctx, spec.RepoRoot)
+	root, err := a.Repository(ctx, spec.RepoRoot)
 	if err != nil {
 		return zero, err
 	}
@@ -257,7 +263,7 @@ func (a *Adapter) PrepareWorktree(ctx context.Context, spec domain.WorktreeSpec)
 }
 
 func (a *Adapter) managed(ctx context.Context, ref domain.WorktreeRef) (string, error) {
-	root, err := a.repository(ctx, ref.RepoRoot)
+	root, err := a.Repository(ctx, ref.RepoRoot)
 	if err != nil {
 		return "", err
 	}

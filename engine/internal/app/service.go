@@ -45,12 +45,12 @@ func DefaultCheckTemplates() map[string]CheckTemplate {
 }
 
 type ServiceOptions struct {
-	Store       domain.Store
-	Adapter     domain.DomainAdapter
-	Harnesses   *harness.Registry
-	Profiles    []domain.HarnessProfile
-	EnvBuilder  harness.EnvBuilder
-	Supervisors domain.SupervisorFactory
+	Store        domain.Store
+	Adapter      domain.DomainAdapter
+	Harnesses    *harness.Registry
+	Profiles     []domain.HarnessProfile
+	EnvBuilder   harness.EnvBuilder
+	Supervisors  domain.SupervisorFactory
 	Checks       map[string]CheckTemplate
 	ExtraDrivers []domain.HarnessDriver
 }
@@ -289,6 +289,11 @@ func (s *Service) RegisterRepo(ctx context.Context, in domain.RegisterRepoInput)
 	root := strings.TrimSpace(in.RootPath)
 	if root == "" {
 		return domain.Repo{}, domain.NewError(domain.ErrCodeInvalidRequest, "root_path is required")
+	}
+	// Only persist authorized checkouts. Startup restores the allowlist from these rows.
+	root, err := s.adapter.Repository(ctx, root)
+	if err != nil {
+		return domain.Repo{}, err
 	}
 	repo := domain.Repo{
 		RepoID:        domain.NewUUIDv7(),

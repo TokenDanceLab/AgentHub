@@ -192,7 +192,7 @@ func TestLoopbackOnly(t *testing.T) {
 		_, _ = io.WriteString(w, "mounted")
 	})})
 	res, body := l.do(t, l.request(t, "GET", "/app", ""), 200, "")
-	if body != "mounted" || res.Header.Get("Content-Security-Policy") != "default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'" || res.Header.Get("Referrer-Policy") != "no-referrer" {
+	if body != "mounted" || res.Header.Get("Content-Security-Policy") != "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'" || res.Header.Get("Referrer-Policy") != "no-referrer" {
 		t.Fatal("missing static handler or browser protection")
 	}
 	l.do(t, l.request(t, "GET", "/v2/unknown", ""), 401, "UNAUTHORIZED")
@@ -230,6 +230,11 @@ func TestAllowedOriginsCORS(t *testing.T) {
 	if res.Header.Get("Access-Control-Allow-Origin") != "http://mygo.localhost" {
 		t.Fatalf("missing ACAO on GET: %q", res.Header.Get("Access-Control-Allow-Origin"))
 	}
+	// Desktop IPC must present a Bearer, even with a valid browser cookie.
+	cookieReq := l.request(t, "GET", "/v2/snapshot", "")
+	cookieReq.Header.Set("Origin", "http://mygo.localhost")
+	cookieReq.AddCookie(&http.Cookie{Name: sessionCookie, Value: l.session})
+	send(cookieReq, 401)
 	// Unknown cross-origin is still rejected with no ACAO header.
 	bad := l.cli(t, "GET", "/v2/snapshot", "")
 	bad.Header.Set("Origin", "https://evil.example")

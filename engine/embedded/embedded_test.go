@@ -1,7 +1,10 @@
 package embedded_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -53,6 +56,30 @@ func TestEmbeddedStartAllowRepoAndCORS(t *testing.T) {
 		}
 	}()
 
+	if _, err := inst.AllowAndRegisterRepo(ctx, t.TempDir(), "main"); err == nil {
+		t.Fatal("accepted a non-repository directory")
+	}
+	// An HTTP registration cannot grant itself access, including after a restart.
+	body, err := json.Marshal(map[string]string{"root_path": repoDir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	denied, err := http.NewRequestWithContext(ctx, http.MethodPost, inst.URL()+"/v2/repos", bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	denied.Header.Set("Authorization", "Bearer "+inst.BearerToken())
+	client := &http.Client{Transport: &http.Transport{}, Timeout: 5 * time.Second}
+	defer client.CloseIdleConnections()
+	res, err := client.Do(denied)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.Copy(io.Discard, res.Body)
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusForbidden {
+		t.Fatalf("unauthorized registration: %d", res.StatusCode)
+	}
 	// Runtime host-authorized directory allow + register.
 	repo, err := inst.AllowAndRegisterRepo(ctx, repoDir, "main")
 	if err != nil {
@@ -69,12 +96,11 @@ func TestEmbeddedStartAllowRepoAndCORS(t *testing.T) {
 	}
 	req.Header.Set("Authorization", "Bearer "+inst.BearerToken())
 	req.Header.Set("Origin", "http://mygo.localhost")
-	tr := &http.Transport{}
-	defer tr.CloseIdleConnections()
-	resp, err := (&http.Client{Transport: tr, Timeout: 5 * time.Second}).Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		t.Fatalf("snapshot request: %v", err)
 	}
+	_, _ = io.Copy(io.Discard, resp.Body)
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("snapshot status=%d want 200", resp.StatusCode)

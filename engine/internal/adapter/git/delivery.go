@@ -72,7 +72,7 @@ func (a *Adapter) validate(ctx context.Context, in domain.DeliveryIntent) (targe
 	if json.Unmarshal([]byte(in.TargetSpecJSON), &s) != nil {
 		return s, invalid()
 	}
-	repo, err := a.repository(ctx, s.RepoRoot)
+	repo, err := a.Repository(ctx, s.RepoRoot)
 	if err != nil {
 		return s, err
 	}

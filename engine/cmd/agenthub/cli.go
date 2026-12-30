@@ -59,10 +59,41 @@ func runServe(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		_, _ = fmt.Fprintf(stderr, "serve: %v\n", err)
 		return 1
 	}
+	return serveUntilStopped(ctx, inst, false, stdout, stderr)
+}
+
+func runDemo(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("demo", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	printOnly := fs.Bool("print-only", false, "print a one-time URL without opening the browser")
+	keep := fs.Bool("keep-temp", false, "retain the demo repository and engine state after exit")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if fs.NArg() != 0 {
+		_, _ = fmt.Fprintln(stderr, "demo takes no positional arguments")
+		return 2
+	}
+	demo, err := embedded.StartDemo(ctx, embedded.DemoOptions{KeepTemp: *keep})
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "demo: %v\n", err)
+		return 1
+	}
+	_, _ = fmt.Fprintf(stdout, "Demo repository: %s\nPress Ctrl+C to stop.\n", demo.RepoPath)
+	return serveUntilStopped(ctx, demo.Instance, !*printOnly, stdout, stderr)
+}
+
+func serveUntilStopped(ctx context.Context, inst *embedded.Instance, launch bool, stdout, stderr io.Writer) (status int) {
 	defer func() {
 		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		_ = inst.Shutdown(shutCtx)
+		if err := inst.Shutdown(shutCtx); err != nil {
+			_, _ = fmt.Fprintf(stderr, "shutdown: %v\n", err)
+			status = 1
+		}
 	}()
 
 	_, loginURL, _, err := inst.IssuePairCode()
@@ -72,6 +103,11 @@ func runServe(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	}
 	_, _ = fmt.Fprintf(stdout, "agenthub listening on %s\nopen: %s\n", inst.URL(), loginURL)
 
+	if launch {
+		if err := openBrowserURL(loginURL); err != nil {
+			_, _ = fmt.Fprintf(stderr, "Could not open browser (%v). Open the URL above manually.\n", err)
+		}
+	}
 	sigCtx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 

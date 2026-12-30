@@ -98,7 +98,7 @@ func Start(ctx context.Context, opts Options) (*Instance, error) {
 func startInternal(
 	ctx context.Context,
 	opts Options,
-	extraProfiles []domain.HarnessProfile,
+	profiles []domain.HarnessProfile,
 	extraDrivers []domain.HarnessDriver,
 	cleanup func(),
 ) (*Instance, error) {
@@ -145,12 +145,13 @@ func startInternal(
 		return nil, fmt.Errorf("startup reconcile: %w", err)
 	}
 
-	profiles, err := harness.LoadProfiles(opts.HarnessConfig)
-	if err != nil {
-		_ = st.Close()
-		return nil, fmt.Errorf("load harnesses: %w", err)
+	if profiles == nil {
+		profiles, err = harness.LoadProfiles(opts.HarnessConfig)
+		if err != nil {
+			_ = st.Close()
+			return nil, fmt.Errorf("load harnesses: %w", err)
+		}
 	}
-	profiles = append(profiles, extraProfiles...)
 
 	svc, err := app.NewService(app.ServiceOptions{
 		Store:        st,
@@ -242,7 +243,7 @@ func (i *Instance) IssuePairCode() (code, loginURL string, expires time.Time, er
 // Git adapter allowlist and registers it as a managed repository. Must only be
 // invoked by trusted host actions such as a native OS folder picker.
 func (i *Instance) AllowAndRegisterRepo(ctx context.Context, rootPath, defaultBranch string) (RepoInfo, error) {
-	real, err := i.adapter.AddAllowRoot(rootPath)
+	real, err := i.adapter.AddAllowRoot(ctx, rootPath)
 	if err != nil {
 		return RepoInfo{}, err
 	}

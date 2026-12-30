@@ -105,7 +105,7 @@ func (a *Adapter) buildTree(ctx context.Context, repo string, m manifest) (strin
 
 func (a *Adapter) PlanDelivery(ctx context.Context, req domain.DeliveryRequest) (domain.DeliveryPlan, error) {
 	var zero domain.DeliveryPlan
-	repo, err := a.repository(ctx, req.RepoRoot)
+	repo, err := a.Repository(ctx, req.RepoRoot)
 	if err != nil {
 		return zero, err
 	}

@@ -20,6 +20,7 @@ app/shared/package-lock.json
 # Build Output
 # =============================================================================
 dist/
+/engine/internal/server/ui/bundle/
 build/
 output/
 .next/
@@ -168,6 +169,7 @@ screenshots/
 
 # Product assets (must be tracked; the raster ignores above target evidence)
 !app/web/public/*.png
+!/shell/icon.png
 
 # =============================================================================
 # Local Files

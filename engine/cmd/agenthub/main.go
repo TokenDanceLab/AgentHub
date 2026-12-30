@@ -32,6 +32,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 0
 	case "recover":
 		return runRecover(ctx, args[1:], stdout, stderr)
+	case "demo":
+		return runDemo(ctx, args[1:], stdout, stderr)
 	case "serve":
 		return runServe(ctx, args[1:], stdout, stderr)
 	case "submit":
@@ -117,7 +119,8 @@ func defaultDataDir() string {
 }
 
 func printUsage(w io.Writer) {
-	_, _ = fmt.Fprintln(w, "usage: agenthub <serve|open|mcp|recover|work|submit|deliver|harness|version> [flags]")
+	_, _ = fmt.Fprintln(w, "usage: agenthub <demo|serve|open|mcp|recover|work|submit|deliver|harness|version> [flags]")
+	_, _ = fmt.Fprintln(w, "  demo     [--print-only] [--keep-temp]")
 	_, _ = fmt.Fprintln(w, "  serve    --data-dir <dir> [--addr 127.0.0.1:0] [--allow <repo>...]")
 	_, _ = fmt.Fprintln(w, "  open     --data-dir <dir> [--print-only]")
 	_, _ = fmt.Fprintln(w, "  mcp      --work <work-id> [--data-dir <dir>]")
