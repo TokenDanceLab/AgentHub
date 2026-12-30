@@ -193,6 +193,8 @@ func TestImports(t *testing.T) {
 func TestDependencyClosure(t *testing.T) {
 	cmd := exec.Command("go", "list", "-deps", "-test", "-json", "./...")
 	cmd.Dir = "../.."
+	// Always evaluate the pure-Go production closure even when invoked under `CGO_ENABLED=1 go test -race`.
+	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
