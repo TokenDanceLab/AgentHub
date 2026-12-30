@@ -3,14 +3,15 @@ package app
 import (
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
 )
 
 func TestSummaryAfterUnterminatedText(t *testing.T) {
 	ch := make(chan domain.LiveEvent, 4)
-	svc := &Service{runOut: map[string]*strings.Builder{}, runSeq: map[string]int64{}, runTrunc: map[string]bool{}, subs: map[chan domain.LiveEvent]struct{}{ch: {}}}
-	sink := runSink{svc: svc, runID: "r"}
+	sink := liveSink(ch)
+	svc := sink.svc
 	var live strings.Builder
 	for _, ev := range []domain.TurnEvent{{Kind: "text_delta", Delta: "Inspecting."}, {Kind: "tool_call", Summary: "Read sum.go"}, {Kind: "tool_result", Summary: "ok"}} {
 		if err := sink.Emit(t.Context(), ev); err != nil {
@@ -26,5 +27,97 @@ func TestSummaryAfterUnterminatedText(t *testing.T) {
 	out, err := svc.GetRunOutput(t.Context(), "r", "")
 	if err != nil || out.Content != "Inspecting.\n[tool_call] Read sum.go\n[tool_result] ok\n" || live.String() != out.Content || out.NextCursor != "3" {
 		t.Fatalf("live %q replay %+v err %v", live.String(), out, err)
+	}
+}
+
+func liveSink(ch chan domain.LiveEvent) *runSink {
+	s := &Service{subs: map[chan domain.LiveEvent]struct{}{ch: {}}}
+	sink := &runSink{svc: s, runID: "r"}
+	s.runs = map[string]activeRun{"r": {output: sink}}
+	return sink
+}
+
+func TestReplayRetainsUTF8TailAndRepairsGaps(t *testing.T) {
+	sink := liveSink(nil)
+	for _, text := range []string{"lost", strings.Repeat("文", 90000), "FINAL"} {
+		if err := sink.Emit(t.Context(), domain.TurnEvent{Delta: text}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	page := func(cursor string) domain.RunOutputPage {
+		t.Helper()
+		p, err := sink.svc.GetRunOutput(t.Context(), "r", cursor)
+		if err != nil || !p.Truncated || p.NextCursor != "3" {
+			t.Fatalf("cursor %q: truncated=%v, next=%s, err=%v", cursor, p.Truncated, p.NextCursor, err)
+		}
+		return p
+	}
+	tail := page("")
+	if tail.Reset || !utf8.ValidString(tail.Content) || len(tail.Content) > 256<<10 ||
+		len(tail.Content) < (256<<10)-2 || !strings.HasSuffix(tail.Content, "文FINAL") {
+		t.Fatalf("invalid replay tail of %d bytes", len(tail.Content))
+	}
+	if stale := page("1"); !stale.Reset || stale.Content != tail.Content {
+		t.Fatal("partially retained frame needs a fresh window")
+	}
+	if delta := page("2"); delta.Reset || delta.Content != "FINAL" {
+		t.Fatal("lost incremental tail")
+	}
+	if current := page("3"); current.Reset || current.Content != "" {
+		t.Fatal("replayed acknowledged frames")
+	}
+	for _, cursor := range []string{"-1", "bad", "4", "99999999999999999999999"} {
+		if _, err := sink.svc.GetRunOutput(t.Context(), "r", cursor); !domain.HasCode(err, domain.ErrCodeInvalidRequest) {
+			t.Errorf("cursor %q: %v", cursor, err)
+		}
+	}
+}
+
+func TestOutputMasksSplitValuesBeforeReplayAndLiveEvents(t *testing.T) {
+	ch := make(chan domain.LiveEvent, 10)
+	sink := liveSink(ch)
+	if err := sink.configure([]string{"CUSTOM=private-value", "OTHER=private"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range []domain.TurnEvent{
+		{Delta: "hello pri"}, {Delta: "vate"}, {Delta: "-value"},
+		{Kind: "tool_call", Summary: "read private-value"}, {Delta: "priv"},
+	} {
+		if err := sink.Emit(t.Context(), e); err != nil {
+			t.Fatal(err)
+		}
+		page, err := sink.svc.GetRunOutput(t.Context(), "r", "")
+		if err != nil || strings.Contains(page.Content, "pri") {
+			t.Fatalf("incomplete redaction before completion: %q, %v", page.Content, err)
+		}
+	}
+	saved := sink.finish()
+	close(ch)
+	var live strings.Builder
+	for frame := range ch {
+		live.WriteString(frame.Delta)
+		if strings.Contains(frame.Summary, "private") {
+			t.Fatal("raw value in live summary")
+		}
+	}
+	if live.String() != "hello [REDACTED]\n[tool_call] read [REDACTED]\npriv" || saved.Content != live.String() {
+		t.Fatalf("live %q saved %q", live.String(), saved.Content)
+	}
+}
+
+func TestReplayExpiresFrameIndexIndependentlyOfText(t *testing.T) {
+	sink := liveSink(nil)
+	for range maxFrameSizes + 2 {
+		if err := sink.Emit(t.Context(), domain.TurnEvent{Delta: "."}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old, err := sink.svc.GetRunOutput(t.Context(), "r", "1")
+	if err != nil || !old.Reset || old.Truncated || len(old.Content) != maxFrameSizes+2 {
+		t.Fatalf("cursor outside index: %v, reset=%v, bytes=%d", err, old.Reset, len(old.Content))
+	}
+	current, err := sink.svc.GetRunOutput(t.Context(), "r", "2")
+	if err != nil || current.Reset || len(current.Content) != maxFrameSizes {
+		t.Fatalf("cursor at boundary: %v, reset=%v, bytes=%d", err, current.Reset, len(current.Content))
 	}
 }

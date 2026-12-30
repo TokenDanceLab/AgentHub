@@ -54,7 +54,7 @@ export function Harnesses() {
         <strong>{h.display_name || h.id}</strong>
         <span className="ml-2 text-muted-foreground">{busy ? 'Probing…' : !result ? 'Not probed' :
           result.available ? result.version || 'Available' : result.reason || 'Unavailable'}</span>
-        <code className="block break-all">{result?.protocol}</code>
+        <code className="block break-all">{result?.protocol}{result?.available && result.session_resume && ' · Session loading supported'}</code>
       </div>
     })}
     <Button className="mt-4" disabled={busy || !online || !harnesses.length} onClick={probe}>Re-probe</Button>

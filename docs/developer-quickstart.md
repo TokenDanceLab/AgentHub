@@ -43,6 +43,20 @@ go run ./shell --demo
 
 手动工作时取消勾选 **Start run immediately**，在执行栏显示的独立工作树中编辑文件，再点 **Capture**。若工作已保存但启动失败，直接在该工作中重试。API 客户端可从 `POST /v2/works` 的错误响应中读取 `details.created_work_id` 找回这项工作。
 
+在执行栏发送后续指令。若该运行器对当前工作项的最近会话支持恢复，保留勾选 **Resume session** 即可续接，取消勾选可另开会话。工作台在运行结束时保存最近 256 KiB 输出，重启后可回看。旧版记录或意外中断的运行可能没有保存输出。
+
+### 试用 TokenDance Agent
+
+使用提供 `cmd/tdagent` 的 [Agent SDK 源码](https://github.com/TokenDanceLab/agent-sdk-go)，在 SDK 仓库执行 `go install ./cmd/tdagent`，确保 `tdagent` 在工作台的 `PATH` 中。要离线验证，保存下面的内容为 `harnesses.json`。
+
+```json
+[{"id":"tdagent-acp","args":["acp","--offline"],"auth_env_keys":[]}]
+```
+
+运行 `go run ./engine/cmd/agenthub serve --allow <仓库根目录> --harnesses harnesses.json`，在 **New Work** 里选择 **TokenDance Agent (ACP)**。离线模式返回预设文本。连接模型时移除离线配置，启动工作台前设置 `AGENT_BASE_URL`（含 `/v1`）、`AGENT_MODEL` 和可选的 `AGENT_API_KEY`。默认命令 `tdagent acp` 使用 Responses。自定义启动程序需要显式列出允许传入的 `auth_env_keys`。
+
+首版每轮新建会话，只能搜索和读取当前工作树中的 Go 文件。提问和请求读取的内容会发送到所选模型服务，请只使用适合该服务的仓库。
+
 ### 前端热更新
 
 在仓库根目录运行 `go run ./engine/cmd/agenthub serve --addr 127.0.0.1:5176 --allow <仓库根目录>`，另开终端运行 `pnpm --dir ui dev`。把引擎打印的一次性登录链接中的端口改成 `5175`，保留主机名 `127.0.0.1`，再用浏览器打开。Vite 会把配对、API 和 SSE 请求转给本地引擎。链接失效时可用 `agenthub open --print-only` 获取新链接。

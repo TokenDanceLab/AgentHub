@@ -24,7 +24,7 @@ export function PromptInput({ harnesses, defaultHarnessId, run, history, canStar
   const harness = [selection, run?.harness_id, defaultHarnessId].map(id =>
     harnesses.find(h => h.id === id)).find(Boolean) ?? harnesses[0]
   const active = run && run.resource_state !== 'quiescent'
-  const resumable = harness?.capabilities.session_resume && history.some(r => r.harness_id === harness.id && r.harness_session_ref)
+  const resumable = harness?.capabilities.session_resume && history.findLast(r => r.harness_id === harness.id)?.harness_session_ref
   const ready = !!harness && canStart && !active && !!draft.trim()
 
   return <form className="m-4 mt-0 rounded-xl border border-border-strong bg-surface-elevated p-2 shadow-xs focus-within:border-primary"

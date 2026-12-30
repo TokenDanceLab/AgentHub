@@ -9,7 +9,6 @@ AgentHub helps developers run coding agents in separate Git worktrees, inspect e
 - **Parallel work.** Keep each task editable in its own worktree. An agent that is still writing or draining must never interfere with the review of another task.
 - **Review and delivery.** Bind checks, approval and delivery to the same revision and target. After a restart, show which checks need to run again and which deliveries need verification.
 - **Daily use.** Validate multi-turn work with installed ACP and CLI harnesses, including permission requests, cancellation and session resumption. Track protocol initialization and model-backed tasks separately.
-- **Recovery.** Keep bounded, redacted run output available when switching tasks or reopening the workbench. Make missing history and truncation explicit.
 - **Distribution.** Verify native desktop behavior on Windows, macOS and Linux before making platform-specific release claims.
 
 See the [local workbench architecture](docs/architecture.md#local-workbench) and [source quickstart](docs/developer-quickstart.en.md#workbench-demo).

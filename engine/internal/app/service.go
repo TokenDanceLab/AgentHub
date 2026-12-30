@@ -9,7 +9,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -58,10 +57,15 @@ type scopeProvider interface {
 
 type scopedSupervisor struct {
 	inner domain.ProcessSupervisor
-	store domain.Store
+	svc   *Service
 }
 
 func (s *scopedSupervisor) Start(ctx context.Context, spec domain.ProcSpec) (domain.ProcStreams, error) {
+	if run := s.svc.activeRun(spec.ScopeID); run.output != nil {
+		if err := run.output.configure(spec.Env); err != nil {
+			return domain.ProcStreams{}, err
+		}
+	}
 	streams, err := s.inner.Start(ctx, spec)
 	if err != nil {
 		return streams, err
@@ -69,7 +73,7 @@ func (s *scopedSupervisor) Start(ctx context.Context, spec domain.ProcSpec) (dom
 	if spec.ScopeID != "" {
 		if sp, ok := s.inner.(scopeProvider); ok {
 			if scope := sp.ScopeJSON(); scope != "" {
-				if err := s.store.UpdateRunScope(context.Background(), spec.ScopeID, scope); err != nil {
+				if err := s.svc.store.UpdateRunScope(context.Background(), spec.ScopeID, scope); err != nil {
 					if streams.Stdin != nil {
 						_ = streams.Stdin.Close()
 					}
@@ -119,12 +123,8 @@ type Service struct {
 	workMu    sync.Mutex
 	workLocks map[string]*sync.Mutex
 
-	runsMu     sync.Mutex
-	runCancels map[string]context.CancelFunc
-	runHarness map[string]string
-	runOut     map[string]*strings.Builder
-	runSeq     map[string]int64
-	runTrunc   map[string]bool
+	runsMu sync.Mutex
+	runs   map[string]activeRun
 
 	subsMu sync.Mutex
 	subs   map[chan domain.LiveEvent]struct{}
@@ -142,8 +142,9 @@ func NewService(opts ServiceOptions) (*Service, error) {
 	if baseFactory == nil {
 		baseFactory = proc.NewSupervisor
 	}
+	svc := &Service{store: opts.Store, runs: make(map[string]activeRun)}
 	trackedFactory := func() domain.ProcessSupervisor {
-		return &scopedSupervisor{inner: baseFactory(), store: opts.Store}
+		return &scopedSupervisor{inner: baseFactory(), svc: svc}
 	}
 	if opts.Harnesses == nil {
 		profiles := opts.Profiles
@@ -167,20 +168,12 @@ func NewService(opts ServiceOptions) (*Service, error) {
 	for k, v := range opts.Checks {
 		checks[k] = v
 	}
-	svc := &Service{
-		store:       opts.Store,
-		adapter:     opts.Adapter,
-		harnesses:   opts.Harnesses,
-		supervisors: trackedFactory,
-		checks:      checks,
-		workLocks:   make(map[string]*sync.Mutex),
-		runCancels:  make(map[string]context.CancelFunc),
-		runHarness:  make(map[string]string),
-		runOut:      make(map[string]*strings.Builder),
-		runSeq:      make(map[string]int64),
-		runTrunc:    make(map[string]bool),
-		subs:        make(map[chan domain.LiveEvent]struct{}),
-	}
+	svc.adapter = opts.Adapter
+	svc.harnesses = opts.Harnesses
+	svc.supervisors = trackedFactory
+	svc.checks = checks
+	svc.workLocks = make(map[string]*sync.Mutex)
+	svc.subs = make(map[chan domain.LiveEvent]struct{})
 	svc.broker = harness.NewInteractionBroker(opts.Store, func(inter domain.Interaction) {
 		svc.publish(domain.LiveEvent{
 			Kind:      "change",
@@ -192,10 +185,25 @@ func NewService(opts ServiceOptions) (*Service, error) {
 	return svc, nil
 }
 
+type activeRun struct {
+	cancel  context.CancelFunc
+	harness string
+	output  *runSink
+	pending *domain.Run // terminal failure awaiting a writable store
+}
+
+func (s *Service) activeRun(id string) activeRun {
+	s.runsMu.Lock()
+	defer s.runsMu.Unlock()
+	return s.runs[id]
+}
+
 func (s *Service) Shutdown() {
 	s.runsMu.Lock()
-	for _, cancel := range s.runCancels {
-		cancel()
+	for _, run := range s.runs {
+		if run.cancel != nil {
+			run.cancel()
+		}
 	}
 	s.runsMu.Unlock()
 	s.wg.Wait()
@@ -237,57 +245,6 @@ func (s *Service) SubscribeEvents(ctx context.Context) (<-chan domain.LiveEvent,
 		s.subsMu.Unlock()
 	}()
 	return ch, nil
-}
-
-func (s *Service) appendOutput(runID string, ev domain.TurnEvent) (int64, string) {
-	if ev.Delta == "" && ev.Summary == "" {
-		return 0, ""
-	}
-	const maxRunOutput = 256 << 10
-	s.runsMu.Lock()
-	defer s.runsMu.Unlock()
-	b, ok := s.runOut[runID]
-	if !ok {
-		b = &strings.Builder{}
-		s.runOut[runID] = b
-	}
-	chunk := ev.Delta
-	if chunk == "" {
-		chunk = "[" + ev.Kind + "] " + ev.Summary + "\n"
-		if b.Len() > 0 && (s.runTrunc[runID] || !strings.HasSuffix(b.String(), "\n")) {
-			chunk = "\n" + chunk
-		}
-	}
-	live := chunk
-	s.runSeq[runID]++
-	if b.Len() < maxRunOutput {
-		remain := maxRunOutput - b.Len()
-		if len(chunk) > remain {
-			chunk = chunk[:remain]
-			s.runTrunc[runID] = true
-		}
-		_, _ = b.WriteString(chunk)
-	} else {
-		s.runTrunc[runID] = true
-	}
-	return s.runSeq[runID], live
-}
-
-func (s *Service) GetRunOutput(_ context.Context, runID, _ string) (domain.RunOutputPage, error) {
-	s.runsMu.Lock()
-	b, ok := s.runOut[runID]
-	var content string
-	if ok {
-		content = b.String()
-	}
-	seq := s.runSeq[runID]
-	truncated := s.runTrunc[runID]
-	s.runsMu.Unlock()
-	var cursor string
-	if seq > 0 {
-		cursor = strconv.FormatInt(seq, 10)
-	}
-	return domain.RunOutputPage{RunID: runID, Content: content, Truncated: truncated, NextCursor: cursor}, nil
 }
 
 func (s *Service) RegisterRepo(ctx context.Context, in domain.RegisterRepoInput) (domain.Repo, error) {
@@ -425,7 +382,8 @@ func (s *Service) StartRun(ctx context.Context, in domain.StartRunInput) (domain
 	if strings.TrimSpace(in.WorkID) == "" || strings.TrimSpace(in.HarnessID) == "" {
 		return domain.Run{}, domain.NewError(domain.ErrCodeInvalidRequest, "work_id and harness_id are required")
 	}
-	if _, ok := s.harnesses.Get(in.HarnessID); !ok {
+	profile, ok := s.harnesses.Get(in.HarnessID)
+	if !ok {
 		return domain.Run{}, domain.NewError(domain.ErrCodeHarnessUnavailable, "unknown harness "+in.HarnessID)
 	}
 	unlock := s.lockWork(in.WorkID)
@@ -436,13 +394,24 @@ func (s *Service) StartRun(ctx context.Context, in domain.StartRunInput) (domain
 	}
 	var resumeID string
 	if in.ResumeSession {
-		if prevRuns, err := s.store.ListRunsByWork(ctx, work.WorkID); err == nil {
-			for i := len(prevRuns) - 1; i >= 0; i-- {
-				if prevRuns[i].Kind == domain.RunKindAgent && prevRuns[i].HarnessID == in.HarnessID && prevRuns[i].HarnessSessionRef != nil && *prevRuns[i].HarnessSessionRef != "" {
-					resumeID = *prevRuns[i].HarnessSessionRef
-					break
+		if !profile.Capabilities.SessionResume {
+			return domain.Run{}, domain.NewError(domain.ErrCodeHarnessUnavailable, "session loading disabled for this harness")
+		}
+		previous, err := s.store.ListRunsByWork(ctx, work.WorkID)
+		if err != nil {
+			return domain.Run{}, err
+		}
+		for i := len(previous) - 1; i >= 0; i-- {
+			r := previous[i]
+			if r.Kind == domain.RunKindAgent && r.HarnessID == in.HarnessID {
+				if r.HarnessSessionRef != nil {
+					resumeID = *r.HarnessSessionRef
 				}
+				break
 			}
+		}
+		if resumeID == "" {
+			return domain.Run{}, domain.NewError(domain.ErrCodeInvalidRequest, "no resumable session for this work and harness")
 		}
 	}
 	now := domain.NowMillis()
@@ -463,9 +432,9 @@ func (s *Service) StartRun(ctx context.Context, in domain.StartRunInput) (domain
 	}
 
 	runCtx, cancel := context.WithCancel(context.Background())
+	sink := &runSink{svc: s, workID: work.WorkID, runID: run.RunID}
 	s.runsMu.Lock()
-	s.runCancels[run.RunID] = cancel
-	s.runHarness[run.RunID] = run.HarnessID
+	s.runs[run.RunID] = activeRun{cancel: cancel, harness: run.HarnessID, output: sink}
 	s.runsMu.Unlock()
 
 	s.publish(domain.LiveEvent{Kind: "change", EventType: "run.started", WorkID: work.WorkID, RunID: run.RunID})
@@ -476,47 +445,25 @@ func (s *Service) StartRun(ctx context.Context, in domain.StartRunInput) (domain
 		defer func() {
 			cancel()
 			s.runsMu.Lock()
-			delete(s.runCancels, run.RunID)
-			delete(s.runHarness, run.RunID)
+			if s.runs[run.RunID].pending == nil {
+				delete(s.runs, run.RunID)
+			}
 			s.runsMu.Unlock()
 		}()
-		s.executeAgentRun(runCtx, work, run, resumeID)
+		s.executeAgentRun(runCtx, work, run, resumeID, sink)
 	}()
 	return run, nil
 }
 
-type runSink struct {
-	svc    *Service
-	workID string
-	runID  string
-}
-
-func (rs runSink) Emit(_ context.Context, ev domain.TurnEvent) error {
-	chunkSeq, chunk := rs.svc.appendOutput(rs.runID, ev)
-	rs.svc.publish(domain.LiveEvent{
-		Kind:      "delta",
-		Seq:       chunkSeq,
-		EventType: "run." + cmp.Or(ev.Kind, "event"),
-		WorkID:    rs.workID,
-		RunID:     rs.runID,
-		Delta:     chunk,
-		Summary:   ev.Summary,
-	})
-	return nil
-}
-
-func (rs runSink) RequestPermission(ctx context.Context, req domain.PermissionRequest) (domain.InteractionOutcome, error) {
-	return rs.svc.broker.RequestPermission(ctx, req)
-}
-
-func (s *Service) executeAgentRun(ctx context.Context, work domain.Work, run domain.Run, resumeID string) {
+func (s *Service) executeAgentRun(ctx context.Context, work domain.Work, run domain.Run, resumeID string, sink *runSink) {
 	req := domain.TurnRequest{
 		Owner:           domain.RunIdentity{WorkID: work.WorkID, RunID: run.RunID, Attempt: run.Attempt},
 		WorktreeRoot:    work.WorktreePath,
 		Instruction:     run.Instruction,
 		ResumeSessionID: resumeID,
 	}
-	res, err := s.harnesses.RunTurn(ctx, run.HarnessID, req, runSink{svc: s, workID: work.WorkID, runID: run.RunID})
+	res, err := s.harnesses.RunTurn(ctx, run.HarnessID, req, sink)
+	output := sink.finish()
 
 	finished := domain.NowMillis()
 	next := domain.Run{
@@ -524,9 +471,13 @@ func (s *Service) executeAgentRun(ctx context.Context, work domain.Work, run dom
 		ResourceState: domain.ResourceStateQuiescent,
 		FinishedAt:    &finished,
 	}
-	if res.SessionID != "" {
+	if res.SessionResume && res.SessionID != "" && sink.Redact(res.SessionID) == res.SessionID {
 		sid := res.SessionID
 		next.HarnessSessionRef = &sid
+	} else if err != nil && res.SessionID == "" && resumeID != "" && sink.Redact(resumeID) == resumeID {
+		// A retry before binding still targets the previously verified session.
+		// Binding a different, non-loadable session must supersede it.
+		next.HarnessSessionRef = &resumeID
 	}
 	if !res.Quiescent && err != nil {
 		next.ResourceState = domain.ResourceStateDraining
@@ -537,7 +488,7 @@ func (s *Service) executeAgentRun(ctx context.Context, work domain.Work, run dom
 		} else {
 			next.State = domain.RunStateFailed
 			code := string(cmp.Or(domain.CodeOf(err), domain.ErrCodeHarnessUnavailable))
-			msg := err.Error()
+			msg := sink.Redact(err.Error())
 			next.ErrorCode = &code
 			next.ErrorMessage = &msg
 		}
@@ -545,13 +496,10 @@ func (s *Service) executeAgentRun(ctx context.Context, work domain.Work, run dom
 
 	unlock := s.lockWork(work.WorkID)
 	defer unlock()
-	// Current state may be running or waiting_interaction; try running first, then waiting_interaction.
 	transCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if trErr := s.store.TransitionRun(transCtx, run.RunID, domain.RunStateRunning, next); trErr != nil {
-		if err := s.store.TransitionRun(transCtx, run.RunID, domain.RunStateWaitingInteraction, next); err != nil {
-			return
-		}
+	if !s.saveAgentResult(transCtx, run, next, output) {
+		return
 	}
 	if next.State == domain.RunStateCompleted && next.ResourceState == domain.ResourceStateQuiescent {
 		_, _ = s.captureRevisionInternal(transCtx, work, domain.RevisionSourceRun, &run.RunID)
@@ -564,15 +512,19 @@ func (s *Service) CancelRun(ctx context.Context, runID string) error {
 	if err != nil {
 		return err
 	}
-	s.runsMu.Lock()
-	cancel := s.runCancels[runID]
-	hid := s.runHarness[runID]
-	s.runsMu.Unlock()
-	if cancel != nil {
-		cancel()
+	active := s.activeRun(runID)
+	if active.pending != nil {
+		unlock := s.lockWork(run.WorkID)
+		defer unlock()
+		return s.recordOutputFailure(ctx, runID, *active.pending)
 	}
-	if hid != "" {
-		_ = s.harnesses.Cancel(ctx, hid, domain.RunIdentity{WorkID: run.WorkID, RunID: run.RunID, Attempt: run.Attempt})
+	// Give the driver its bounded notification window while stdin is open.
+	// Cancelling the owner context first would let the supervisor close it.
+	if active.harness != "" {
+		_ = s.harnesses.Cancel(ctx, active.harness, domain.RunIdentity{WorkID: run.WorkID, RunID: run.RunID, Attempt: run.Attempt})
+	}
+	if active.cancel != nil {
+		active.cancel()
 	}
 	return nil
 }
@@ -778,7 +730,7 @@ func (s *Service) StartCheck(ctx context.Context, in domain.StartCheckInput) (do
 	timeout := cmp.Or(tmpl.Timeout, 5*time.Minute)
 	checkCtx, cancel := context.WithTimeout(context.Background(), timeout)
 	s.runsMu.Lock()
-	s.runCancels[checkRun.RunID] = cancel
+	s.runs[checkRun.RunID] = activeRun{cancel: cancel}
 	s.runsMu.Unlock()
 
 	// Execute check with ZERO model API keys via supervised process tree.
@@ -788,7 +740,7 @@ func (s *Service) StartCheck(ctx context.Context, in domain.StartCheckInput) (do
 		defer func() {
 			cancel()
 			s.runsMu.Lock()
-			delete(s.runCancels, checkRun.RunID)
+			delete(s.runs, checkRun.RunID)
 			s.runsMu.Unlock()
 		}()
 		s.executeCheck(checkCtx, work, rev, checkRun, chk, tmpl)

@@ -146,3 +146,27 @@ func redactChunk(text string, secrets []string, final bool) (string, string) {
 	}
 	return out.String(), ""
 }
+
+// OutputFilter masks values from the exact environment passed to one process.
+// Filter decoded text before publishing or truncating it, including values
+// split between protocol frames. The zero value is safe for in-process drivers.
+type OutputFilter struct {
+	secrets []string
+	pending string
+}
+
+func NewOutputFilter(env []string) (OutputFilter, error) {
+	secrets, err := processSecrets(env)
+	return OutputFilter{secrets: secrets}, err
+}
+
+func (f *OutputFilter) Chunk(text string, final bool) string {
+	clean, rest := redactChunk(f.pending+text, f.secrets, final)
+	f.pending = strings.Clone(rest)
+	return clean
+}
+
+// Text filters a standalone field without changing the streaming cursor.
+func (f *OutputFilter) Text(text string) string {
+	return Redact(text, f.secrets)
+}

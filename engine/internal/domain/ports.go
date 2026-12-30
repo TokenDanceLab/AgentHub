@@ -65,6 +65,12 @@ type Store interface {
 	UpdateRunScope(ctx context.Context, runID, processScopeJSON string) error
 	TransitionRun(ctx context.Context, runID string, expectedState RunState, next Run) error
 
+	// TransitionRunWithOutput commits a terminal transition and its caller-redacted
+	// UTF-8 tail (at most 256 KiB) together. Output is only read via GetRunOutput.
+	TransitionRunWithOutput(ctx context.Context, runID string, expected RunState, next Run, output RunOutputPage) error
+	// GetRunOutput returns NOT_FOUND when no output was recorded for this run.
+	GetRunOutput(ctx context.Context, runID string) (RunOutputPage, error)
+
 	CreateInteraction(ctx context.Context, interaction Interaction) error
 	DecideInteraction(ctx context.Context, interactionID, runID string, state InteractionState, decisionJSON string, nowMillis int64) error
 	HasRunGrant(ctx context.Context, runID, scopeKey string) (bool, error)
@@ -100,6 +106,8 @@ type Store interface {
 // Harness protocol-neutral execution ports (implemented in M1).
 
 type TurnSink interface {
+	// Redact masks environment values in display fields before encoding or truncation.
+	Redact(text string) string
 	Emit(ctx context.Context, ev TurnEvent) error
 	RequestPermission(ctx context.Context, req PermissionRequest) (InteractionOutcome, error)
 }

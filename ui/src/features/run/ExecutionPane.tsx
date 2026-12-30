@@ -66,7 +66,7 @@ function WorkStream({ detail, harnesses, defaultHarnessId, online, liveDelta, on
         <CopyButton value={work.worktree_path} label="Copy worktree path"/>
       </div>
     </header>
-    <Conversation key={run?.run_id}>
+    <Conversation key={'conversation:' + run?.run_id}>
       {(run?.instruction || work.goal) && <div className="ml-auto w-fit max-w-[90%] rounded-2xl rounded-br-sm bg-primary-soft px-4 py-3 whitespace-pre-wrap">
         {run?.instruction || work.goal}
       </div>}

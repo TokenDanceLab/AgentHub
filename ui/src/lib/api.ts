@@ -20,6 +20,7 @@ export type HarnessProbeResult = {
   harness_id: string
   protocol: string
   available: boolean
+  session_resume?: boolean
   version?: string
   reason?: string
 }
@@ -46,6 +47,15 @@ export type Run = {
   state: string
   resource_state: 'active' | 'draining' | 'quiescent'
   error_message?: string
+}
+
+export type RunOutputPage = {
+  run_id: string
+  content: string
+  next_cursor?: string
+  truncated: boolean
+  reset?: boolean
+  unavailable?: boolean
 }
 
 export type Interaction = {
@@ -233,9 +243,9 @@ export const api = {
   cancel: (run: string) => request<{ ok: boolean }>('runs/' + id(run) + '/cancel', {}),
   capture: (work: string) => request<Revision>('works/' + id(work) + '/revisions', {}),
   sync: (work: string) => request<Revision>('works/' + id(work) + '/sync-base', {}),
-  output: (run: string, signal?: AbortSignal) =>
-    request<{ run_id: string; content: string; truncated: boolean; next_cursor?: string }>(
-      'runs/' + id(run) + '/output',
+  output: (run: string, cursor = '', signal?: AbortSignal) =>
+    request<RunOutputPage>(
+      'runs/' + id(run) + '/output' + (cursor ? '?cursor=' + id(cursor) : ''),
       undefined,
       signal,
     ),
