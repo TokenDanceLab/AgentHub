@@ -1,6 +1,6 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { X } from 'lucide-react'
-import type { ComponentPropsWithoutRef, HTMLAttributes } from 'react'
+import { useRef, type ComponentPropsWithoutRef, type HTMLAttributes } from 'react'
 import { cn } from '@/lib/utils'
 
 export const Dialog = DialogPrimitive.Root
@@ -10,13 +10,27 @@ export const DialogClose = DialogPrimitive.Close
 export function DialogContent({
   className,
   children,
+  onOpenAutoFocus,
+  onCloseAutoFocus,
   ...props
 }: ComponentPropsWithoutRef<typeof DialogPrimitive.Content>) {
+  const opener = useRef<HTMLElement | null>(null)
   return (
     <DialogPrimitive.Portal>
       {/* The viewport is already scroll-locked. Radix Overlay injects a stylesheet blocked by CSP. */}
       <div aria-hidden="true" className="pointer-events-auto fixed inset-0 z-50 bg-black/55" />
       <DialogPrimitive.Content
+        onOpenAutoFocus={event => {
+          opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+          onOpenAutoFocus?.(event)
+        }}
+        onCloseAutoFocus={event => {
+          onCloseAutoFocus?.(event)
+          if (!event.defaultPrevented && opener.current?.isConnected) {
+            event.preventDefault()
+            opener.current.focus({ preventScroll: true })
+          }
+        }}
         className={cn(
           'fixed left-1/2 top-1/2 z-50 w-full max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-lg border border-border-strong bg-surface p-5 text-foreground shadow-xl focus:outline-none',
           className,

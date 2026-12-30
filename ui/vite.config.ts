@@ -2,6 +2,9 @@ import { resolve } from 'node:path'
 import tailwindcss from '@tailwindcss/vite'
 import { defineConfig } from 'vite'
 
+const devHost = '127.0.0.1:5175'
+const engine = 'http://127.0.0.1:5176'
+
 export default defineConfig({
   plugins: [tailwindcss()],
   resolve: {
@@ -10,7 +13,21 @@ export default defineConfig({
     },
   },
   server: {
+    host: '127.0.0.1',
     port: 5175,
+    cors: false,
+    proxy: {
+      '^/(v2/|auth/callback)': {
+        target: engine,
+        changeOrigin: true,
+        bypass(req) {
+          // Never promote a foreign browser origin to the trusted loopback origin.
+          const origin = req.headers.origin
+          if (req.headers.host !== devHost || (origin !== undefined && origin !== 'http://' + devHost)) return false
+          if (origin) req.headers.origin = engine
+        },
+      },
+    },
     strictPort: true,
   },
 })

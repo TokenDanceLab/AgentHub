@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { CheckCircle2, Circle, FileDiff, GitBranch, ListChecks, Play, RefreshCw } from 'lucide-react'
-import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, Input, Tabs, TabsList, TabsTrigger } from '@/components/ui'
+import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, Input, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui'
 import { api, type Detail, type Mode, type Revision } from '@/lib/api'
 import { useControls } from '../shell/controls'
 import { Diff } from './Diff'
@@ -123,36 +123,43 @@ export function Review({ detail, tab, onTab }: { detail: Detail; tab: string; on
   const revision = versions.find(r => r.revision_id === selection) ?? latest
   const current = revision === latest
   return <section aria-label="Review" className="flex flex-col h-full min-w-0">
-    <Tabs value={tab} onValueChange={onTab} className="p-3 border-b">
-      <TabsList aria-label="Review tools">
-        <TabsTrigger value="diff"><FileDiff size={15}/>Diff</TabsTrigger>
-        <TabsTrigger value="checks"><ListChecks size={15}/>Checks &amp; Delivery</TabsTrigger>
-      </TabsList>
+    <Tabs value={tab} onValueChange={onTab} className="flex flex-col min-h-0 h-full">
+      <div className="p-3 border-b">
+        <TabsList aria-label="Review tools">
+          <TabsTrigger value="diff"><FileDiff size={15}/>Diff</TabsTrigger>
+          <TabsTrigger value="checks"><ListChecks size={15}/>Checks &amp; Delivery</TabsTrigger>
+        </TabsList>
+      </div>
+      {!revision ? <>
+        <TabsContent value="diff" forceMount hidden={tab !== 'diff'} className="m-auto text-center text-muted-foreground p-5">
+          <FileDiff className="mx-auto mb-3"/>
+          <p className="font-semibold text-foreground mb-1">{detail.interactions?.length ? 'Waiting for your decision' : 'No revision yet'}</p>
+          {detail.interactions?.length ? 'Review the request in Run. Changes will appear here when the agent finishes.' : 'Capture a revision to review changes and run checks.'}
+        </TabsContent>
+        <TabsContent value="checks" forceMount hidden={tab !== 'checks'} className="m-auto p-5 text-muted-foreground">Checks and delivery become available after the first revision.</TabsContent>
+      </> : <>
+        <div className="p-3 border-b flex items-center gap-2">
+          <select className="ah-field font-mono" aria-label="Revision" title={revision.content_digest}
+            value={revision.revision_id} onChange={e => setSelection(e.target.value === latest?.revision_id ? '' : e.target.value)}>
+            {versions.slice().reverse().map(r => <option key={r.revision_id} value={r.revision_id}>V{r.seq} · AHG1 {r.content_digest.slice(0, 8)} · {r.state}</option>)}
+          </select>
+          <Button size="sm" onClick={async () => {
+            try { await navigator.clipboard.writeText(revision.content_digest) }
+            catch { report(new Error('Clipboard unavailable. Copy failed. Check clipboard permissions.')) }
+          }}
+            title="Copy fingerprint">Copy</Button>
+        </div>
+        {!current ? <p className="ah-warning">Historical revision · read only</p> : moved ?
+          <div className="ah-warning">Target moved. Commit pending edits before rebasing onto {detail.work.target_branch}.
+            <Button disabled={locked || !detail.allowed_actions?.includes('sync_base')} onClick={sync}>Sync Base</Button></div>
+          : stale && <div className="ah-warning">Stale revision. Capture changes and run checks again.
+            <Button disabled={locked || !detail.allowed_actions?.includes('capture_revision')}
+              onClick={() => submit(() => api.capture(detail.work.work_id))}>Capture again</Button></div>}
+        <div key={revision.revision_id} className="min-h-0 overflow-auto flex-1">
+          <TabsContent value="diff" forceMount hidden={tab !== 'diff'}><Diff revision={revision}/></TabsContent>
+          <TabsContent value="checks" forceMount hidden={tab !== 'checks'}><Checks detail={detail} revision={revision} current={current}/></TabsContent>
+        </div>
+      </>}
     </Tabs>
-    {!revision ? <div className="m-auto text-center text-muted-foreground p-5"><FileDiff className="mx-auto mb-3"/>
-      <p className="font-semibold text-foreground mb-1">{detail.interactions?.length ? 'Waiting for your decision' : 'No revision yet'}</p>
-      {detail.interactions?.length ? 'Review the request in Run. Changes will appear here when the agent finishes.' : 'Capture a revision to review changes and run checks.'}</div> : <>
-      <div className="p-3 border-b flex items-center gap-2">
-        <select className="ah-field font-mono" aria-label="Revision" title={revision.content_digest}
-          value={revision.revision_id} onChange={e => setSelection(e.target.value === latest?.revision_id ? '' : e.target.value)}>
-          {versions.slice().reverse().map(r => <option key={r.revision_id} value={r.revision_id}>V{r.seq} · AHG1 {r.content_digest.slice(0, 8)} · {r.state}</option>)}
-        </select>
-        <Button size="sm" onClick={async () => {
-          try { await navigator.clipboard.writeText(revision.content_digest) }
-          catch { report(new Error('Clipboard unavailable. Copy failed. Check clipboard permissions.')) }
-        }}
-          title="Copy fingerprint">Copy</Button>
-      </div>
-      {!current ? <p className="ah-warning">Historical revision · read only</p> : moved ?
-        <div className="ah-warning">Target moved. Commit pending edits before rebasing onto {detail.work.target_branch}.
-          <Button disabled={locked || !detail.allowed_actions?.includes('sync_base')} onClick={sync}>Sync Base</Button></div>
-        : stale && <div className="ah-warning">Stale revision. Capture changes and run checks again.
-          <Button disabled={locked || !detail.allowed_actions?.includes('capture_revision')}
-            onClick={() => submit(() => api.capture(detail.work.work_id))}>Capture again</Button></div>}
-      <div key={revision.revision_id} className="min-h-0 overflow-auto flex-1">
-        <div hidden={tab !== 'diff'}><Diff revision={revision}/></div>
-        <div hidden={tab !== 'checks'}><Checks detail={detail} revision={revision} current={current}/></div>
-      </div>
-    </>}
   </section>
 }

@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -99,9 +98,15 @@ func TestNormalHost(t *testing.T) {
 	if _, err := h.PickRepoDirectory(ctx); err == nil {
 		t.Fatal("accepted non-repository")
 	}
-	if out, err := exec.Command("git", "init", "-b", "trunk", root).CombinedOutput(); err != nil {
+	if out, err := repoGit(ctx, root, "init", "-b", "trunk").CombinedOutput(); err != nil {
 		t.Fatalf("git init: %v %s", err, out)
 	}
+	foreign := t.TempDir()
+	if err := repoGit(ctx, foreign, "init", "-b", "foreign").Run(); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_DIR", filepath.Join(foreign, ".git"))
+	t.Setenv("GIT_WORK_TREE", foreign)
 	repo, err := h.PickRepoDirectory(ctx)
 	if err != nil || repo == nil || repo.RepoID == "" || repo.DefaultBranch != "trunk" {
 		t.Fatalf("registration: %+v %v", repo, err)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -53,6 +54,19 @@ func pickDirectory() ([]string, error) {
 	return mygo.Dialog.Open(mygo.OpenDialogOptions{Title: "Select Git repository", Directory: true})
 }
 
+// Native launchers may have a different worktree and index in their environment.
+func repoGit(ctx context.Context, dir string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = dir
+	cmd.Env = []string{"GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0"}
+	for _, key := range []string{"PATH", "SystemRoot", "TMPDIR", "TEMP", "TMP"} {
+		if v, ok := os.LookupEnv(key); ok {
+			cmd.Env = append(cmd.Env, key+"="+v)
+		}
+	}
+	return cmd
+}
+
 func (h *HostService) PickRepoDirectory(ctx context.Context) (*embedded.RepoInfo, error) {
 	if !trusted(h.caller(ctx)) {
 		return nil, errCaller
@@ -68,7 +82,7 @@ func (h *HostService) PickRepoDirectory(ctx context.Context) (*embedded.RepoInfo
 	defer cancel()
 	// Reject nested folders and detect the actual branch before granting access.
 	git := func(args ...string) (string, error) {
-		out, err := exec.CommandContext(ctx, "git", append([]string{"-C", paths[0]}, args...)...).Output()
+		out, err := repoGit(ctx, paths[0], args...).Output()
 		return strings.TrimSuffix(strings.TrimSuffix(string(out), "\n"), "\r"), err
 	}
 	if prefix, err := git("rev-parse", "--show-prefix"); err != nil || prefix != "" {

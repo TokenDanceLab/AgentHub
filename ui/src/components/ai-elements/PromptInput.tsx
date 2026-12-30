@@ -7,6 +7,7 @@ type Props = {
   harnesses: Harness[]
   defaultHarnessId: string
   run?: Run
+  history: Run[]
   canStart: boolean
   canCapture: boolean
   canCancel: boolean
@@ -15,7 +16,7 @@ type Props = {
   cancel: () => void
 }
 
-export function PromptInput({ harnesses, defaultHarnessId, run, canStart, canCapture, canCancel,
+export function PromptInput({ harnesses, defaultHarnessId, run, history, canStart, canCapture, canCancel,
   start, capture, cancel }: Props) {
   const [draft, setDraft] = useState('')
   const [selection, setSelection] = useState('')
@@ -23,7 +24,7 @@ export function PromptInput({ harnesses, defaultHarnessId, run, canStart, canCap
   const harness = [selection, run?.harness_id, defaultHarnessId].map(id =>
     harnesses.find(h => h.id === id)).find(Boolean) ?? harnesses[0]
   const active = run && run.resource_state !== 'quiescent'
-  const resumable = harness?.capabilities.session_resume && harness.id === run?.harness_id
+  const resumable = harness?.capabilities.session_resume && history.some(r => r.harness_id === harness.id && r.harness_session_ref)
   const ready = !!harness && canStart && !active && !!draft.trim()
 
   return <form className="m-4 mt-0 rounded-xl border border-border-strong bg-surface-elevated p-2 shadow-xs focus-within:border-primary"

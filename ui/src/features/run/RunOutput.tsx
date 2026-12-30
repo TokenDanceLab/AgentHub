@@ -93,7 +93,11 @@ export function RunOutput({ run, liveDelta, online, onError }: Props) {
         else if (snapshot && !tail && snapshot.content.endsWith(delta.text)) continue
         tail += delta.text
       }
-      setText(previous => (snapshot?.content ?? previous) + tail)
+      setText(previous => {
+        // The replay cursor advances even when the engine retains only the prefix.
+        if (!snapshot || (snapshot.truncated && previous.length >= snapshot.content.length)) return previous + tail
+        return snapshot.content + tail
+      })
     }
     void replay()
     return () => controller.abort()

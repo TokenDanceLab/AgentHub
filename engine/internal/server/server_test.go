@@ -530,14 +530,6 @@ func TestSSE(t *testing.T) {
 				t.Fatal(resp.Status)
 			}
 			ctx := <-f.subscribed
-			f.events <- domain.LiveEvent{Kind: "delta\nevent: injected"}
-			events := []domain.LiveEvent{
-				{Kind: "delta", RunID: "r", Delta: "text\n\ndata: still text"},
-				{Kind: "change", WorkID: "w", Seq: 4, EventType: "run.finished"},
-			}
-			for _, event := range events {
-				f.events <- event
-			}
 			reader := bufio.NewReader(resp.Body)
 			read := func() string {
 				line, err := reader.ReadString('\n')
@@ -545,6 +537,17 @@ func TestSSE(t *testing.T) {
 					t.Fatal(err)
 				}
 				return line
+			}
+			if read() != ": connected\n" || read() != "\n" {
+				t.Fatal("missing initial SSE comment")
+			}
+			f.events <- domain.LiveEvent{Kind: "delta\nevent: injected"}
+			events := []domain.LiveEvent{
+				{Kind: "delta", RunID: "r", Delta: "text\n\ndata: still text"},
+				{Kind: "change", WorkID: "w", Seq: 4, EventType: "run.finished"},
+			}
+			for _, event := range events {
+				f.events <- event
 			}
 			heartbeat := false
 			for len(events) > 0 || end == "disconnect" && !heartbeat {

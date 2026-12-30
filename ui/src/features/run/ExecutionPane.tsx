@@ -91,7 +91,7 @@ function WorkStream({ detail, harnesses, defaultHarnessId, online, liveDelta, on
         decide={(decision, answer) => submit('decide_interaction', () =>
           (onDecideInteraction ?? api.decide)(item, decision, answer))}/>)}
     </Conversation>
-    <PromptInput key={run?.run_id} run={run} harnesses={harnesses} defaultHarnessId={defaultHarnessId}
+    <PromptInput key={run?.run_id} run={run} history={agents ?? []} harnesses={harnesses} defaultHarnessId={defaultHarnessId}
       canStart={allowed('start_run')} canCapture={allowed('capture_revision')} canCancel={allowed('cancel_run')}
       start={(id, instruction, resume) => submit('start_run', () => api.start(work.work_id, id, instruction, resume))}
       capture={() => void submit('capture_revision', () => api.capture(work.work_id))}

@@ -1,6 +1,7 @@
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { Patch } from '@/features/review/Diff'
 import { App } from '@/App'
 import type { Detail, EngineSnapshot, Revision } from '@/lib/api'
 import type { StreamHandlers } from '@/lib/events'
@@ -46,7 +47,7 @@ const fetcher = vi.fn(async (url: string, init: RequestInit) => {
     harnesses: [{ id: harnessId, display_name: 'Example', capabilities: { interactive_permissions: true, session_resume: false } }],
   } satisfies EngineSnapshot)
   if (path.endsWith('/diff')) return Response.json({
-    revision_id: 'v1', content_digest: digest,
+    revision_id: path.split('/')[3], content_digest: digest,
     ...(url.includes('cursor=more') ? { files: [{ path: 'image.png', change: 'added', binary: true, additions: 0, deletions: 0 }] }
       : { next_cursor: 'more', files: [{ path: 'price.go', change: 'modified', binary: false, additions: 1, deletions: 1,
         patch: '@@ -40,2 +42,2 @@\n before\n-old\n+<script>alert()</script>\n' }] }),
@@ -198,4 +199,42 @@ test('desktop bootstraps bearer transport and delegates directory selection', as
   await user.click(button('Add repository'))
   expect(call).toHaveBeenCalledWith('HostService.PickRepoDirectory')
   expect(screen.queryByLabelText('Repository path')).toBeNull()
+})
+
+test('split view associates both missing newline notes with one changed row', () => {
+  render(<Patch split patch={'@@ -1 +1 @@\n-old\n\\ No newline at end of file\n+new\n\\ No newline at end of file\n'}/>)
+  expect(screen.getByText('-old').parentElement?.parentElement?.textContent).toContain('+new')
+  expect(screen.getAllByText(/No newline at end of file/)).toHaveLength(2)
+})
+
+test('review tabs control named panels and keep the selected diff layout', async () => {
+  const user = await open()
+  await user.click(button('Split'))
+  for (const name of ['Checks & Delivery', 'Diff']) {
+    const tab = screen.getByRole('tab', { name })
+    await user.click(tab)
+    expect(screen.getByRole('tabpanel', { name }).id).toBe(tab.getAttribute('aria-controls'))
+  }
+  expect(screen.getByRole('region', { name: 'Split diff' })).toBeTruthy()
+})
+
+test('closing a controlled dialog restores focus to its opener', async () => {
+  const user = await open()
+  const opener = button('Harnesses')
+  await user.click(opener)
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(document.activeElement === opener).toBe(true))
+})
+
+test('a late v1 conflict does not block the newer v2 snapshot', async () => {
+  const user = await checks()
+  let resolve!: (r: Response) => void
+  fetcher.mockReturnValueOnce(new Promise<Response>(done => { resolve = done }))
+  await user.click(button('Run go-test'))
+  detail.revisions = [{ ...revision, revision_id: 'v2', seq: 2 }]
+  await act(async () => stream.refresh())
+  resolve(Response.json({ code: 'STALE_REVISION', message: 'older request' }, { status: 409 }))
+  await waitFor(() => expect(button('Run go-test').disabled).toBe(false))
+  await user.click(button('Run go-test'))
+  expect(posts.at(-1)?.body.revision_id).toBe('v2')
 })

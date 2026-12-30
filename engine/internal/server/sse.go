@@ -37,7 +37,8 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
-	if ctl.Flush() != nil {
+	// Forwarding proxies may buffer headers until the first body bytes arrive.
+	if _, err := io.WriteString(w, ": connected\n\n"); err != nil || ctl.Flush() != nil {
 		return
 	}
 	ticker := time.NewTicker(s.heartbeat)

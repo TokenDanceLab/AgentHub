@@ -41,6 +41,7 @@ export type Run = {
   attempt: number
   kind: 'agent' | 'check'
   harness_id: string
+  harness_session_ref?: string
   instruction: string
   state: string
   resource_state: 'active' | 'draining' | 'quiescent'

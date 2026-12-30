@@ -167,6 +167,7 @@ func TestDemoDelivery(t *testing.T) {
 				t.Helper()
 				cmd := exec.CommandContext(t.Context(), "git", args...)
 				cmd.Dir = c.RepoPath
+				cmd.Env = testGitEnv()
 				b, err := cmd.CombinedOutput()
 				if err != nil {
 					t.Fatalf("git %v: %v %s", args, err, b)

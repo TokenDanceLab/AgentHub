@@ -154,3 +154,28 @@ test('capture follows engine actions and is scoped to the selected work', async 
   expect(capture).toHaveBeenCalledExactlyOnceWith('w')
   expect(props.onChanged).not.toHaveBeenCalled()
 })
+
+test('returning to an earlier harness resumes its session', async () => {
+  const user = userEvent.setup()
+  const start = vi.spyOn(api, 'start').mockResolvedValue(run)
+  const previous = { ...run, harness_session_ref: 'session', resource_state: 'quiescent' as const }
+  const latest = { ...previous, run_id: 'next', harness_id: 'other', harness_session_ref: undefined }
+  const resumable = { ...props.harnesses[0], capabilities: { interactive_permissions: true, session_resume: true } }
+  render(<ExecutionPane {...props} harnesses={[resumable, { ...resumable, id: 'other' }]}
+    detail={{ ...detail, runs: [previous, latest], interactions: [], allowed_actions: ['start_run'] }}/>)
+  await user.selectOptions(screen.getByLabelText('Harness'), 'demo')
+  await user.type(screen.getByLabelText('Follow-up instruction'), 'Continue{Enter}')
+  expect(start).toHaveBeenCalledWith('w', 'demo', 'Continue', true)
+})
+
+test('a truncated final snapshot preserves the live suffix', async () => {
+  vi.mocked(api.output).mockResolvedValueOnce({ ...page, content: 'Prefix', next_cursor: '1' })
+    .mockResolvedValue({ ...page, content: 'Prefix', next_cursor: '2', truncated: true })
+  const { rerender } = render(<ExecutionPane {...props}/>)
+  await screen.findByText('Prefix')
+  rerender(<ExecutionPane {...props} liveDelta={{ id: 1, run: 'r', seq: 2, text: ' FINAL' }}/>)
+  expect(screen.getByText('Prefix FINAL')).toBeTruthy()
+  rerender(<ExecutionPane {...props} detail={{ ...detail, runs: [{ ...run, resource_state: 'quiescent' }] }}/>)
+  await screen.findByText('Output truncated by the engine.')
+  expect(screen.getByText('Prefix FINAL')).toBeTruthy()
+})

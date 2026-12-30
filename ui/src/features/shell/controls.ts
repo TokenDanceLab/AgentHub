@@ -17,11 +17,13 @@ export function useEngine(initial: string, unauthorized: () => void) {
   const pending = useRef<AbortController | null>(null)
   const current = useRef<EngineSnapshot['selected']>(undefined)
 
-  const report = useCallback((error: unknown) => {
+  const report = useCallback((error: unknown, revision = current.current?.revisions?.at(-1)?.revision_id) => {
     if (error instanceof ApiError) {
       if (error.status === 401) return unauthorized()
       if (['STALE_REVISION', 'TARGET_MOVED'].includes(error.code)) {
-        setConflict({ work: selection.current, revision: current.current?.revisions?.at(-1)?.revision_id, code: error.code })
+        const rejected = typeof error.details?.revision_id === 'string' ? error.details.revision_id : revision
+        if (rejected !== current.current?.revisions?.at(-1)?.revision_id) return
+        setConflict({ work: selection.current, revision: rejected, code: error.code })
       }
       setNotice(error.code + ' · ' + error.message)
     } else setNotice(error instanceof Error ? error.message : 'Could not reach the local engine.')
@@ -87,6 +89,7 @@ export function useEngine(initial: string, unauthorized: () => void) {
   async function submit(command: () => Promise<unknown>) {
     if (!online || writing.current || !connection.current) return false
     const work = selection.current
+    const revision = snapshot?.selected?.revisions?.at(-1)?.revision_id
     writing.current = true
     setBusy(true)
     setNotice('')
@@ -94,7 +97,7 @@ export function useEngine(initial: string, unauthorized: () => void) {
       await command()
       return true
     } catch (error) {
-      if (work === selection.current || (error instanceof ApiError && error.status === 401)) report(error)
+      if (work === selection.current || (error instanceof ApiError && error.status === 401)) report(error, revision)
       return false
     } finally {
       if (selection.current === work && !pending.current?.signal.aborted) {

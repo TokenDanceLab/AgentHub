@@ -4,13 +4,14 @@ import { Button } from '@/components/ui'
 import { api, ApiError, type DiffFile, type Revision } from '@/lib/api'
 import { useControls } from '../shell/controls'
 
-type Line = { old?: number; next?: number; text: string }
+type Line = { old?: number; next?: number; text: string; noNewline?: boolean }
 type Row = { left?: Line; right?: Line; header?: string }
 
 function rows(patch: string, split: boolean) {
   const result: Row[] = []
   let old = 1, next = 1, inHunk = false
   const removed: Line[] = [], added: Line[] = []
+  let previous: Line | undefined
   function flush() {
     for (let i = 0; i < Math.max(removed.length, added.length); i++) {
       result.push({ left: removed[i], right: added[i] })
@@ -18,6 +19,11 @@ function rows(patch: string, split: boolean) {
     removed.length = added.length = 0
   }
   for (const text of patch.replace(/\n$/, '').split('\n')) {
+    if (previous && text === '\\ No newline at end of file') {
+      previous.noNewline = true
+      continue
+    }
+    previous = undefined
     const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(text)
     if (hunk) {
       old = Number(hunk[1])
@@ -30,10 +36,12 @@ function rows(patch: string, split: boolean) {
     } else if (text.startsWith(' ')) {
       flush()
       const line = { old: old++, next: next++, text }
+      previous = line
       result.push({ left: line, right: line })
     } else {
       const minus = text.startsWith('-')
       const line = minus ? { old: old++, text } : { next: next++, text }
+      previous = line
       if (split) (minus ? removed : added).push(line)
       else result.push({ left: line })
     }
@@ -55,7 +63,8 @@ function Cell({ line, side }: { line?: Line; side?: 'old' | 'next' }) {
   return <div className="patch-cell" data-kind={kind}>
     {side !== 'next' && <span className="gutter">{line?.old}</span>}
     {side !== 'old' && <span className="gutter">{line?.next}</span>}
-    <code>{line && highlight(line.text)}</code>
+    <code>{line && highlight(line.text)}{line?.noNewline &&
+      <span className="block text-muted-foreground italic">\ No newline at end of file</span>}</code>
   </div>
 }
 
@@ -99,7 +108,7 @@ export function Diff({ revision }: { revision: Revision }) {
     }).catch(error => {
       if (signal.aborted) return
       setFailed(true)
-      report(error)
+      report(error, revision_id)
       if (error instanceof ApiError && error.status === 409) void refresh()
     })
     return () => controller.abort()

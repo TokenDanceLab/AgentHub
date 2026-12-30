@@ -15,6 +15,16 @@ import (
 	"github.com/TokenDanceLab/AgentHub/engine/embedded"
 )
 
+func testGitEnv() []string {
+	env := []string{"GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1"}
+	for _, key := range []string{"PATH", "SystemRoot", "TMPDIR", "TEMP", "TMP"} {
+		if v, ok := os.LookupEnv(key); ok {
+			env = append(env, key+"="+v)
+		}
+	}
+	return env
+}
+
 func initRepo(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -22,6 +32,7 @@ func initRepo(t *testing.T) string {
 		t.Helper()
 		cmd := exec.Command("git", append([]string{"-c", "core.hooksPath=" + os.DevNull, "-c", "user.name=Test", "-c", "user.email=test@example.com"}, args...)...)
 		cmd.Dir = dir
+		cmd.Env = testGitEnv()
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}
@@ -37,7 +48,12 @@ func initRepo(t *testing.T) string {
 
 func TestEmbeddedStartAllowRepoAndCORS(t *testing.T) {
 	ctx := context.Background()
+	t.Setenv("GIT_DIR", filepath.Join(t.TempDir(), "foreign.git"))
+	t.Setenv("GIT_WORK_TREE", t.TempDir())
 	repoDir := initRepo(t)
+	if _, err := os.Stat(filepath.Join(repoDir, ".git", "HEAD")); err != nil {
+		t.Fatal(err)
+	}
 	dataDir := t.TempDir()
 
 	inst, err := embedded.Start(ctx, embedded.Options{

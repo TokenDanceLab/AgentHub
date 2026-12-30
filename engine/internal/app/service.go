@@ -242,9 +242,9 @@ func (s *Service) SubscribeEvents(ctx context.Context) (<-chan domain.LiveEvent,
 	return ch, nil
 }
 
-func (s *Service) appendOutput(runID, chunk string) int64 {
-	if chunk == "" {
-		return 0
+func (s *Service) appendOutput(runID string, ev domain.TurnEvent) (int64, string) {
+	if ev.Delta == "" && ev.Summary == "" {
+		return 0, ""
 	}
 	const maxRunOutput = 256 << 10
 	s.runsMu.Lock()
@@ -254,6 +254,14 @@ func (s *Service) appendOutput(runID, chunk string) int64 {
 		b = &strings.Builder{}
 		s.runOut[runID] = b
 	}
+	chunk := ev.Delta
+	if chunk == "" {
+		chunk = "[" + ev.Kind + "] " + ev.Summary + "\n"
+		if b.Len() > 0 && (s.runTrunc[runID] || !strings.HasSuffix(b.String(), "\n")) {
+			chunk = "\n" + chunk
+		}
+	}
+	live := chunk
 	s.runSeq[runID]++
 	if b.Len() < maxRunOutput {
 		remain := maxRunOutput - b.Len()
@@ -265,7 +273,7 @@ func (s *Service) appendOutput(runID, chunk string) int64 {
 	} else {
 		s.runTrunc[runID] = true
 	}
-	return s.runSeq[runID]
+	return s.runSeq[runID], live
 }
 
 func (s *Service) GetRunOutput(_ context.Context, runID, _ string) (domain.RunOutputPage, error) {
@@ -444,19 +452,14 @@ type runSink struct {
 }
 
 func (rs runSink) Emit(_ context.Context, ev domain.TurnEvent) error {
-	var chunkSeq int64
-	if ev.Delta != "" {
-		chunkSeq = rs.svc.appendOutput(rs.runID, ev.Delta)
-	} else if ev.Summary != "" {
-		chunkSeq = rs.svc.appendOutput(rs.runID, "["+ev.Kind+"] "+ev.Summary+"\n")
-	}
+	chunkSeq, chunk := rs.svc.appendOutput(rs.runID, ev)
 	rs.svc.publish(domain.LiveEvent{
 		Kind:      "delta",
 		Seq:       chunkSeq,
 		EventType: "run." + cmp.Or(ev.Kind, "event"),
 		WorkID:    rs.workID,
 		RunID:     rs.runID,
-		Delta:     ev.Delta,
+		Delta:     chunk,
 		Summary:   ev.Summary,
 	})
 	return nil

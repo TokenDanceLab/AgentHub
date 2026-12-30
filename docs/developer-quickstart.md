@@ -33,6 +33,10 @@ go run ./shell --demo
 
 逐项确认权限，查看差异，运行 `go-test`，再批准并交付到新分支或应用到本地。两种模式都只操作演示仓库。浏览器模式用 Ctrl+C 停止。需要手动打开一次性链接时用 `demo --print-only`，需要在退出后核对 Git 状态时用 `demo --keep-temp`。修改前端后重新执行构建和打包命令。
 
+### 前端热更新
+
+在仓库根目录运行 `go run ./engine/cmd/agenthub serve --addr 127.0.0.1:5176 --allow <仓库根目录>`，另开终端运行 `pnpm --dir ui dev`。把引擎打印的一次性登录链接中的端口改成 `5175`，保留主机名 `127.0.0.1`，再用浏览器打开。Vite 会把配对、API 和 SSE 请求转给本地引擎。链接失效时可用 `agenthub open --print-only` 获取新链接。
+
 ## 获取代码
 
 ```bash
