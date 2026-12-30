@@ -373,3 +373,14 @@ test('only loads recent agent runs, expands older turns on demand and excludes c
   expect(api.output).toHaveBeenCalledTimes(6)
   expect(screen.queryByText('Response check')).toBeNull()
 })
+
+test.each([['/tree', '/'], ['C:\\work\\tree', '\\']])('approvals show relative targets and keep the worktree visible (%s)', async (root, sep) => {
+  const paths = [root + sep + 'sum.go', root + '-other' + sep + 'math.go']
+  const request = { ...permission, tier: 'T2' as const, payload_json: JSON.stringify({ paths }) }
+  render(<ExecutionPane {...props} detail={{ ...detail, work: { ...detail.work, worktree_path: root }, interactions: [request] }}/>)
+  const card = screen.getByRole('region', { name: 'Approval required' })
+  expect(card.textContent).toContain('sum.go\n' + paths[1])
+  expect(card.textContent).not.toContain(paths[0])
+  expect(screen.getByText(root)).toBeTruthy()
+  expect(screen.queryByText('Allow for this run')).toBeNull()
+})

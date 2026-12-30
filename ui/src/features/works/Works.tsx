@@ -80,7 +80,7 @@ export function Rail({ filter, create, choose, onFilter, add, search, demo }: {
               const state = summary?.badge || work.state
               const status = workLabels[state] ?? state.replaceAll('_', ' ')
               const agent = snapshot?.harnesses?.find(h => h.id === summary?.harness_id)
-              const label = agent?.display_name || summary?.harness_id
+              const label = agent?.display_name?.replace(/ \(ACP\)$/, '') || summary?.harness_id
               const target = work.branch_name + ' → ' + work.target_branch
               return <button key={work.work_id} className="work-row" onClick={() => choose(work.work_id)}
                 aria-label={[work.title, status, label, work.target_branch].filter(Boolean).join(', ')}
