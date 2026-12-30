@@ -120,6 +120,12 @@ export type Detail = {
   runs: Run[] | null
   interactions: Interaction[] | null
   revisions: Revision[] | null
+  review?: {
+    revision_id: string
+    checks_passed: boolean
+    rerun_checks: string[] | null
+    approved_mode?: Mode
+  }
   checks: Check[] | null
   decisions: Decision[] | null
   deliveries: Delivery[] | null
