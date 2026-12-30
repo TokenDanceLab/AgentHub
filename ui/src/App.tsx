@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Cpu, FolderGit2, Minus, Moon, PanelLeft, PanelRight, Plus, Search, Square, Sun, X } from 'lucide-react'
 import { animate } from 'motion/mini'
-import { changeStats } from '@/features/run/changes'
+import { useReviewPanel } from '@/features/review/useReviewPanel'
 import { Button, Dialog, DialogContent, DialogTitle, Input } from '@/components/ui'
 import { api, type Repo } from '@/lib/api'
 import { bootstrapHost, desktopWindow, pickRepoDirectory, type HostBootstrap } from '@/lib/host'
@@ -75,9 +75,6 @@ function Workbench({ host, unauthorized, dark, toggle }: {
   const [modal, setModal] = useState<Modal>()
   const [filter, setFilter] = useState('')
   const [collapsed, setCollapsed] = useState(false)
-  const [pane, setPane] = useState('run')
-  const [tab, setTab] = useState('diff')
-  const [reviewChoice, setReviewChoice] = useState<{ work: string; revision?: string; open: boolean }>()
   const inspector = useRef<HTMLElement>(null)
   const desktop = host.mode === 'desktop'
   const detail = snapshot?.selected
@@ -87,25 +84,15 @@ function Workbench({ host, unauthorized, dark, toggle }: {
   const harness = demo ? 'demo' : harnesses[0]?.id || ''
   const repos = snapshot?.repos ?? []
   const repo = repos.find(r => r.repo_id === detail?.work.repo_id)
-  const changes = changeStats(revision)
-  const chosen = reviewChoice && reviewChoice.work === detail?.work.work_id &&
-    (reviewChoice.revision === revision?.revision_id || reviewChoice.open)
-  const reviewing = !!detail && (chosen ? reviewChoice.open : !!revision && changes?.files !== 0)
+  const review = useReviewPanel(detail)
 
   useEffect(() => {
     const element = inspector.current
-    if (!reviewing || !element?.animate || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+    if (!review.visible || !element?.animate || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
     const motion = animate(element, { opacity: [.7, 1], transform: ['translateX(10px)', 'translateX(0)'] },
       { duration: .18, ease: [.2, .75, .3, 1] })
     return () => motion.cancel()
-  }, [reviewing])
-
-  function showReview(open: boolean, view = tab) {
-    if (!detail) return
-    setReviewChoice({ work: detail.work.work_id, revision: revision?.revision_id, open })
-    setTab(view)
-    setPane(open ? 'review' : 'run')
-  }
+  }, [review.visible])
 
   useEffect(() => {
     function shortcut(e: KeyboardEvent) {
@@ -120,15 +107,14 @@ function Workbench({ host, unauthorized, dark, toggle }: {
 
   function choose(id: string, message = '') {
     setModal(undefined)
-    setPane('run')
-    setTab('diff')
+    review.show()
     if (filter && snapshot?.works?.find(w => w.work_id === id)?.repo_id !== filter) setFilter('')
     select(id, message)
   }
   function registered(repo: Repo) {
     setModal(undefined)
     setFilter(repo.repo_id)
-    setPane('run')
+    review.show()
   }
   function add() {
     if (!desktop) return setModal('repo')
@@ -145,21 +131,21 @@ function Workbench({ host, unauthorized, dark, toggle }: {
   const commands: Command[] = [
     { label: 'New Work', run: create, disabled: locked },
     { label: 'Add repository', run: add, disabled: locked || demo },
-    { label: reviewing ? 'Hide changes' : 'Review changes', disabled: !detail,
-      run: () => { setModal(undefined); showReview(!reviewing) } },
+    { label: review.visible ? 'Hide changes' : 'Review changes', disabled: !detail,
+      run: () => { setModal(undefined); review.toggle() } },
     { label: 'Toggle theme', run: () => { toggle(); setModal(undefined) } },
     { label: 'Harnesses', run: () => setModal('harness') },
     { label: 'Capture revision', disabled: locked || !detail?.allowed_actions?.includes('capture_revision'),
       run: () => {
         setModal(undefined)
-        showReview(true, 'diff')
+        review.show('diff')
         void submit(() => api.capture(detail!.work.work_id))
       } },
     ...(snapshot?.check_templates ?? []).map(name => ({
       label: 'Run ' + name, disabled: locked || stale || !detail || !revision || !canRun(detail, revision, name),
       run: () => {
         setModal(undefined)
-        showReview(true, 'checks')
+        review.show('checks')
         void submit(() => api.check(revision!, name))
       },
     })),
@@ -190,7 +176,7 @@ function Workbench({ host, unauthorized, dark, toggle }: {
     else setCollapsed(!collapsed)
   }}><PanelLeft size={17}/></Button>
   return <Engine.Provider value={engine}>
-    <main className="ah-shell tabular-nums" data-collapsed={collapsed} data-review={reviewing} data-pane={pane}>
+    <main className="ah-shell tabular-nums" data-collapsed={collapsed} data-review={review.visible} data-pane={review.pane}>
       <aside className="ah-rail">
         <div className="rail-header app-drag">{branding}{railToggle}</div>
         {rail}
@@ -210,10 +196,10 @@ function Workbench({ host, unauthorized, dark, toggle }: {
           {demo && <span className="demo-tag">Demo</span>}
           <div className="flex-1"/>
 
-          {detail && <button type="button" aria-pressed={reviewing} aria-label="Review changes" aria-controls="changes"
-            className="changes-toggle" onClick={() => showReview(!reviewing)}>
+          {detail && <button type="button" aria-pressed={review.visible} aria-label="Review changes" aria-controls="changes"
+            className="changes-toggle" onClick={review.toggle}>
             <PanelRight size={16}/><span>Changes</span>
-            {!!changes?.files && <span className="change-number">{changes.files}</span>}
+            {!!review.changes?.files && <span className="change-number">{review.changes.files}</span>}
           </button>}
           {desktop && <div className="ah-window app-no-drag">
             <Button size="icon" variant="ghost" aria-label="Minimize" onClick={desktopWindow.minimize}><Minus size={14}/></Button>
@@ -227,14 +213,14 @@ function Workbench({ host, unauthorized, dark, toggle }: {
           <Button onClick={() => refresh()}>Refresh</Button><Button onClick={dismiss}>Dismiss</Button>
         </div>}
         {detail && <nav className="ah-mobile" aria-label="Workbench">
-          <Button variant={pane === 'run' ? 'secondary' : 'ghost'} aria-pressed={pane === 'run'} onClick={() => setPane('run')}>Conversation</Button>
-          <Button variant={pane === 'review' ? 'secondary' : 'ghost'} aria-pressed={pane === 'review'} onClick={() => showReview(true)}>Review</Button>
+          <Button variant={review.pane === 'run' ? 'secondary' : 'ghost'} aria-pressed={review.pane === 'run'} onClick={() => review.show('conversation')}>Conversation</Button>
+          <Button variant={review.pane === 'review' ? 'secondary' : 'ghost'} aria-pressed={review.pane === 'review'} onClick={() => review.show('diff')}>Review</Button>
         </nav>}
         <div className="ah-grid">
           <div className="ah-run">
             {detail ? <ExecutionPane key={detail.work.work_id} detail={detail} harnesses={harnesses} defaultHarnessId={harness}
-              online={online} liveDelta={liveDelta} onChanged={refresh} onError={report} onOpenNewWork={create}
-              onReview={() => showReview(true, 'diff')}/>
+              online={online} liveDelta={liveDelta} onChanged={refresh} onError={report} changes={review.changes}
+              onReview={() => review.show('diff')}/>
             : <div className="welcome">
               <img src={logo} alt="" width="48"/>
               <h1>{repos.length ? 'What are you working on?' : 'Connect a repository'}</h1>
@@ -244,8 +230,8 @@ function Workbench({ host, unauthorized, dark, toggle }: {
               </Button>
             </div>}
           </div>
-          <aside ref={inspector} className="ah-review" id="changes" hidden={!reviewing}>
-            {reviewing && detail && <Review key={detail.work.work_id} detail={detail} tab={tab} onTab={setTab}/>}
+          <aside ref={inspector} className="ah-review" id="changes" hidden={!review.visible}>
+            {review.visible && detail && <Review key={detail.work.work_id} detail={detail} tab={review.tab} onTab={tab => review.show(tab === 'checks' ? 'checks' : 'diff')}/>}
           </aside>
         </div>
       </div>

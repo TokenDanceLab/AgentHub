@@ -1,37 +1,22 @@
 import { useRef, useState } from 'react'
-import { Bot, Check, ChevronDown, ChevronRight, FileDiff, GitBranch, LoaderCircle, Plus, Workflow } from 'lucide-react'
+import { Bot, Check, ChevronDown, ChevronRight, FileDiff, GitBranch, LoaderCircle } from 'lucide-react'
 import logo from '@/assets/agenthub-icon.svg'
 import { ApprovalCard } from '@/components/ai-elements/ApprovalCard'
 import { Conversation, ConversationContent, ConversationScrollButton } from '@/components/ai-elements/Conversation'
 import { CopyButton, Message, MessageContent } from '@/components/ai-elements/Message'
 import { PromptInput } from '@/components/ai-elements/PromptInput'
 import { Badge, Button, Popover, PopoverContent, PopoverTrigger } from '@/components/ui'
-import { api, type Detail, type Run, type Work } from '@/lib/api'
+import { api, type Run, type Work } from '@/lib/api'
 import type { ExecutionPaneProps } from '@/types/workbench'
 import { RunOutput } from './RunOutput'
-import { changeStats } from './changes'
 import './thread.css'
 
-export function ExecutionPane({ detail, ...props }: ExecutionPaneProps) {
-  if (!detail) return <section aria-label="Agent Execution"
-    className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
-    <Workflow size={28} className="text-primary"/>
-    <h2 className="text-base font-semibold">Start a work item</h2>
-    <p className="text-muted-foreground">Select work or give an agent a new task.</p>
-    {props.onOpenNewWork && <Button variant="default" disabled={!props.online} onClick={props.onOpenNewWork}>
-      <Plus size={14}/> New work
-    </Button>}
-  </section>
-  return <WorkStream key={detail.work.work_id} detail={detail} {...props}/>
-}
-
-function WorkStream({ detail, harnesses, defaultHarnessId, online, liveDelta, onChanged, onError,
-  onDecideInteraction, onReview }: ExecutionPaneProps & { detail: Detail }) {
-  const { work, interactions, allowed_actions, revisions } = detail
+export function ExecutionPane({ detail, harnesses, defaultHarnessId, online, liveDelta, onChanged, onError,
+  changes, onReview }: ExecutionPaneProps) {
+  const { work, interactions, allowed_actions } = detail
   const agents = detail.runs?.filter(r => r.kind === 'agent') ?? []
   const [visible, setVisible] = useState(3)
   const run = agents.find(r => r.resource_state !== 'quiescent') ?? agents.at(-1)
-  const revision = revisions?.at(-1)
   const pending = interactions?.filter(i => i.state === 'pending' && i.run_id === run?.run_id)
   const [busy, setBusy] = useState(false)
   const lock = useRef(false)
@@ -55,7 +40,6 @@ function WorkStream({ detail, harnesses, defaultHarnessId, online, liveDelta, on
   }
 
   const hidden = Math.max(0, agents.length - visible)
-  const changes = changeStats(revision)
   return <section aria-label="Agent Execution" className="execution">
     <Conversation>
       <ConversationContent>
@@ -87,7 +71,7 @@ function WorkStream({ detail, harnesses, defaultHarnessId, online, liveDelta, on
         {pending?.map(item => <ApprovalCard key={item.interaction_id} item={item} boundary={work.worktree_path}
           disabled={!allowed('decide_interaction')}
           decide={(decision, answer) => submit('decide_interaction', () =>
-            (onDecideInteraction ?? api.decide)(item, decision, answer))}/>)}
+            api.decide(item, decision, answer))}/>)}
         {changes && changes.files > 0 && onReview && <button type="button" className="change-receipt" onClick={onReview}>
           <FileDiff size={16}/><span>{changes.files} {changes.files === 1 ? 'file' : 'files'} changed</span>
           <span className="text-success">+{changes.additions}</span>

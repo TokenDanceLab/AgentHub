@@ -37,10 +37,6 @@ function getMyGoRuntime(): MyGoRuntime | null {
   return rt && typeof rt.call === 'function' ? rt : null
 }
 
-export function isDesktopHost(): boolean {
-  return getMyGoRuntime() !== null
-}
-
 export async function bootstrapHost(): Promise<HostBootstrap> {
   const rt = getMyGoRuntime()
   if (!rt) {

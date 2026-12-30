@@ -409,3 +409,26 @@ test('a late v1 conflict does not block the newer v2 snapshot', async () => {
   await user.click(button('Run go-test'))
   expect(posts.at(-1)?.body.revision_id).toBe('v2')
 })
+
+test('show changes when relevant and keep conversation focus across a same-revision refresh', async () => {
+  const user = userEvent.setup()
+  detail.revisions = [{ ...revision, diff_summary_json: '{"files_changed":0,"additions":0,"deletions":0}' }]
+  render(<App/>)
+  const toggle = await screen.findByRole('button', { name: 'Review changes' })
+  expect(toggle.getAttribute('aria-pressed')).toBe('false')
+  expect(screen.queryByRole('tab', { name: 'Diff' })).toBeNull()
+  const changed = { ...revision, revision_id: 'v2', seq: 2,
+    diff_summary_json: '{"files_changed":2,"additions":4,"deletions":1}' }
+  detail.revisions = [changed]
+  await act(async () => stream.refresh())
+  await screen.findByRole('region', { name: 'Unified diff' })
+  await user.click(toggle)
+  await act(async () => stream.refresh())
+  expect(toggle.getAttribute('aria-pressed')).toBe('false')
+  await user.click(screen.getByRole('button', { name: /2 files changed/ }))
+  await screen.findByRole('region', { name: 'Unified diff' })
+  await user.click(toggle)
+  detail.revisions = [{ ...changed, revision_id: 'v3', seq: 3 }]
+  await act(async () => stream.refresh())
+  expect(toggle.getAttribute('aria-pressed')).toBe('true')
+})

@@ -1,6 +1,4 @@
-import type { Detail, Harness, Interaction, InteractionDecision } from '@/lib/api'
-
-export type ThemeMode = 'dark' | 'light'
+import type { Detail, Harness } from '@/lib/api'
 
 export type DeltaEnvelope = {
   run: string
@@ -11,18 +9,13 @@ export type DeltaEnvelope = {
 }
 
 export type ExecutionPaneProps = {
-  detail: Detail | null
+  detail: Detail
   harnesses: Harness[]
   defaultHarnessId: string
   online: boolean
   liveDelta: DeltaEnvelope | null
   onChanged: () => void
   onError: (error: unknown) => void
-  onOpenNewWork?: () => void
+  changes?: { files: number; additions: number; deletions: number }
   onReview?: () => void
-  onDecideInteraction?: (
-    item: Interaction,
-    decision: InteractionDecision,
-    answer?: string,
-  ) => Promise<void>
 }
