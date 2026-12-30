@@ -1,0 +1,159 @@
+package mcp
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
+)
+
+func mixedSnapshot() domain.EngineSnapshot {
+	return domain.EngineSnapshot{
+		Works:          []domain.Work{{WorkID: "bound"}, {WorkID: "sibling"}},
+		Repos:          []domain.Repo{{RepoID: "sibling-repo", RootPath: "private-path"}},
+		Harnesses:      []domain.HarnessProfile{{ID: "private-harness", Args: []string{"secret"}}},
+		CheckTemplates: []string{"unit"},
+		Selected: &domain.WorkDetail{
+			Work:           domain.Work{WorkID: "bound", Title: "title"},
+			Runs:           []domain.Run{{Instruction: "private-instruction"}},
+			Interactions:   []domain.Interaction{{PayloadJSON: "private-payload"}},
+			Revisions:      []domain.Revision{{WorkID: "bound", RevisionID: "rev", ContentDigest: hash}, {WorkID: "sibling", RevisionID: "foreign"}},
+			Checks:         []domain.Check{{RevisionID: "rev", CheckID: "check"}, {RevisionID: "foreign", CheckID: "private-check"}},
+			Decisions:      []domain.Decision{{RevisionID: "rev", DecisionID: "decision"}, {RevisionID: "foreign", DecisionID: "private-decision"}},
+			Deliveries:     []domain.Delivery{{WorkID: "bound", RevisionID: "rev", DeliveryID: "receipt"}, {WorkID: "sibling", RevisionID: "rev", DeliveryID: "private-receipt"}},
+			AllowedActions: []string{"capture_revision"},
+			Blockers:       []string{"busy"},
+		},
+	}
+}
+
+const checkArgs = `{"revision_id":"rev","expected_revision_digest":"` + hash + `","check_name":"unit"}`
+const diffArgs = `{"revision_id":"rev","content_digest":"` + hash + `","cursor":"a+b"}`
+
+func TestBoundToolsOverStdio(t *testing.T) {
+	c := &clientStub{snap: mixedSnapshot()}
+	got := exchange(t, c, call("stage_revision", "{}"), call("run_check", checkArgs),
+		call("get_work_status", "{}"), call("get_revision_diff", diffArgs))
+	want := []any{"stage:bound",
+		domain.StartCheckInput{WorkID: "bound", RevisionID: "rev", ExpectedRevisionDigest: hash, CheckName: "unit"},
+		"snapshot:bound", "snapshot:bound",
+		domain.DiffRequest{WorkID: "bound", RevisionID: "rev", ContentDigest: hash, Cursor: "a+b"},
+	}
+	if len(got) != 4 || !reflect.DeepEqual(c.calls, want) {
+		t.Fatalf("replies=%d, calls=%+v", len(got), c.calls)
+	}
+	var rev domain.Revision
+	var check domain.Check
+	var diff domain.RevisionDiff
+	if json.Unmarshal([]byte(got[0].text(t, false)), &rev) != nil || rev.WorkID != "bound" || rev.RevisionID != "rev" || rev.ContentDigest != hash ||
+		json.Unmarshal([]byte(got[1].text(t, false)), &check) != nil || check.CheckID != "check" || check.Status != domain.CheckStatusRunning ||
+		json.Unmarshal([]byte(got[3].text(t, false)), &diff) != nil || diff.NextCursor != "next" || len(diff.Files) != 1 || diff.Files[0].Patch != "+one\n+two" {
+		t.Fatalf("rev=%+v check=%+v diff=%+v", rev, check, diff)
+	}
+	status := got[2].text(t, false)
+	var fields map[string]json.RawMessage
+	expected := map[string]string{
+		"work": `"work_id":"bound"`, "revisions": `"revision_id":"rev"`, "checks": `"check_id":"check"`,
+		"decisions": `"decision_id":"decision"`, "deliveries": `"delivery_id":"receipt"`,
+		"allowed_actions": `"capture_revision"`, "blockers": `"busy"`, "check_templates": `"unit"`,
+	}
+	if json.Unmarshal([]byte(status), &fields) != nil || len(fields) != len(expected) {
+		t.Fatalf("wrong status fields: %s", status)
+	}
+	for key, value := range expected {
+		if !strings.Contains(string(fields[key]), value) {
+			t.Fatalf("missing %s in %s", key, status)
+		}
+	}
+	for _, secret := range []string{"sibling", "foreign", "private", "secret"} {
+		if strings.Contains(status, secret) {
+			t.Fatalf("unscoped status: %s", status)
+		}
+	}
+}
+
+func TestRejectCrossWork(t *testing.T) {
+	for _, scenario := range []string{"foreign revision", "wrong selection", "missing selection"} {
+		t.Run(scenario, func(t *testing.T) {
+			c := &clientStub{snap: mixedSnapshot()}
+			args := diffArgs
+			switch scenario {
+			case "foreign revision":
+				args = strings.Replace(args, `"rev"`, `"foreign"`, 1)
+			case "wrong selection":
+				c.snap.Selected.Work.WorkID = "sibling"
+			case "missing selection":
+				c.snap.Selected = nil
+			}
+			got := exchange(t, c, call("get_revision_diff", args))
+			if len(got) != 1 || !strings.Contains(got[0].text(t, true), `"code":"NOT_FOUND"`) ||
+				!reflect.DeepEqual(c.calls, []any{"snapshot:bound"}) {
+				t.Fatalf("unexpected replies or calls: %+v %v", got, c.calls)
+			}
+		})
+	}
+}
+
+func TestRejectToolsAndArgumentsBeforeDispatch(t *testing.T) {
+	c := &clientStub{}
+	var lines []string
+	for _, name := range []string{"approve", "deliver", "decide_interaction", "record_decision", "unknown"} {
+		lines = append(lines, call(name, "{}"))
+	}
+	forbidden := len(lines)
+	lines = append(lines,
+		call("stage_revision", `{"work_id":"sibling"}`),
+		call("get_work_status", `{"extra":true}`),
+		call("run_check", strings.Replace(checkArgs, "}", `,"command":"any"}`, 1)),
+		call("get_revision_diff", strings.Replace(diffArgs, "}", `,"work_id":"sibling"}`, 1)),
+		call("run_check", strings.Replace(checkArgs, hash, strings.ToUpper(hash), 1)),
+		call("run_check", strings.Replace(checkArgs, "unit", "  ", 1)),
+		call("run_check", strings.Replace(checkArgs, "revision_id", "Revision_ID", 1)),
+		call("run_check", `{}`),
+		call("get_revision_diff", strings.Replace(diffArgs, hash, "bad", 1)),
+		call("get_revision_diff", strings.Replace(diffArgs, `"a+b"`, "null", 1)),
+		call("stage_revision", "null"), call("get_work_status", "[]"),
+	)
+	got := exchange(t, c, lines...)
+	if len(got) != len(lines) || len(c.calls) != 0 {
+		t.Fatalf("replies=%d, calls=%+v", len(got), c.calls)
+	}
+	for i, r := range got {
+		code := -32602
+		if i < forbidden {
+			code = -32601
+		}
+		if r.Error == nil || r.Error.Code != code {
+			t.Fatalf("request %s got %+v", lines[i], r)
+		}
+	}
+}
+
+func TestToolErrors(t *testing.T) {
+	de := domain.WrapError(domain.ErrCodeStaleRevision, "digest changed", errors.New("secret cause"))
+	de.Details = map[string]any{"current_revision_id": "new"}
+	for code, err := range map[string]error{
+		"STALE_REVISION": fmt.Errorf("secret wrapper: %w", de),
+		"INTERNAL_ERROR": errors.New("secret internal error"),
+	} {
+		t.Run(code, func(t *testing.T) {
+			got := exchange(t, &clientStub{err: err}, call("run_check", checkArgs))
+			if len(got) != 1 {
+				t.Fatalf("responses: %d", len(got))
+			}
+			text := got[0].text(t, true)
+			var body struct {
+				Code, Message string
+				Details       map[string]any
+			}
+			if json.Unmarshal([]byte(text), &body) != nil || body.Code != code || strings.Contains(text, "secret") ||
+				(code == "STALE_REVISION" && (body.Message != de.Message || !reflect.DeepEqual(body.Details, de.Details))) {
+				t.Fatalf("wrong error: %s", text)
+			}
+		})
+	}
+}

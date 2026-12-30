@@ -552,3 +552,39 @@ func TestSubscribeFailure(t *testing.T) {
 	l := start(t, &fakeService{subscribeErr: domain.NewError(domain.ErrCodeStoreBusy, "busy")}, Options{})
 	l.do(t, l.cli(t, "GET", "/v2/events", ""), 503, "STORE_BUSY")
 }
+
+func TestPairCodeBearerOnly(t *testing.T) {
+	l := start(t, &fakeService{}, Options{})
+	// CLI Bearer succeeds and returns a valid loopback callback URL.
+	_, raw := l.do(t, l.cli(t, "POST", "/v2/pair-code", "{}"), 201, "")
+	var resp struct {
+		Code string `json:"code"`
+		URL  string `json:"url"`
+	}
+	if err := json.Unmarshal([]byte(raw), &resp); err != nil || resp.Code == "" || !strings.HasPrefix(resp.URL, "http://"+l.Addr()+"/auth/callback?code=") {
+		t.Fatalf("unexpected pair-code response: %s", raw)
+	}
+	// Browser session cookie must be rejected with 403 FORBIDDEN.
+	code, _ := l.IssuePairCode()
+	jar, _ := cookiejar.New(nil)
+	browser := &http.Client{Jar: jar, Transport: &http.Transport{}, Timeout: 5 * time.Second}
+	defer browser.CloseIdleConnections()
+	r, err := browser.Get("http://" + l.Addr() + "/auth/callback?code=" + code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.Copy(io.Discard, r.Body)
+	_ = r.Body.Close()
+	req, _ := http.NewRequest("POST", "http://"+l.Addr()+"/v2/pair-code", strings.NewReader("{}"))
+	req.Header.Set("Origin", "http://"+l.Addr())
+	req.Header.Set("X-AgentHub-CSRF", "1")
+	out, err := browser.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.Copy(io.Discard, out.Body)
+	_ = out.Body.Close()
+	if out.StatusCode != 403 {
+		t.Fatalf("cookie /v2/pair-code status = %d, want 403", out.StatusCode)
+	}
+}
