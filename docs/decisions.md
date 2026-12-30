@@ -1,6 +1,6 @@
 # AgentHub Decisions
 
-> 当前仍约束实现的架构裁决，每条一句话。ADR 编号保留历史追溯。主架构见 [architecture.md](architecture.md)。
+> 下表保留协作栈的架构裁决和原有编号。涉及 Hub、Edge、WebSocket 或 `app/` 的选择仅适用于多人协作。[本地工作台](architecture.md#local-workbench)由独立引擎驱动，浏览器和桌面窗口共用 `ui/`。
 
 | ID | 当前结论 |
 |---|---|

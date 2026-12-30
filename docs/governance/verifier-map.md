@@ -11,14 +11,17 @@
 | Python 脚本静态检查（ruff） | `pyproject.toml` | checks.yml → validate |
 | CI 安全/合同门禁保持接线 | `scripts/verify/verify-ci-invariants.py` | checks.yml → validate |
 | 仓库不得提交 secret | `scripts/verify/check-secrets.sh` | checks.yml → validate |
-| 依赖无未登记漏洞 | `scripts/verify/verify-vulnerability-gates.sh` | checks.yml → vuln-scan-js / vuln-scan-go |
-| Go 安全扫描 fail-closed | `scripts/verify/verify-gosec-gates.sh` | checks.yml → go-server / go-daemon |
+| 依赖检查（app、server、daemon、engine） | `scripts/verify/verify-vulnerability-gates.sh` | checks.yml → vuln-scan-js / vuln-scan-go / engine-check |
+| Go 安全扫描 fail-closed | `scripts/verify/verify-gosec-gates.sh` | checks.yml → go-server / go-daemon / engine-check |
 | 文档入口、链接、反引号路径存在性、行数预算 | `scripts/verify/verify-doc-ssot.py` | checks.yml → validate |
 | OpenAPI 与 Hub router 一致 | `scripts/verify/verify-openapi-contract.py` | checks.yml → validate |
 | Hub 纯包依赖方向与 handler 不直连 repository | `server/internal/architecture/architecture_test.go` | checks.yml → go-server |
 | Engine 依赖方向、零旧栈回流与零 CGO 守卫（旧守卫不扫描 `engine/`） | `engine/internal/architecture/architecture_test.go` | checks.yml → engine-check（聚合至 backend-required） |
-| Engine CI 聚合逻辑 fail-closed 行为自测 | `scripts/verify/tests/test_engine_aggregation.py` | checks.yml → validate |
-| 前端包依赖方向（`pnpm lint:boundaries`） | `app/eslint.boundaries.config.mjs` | checks.yml → frontend-check |
+| 前后端聚合检查的实际通过、失败和跳过条件 | `scripts/verify/tests/test_engine_aggregation.py` | checks.yml → validate |
+| 本地工作台 UI 依赖方向、渲染限制和业务行为 | `ui/test/boundaries.test.ts`、`ui/test/run-stream.test.tsx`、`ui/test/review-workbench.test.tsx` | checks.yml → ui-check → frontend-required |
+| Vite 产物嵌入引擎并编译 Windows 桌面宿主 | `ui/scripts/bundle.mjs`、`engine/internal/server/embed_release_test.go` | checks.yml → ui-check |
+| MyGo 工作台宿主的能力及目录授权 | `shell/host_test.go` | checks.yml → engine-check（Windows） |
+| 协作前端包依赖方向（`pnpm lint:boundaries`） | `app/eslint.boundaries.config.mjs` | checks.yml → frontend-check |
 | shared REST 客户端与 Hub router 合同一致 | `scripts/verify/verify-shared-rest-contract.py` | checks.yml → validate |
 | Design token 唯一来源与 surface 薄 re-export | `app/shared/src/styles/surfaceStyles.test.ts` | checks.yml → frontend-check |
 | 出站 HTTP client 收敛与安全合同 | `scripts/verify/verify-outbound-client-hygiene.py` | checks.yml → validate |

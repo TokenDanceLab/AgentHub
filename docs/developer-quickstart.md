@@ -6,7 +6,7 @@
 
 | 工具 | 用途 |
 |---|---|
-| Go 1.27.3+ | `server`（协作控制面）、`daemon`（本地执行引擎）、`desktop`（MyGo 纯 Go 宿主） |
+| Go 1.27.3+ | 本地工作台的 `engine/` 和 `shell/`，以及协作栈的 `server/`、`daemon/` 和 `desktop/` |
 | Node.js 24+ + `pnpm` 10.32.1 | pnpm workspace 与前端构建（Node 25+ 不再捆绑 `corepack`，建议直接 `npm install -g pnpm@10.32.1`） |
 | PostgreSQL 18.6 | Hub 数据库 |
 | Redis 7+ | Hub cache/session |
@@ -56,6 +56,10 @@ go run ./shell --demo
 运行 `go run ./engine/cmd/agenthub serve --allow <仓库根目录> --harnesses harnesses.json`，在 **New Work** 里选择 **TokenDance Agent (ACP)**。离线模式返回预设文本。连接模型时移除离线配置，启动工作台前设置 `AGENT_BASE_URL`（含 `/v1`）、`AGENT_MODEL` 和可选的 `AGENT_API_KEY`。默认命令 `tdagent acp` 使用 Responses。自定义启动程序需要显式列出允许传入的 `auth_env_keys`。
 
 首版每轮新建会话，只能搜索和读取当前工作树中的 Go 文件。提问和请求读取的内容会发送到所选模型服务，请只使用适合该服务的仓库。
+
+### 回看与审阅
+
+同一工作项默认显示最近三轮，选择 **Show earlier turns** 可读取更早的输出。选择输入框下方的分支名可查看并复制工作树路径。产生文件变更后，宽屏会自动显示审阅栏。点 **Changes** 可收起或重新打开，窄屏使用 **Conversation** 和 **Review** 切换。
 
 ### 前端热更新
 
@@ -171,17 +175,19 @@ Web 使用同源 HttpOnly browser session + `X-Hub-CSRF`；browser-session 未�
 
 ## 测试速查
 
-均从仓库根执行，入口以根 `Makefile` 为准：
+从仓库根执行与本次改动相关的目标。命令定义见 [Makefile](../Makefile)。
 
 | 层 | 命令 | 真实范围 |
 |---|---|---|
-| 后端单元 | `make test` / `make test-ci` | `test-daemon` + `test-server`（`go test -short`） |
+| 本地工作台 | `make ui-check` / `make test-engine` | 独立 UI 冻结安装、类型检查、测试和构建 / 引擎与共享 Git 工具 |
+| 本地制品 | `make build-engine-ui` / `make build-shell` | 嵌入并验证 Vite 产物后编译 CLI / 继续编译 MyGo 桌面宿主 |
+| Go 单元 | `make test` / `make test-ci` | 包含 `test-engine`，以及 `test-daemon`、`test-server` 的短测试 |
 | 后端 fixture E2E | `make test-daemon-e2e` / `make e2e-local` | 进程内 mock hub / in-memory sqlite |
-| 前端 | `make fe-test` / `make fe-typecheck` / `make fe-build` / `pnpm --dir app lint:boundaries` | Vitest 单进程；tsc；构建；包边界 |
+| 协作前端 | `make fe-test` / `make fe-typecheck` / `make fe-build` / `pnpm --dir app lint:boundaries` | Vitest 单进程；tsc；构建；包边界 |
 | 文档/契约 | `python scripts/verify/verify-doc-ssot.py` / `verify-openapi-contract.py` | 文档入口、链接、OpenAPI |
 | 收尾 | `git diff --check` / `git status --short` | 空白与工作区 |
 
-本机只跑改动相关的最小集：后端 `go test ./internal/<pkg> -short`（模块目录内），前端 `make fe-test-changed`。集成 lane 需 PostgreSQL/Redis，按需单独运行。未跑到的层级在 PR 标明 pending/skipped。
+协作栈的集成测试使用 `make test-server-integration`，需要 PostgreSQL 和 Redis。PR 中说明实际运行的检查和未覆盖范围。
 
 ## 常见问题
 
