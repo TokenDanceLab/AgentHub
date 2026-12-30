@@ -1,0 +1,111 @@
+package harness
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"sync"
+	"time"
+
+	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
+)
+
+type EnvBuilder func(authKeys []string) ([]string, error)
+
+// Runtime handles ownership and cleanup identically for all stdio protocols.
+// Only the injected supervisor starts processes and proves tree quiescence.
+type Runtime struct {
+	Factory    domain.SupervisorFactory
+	EnvBuilder EnvBuilder
+	active     sync.Map // RunIdentity -> context.CancelFunc
+}
+
+func (r *Runtime) Cancel(_ context.Context, owner domain.RunIdentity) error {
+	if value, ok := r.active.Load(owner); ok {
+		value.(context.CancelFunc)()
+	}
+	return nil
+}
+
+type Exchange func(context.Context, domain.ProcStreams) (domain.TurnResult, error)
+
+func (r *Runtime) Run(ctx context.Context, p domain.HarnessProfile, req domain.TurnRequest, exchange Exchange) (domain.TurnResult, error) {
+	var result domain.TurnResult
+	if err := ctx.Err(); err != nil {
+		return result, err
+	}
+	exe, err := ResolveExecutable(p.Executable)
+	if err != nil {
+		return result, err
+	}
+	if r.Factory == nil || r.EnvBuilder == nil {
+		return result, domain.NewError(domain.ErrCodeHarnessUnavailable, "missing process supervisor or environment builder")
+	}
+	env, err := r.EnvBuilder(p.AuthEnvKeys)
+	if err != nil {
+		return result, err
+	}
+	// A nil exec.Cmd.Env would inherit host credentials.
+	if env == nil {
+		env = []string{}
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	if _, busy := r.active.LoadOrStore(req.Owner, cancel); busy {
+		return result, domain.NewError(domain.ErrCodeWorkBusy, "turn already active")
+	}
+	defer r.active.Delete(req.Owner)
+	supervisor := r.Factory()
+	if supervisor == nil {
+		return result, domain.NewError(domain.ErrCodeHarnessUnavailable, "missing process supervisor")
+	}
+	defer func() { _ = supervisor.Close() }()
+	streams, err := supervisor.Start(ctx, domain.ProcSpec{ScopeID: req.Owner.RunID, Dir: req.WorktreeRoot, Executable: exe, Args: p.Args, Env: env, Grace: 2 * time.Second})
+	if err != nil {
+		return result, domain.WrapError(domain.ErrCodeHarnessUnavailable, "harness startup failed", err)
+	}
+	if streams.Stderr != nil {
+		defer func() { _ = streams.Stderr.Close() }()
+		go func() { _, _ = io.Copy(io.Discard, streams.Stderr) }()
+	}
+	defer func() { _ = streams.Stdout.Close() }()
+	stopped := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		defer close(stopped)
+		cleanup, done := context.WithTimeout(context.Background(), 3*time.Second)
+		defer done()
+		if err := supervisor.Cancel(cleanup); err != nil {
+			_ = supervisor.ForceKill()
+		}
+	})
+	result, err = exchange(ctx, streams)
+	if ctx.Err() != nil {
+		err = ctx.Err()
+	}
+	if err != nil {
+		cancel()
+	}
+	_ = streams.Stdin.Close()
+
+	// The turn's cancellation is a reason to drain, not a proof of exit.
+	drain, done := context.WithTimeout(context.Background(), 7*time.Second)
+	defer done()
+	exit, waitErr := supervisor.WaitQuiescent(drain)
+	if !stop() {
+		<-stopped
+	}
+	result.ExitCode = exit.Code
+	result.Quiescent = waitErr == nil
+	if waitErr != nil {
+		_ = supervisor.ForceKill()
+		return result, errors.Join(domain.WrapError(domain.ErrCodeProcessTreeUnconfirmed, "harness tree not quiescent", waitErr), err)
+	}
+	if err == nil {
+		err = ctx.Err()
+	}
+	if err == nil && (exit.Code != 0 || exit.Signal != "" || exit.Forced) {
+		err = fmt.Errorf("harness exited abnormally (code %d)", exit.Code)
+	}
+	return result, err
+}

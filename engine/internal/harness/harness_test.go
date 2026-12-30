@@ -1,0 +1,270 @@
+package harness
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
+)
+
+func TestLoadProfiles(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "harnesses.json")
+	profiles, err := LoadProfiles(path)
+	if err != nil || len(profiles) != 6 {
+		t.Fatal(profiles, err)
+	}
+	conf := `{"profiles":[{"id":"codex-acp","executable":"custom-codex","args":["--acp"]},
+  {"id":"pi","args":[],"capabilities":{"interactive_permissions":true}},
+  {"id":"custom","executable":"my-cli","protocol":"cli","prompt_mode":"stdin"}]}`
+	if err := os.WriteFile(path, []byte(conf), 0600); err != nil {
+		t.Fatal(err)
+	}
+	profiles, err = LoadProfiles(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry := NewRegistry(profiles)
+	list := registry.List()
+	if len(list) != 7 {
+		t.Fatal(list)
+	}
+	list[0].Args[0] = "changed"
+	codex, ok := registry.Get("codex-acp")
+	if !ok || codex.Executable != "custom-codex" || !slices.Equal(codex.Args, []string{"--acp"}) || !codex.Capabilities.InteractivePermissions || !slices.Contains(codex.AuthEnvKeys, "OPENAI_API_KEY") {
+		t.Fatal(codex)
+	}
+	pi, _ := registry.Get("pi")
+	if pi.Capabilities.InteractivePermissions || pi.OutputFormat != "stream-json" || len(pi.Args) != 0 {
+		t.Fatal(pi)
+	}
+	custom, ok := registry.Get("custom")
+	if !ok || custom.OutputFormat != "text" || custom.PromptMode != "stdin" {
+		t.Fatal(custom)
+	}
+	if err := os.WriteFile(path, []byte(`[{"id":"invalid","protocol":"cli"}]`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadProfiles(path); err == nil {
+		t.Fatal("incomplete profile accepted")
+	}
+}
+
+type echoDriver struct{ cancelled domain.RunIdentity }
+
+func (*echoDriver) Protocol() string { return "custom" }
+func (*echoDriver) Probe(_ context.Context, p domain.HarnessProfile) (domain.ProbeResult, error) {
+	return domain.ProbeResult{Available: true, HarnessID: p.ID}, nil
+}
+func (*echoDriver) RunTurn(_ context.Context, p domain.HarnessProfile, req domain.TurnRequest, _ domain.TurnSink) (domain.TurnResult, error) {
+	return domain.TurnResult{SessionID: p.ID + req.Instruction}, nil
+}
+func (d *echoDriver) Cancel(_ context.Context, owner domain.RunIdentity) error {
+	d.cancelled = owner
+	return nil
+}
+
+func TestRegistryDispatch(t *testing.T) {
+	r := NewRegistry([]domain.HarnessProfile{{ID: "x", Protocol: "custom"}})
+	ctx := t.Context()
+	if _, err := r.Probe(ctx, "missing"); !domain.HasCode(err, domain.ErrCodeHarnessUnavailable) {
+		t.Fatal(err)
+	}
+	if _, err := r.RunTurn(ctx, "x", domain.TurnRequest{}, nil); !domain.HasCode(err, domain.ErrCodeHarnessUnavailable) {
+		t.Fatal(err)
+	}
+	d := &echoDriver{}
+	r.Register(d)
+	if p, err := r.Probe(ctx, "x"); err != nil || !p.Available || p.HarnessID != "x" {
+		t.Fatal(p, err)
+	}
+	req := domain.TurnRequest{Owner: domain.RunIdentity{RunID: "r"}, Instruction: "!"}
+	if result, err := r.RunTurn(ctx, "x", req, nil); err != nil || result.SessionID != "x!" {
+		t.Fatal(result, err)
+	}
+	if err := r.Cancel(ctx, "x", req.Owner); err != nil || d.cancelled != req.Owner {
+		t.Fatal(d, err)
+	}
+}
+
+func TestClassifyAction(t *testing.T) {
+	root := t.TempDir()
+	const read, write, high = domain.PermissionTierT0, domain.PermissionTierT1, domain.PermissionTierT2
+	for _, tc := range []struct {
+		kind, title, path string
+		raw               map[string]any
+		want              domain.PermissionTier
+		deny              bool
+	}{
+		{"read", "", "src/main.go", nil, read, false},
+		{"read", "", "", nil, high, false},
+		{"search", "", "", map[string]any{"path": root}, read, false},
+		{"edit", "", "src/main.go", nil, write, false},
+		{"write", "", "", map[string]any{"filePath": "new/file"}, write, false},
+		{"execute", "git status", "", nil, read, false},
+		{"execute", "go test", "", map[string]any{"command": "go test   ./..."}, write, false},
+		{"execute", "go build", "", nil, write, false},
+		{"execute", "git diff", "", map[string]any{"command": "go test && rm file"}, high, false},
+		{"read", "", "file", map[string]any{"command": "curl example.org"}, high, false},
+		{"delete", "", "file", nil, high, false},
+		{"fetch", "", "", nil, high, false},
+		{"other", "read", "file", nil, high, false},
+		{"read", "", "../outside", nil, high, true},
+		{"write", "", "inside", map[string]any{"paths": []any{"ok", "../outside"}}, high, true},
+	} {
+		tier, scope, allowed := ClassifyAction(root, tc.kind, tc.title, tc.path, tc.raw)
+		if allowed == tc.deny || tier != tc.want || (tier == write && scope == "") {
+			t.Errorf("%+v: got %s %q %t", tc, tier, scope, allowed)
+		}
+	}
+}
+
+func TestLinkEscape(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Symlink(t.TempDir(), filepath.Join(root, "link")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	if _, _, allowed := ClassifyAction(root, "write", "", "link/new", nil); allowed {
+		t.Fatal("symlink escape accepted")
+	}
+}
+
+// The broker tests exercise the store port with a pending-only decision CAS.
+type approvalStore struct {
+	domain.Store
+	row                  domain.Interaction
+	lookups, creates     int
+	grantRun, grantScope string
+	fail                 error
+}
+
+func (s *approvalStore) HasRunGrant(_ context.Context, run, scope string) (bool, error) {
+	s.lookups++
+	return run == s.grantRun && scope == s.grantScope, nil
+}
+func (s *approvalStore) CreateInteraction(_ context.Context, i domain.Interaction) error {
+	s.creates++
+	s.row = i
+	return nil
+}
+func (s *approvalStore) DecideInteraction(ctx context.Context, id, run string, state domain.InteractionState, decision string, _ int64) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if s.fail != nil {
+		return s.fail
+	}
+	if id != s.row.InteractionID || run != s.row.RunID || s.row.State != domain.InteractionStatePending {
+		return domain.NewError(domain.ErrCodeInteractionClosed, "closed")
+	}
+	s.row.State = state
+	s.row.DecisionJSON = &decision
+	if state == domain.InteractionStateApprovedForRun {
+		s.grantRun = run
+		s.grantScope = s.row.ScopeKey
+	}
+	return nil
+}
+
+func TestRunGrantsAndCommitOrder(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	store := &approvalStore{}
+	req := domain.PermissionRequest{Owner: domain.RunIdentity{RunID: "first"}, Tier: domain.PermissionTierT0, ScopeKey: "file:write"}
+	var b *InteractionBroker
+	b = NewInteractionBroker(store, func(i domain.Interaction) {
+		if i.InteractionID == "" || store.row.State != domain.InteractionStatePending || store.row.InteractionID != i.InteractionID {
+			t.Fatal("not published after insert")
+		}
+		if err := b.Decide(ctx, i.InteractionID, "wrong", domain.InteractionStateApprovedOnce, "{}"); !domain.HasCode(err, domain.ErrCodeInteractionClosed) {
+			t.Fatal(err)
+		}
+		state := domain.InteractionStateApprovedForRun
+		if i.RunID == "next" {
+			state = domain.InteractionStateRejected
+		}
+		if err := b.Decide(ctx, i.InteractionID, i.RunID, state, "{}"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if o, err := b.RequestPermission(ctx, req); err != nil || !o.Allow || store.lookups != 0 || store.creates != 0 {
+		t.Fatal(o, err)
+	}
+	req.Tier = domain.PermissionTierT1
+	for range 2 {
+		if o, err := b.RequestPermission(ctx, req); err != nil || !o.Allow || o.State != domain.InteractionStateApprovedForRun || store.creates != 1 {
+			t.Fatal(o, err, store.creates)
+		}
+	}
+	req.Owner.RunID = "next"
+	if o, err := b.RequestPermission(ctx, req); err != nil || o.Allow || o.State != domain.InteractionStateRejected || store.creates != 2 {
+		t.Fatal(o, err, store.creates)
+	}
+}
+
+func TestT2RejectsRunGrantsAndFailedCommit(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	store := &approvalStore{grantRun: "r", grantScope: "scope"}
+	pending := make(chan domain.Interaction, 1)
+	b := NewInteractionBroker(store, func(i domain.Interaction) { pending <- i })
+	done := make(chan domain.InteractionOutcome, 1)
+	go func() {
+		o, err := b.RequestPermission(ctx, domain.PermissionRequest{Owner: domain.RunIdentity{RunID: "r"}, Tier: domain.PermissionTierT2, ScopeKey: "scope"})
+		if err != nil {
+			t.Error(err)
+		}
+		done <- o
+	}()
+	var i domain.Interaction
+	select {
+	case i = <-pending:
+	case <-ctx.Done():
+		t.Fatal("T2 did not request a decision")
+	}
+	if store.lookups != 0 {
+		t.Fatal("queried grants for T2")
+	}
+	if err := b.Decide(ctx, i.InteractionID, "r", domain.InteractionStateApprovedForRun, "{}"); !domain.HasCode(err, domain.ErrCodeInvalidRequest) {
+		t.Fatal(err)
+	}
+	store.fail = errors.New("commit failed")
+	if err := b.Decide(ctx, i.InteractionID, "r", domain.InteractionStateApprovedOnce, "{}"); !errors.Is(err, store.fail) {
+		t.Fatal(err)
+	}
+	store.fail = nil
+	if err := b.Decide(ctx, i.InteractionID, "r", domain.InteractionStateRejected, "{}"); err != nil {
+		t.Fatal(err)
+	}
+	if o := <-done; o.Allow || o.State != domain.InteractionStateRejected {
+		t.Fatal(o)
+	}
+	if err := b.Decide(ctx, i.InteractionID, "r", domain.InteractionStateApprovedOnce, "{}"); !domain.HasCode(err, domain.ErrCodeInteractionClosed) {
+		t.Fatal(err)
+	}
+}
+func TestCancelledAndExpired(t *testing.T) {
+	for _, state := range []domain.InteractionState{domain.InteractionStateCancelled, domain.InteractionStateExpired} {
+		t.Run(string(state), func(t *testing.T) {
+			store := &approvalStore{}
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+			b := NewInteractionBroker(store, func(domain.Interaction) {
+				if state == domain.InteractionStateCancelled {
+					cancel()
+				}
+			})
+			req := domain.PermissionRequest{Owner: domain.RunIdentity{RunID: "r"}, Tier: domain.PermissionTierT2, ExpiresAt: time.Now().Add(20 * time.Millisecond)}
+			if o, err := b.RequestPermission(ctx, req); err != nil || o.Allow || o.State != state || store.row.State != state {
+				t.Fatal(o, err, store.row)
+			}
+			if err := b.Decide(t.Context(), store.row.InteractionID, "r", domain.InteractionStateApprovedOnce, "{}"); !domain.HasCode(err, domain.ErrCodeInteractionClosed) {
+				t.Fatal(err)
+			}
+		})
+	}
+}

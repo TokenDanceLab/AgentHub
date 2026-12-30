@@ -1,0 +1,147 @@
+// Package cli runs non-interactive harnesses using argv or stdin.
+package cli
+
+import (
+	"bufio"
+	"bytes"
+	"cmp"
+	"context"
+	"encoding/json"
+	"io"
+	"slices"
+	"strings"
+
+	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
+	"github.com/TokenDanceLab/AgentHub/engine/internal/harness"
+)
+
+type Driver struct{ runtime harness.Runtime }
+
+var _ domain.HarnessDriver = (*Driver)(nil)
+
+func NewDriver(factory domain.SupervisorFactory, env harness.EnvBuilder) *Driver {
+	return &Driver{runtime: harness.Runtime{Factory: factory, EnvBuilder: env}}
+}
+func (*Driver) Protocol() string { return "cli" }
+func (d *Driver) Cancel(ctx context.Context, owner domain.RunIdentity) error {
+	return d.runtime.Cancel(ctx, owner)
+}
+
+// Probe is discovery only. A custom CLI need not implement --version.
+func (d *Driver) Probe(ctx context.Context, p domain.HarnessProfile) (domain.ProbeResult, error) {
+	result := domain.ProbeResult{HarnessID: p.ID, Protocol: d.Protocol()}
+	if err := ctx.Err(); err != nil {
+		return result, err
+	}
+	_, err := harness.ResolveExecutable(p.Executable)
+	result.Available = err == nil
+	if err != nil {
+		result.Reason = err.Error()
+	}
+	return result, err
+}
+
+func (d *Driver) RunTurn(ctx context.Context, p domain.HarnessProfile, req domain.TurnRequest, sink domain.TurnSink) (domain.TurnResult, error) {
+	p.PromptMode = cmp.Or(p.PromptMode, "arg")
+	p.OutputFormat = cmp.Or(p.OutputFormat, "text")
+	if sink == nil || req.WorktreeRoot == "" || req.ResumeSessionID != "" || (p.OutputFormat != "text" && p.OutputFormat != "stream-json") {
+		return domain.TurnResult{}, domain.NewError(domain.ErrCodeInvalidRequest, "invalid CLI turn or output format")
+	}
+	switch p.PromptMode {
+	case "arg":
+		p.Args = slices.Clone(p.Args)
+		found := false
+		for i, arg := range p.Args {
+			if strings.Contains(arg, "{{prompt}}") {
+				found = true
+				p.Args[i] = strings.ReplaceAll(arg, "{{prompt}}", req.Instruction)
+			}
+		}
+		if !found {
+			p.Args = append(p.Args, req.Instruction)
+		}
+	case "stdin":
+	default:
+		return domain.TurnResult{}, domain.NewError(domain.ErrCodeInvalidRequest, "unsupported CLI prompt mode")
+	}
+	return d.runtime.Run(ctx, p, req, func(ctx context.Context, streams domain.ProcStreams) (domain.TurnResult, error) {
+		// A child can fill stdout before reading a large stdin prompt.
+		written := make(chan error, 1)
+		go func() {
+			var err error
+			if p.PromptMode == "stdin" {
+				_, err = io.WriteString(streams.Stdin, req.Instruction)
+			}
+			closeErr := streams.Stdin.Close()
+			if err == nil {
+				err = closeErr
+			}
+			written <- err
+		}()
+		scan := bufio.NewScanner(streams.Stdout)
+		scan.Buffer(nil, 4<<20)
+		scan.Split(splitLine)
+		for scan.Scan() {
+			ev := parseLine(p.OutputFormat, scan.Text())
+			if ev.Kind != "" {
+				if err := sink.Emit(ctx, ev); err != nil {
+					return domain.TurnResult{}, err
+				}
+			}
+		}
+		if err := scan.Err(); err != nil {
+			return domain.TurnResult{}, err
+		}
+		if err := <-written; err != nil {
+			return domain.TurnResult{}, err
+		}
+		return domain.TurnResult{StopReason: "end_turn"}, nil
+	})
+}
+
+// Keep the original delimiters when concatenating streamed text.
+func splitLine(data []byte, atEOF bool) (int, []byte, error) {
+	if i := bytes.IndexByte(data, '\n'); i >= 0 {
+		return i + 1, data[:i+1], nil
+	}
+	if atEOF && len(data) > 0 {
+		return len(data), data, nil
+	}
+	return 0, nil, nil
+}
+
+func parseLine(format, line string) domain.TurnEvent {
+	plain := domain.TurnEvent{Kind: "text_delta", Delta: line}
+	if format == "text" {
+		return plain
+	}
+	var m map[string]any
+	if json.Unmarshal([]byte(line), &m) != nil || m == nil {
+		return plain
+	}
+	field := func(k string) string { s, _ := m[k].(string); return s }
+	kind := cmp.Or(field("type"), field("kind"), field("event"))
+	switch kind {
+	case "tool_call", "tool_use", "tool_result", "tool_execution_start", "tool_execution_end":
+		event := "tool_call"
+		if kind == "tool_result" || kind == "tool_execution_end" {
+			event = "tool_result"
+		}
+		return domain.TurnEvent{Kind: event, CallID: cmp.Or(field("toolCallId"), field("tool_call_id"), field("call_id"), field("id")), Summary: cmp.Or(field("toolName"), field("name"), field("title"), field("summary"), field("result"))}
+	case "message_update":
+		update, _ := m["assistantMessageEvent"].(map[string]any)
+		if update["type"] != "text_delta" {
+			return domain.TurnEvent{}
+		}
+		m = update
+	case "content_block_delta":
+		m, _ = m["delta"].(map[string]any)
+		if m["type"] != "text_delta" {
+			return domain.TurnEvent{}
+		}
+	}
+	if s := cmp.Or(field("delta"), field("text"), field("content")); s != "" {
+		return domain.TurnEvent{Kind: "text_delta", Delta: s}
+	}
+	return domain.TurnEvent{}
+}

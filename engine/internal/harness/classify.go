@@ -1,0 +1,145 @@
+package harness
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
+)
+
+// ClassifyAction only grants reusable scopes to known operations. Never infer
+// safe shell commands by prefix or by a friendly display title over raw input.
+func ClassifyAction(worktreeRoot, kind, title, targetPath string, rawInput map[string]any) (domain.PermissionTier, string, bool) {
+	const high = domain.PermissionTierT2
+	if worktreeRoot == "" {
+		return high, "", false
+	}
+	root, err := os.OpenRoot(worktreeRoot)
+	if err != nil {
+		return high, "", false
+	}
+	defer func() { _ = root.Close() }()
+	paths, ok := ActionPaths(rawInput)
+	if !ok {
+		return high, "", false
+	}
+	if targetPath != "" {
+		paths = append(paths, targetPath)
+	}
+	for _, p := range paths {
+		if !within(root, worktreeRoot, p) {
+			return high, "", false
+		}
+	}
+	kind = strings.ToLower(strings.TrimSpace(kind))
+	command, hasCommand := rawInput["command"]
+	if hasCommand && kind != "execute" && kind != "command" && kind != "shell" {
+		return high, "", true
+	}
+	for _, key := range []string{"url", "uri", "script", "cmd", "argv", "args", "delete", "destination", "source"} {
+		if _, ok := rawInput[key]; ok {
+			return high, "", true
+		}
+	}
+	switch kind {
+	case "read", "read_file", "search", "list", "list_directory":
+		if len(paths) > 0 {
+			return domain.PermissionTierT0, "", true
+		}
+	case "edit", "write", "write_file", "edit_file", "create":
+		if len(paths) > 0 {
+			return domain.PermissionTierT1, "file:write", true
+		}
+	case "test", "build":
+		return domain.PermissionTierT1, "command:" + kind, true
+	case "execute", "command", "shell":
+		cmd := title
+		if hasCommand {
+			cmd, _ = command.(string)
+		} else if len(rawInput) > 0 {
+			return high, "", true
+		}
+		if strings.ContainsAny(cmd, "\r\n") {
+			return high, "", true
+		}
+		switch strings.Join(strings.Fields(cmd), " ") {
+		case "git status", "git diff", "git status --short", "git diff --stat":
+			return domain.PermissionTierT0, "", true
+		case "go test", "go test ./...", "pnpm test", "npm test", "pytest", "cargo test":
+			return domain.PermissionTierT1, "command:test", true
+		case "go build", "go build ./...", "pnpm build", "npm run build", "cargo build":
+			return domain.PermissionTierT1, "command:build", true
+		}
+	}
+	return high, "", true
+}
+
+// ActionPaths collects all supported path fields, never just the first one.
+func ActionPaths(raw map[string]any) ([]string, bool) {
+	var paths []string
+	for _, key := range []string{"path", "file", "file_path", "filePath", "target", "target_path", "targetPath", "cwd", "workdir", "directory", "source", "destination", "old_path", "new_path"} {
+		if value, present := raw[key]; present {
+			p, ok := value.(string)
+			if !ok || strings.TrimSpace(p) == "" {
+				return nil, false
+			}
+			paths = append(paths, p)
+		}
+	}
+	for _, key := range []string{"paths", "files"} {
+		switch values := raw[key].(type) {
+		case nil:
+		case []string:
+			paths = append(paths, values...)
+		case []any:
+			for _, v := range values {
+				p, ok := v.(string)
+				if !ok {
+					return nil, false
+				}
+				paths = append(paths, p)
+			}
+		default:
+			return nil, false
+		}
+	}
+	return paths, true
+}
+
+// Root.Stat follows links under the root and rejects escaping symlinks.
+// New files may not exist, but neither a dangling link nor traversal is safe.
+func within(root *os.Root, base, p string) bool {
+	if strings.TrimSpace(p) == "" || strings.ContainsAny(p, "\x00\r\n") {
+		return false
+	}
+	for _, part := range strings.Split(filepath.ToSlash(p), "/") {
+		if part == ".." {
+			return false
+		}
+	}
+	if filepath.IsAbs(p) {
+		rel, err := filepath.Rel(base, p)
+		if err != nil {
+			return false
+		}
+		p = rel
+	}
+	if !filepath.IsLocal(p) {
+		return false
+	}
+	for {
+		_, err := root.Stat(p)
+		if err == nil {
+			return true
+		}
+		if !errors.Is(err, os.ErrNotExist) || p == "." {
+			return false
+		}
+		if _, err = root.Lstat(p); !errors.Is(err, os.ErrNotExist) {
+			return false
+		}
+		p = filepath.Dir(p)
+	}
+}

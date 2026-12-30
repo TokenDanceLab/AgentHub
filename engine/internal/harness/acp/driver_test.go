@@ -1,0 +1,317 @@
+package acp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
+	sdk "github.com/coder/acp-go-sdk"
+)
+
+// The test supervisor launches only this test binary. Tests check the stdio
+// contract, not platform process-tree containment.
+type testSupervisor struct {
+	cmd       *exec.Cmd
+	cancelled atomic.Bool
+	notified  atomic.Bool
+}
+
+func (s *testSupervisor) Start(_ context.Context, p domain.ProcSpec) (domain.ProcStreams, error) {
+	var streams domain.ProcStreams
+	self, err := os.Executable()
+	if err != nil || !strings.EqualFold(p.Executable, self) {
+		return streams, errors.New("expected test executable")
+	}
+	cmd := exec.Command(p.Executable, p.Args...) // #nosec G204 -- restricted to this test executable.
+	cmd.Dir, cmd.Env = p.Dir, p.Env
+	s.cmd = cmd
+	if streams.Stdin, err = cmd.StdinPipe(); err != nil {
+		return streams, err
+	}
+	if streams.Stdout, err = cmd.StdoutPipe(); err != nil {
+		_ = streams.Stdin.Close()
+		return streams, err
+	}
+	if err = cmd.Start(); err != nil {
+		_ = streams.Stdin.Close()
+		_ = streams.Stdout.Close()
+	}
+	if err == nil {
+		streams.Stdin = &watchCancel{streams.Stdin, &s.notified}
+	}
+	return streams, err
+}
+func (s *testSupervisor) Cancel(context.Context) error { s.cancelled.Store(true); return s.ForceKill() }
+func (s *testSupervisor) ForceKill() error             { return s.cmd.Process.Kill() }
+func (s *testSupervisor) WaitQuiescent(ctx context.Context) (domain.ProcExit, error) {
+	stop := context.AfterFunc(ctx, func() { _ = s.ForceKill() })
+	defer stop()
+	err := s.cmd.Wait()
+	if s.cmd.ProcessState == nil {
+		return domain.ProcExit{}, err
+	}
+	return domain.ProcExit{Code: s.cmd.ProcessState.ExitCode()}, ctx.Err()
+}
+func (*testSupervisor) Close() error { return nil }
+
+type watchCancel struct {
+	io.WriteCloser
+	notified *atomic.Bool
+}
+
+func (w *watchCancel) Write(b []byte) (int, error) {
+	var msg struct {
+		Method string
+		Params struct{ SessionID string }
+	}
+	if json.Unmarshal(b, &msg) == nil && msg.Method == "session/cancel" && msg.Params.SessionID == "session" {
+		w.notified.Store(true)
+	}
+	return w.WriteCloser.Write(b)
+}
+
+// TestMain runs the other side of the real SDK connection in a subprocess.
+func TestMain(m *testing.M) {
+	if os.Getenv("TEST_ACP_CHILD") == "" {
+		os.Exit(m.Run())
+	}
+	if os.Getenv("TEST_ACP_CHILD") == "stall" {
+		<-time.After(time.Minute)
+		os.Exit(12)
+	}
+	peer := &agent{ready: make(chan struct{})}
+	peer.conn = sdk.NewAgentSideConnection(peer, os.Stdout, os.Stdin)
+	close(peer.ready)
+	<-peer.conn.Done()
+	os.Exit(0)
+}
+
+type agent struct {
+	sdk.Agent
+	ready chan struct{}
+	conn  *sdk.AgentSideConnection
+}
+
+func (a *agent) Initialize(_ context.Context, p sdk.InitializeRequest) (sdk.InitializeResponse, error) {
+	<-a.ready
+	if p.ProtocolVersion != sdk.ProtocolVersionNumber {
+		return sdk.InitializeResponse{}, errors.New("wrong version")
+	}
+	return sdk.InitializeResponse{AgentInfo: &sdk.Implementation{Name: "fixture", Version: "1.2"}, ProtocolVersion: sdk.ProtocolVersionNumber, AgentCapabilities: sdk.AgentCapabilities{LoadSession: true}}, nil
+}
+func (a *agent) NewSession(_ context.Context, p sdk.NewSessionRequest) (sdk.NewSessionResponse, error) {
+	cwd, err := os.Getwd()
+	if err != nil || os.Getenv("TEST_ACP_CHILD") != "run" || !strings.EqualFold(cwd, p.Cwd) || p.McpServers == nil || len(p.McpServers) > 0 {
+		os.Exit(6)
+	}
+	return sdk.NewSessionResponse{SessionId: "session"}, nil
+}
+func (a *agent) LoadSession(_ context.Context, p sdk.LoadSessionRequest) (sdk.LoadSessionResponse, error) {
+	if p.SessionId != "session" || p.McpServers == nil {
+		os.Exit(9)
+	}
+	return sdk.LoadSessionResponse{}, nil
+}
+func (a *agent) Cancel(context.Context, sdk.CancelNotification) error { return nil }
+func (a *agent) Prompt(ctx context.Context, p sdk.PromptRequest) (sdk.PromptResponse, error) {
+	if p.SessionId != "session" || len(p.Prompt) != 1 || p.Prompt[0].Text == nil {
+		os.Exit(7)
+	}
+	mode := p.Prompt[0].Text.Text
+	send := func(update sdk.SessionUpdate) {
+		if err := a.conn.SessionUpdate(ctx, sdk.SessionNotification{SessionId: p.SessionId, Update: update}); err != nil {
+			os.Exit(8)
+		}
+	}
+	send(sdk.UpdateAgentMessageText(mode))
+	send(sdk.StartToolCall("call", "edit", sdk.WithStartKind(sdk.ToolKindEdit)))
+	permission := sdk.RequestPermissionRequest{SessionId: p.SessionId, ToolCall: sdk.ToolCallUpdate{
+		ToolCallId: "call", Kind: sdk.Ptr(sdk.ToolKindEdit), Title: sdk.Ptr("edit"), RawInput: map[string]any{"file_path": "src/new.txt"}},
+		Options: []sdk.PermissionOption{{Kind: sdk.PermissionOptionKindAllowAlways, Name: "Always", OptionId: "always"}, {Kind: sdk.PermissionOptionKindAllowOnce, Name: "Once", OptionId: "once"}}}
+	switch mode {
+	case "escape":
+		permission.ToolCall.RawInput = map[string]any{"path": "../escape"}
+	case "second-path":
+		permission.ToolCall.Locations = []sdk.ToolCallLocation{{Path: "../escape"}}
+	case "no-once":
+		permission.Options = permission.Options[:1]
+	case "mismatch":
+		permission.SessionId = "other"
+	case "unlink":
+		permission.ToolCall.Kind = sdk.Ptr(sdk.ToolKindDelete)
+	}
+	reply, err := a.conn.RequestPermission(ctx, permission)
+	if err != nil {
+		return sdk.PromptResponse{}, err
+	}
+	switch {
+	case reply.Outcome.Selected != nil:
+		send(sdk.UpdateAgentMessageText(string(reply.Outcome.Selected.OptionId)))
+	case reply.Outcome.Cancelled != nil:
+		send(sdk.UpdateAgentMessageText("cancelled"))
+	}
+	if mode == "allow" {
+		target, err := filepath.Abs("must-not-exist")
+		if err != nil {
+			os.Exit(10)
+		}
+		_, fsErr := a.conn.WriteTextFile(ctx, sdk.WriteTextFileRequest{SessionId: p.SessionId, Path: target, Content: "bad"})
+		_, termErr := a.conn.CreateTerminal(ctx, sdk.CreateTerminalRequest{SessionId: p.SessionId, Command: "disabled"})
+		for _, err := range []error{fsErr, termErr} {
+			var rpc *sdk.RequestError
+			if !errors.As(err, &rpc) || rpc.Code != -32601 {
+				os.Exit(11)
+			}
+		}
+	}
+	send(sdk.UpdateToolCall("call", sdk.WithUpdateStatus(sdk.ToolCallStatusCompleted)))
+	return sdk.PromptResponse{StopReason: sdk.StopReasonEndTurn}, nil
+}
+
+type sink struct {
+	events   []domain.TurnEvent
+	requests chan domain.PermissionRequest
+	mode     string
+}
+
+func (s *sink) Emit(_ context.Context, e domain.TurnEvent) error {
+	s.events = append(s.events, e)
+	return nil
+}
+func (s *sink) RequestPermission(ctx context.Context, r domain.PermissionRequest) (domain.InteractionOutcome, error) {
+	s.requests <- r
+	switch s.mode {
+	case "reject":
+		return domain.InteractionOutcome{}, nil
+	case "error":
+		return domain.InteractionOutcome{Allow: true}, errors.New("decision failed")
+	case "cancel":
+		<-ctx.Done()
+		return domain.InteractionOutcome{}, ctx.Err()
+	}
+	return domain.InteractionOutcome{Allow: true}, nil
+}
+
+func fixture(t *testing.T, mode string) (*Driver, domain.HarnessProfile, domain.TurnRequest, *sink, *testSupervisor) {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	supervisor := &testSupervisor{}
+	d := NewDriver(func() domain.ProcessSupervisor { return supervisor }, func(keys []string) ([]string, error) {
+		if len(keys) == 0 {
+			return []string{"TEST_ACP_CHILD=probe"}, nil
+		}
+		return []string{"TEST_ACP_CHILD=run"}, nil
+	})
+	p := domain.HarnessProfile{ID: "fixture", Protocol: "acp", Executable: exe, AuthEnvKeys: []string{"MODEL_KEY"}}
+	req := domain.TurnRequest{Owner: domain.RunIdentity{RunID: "run"}, Instruction: mode, WorktreeRoot: t.TempDir()}
+	return d, p, req, &sink{requests: make(chan domain.PermissionRequest, 2), mode: mode}, supervisor
+}
+func TestProbeAndMissingExecutable(t *testing.T) {
+	d, p, req, s, _ := fixture(t, "allow")
+	probe, err := d.Probe(t.Context(), p)
+	if err != nil || !probe.Available || probe.Version != "1.2" {
+		t.Fatal(probe, err)
+	}
+	p.Executable = filepath.Join(req.WorktreeRoot, "missing")
+	if probe, err := d.Probe(t.Context(), p); probe.Available || !domain.HasCode(err, domain.ErrCodeHarnessUnavailable) {
+		t.Fatal(probe, err)
+	}
+	if _, err := d.RunTurn(t.Context(), p, req, s); !domain.HasCode(err, domain.ErrCodeHarnessUnavailable) {
+		t.Fatal(err)
+	}
+}
+func TestProbeDeadline(t *testing.T) {
+	d, p, _, _, s := fixture(t, "stall")
+	d.runtime.EnvBuilder = func([]string) ([]string, error) { return []string{"TEST_ACP_CHILD=stall"}, nil }
+	ctx, cancel := context.WithTimeout(t.Context(), 250*time.Millisecond)
+	defer cancel()
+	probe, err := d.Probe(ctx, p)
+	if probe.Available || !errors.Is(err, context.DeadlineExceeded) || !s.cancelled.Load() {
+		t.Fatal(probe, err, s.cancelled.Load())
+	}
+}
+
+func TestACPTurn(t *testing.T) {
+	for _, tc := range []struct {
+		mode, reply string
+		tier        domain.PermissionTier
+	}{
+		{"allow", "once", domain.PermissionTierT1}, {"reject", "cancelled", domain.PermissionTierT1},
+		{"error", "cancelled", domain.PermissionTierT1}, {"unlink", "once", domain.PermissionTierT2},
+		{"escape", "cancelled", ""}, {"second-path", "cancelled", ""}, {"no-once", "cancelled", ""}, {"mismatch", "cancelled", ""},
+		{"resume", "once", domain.PermissionTierT1},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			d, p, req, s, _ := fixture(t, tc.mode)
+			if tc.mode == "resume" {
+				p.Capabilities.SessionResume = true
+				req.ResumeSessionID = "session"
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			result, err := d.RunTurn(ctx, p, req, s)
+			if err != nil || !result.Quiescent || result.StopReason != "end_turn" || result.SessionID != "session" {
+				t.Fatal(result, err)
+			}
+			want := []domain.TurnEvent{
+				{Kind: "session_bound", SessionID: "session"},
+				{Kind: "text_delta", SessionID: "session", Delta: tc.mode},
+				{Kind: "tool_call", SessionID: "session", CallID: "call", Summary: "edit"},
+				{Kind: "text_delta", SessionID: "session", Delta: tc.reply},
+				{Kind: "tool_result", SessionID: "session", CallID: "call", Summary: "completed"},
+			}
+			if !slices.Equal(s.events, want) {
+				t.Fatalf("unexpected events: %+v", s.events)
+			}
+			if tc.tier == "" {
+				if len(s.requests) != 0 {
+					t.Fatal("unsafe request reached sink")
+				}
+			} else {
+				if len(s.requests) != 1 {
+					t.Fatal("missing permission request")
+				}
+				r := <-s.requests
+				if r.Owner != req.Owner || r.Tier != tc.tier || !filepath.IsAbs(r.TargetPath) || r.RequestID == "" {
+					t.Fatalf("bad permission: %+v", r)
+				}
+			}
+			if _, err := os.Stat(filepath.Join(req.WorktreeRoot, "must-not-exist")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("fs callback: %v", err)
+			}
+		})
+	}
+}
+func TestCancelPendingPermission(t *testing.T) {
+	d, p, req, s, supervisor := fixture(t, "cancel")
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { _, err := d.RunTurn(ctx, p, req, s); done <- err }()
+	select {
+	case <-s.requests:
+	case err := <-done:
+		t.Fatal(err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if err := d.Cancel(ctx, req.Owner); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; !errors.Is(err, context.Canceled) || !supervisor.notified.Load() || !supervisor.cancelled.Load() {
+		t.Fatalf("cancel: %v, notified %v, stopped %v", err, supervisor.notified.Load(), supervisor.cancelled.Load())
+	}
+}
