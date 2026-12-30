@@ -1,34 +1,44 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowDown } from 'lucide-react'
+// Adapted from Vercel AI Elements. Local changes and Apache-2.0 terms in LICENSE.
+import { ArrowDownIcon } from 'lucide-react'
+import type { ComponentProps } from 'react'
+import { StickToBottom, useStickToBottomContext } from 'use-stick-to-bottom'
 import { Button } from '@/components/ui'
+import { cn } from '@/lib/utils'
 
-export function Conversation({ children }: { children: ReactNode }) {
-  const viewport = useRef<HTMLDivElement>(null)
-  const content = useRef<HTMLDivElement>(null)
-  const [follow, setFollow] = useState(true)
+export type ConversationProps = ComponentProps<typeof StickToBottom>
 
-  useLayoutEffect(() => {
-    const node = viewport.current
-    if (!node || !follow) return
-    const scroll = () => { node.scrollTop = node.scrollHeight }
-    scroll()
-    if (!window.ResizeObserver) return
-    const observer = new ResizeObserver(scroll)
-    observer.observe(content.current!)
-    observer.observe(node)
-    return () => observer.disconnect()
-  }, [follow, children])
+export const Conversation = ({ className, ...props }: ConversationProps) => (
+  <StickToBottom
+    className={cn('relative min-h-0 flex-1 overflow-hidden', className)}
+    initial='instant'
+    resize='instant'
+    role='region'
+    aria-label='Conversation'
+    {...props}
+  />
+)
 
-  return <div className="relative min-h-0 flex-1">
-    <div ref={viewport} aria-label="Conversation" role="region" tabIndex={0}
-      className="h-full overflow-y-auto overscroll-contain"
-      onScroll={({ currentTarget: node }) =>
-        setFollow(node.scrollHeight - node.clientHeight - node.scrollTop < 36)}>
-      <div ref={content} className="mx-auto max-w-4xl space-y-5 px-5 py-6 [overflow-wrap:anywhere]">
-        {children}
-      </div>
-    </div>
-    {!follow && <Button className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-md"
-      onClick={() => setFollow(true)}><ArrowDown size={14}/> Jump to latest</Button>}
-  </div>
+export type ConversationContentProps = ComponentProps<
+  typeof StickToBottom.Content
+>
+
+export const ConversationContent = ({
+  className,
+  ...props
+}: ConversationContentProps) => (
+  <StickToBottom.Content
+    scrollClassName='thread-scroll'
+    className={cn('thread-body', className)}
+    {...props}
+  />
+)
+
+export function ConversationScrollButton() {
+  const { isAtBottom, scrollToBottom } = useStickToBottomContext()
+  if (isAtBottom) return null
+  return <Button aria-label="Jump to latest" size="icon"
+    className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-md"
+    onClick={() => void scrollToBottom({ animation: 'instant' })}>
+    <ArrowDownIcon size={15}/>
+  </Button>
 }

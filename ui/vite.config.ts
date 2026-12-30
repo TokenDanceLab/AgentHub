@@ -1,12 +1,13 @@
 import { resolve } from 'node:path'
 import tailwindcss from '@tailwindcss/vite'
-import { defineConfig } from 'vite'
+import { defineConfig } from 'vitest/config'
 
 const devHost = '127.0.0.1:5175'
 const engine = 'http://127.0.0.1:5176'
 
 export default defineConfig({
   plugins: [tailwindcss()],
+  test: { setupFiles: ['./test/setup.ts'] },
   resolve: {
     alias: {
       '@': resolve(import.meta.dirname, 'src'),

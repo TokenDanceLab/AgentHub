@@ -10,10 +10,6 @@ export type DeltaEnvelope = {
   id: number
 }
 
-/**
- * Frozen contract between W3 (AI Elements Execution & Approval Pane)
- * and W4 (App Shell, WorkRail & Review/Delivery Inspector).
- */
 export type ExecutionPaneProps = {
   detail: Detail | null
   harnesses: Harness[]
@@ -23,6 +19,7 @@ export type ExecutionPaneProps = {
   onChanged: () => void
   onError: (error: unknown) => void
   onOpenNewWork?: () => void
+  onReview?: () => void
   onDecideInteraction?: (
     item: Interaction,
     decision: InteractionDecision,

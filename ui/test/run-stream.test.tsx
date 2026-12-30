@@ -158,7 +158,7 @@ test('capture follows engine actions and is scoped to the selected work', async 
   expect(props.onChanged).not.toHaveBeenCalled()
 })
 
-test('switching attempts replaces the old transcript and ignores stale session references', async () => {
+test('a follow-up keeps earlier turns in the same conversation without inheriting a stale session', async () => {
   const user = userEvent.setup()
   const start = vi.spyOn(api, 'start').mockResolvedValue(run)
   const harnesses = [{ ...props.harnesses[0], capabilities: { interactive_permissions: true, session_resume: true } }]
@@ -171,7 +171,7 @@ test('switching attempts replaces the old transcript and ignores stale session r
   expect(screen.getByLabelText('Resume session')).toBeTruthy()
   rerender(<ExecutionPane {...props} harnesses={harnesses} detail={{ ...selected, runs: [previous, last] }}/>)
   await screen.findByText('Transcript last')
-  expect(screen.queryByText('Transcript r')).toBeNull()
+  expect(screen.getAllByText('Transcript r')).toHaveLength(1)
   expect(screen.getAllByRole('region', { name: 'Conversation' })).toHaveLength(1)
   expect(screen.queryByLabelText('Resume session')).toBeNull()
   await user.type(screen.getByLabelText('Follow-up instruction'), 'Try again{Enter}')
@@ -198,7 +198,8 @@ test('returning to an earlier harness resumes its session', async () => {
   const resumable = { ...props.harnesses[0], capabilities: { interactive_permissions: true, session_resume: true } }
   render(<ExecutionPane {...props} harnesses={[resumable, { ...resumable, id: 'other' }]}
     detail={{ ...detail, runs: [previous, latest], interactions: [], allowed_actions: ['start_run'] }}/>)
-  await user.selectOptions(screen.getByLabelText('Harness'), 'demo')
+  await user.click(screen.getByRole('combobox', { name: 'Harness' }))
+  await user.click(screen.getAllByRole('option')[0])
   await user.type(screen.getByLabelText('Follow-up instruction'), 'Continue{Enter}')
   expect(start).toHaveBeenCalledWith('w', 'demo', 'Continue', true)
 })

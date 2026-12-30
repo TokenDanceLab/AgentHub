@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { FolderGit2, Plus } from 'lucide-react'
-import { Button, Input, Textarea } from '@/components/ui'
+import { ChevronRight, CircleCheck, CircleDashed, CircleDot, FolderClosed, FolderPlus, GitPullRequest, LoaderCircle, Plus, Search, ShieldAlert, SquarePen, TriangleAlert } from 'lucide-react'
+import { Button, Input, Textarea, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui'
 import { api, ApiError, type Repo } from '@/lib/api'
 import { useControls } from '../shell/controls'
 
@@ -8,35 +8,79 @@ export function repoName(repo: Repo) {
   return repo.root_path.split(/[\\/]/).filter(Boolean).at(-1) || repo.root_path
 }
 
-export function Rail({ filter, create, choose }: {
+function WorkStatus({ state }: { state: string }) {
+  const Icon = state === 'running' ? LoaderCircle : state === 'waiting_interaction' ? ShieldAlert :
+    ['verified', 'approved', 'delivered'].includes(state) ? CircleCheck :
+    ['failed', 'check_failed', 'uncertain', 'stale', 'rerun_required'].includes(state) ? TriangleAlert :
+      state === 'draft' ? GitPullRequest : state === 'open' ? CircleDashed : CircleDot
+  return <Icon size={15} className="work-status" data-state={state} aria-hidden/>
+}
+
+const all = 'all-repositories'
+
+export function Rail({ filter, create, choose, onFilter, add, search, demo }: {
   filter: string; create: () => void; choose: (id: string) => void
+  onFilter: (id: string) => void; add: () => void; search: () => void; demo: boolean
 }) {
   const { snapshot, locked } = useControls()
-  return <nav aria-label="Works" className="h-full overflow-auto p-3">
-    <Button variant="default" className="w-full h-10" disabled={locked} onClick={create}><Plus size={16}/>New Work</Button>
-    {snapshot?.repos?.filter(r => !filter || r.repo_id === filter).map(repo => {
-      const works = snapshot.works?.filter(w => w.repo_id === repo.repo_id) ?? []
-      return <section key={repo.repo_id}>
-        <h2 className="flex gap-2 items-center text-muted-foreground mx-2 mt-6 mb-2 font-semibold" title={repo.root_path}>
-          <FolderGit2 size={15}/><span className="mr-auto truncate">{repoName(repo)}</span>{works.length}
-        </h2>
-        {!works.length && <p className="p-3 text-muted-foreground">No work yet</p>}
-        {works.map(work => {
-          const summary = snapshot.work_summaries?.[work.work_id]
-          const state = summary?.badge || work.state
-          return <button key={work.work_id} className="ah-row rounded-md" onClick={() => choose(work.work_id)}
-            aria-current={snapshot.selected?.work.work_id === work.work_id}>
-            <span className="ah-dot" data-state={state}/>
-            <span className="min-w-0">
-              <span className="line-clamp-2 font-medium">{work.title}</span>
-              <span className="block truncate text-muted-foreground text-[11px] mt-1">
-                {summary?.harness_id && summary.harness_id + ' · '}{state === 'waiting_interaction' ? 'Waiting for approval' : state.replaceAll('_', ' ')}
-              </span>
-            </span>
+  const repos = snapshot?.repos ?? []
+  const [closed, setClosed] = useState<Set<string>>(() => new Set())
+  function collapse(id: string) {
+    setClosed(prev => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+  return <nav aria-label="Works" className="works-nav">
+    <div className="rail-tools">
+      <Button className="rail-action" disabled={locked} onClick={create} aria-label="New Work">
+        <SquarePen size={16}/>New work<Plus size={15} className="ml-auto text-muted-foreground"/>
+      </Button>
+      <button className="rail-action" aria-label="Command palette" onClick={search}>
+        <Search size={16}/>Search<kbd className="ml-auto">Ctrl K</kbd>
+      </button>
+    </div>
+    <div className="rail-filter">
+      <Select value={filter || all} onValueChange={id => onFilter(id === all ? '' : id)}>
+        <SelectTrigger size="sm" aria-label="Filter repositories" className="border-0 bg-transparent px-1.5 font-medium text-muted-foreground">
+          <SelectValue placeholder="All repositories"/>
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={all}>All repositories</SelectItem>
+          {repos.map(r => <SelectItem key={r.repo_id} value={r.repo_id} title={r.root_path}>{repoName(r)}</SelectItem>)}
+        </SelectContent>
+      </Select>
+      <Button size="icon" variant="ghost" title={demo ? 'Demo uses a temporary repository' : 'Add repository'}
+        aria-label="Add repository" disabled={locked || demo} onClick={add}><FolderPlus size={16}/></Button>
+    </div>
+    <div className="rail-list">
+      {repos.filter(r => !filter || r.repo_id === filter).map(repo => {
+        const works = snapshot?.works?.filter(w => w.repo_id === repo.repo_id) ?? []
+        const expanded = !closed.has(repo.repo_id)
+        return <section key={repo.repo_id}>
+          <button className="repo-row" aria-expanded={expanded} title={repo.root_path} onClick={() => collapse(repo.repo_id)}>
+            <FolderClosed size={16}/><span className="truncate">{repoName(repo)}</span>
+            <ChevronRight size={14} className="repo-chevron ml-auto"/>
           </button>
-        })}
-      </section>
-    })}
+          {expanded && <>
+            {!works.length && <p className="px-4 py-2 text-xs text-muted-foreground">No work yet</p>}
+            {works.map(work => {
+              const summary = snapshot?.work_summaries?.[work.work_id]
+              const state = summary?.badge || work.state
+              const status = state === 'waiting_interaction' ? 'Waiting for approval' : state.replaceAll('_', ' ')
+              return <button key={work.work_id} className="work-row" onClick={() => choose(work.work_id)}
+                title={work.title + ' · ' + status} aria-current={snapshot?.selected?.work.work_id === work.work_id}>
+                <WorkStatus state={state}/>
+                <span className="truncate">{work.title}</span>
+                <span className="sr-only">{status}</span>
+              </button>
+            })}
+          </>}
+        </section>
+      })}
+    </div>
   </nav>
 }
 
@@ -98,19 +142,27 @@ export function WorkForm({ filter, harness, choose }: {
       }
     })
   }}>
-    <label>Repository<select className="ah-field" name="repo" required value={repo?.repo_id ?? ''}
-      onChange={e => setRepoId(e.target.value)}>
-      {snapshot?.repos?.map(r => <option key={r.repo_id} value={r.repo_id}>{r.root_path}</option>)}
-    </select></label>
+    <div>Repository
+      <Select name="repo" required value={repo?.repo_id ?? ''} onValueChange={setRepoId}>
+        <SelectTrigger aria-label="Repository" className="mt-1.5 w-full"><SelectValue/></SelectTrigger>
+        <SelectContent>
+          {snapshot?.repos?.map(r => <SelectItem key={r.repo_id} value={r.repo_id}>{r.root_path}</SelectItem>)}
+        </SelectContent>
+      </Select>
+    </div>
     {!demo && repo && <div>
       <label>Target branch<Input key={repo.repo_id} name="target_branch" placeholder={repo.default_branch}
         aria-describedby="branch-hint"/></label>
       <p id="branch-hint" className="mt-1 text-muted-foreground break-all">Leave blank to use the repository default ({repo.default_branch}).</p>
     </div>}
-    <label>Harness<select className="ah-field" required={start} name="harness" value={harnessId}
-      onChange={e => setSelected(e.target.value)}>
-      {harnesses.map(h => <option key={h.id} value={h.id}>{h.display_name || h.id}</option>)}
-    </select></label>
+    <div>Agent
+      <Select name="harness" required={start} value={harnessId} onValueChange={setSelected}>
+        <SelectTrigger aria-label="Harness" className="mt-1.5 w-full"><SelectValue placeholder="Choose agent"/></SelectTrigger>
+        <SelectContent>
+          {harnesses.map(h => <SelectItem key={h.id} value={h.id}>{h.display_name || h.id}</SelectItem>)}
+        </SelectContent>
+      </Select>
+    </div>
     {start && !demo && <div className="flex items-center gap-2">
       <p role="status" className="break-words min-w-0">{!harnessId ? 'No harness configured.' :
         !probe ? 'Checking harness…' : probe.available ? 'Harness available.' :

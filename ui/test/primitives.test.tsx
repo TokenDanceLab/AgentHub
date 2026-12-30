@@ -1,20 +1,12 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createRef } from 'react'
-import { afterEach, beforeAll, expect, test, vi } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import {
   Button, Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger, Input, Textarea,
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui'
 
-// jsdom has no layout or pointer capture. Let Radix manage real focus and events.
-beforeAll(() => {
-  const missing = ['scrollIntoView', 'hasPointerCapture'].filter(key => !(key in Element.prototype))
-  for (const key of missing) {
-    Object.defineProperty(Element.prototype, key, { configurable: true, value: () => false })
-  }
-  return () => { for (const key of missing) Reflect.deleteProperty(Element.prototype, key) }
-})
 afterEach(cleanup)
 
 test('fields keep native validation and only explicit submit buttons submit the form', async () => {

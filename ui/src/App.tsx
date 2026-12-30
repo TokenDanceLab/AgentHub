@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useState } from 'react'
-import { Cpu, FolderPlus, Minus, Moon, PanelLeft, Plus, Search, Square, Sun, X } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Cpu, FolderGit2, Minus, Moon, PanelLeft, PanelRight, Plus, Search, Square, Sun, X } from 'lucide-react'
+import { animate } from 'motion/mini'
+import { changeStats } from '@/features/run/changes'
 import { Button, Dialog, DialogContent, DialogTitle, Input } from '@/components/ui'
 import { api, type Repo } from '@/lib/api'
 import { bootstrapHost, desktopWindow, pickRepoDirectory, type HostBootstrap } from '@/lib/host'
@@ -75,6 +77,8 @@ function Workbench({ host, unauthorized, dark, toggle }: {
   const [collapsed, setCollapsed] = useState(false)
   const [pane, setPane] = useState('run')
   const [tab, setTab] = useState('diff')
+  const [reviewChoice, setReviewChoice] = useState<{ work: string; revision?: string; open: boolean }>()
+  const inspector = useRef<HTMLElement>(null)
   const desktop = host.mode === 'desktop'
   const detail = snapshot?.selected
   const revision = detail?.revisions?.at(-1)
@@ -82,6 +86,26 @@ function Workbench({ host, unauthorized, dark, toggle }: {
   const demo = harnesses.some(h => h.id === 'demo')
   const harness = demo ? 'demo' : harnesses[0]?.id || ''
   const repos = snapshot?.repos ?? []
+  const repo = repos.find(r => r.repo_id === detail?.work.repo_id)
+  const changes = changeStats(revision)
+  const chosen = reviewChoice && reviewChoice.work === detail?.work.work_id &&
+    (reviewChoice.revision === revision?.revision_id || reviewChoice.open)
+  const reviewing = !!detail && (chosen ? reviewChoice.open : !!revision && changes?.files !== 0)
+
+  useEffect(() => {
+    const element = inspector.current
+    if (!reviewing || !element?.animate || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+    const motion = animate(element, { opacity: [.7, 1], transform: ['translateX(10px)', 'translateX(0)'] },
+      { duration: .18, ease: [.2, .75, .3, 1] })
+    return () => motion.cancel()
+  }, [reviewing])
+
+  function showReview(open: boolean, view = tab) {
+    if (!detail) return
+    setReviewChoice({ work: detail.work.work_id, revision: revision?.revision_id, open })
+    setTab(view)
+    setPane(open ? 'review' : 'run')
+  }
 
   useEffect(() => {
     function shortcut(e: KeyboardEvent) {
@@ -104,7 +128,7 @@ function Workbench({ host, unauthorized, dark, toggle }: {
   function registered(repo: Repo) {
     setModal(undefined)
     setFilter(repo.repo_id)
-    setPane('works')
+    setPane('run')
   }
   function add() {
     if (!desktop) return setModal('repo')
@@ -121,91 +145,116 @@ function Workbench({ host, unauthorized, dark, toggle }: {
   const commands: Command[] = [
     { label: 'New Work', run: create, disabled: locked },
     { label: 'Add repository', run: add, disabled: locked || demo },
+    { label: reviewing ? 'Hide changes' : 'Review changes', disabled: !detail,
+      run: () => { setModal(undefined); showReview(!reviewing) } },
     { label: 'Toggle theme', run: () => { toggle(); setModal(undefined) } },
     { label: 'Harnesses', run: () => setModal('harness') },
     { label: 'Capture revision', disabled: locked || !detail?.allowed_actions?.includes('capture_revision'),
       run: () => {
         setModal(undefined)
-        setPane('review')
-        setTab('diff')
+        showReview(true, 'diff')
         void submit(() => api.capture(detail!.work.work_id))
       } },
     ...(snapshot?.check_templates ?? []).map(name => ({
       label: 'Run ' + name, disabled: locked || stale || !detail || !revision || !canRun(detail, revision, name),
       run: () => {
         setModal(undefined)
-        setPane('review')
-        setTab('checks')
+        showReview(true, 'checks')
         void submit(() => api.check(revision!, name))
       },
     })),
     ...(snapshot?.works ?? []).map(w => ({ label: 'Switch to ' + w.title, run: () => choose(w.work_id) })),
   ]
-  const rail = <Rail filter={filter} create={create} choose={choose}/>
+  function filterRepos(id: string) {
+    setFilter(id)
+    const match = snapshot?.works?.find(w => w.repo_id === id)
+    if (match && detail?.work.repo_id !== id) choose(match.work_id)
+  }
+  const rail = <Rail filter={filter} create={create} choose={choose} onFilter={filterRepos}
+    add={add} search={() => setModal('commands')} demo={demo}/>
   const themeLabel = dark ? 'Switch to light theme' : 'Switch to dark theme'
+  const theme = <Button size="icon" variant="ghost" title={themeLabel} aria-label={themeLabel} onClick={toggle}>
+    {dark ? <Sun size={16}/> : <Moon size={16}/>}
+  </Button>
+  const tray = <div className="sidebar-footer">
+    <button className="agents-button" aria-label="Harnesses" onClick={() => setModal('harness')}>
+      <Cpu size={16}/> Agents <span>{harnesses.length}</span>
+    </button>
+    <span className="link-status" role="status" data-online={online} title={online ? 'Connected' : 'Reconnecting'}
+      aria-label={online ? 'Connected' : 'Reconnecting'}/>
+    {theme}
+  </div>
+  const branding = <div className="brand"><img src={logo} alt="" width="25"/><strong>AgentHub</strong></div>
+  const railToggle = <Button variant="ghost" size="icon" aria-label="Toggle works" title="Toggle works" onClick={() => {
+    if (window.innerWidth < 1120) setModal('rail')
+    else setCollapsed(!collapsed)
+  }}><PanelLeft size={17}/></Button>
   return <Engine.Provider value={engine}>
-    <main className="ah-shell tabular-nums">
-      <header className="ah-toolbar app-drag">
-        <img src={logo} width="24" alt="AgentHub"/><strong className="ah-brand">AgentHub</strong>
-        <Button variant="ghost" size="icon" className="ah-rail-toggle" aria-label="Toggle works" onClick={() => {
-          if (window.innerWidth < 1200) setModal('rail')
-          else setCollapsed(!collapsed)
-        }}><PanelLeft size={16}/></Button>
-        {demo && <span className="text-primary font-medium">Demo</span>}
-        <select className="ah-filter" aria-label="Filter repositories" value={filter} onChange={e => {
-          setFilter(e.target.value)
-          if (e.target.value) {
-            const match = snapshot?.works?.find(w => w.repo_id === e.target.value)
-            if (match && detail?.work.repo_id !== e.target.value) select(match.work_id)
-          }
-          setPane('works')
-        }}>
-          <option value="">All repositories</option>
-          {repos.map(r => <option key={r.repo_id} value={r.repo_id} title={r.root_path}>{repoName(r)}</option>)}
-        </select>
-        <Button size="icon" variant="ghost" title={demo ? "Demo uses a temporary repository" : "Add repository"} aria-label="Add repository" disabled={locked || demo} onClick={add}><FolderPlus size={16}/></Button>
-        <div className="flex-1"/>
-        <Button size="sm" variant="outline" aria-label="Harnesses" onClick={() => setModal('harness')}><Cpu size={15}/><span>Harnesses · {harnesses.length}</span></Button>
-        <Button size="sm" variant="ghost" aria-label="Command palette" onClick={() => setModal('commands')}><Search size={15}/><span>Ctrl K</span></Button>
-        <Button variant="ghost" size="icon" aria-label={themeLabel} title={themeLabel} onClick={toggle}>{dark ? <Sun size={16}/> : <Moon size={16}/>}</Button>
-        <span className="ah-dot" data-state={online ? 'verified' : 'uncertain'} role="status" aria-label={online ? 'Connected' : 'Reconnecting'}/>
-        {desktop && <div className="ah-window app-no-drag">
-          <Button size="icon" variant="ghost" aria-label="Minimize" onClick={desktopWindow.minimize}><Minus size={14}/></Button>
-          <Button size="icon" variant="ghost" aria-label="Maximize" onClick={desktopWindow.toggleMaximize}><Square size={12}/></Button>
-          <Button size="icon" variant="ghost" aria-label="Close window" onClick={desktopWindow.close}><X size={15}/></Button>
-        </div>}
-      </header>
-      {!online && !notice && <p role="status" className="ah-warning">Connecting to engine · writes paused</p>}
-      {notice && !modal && <div role="alert" className="ah-warning flex items-center gap-2">
-        <span className="mr-auto break-all">{notice}</span>
-        <Button onClick={() => refresh()}>Refresh</Button><Button onClick={dismiss}>Dismiss</Button>
-      </div>}
-      <nav className="ah-mobile" aria-label="Workbench">
-        {['works', 'run', 'review'].map(name => <Button key={name} className="capitalize flex-1"
-          variant={pane === name ? 'secondary' : 'ghost'} aria-pressed={pane === name} onClick={() => setPane(name)}>{name}</Button>)}
-      </nav>
-      <div className="ah-grid" data-pane={pane} data-collapsed={collapsed}>
-        <aside className="ah-rail">{rail}</aside>
-        <div className="ah-run">
-          {detail ? <ExecutionPane key={detail.work.work_id} detail={detail} harnesses={harnesses} defaultHarnessId={harness}
-            online={online} liveDelta={liveDelta} onChanged={refresh} onError={report} onOpenNewWork={create}/>
-          : <div className="h-full grid place-items-center text-center p-6">
-            <div><img src={logo} alt="" width="42" className="mx-auto"/>
-              <h1 className="font-semibold text-xl mt-4">{repos.length ? 'Start a work item' : 'Connect a repository'}</h1>
-              <p className="text-muted-foreground mb-5 mt-2">{repos.length ? 'Run an agent in an isolated Git worktree.' : 'Choose a local Git repository to get started.'}</p>
-              <Button variant="default" disabled={locked} onClick={create}><Plus size={16}/>{repos.length ? 'New Work' : 'Add repository'}</Button>
-            </div>
+    <main className="ah-shell tabular-nums" data-collapsed={collapsed} data-review={reviewing} data-pane={pane}>
+      <aside className="ah-rail">
+        <div className="rail-header app-drag">{branding}{railToggle}</div>
+        {rail}
+        {tray}
+      </aside>
+      <div className="work-area">
+        <header className="ah-toolbar app-drag">
+          <div className="compact-nav">
+            {railToggle}
+            <Button size="icon" variant="ghost" aria-label="Search actions" onClick={() => setModal('commands')}><Search size={16}/></Button>
+            <Button size="icon" variant="ghost" aria-label="Create work" disabled={locked} onClick={create}><Plus size={17}/></Button>
+          </div>
+          {repo && <div className="work-crumb" title={repo.root_path}>
+            <FolderGit2 size={15}/><span className="truncate">{repoName(repo)}</span><span className="crumb-sep">/</span>
           </div>}
+          <h1 className="truncate">{detail?.work.title || 'Workspace'}</h1>
+          {demo && <span className="demo-tag">Demo</span>}
+          <div className="flex-1"/>
+
+          {detail && <button type="button" aria-pressed={reviewing} aria-label="Review changes" aria-controls="changes"
+            className="changes-toggle" onClick={() => showReview(!reviewing)}>
+            <PanelRight size={16}/><span>Changes</span>
+            {!!changes?.files && <span className="change-number">{changes.files}</span>}
+          </button>}
+          {desktop && <div className="ah-window app-no-drag">
+            <Button size="icon" variant="ghost" aria-label="Minimize" onClick={desktopWindow.minimize}><Minus size={14}/></Button>
+            <Button size="icon" variant="ghost" aria-label="Maximize" onClick={desktopWindow.toggleMaximize}><Square size={12}/></Button>
+            <Button size="icon" variant="ghost" aria-label="Close window" onClick={desktopWindow.close}><X size={15}/></Button>
+          </div>}
+        </header>
+        {!online && !notice && <p role="status" className="ah-warning">Connecting to engine · writes paused</p>}
+        {notice && !modal && <div role="alert" className="ah-warning flex items-center gap-2">
+          <span className="mr-auto break-all">{notice}</span>
+          <Button onClick={() => refresh()}>Refresh</Button><Button onClick={dismiss}>Dismiss</Button>
+        </div>}
+        {detail && <nav className="ah-mobile" aria-label="Workbench">
+          <Button variant={pane === 'run' ? 'secondary' : 'ghost'} aria-pressed={pane === 'run'} onClick={() => setPane('run')}>Conversation</Button>
+          <Button variant={pane === 'review' ? 'secondary' : 'ghost'} aria-pressed={pane === 'review'} onClick={() => showReview(true)}>Review</Button>
+        </nav>}
+        <div className="ah-grid">
+          <div className="ah-run">
+            {detail ? <ExecutionPane key={detail.work.work_id} detail={detail} harnesses={harnesses} defaultHarnessId={harness}
+              online={online} liveDelta={liveDelta} onChanged={refresh} onError={report} onOpenNewWork={create}
+              onReview={() => showReview(true, 'diff')}/>
+            : <div className="welcome">
+              <img src={logo} alt="" width="48"/>
+              <h1>{repos.length ? 'What are you working on?' : 'Connect a repository'}</h1>
+              <p>{repos.length ? 'Start a conversation in an isolated worktree.' : 'Choose a local Git repository to start your first task.'}</p>
+              <Button variant="default" size="lg" disabled={locked} onClick={create}>
+                <Plus size={16}/>{repos.length ? 'New Work' : 'Add repository'}
+              </Button>
+            </div>}
+          </div>
+          <aside ref={inspector} className="ah-review" id="changes" hidden={!reviewing}>
+            {reviewing && detail && <Review key={detail.work.work_id} detail={detail} tab={tab} onTab={setTab}/>}
+          </aside>
         </div>
-        <aside className="ah-review">{detail ? <Review key={detail.work.work_id} detail={detail} tab={tab} onTab={setTab}/>
-          : <p className="p-6 text-muted-foreground">Select work to review changes.</p>}</aside>
       </div>
     </main>
     <Dialog open={!!modal} onOpenChange={open => !open && setModal(undefined)}>
       {modal && <DialogContent aria-describedby={undefined} className={modal === 'rail' ? 'ah-drawer' : 'ah-dialog'}>
-        <DialogTitle>{titles[modal]}</DialogTitle>
+        <DialogTitle className={modal === 'rail' ? 'sr-only' : 'pr-6'}>{titles[modal]}</DialogTitle>
         {notice && <p role="alert" className="ah-warning">{notice}</p>}
-        {modal === 'rail' && rail}
+        {modal === 'rail' && <>{rail}{tray}</>}
         {modal === 'create' && <WorkForm filter={filter} harness={harness} choose={choose}/>}
         {modal === 'repo' && <RepoForm registered={registered}/>}
         {modal === 'commands' && <Palette commands={commands}/>}

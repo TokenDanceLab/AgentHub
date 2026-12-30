@@ -1,8 +1,45 @@
-import { isValidElement, useState } from 'react'
-import Markdown, { type Components } from 'react-markdown'
-import remarkGfm from 'remark-gfm'
+// Adapted from Vercel AI Elements. Local changes and Apache-2.0 terms in LICENSE.
+import { isValidElement, memo, useState, type HTMLAttributes } from 'react'
 import { Check, Copy } from 'lucide-react'
+import { cjk } from '@streamdown/cjk'
+import { Streamdown, type Components } from 'streamdown/core'
 import { Button } from '@/components/ui'
+import { cn } from '@/lib/utils'
+
+export type MessageProps = HTMLAttributes<HTMLDivElement> & {
+  from: 'user' | 'assistant'
+}
+
+export const Message = ({ className, from, ...props }: MessageProps) => (
+  <div
+    className={cn(
+      'group flex w-full min-w-0 flex-col gap-2',
+      from === 'user' ? 'is-user ml-auto justify-end' : 'is-assistant',
+      className
+    )}
+    {...props}
+  />
+)
+
+export type MessageContentProps = HTMLAttributes<HTMLDivElement>
+
+export const MessageContent = ({
+  children,
+  className,
+  ...props
+}: MessageContentProps) => (
+  <div
+    className={cn(
+      'min-w-0 max-w-full',
+      'group-[.is-user]:ml-auto group-[.is-user]:whitespace-pre-wrap group-[.is-user]:bg-muted',
+      'group-[.is-assistant]:w-full',
+      className
+    )}
+    {...props}
+  >
+    {children}
+  </div>
+)
 
 export function CopyButton({ value, label }: { value: string; label: string }) {
   const [copied, setCopied] = useState('')
@@ -22,24 +59,28 @@ export function CopyButton({ value, label }: { value: string; label: string }) {
   </Button>
 }
 
-// Output is untrusted. Keep links and remote images inert in the host WebView.
+// Treat model output as text. No raw HTML, image fetches, external
+// navigation, diagrams or remotely loaded syntax grammars inside the host.
 const components: Components = {
   a: ({ children }) => <span className="text-primary">{children}</span>,
   img: ({ alt }) => <span>{alt}</span>,
+  code: ({ children, className }) => <code className={className}>{children}</code>,
   pre({ children }) {
     if (!isValidElement<{ children: string; className?: string }>(children)) return <pre>{children}</pre>
     const language = children.props.className?.replace(/^language-/, '') || 'text'
-    return <div className="overflow-hidden rounded-lg border bg-surface-dim">
-      <div className="flex items-center justify-between border-b px-3 font-mono text-xs text-muted-foreground">
+    return <div className="code-block">
+      <div className="flex items-center justify-between border-b px-3 py-1 font-mono text-xs text-muted-foreground">
         {language}<CopyButton label="Copy code" value={String(children.props.children).replace(/\n$/, '')}/>
       </div>
-      <pre className="overflow-x-auto p-3 text-xs">{children}</pre>
+      <pre>{children}</pre>
     </div>
   },
 }
 
-export function Message({ text }: { text: string }) {
-  return <div className="space-y-3 leading-relaxed [&_h1]:text-lg [&_h2]:text-base [&_h3]:font-semibold [&_ol]:list-decimal [&_ul]:list-disc [&_li]:ms-5 [&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_p_code]:rounded [&_p_code]:bg-muted [&_p_code]:px-1 [&_table]:block [&_table]:overflow-x-auto [&_td]:border [&_td]:p-2 [&_th]:border [&_th]:p-2">
-    <Markdown skipHtml remarkPlugins={[remarkGfm]} components={components}>{text}</Markdown>
-  </div>
-}
+const plugins = { cjk }
+
+export const MessageResponse = memo(function MessageResponse({ text, streaming }: { text: string; streaming: boolean }) {
+  return <Streamdown className="message-prose" plugins={plugins} components={components}
+    mode={streaming ? 'streaming' : 'static'} isAnimating={streaming} controls={false}
+    rehypePlugins={[]} skipHtml>{text}</Streamdown>
+})
