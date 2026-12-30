@@ -1,34 +1,22 @@
 import { useRef, useState } from 'react'
-import { Bot, GitBranch, Plus, Workflow } from 'lucide-react'
+import { Bot, Check, ChevronDown, ChevronRight, FileDiff, GitBranch, LoaderCircle } from 'lucide-react'
+import logo from '@/assets/agenthub-icon.svg'
 import { ApprovalCard } from '@/components/ai-elements/ApprovalCard'
-import { Conversation } from '@/components/ai-elements/Conversation'
-import { CopyButton } from '@/components/ai-elements/Message'
+import { Conversation, ConversationContent, ConversationScrollButton } from '@/components/ai-elements/Conversation'
+import { CopyButton, Message, MessageContent } from '@/components/ai-elements/Message'
 import { PromptInput } from '@/components/ai-elements/PromptInput'
-import { Badge, Button } from '@/components/ui'
-import { api, type Detail } from '@/lib/api'
+import { Badge, Button, Popover, PopoverContent, PopoverTrigger } from '@/components/ui'
+import { api, type Run, type Work } from '@/lib/api'
 import type { ExecutionPaneProps } from '@/types/workbench'
 import { RunOutput } from './RunOutput'
+import './thread.css'
 
-export function ExecutionPane({ detail, ...props }: ExecutionPaneProps) {
-  if (!detail) return <section aria-label="Agent Execution"
-    className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
-    <Workflow size={28} className="text-primary"/>
-    <h2 className="text-base font-semibold">Start a work item</h2>
-    <p className="text-muted-foreground">Select work or give an agent a new task.</p>
-    {props.onOpenNewWork && <Button variant="default" disabled={!props.online} onClick={props.onOpenNewWork}>
-      <Plus size={14}/> New work
-    </Button>}
-  </section>
-  return <WorkStream key={detail.work.work_id} detail={detail} {...props}/>
-}
-
-function WorkStream({ detail, harnesses, defaultHarnessId, online, liveDelta, onChanged, onError,
-  onDecideInteraction }: ExecutionPaneProps & { detail: Detail }) {
-  const { work, interactions, allowed_actions, revisions } = detail
-  const agents = detail.runs?.filter(r => r.kind === 'agent')
-  const run = agents?.find(r => r.resource_state !== 'quiescent') ?? agents?.at(-1)
-  const harness = harnesses.find(h => h.id === run?.harness_id)
-  const revision = revisions?.at(-1)
+export function ExecutionPane({ detail, harnesses, defaultHarnessId, online, liveDelta, onChanged, onError,
+  changes, onReview }: ExecutionPaneProps) {
+  const { work, interactions, allowed_actions } = detail
+  const agents = detail.runs?.filter(r => r.kind === 'agent') ?? []
+  const [visible, setVisible] = useState(3)
+  const run = agents.find(r => r.resource_state !== 'quiescent') ?? agents.at(-1)
   const pending = interactions?.filter(i => i.state === 'pending' && i.run_id === run?.run_id)
   const [busy, setBusy] = useState(false)
   const lock = useRef(false)
@@ -51,50 +39,98 @@ function WorkStream({ detail, harnesses, defaultHarnessId, online, liveDelta, on
     }
   }
 
-  return <section aria-label="Agent Execution" className="flex h-full min-h-0 min-w-0 flex-col bg-surface">
-    <header className="space-y-1 border-b px-5 py-3">
-      <div className="flex items-center gap-2">
-        <h1 className="min-w-0 flex-1 truncate text-base font-semibold" title={work.title}>{work.title}</h1>
-        {revision && <Badge variant="outline">V{revision.seq}</Badge>}
-        {!online && <Badge variant="warning">Offline</Badge>}
+  const hidden = Math.max(0, agents.length - visible)
+  return <section aria-label="Agent Execution" className="execution">
+    <Conversation>
+      <ConversationContent>
+        {hidden > 0 && <Button size="sm" variant="ghost" className="self-center" onClick={() => setVisible(n => n + 3)}>
+          Show earlier turns ({hidden})
+        </Button>}
+        {!run && <div className="manual-start">
+          {work.goal && <UserMessage text={work.goal}/>}
+          <p>Send an instruction or capture existing worktree edits.</p>
+        </div>}
+        {agents.slice(-visible).map((turn, index) => {
+          const current = turn.run_id === run?.run_id
+          const harness = harnesses.find(h => h.id === turn.harness_id)
+          const prompt = turn.instruction || (!hidden && index === 0 ? work.goal : '')
+          return <article key={turn.run_id} className="turn" aria-label={'Turn ' + turn.attempt}>
+            {prompt && <UserMessage text={prompt}/>}
+            <Message from="assistant">
+              <TurnHeader run={turn} name={harness?.display_name || turn.harness_id}
+                waiting={current && !!pending?.length}/>
+              <MessageContent>
+                {current && harness && !harness.capabilities.interactive_permissions && turn.resource_state === 'active' &&
+                  <p className="mb-2 text-xs text-muted-foreground">Non-interactive run · Review changes before delivery.</p>}
+                <RunOutput run={turn} online={online} liveDelta={current ? liveDelta : null} previous={!current} onError={onError}/>
+                {turn.error_message && <p role={current ? 'alert' : undefined} className="mt-2 text-sm text-destructive">{turn.error_message}</p>}
+              </MessageContent>
+            </Message>
+          </article>
+        })}
+        {pending?.map(item => <ApprovalCard key={item.interaction_id} item={item} boundary={work.worktree_path}
+          disabled={!allowed('decide_interaction')}
+          decide={(decision, answer) => submit('decide_interaction', () =>
+            api.decide(item, decision, answer))}/>)}
+        {changes && changes.files > 0 && onReview && <button type="button" className="change-receipt" onClick={onReview}>
+          <FileDiff size={16}/><span>{changes.files} {changes.files === 1 ? 'file' : 'files'} changed</span>
+          <span className="text-success">+{changes.additions}</span>
+          <span className="text-destructive">−{changes.deletions}</span>
+          <span className="ml-auto text-muted-foreground">Review</span><ChevronRight size={14}/>
+        </button>}
+      </ConversationContent>
+      <ConversationScrollButton/>
+    </Conversation>
+    <div className="composer-wrap">
+      <PromptInput key={run?.run_id} run={run} history={agents} harnesses={harnesses} defaultHarnessId={defaultHarnessId}
+        canStart={allowed('start_run')} canCapture={allowed('capture_revision')} canCancel={allowed('cancel_run')}
+        start={(id, instruction, resume) => submit('start_run', () => api.start(work.work_id, id, instruction, resume))}
+        capture={() => void submit('capture_revision', () => api.capture(work.work_id))}
+        cancel={() => { if (run) void submit('cancel_run', () => api.cancel(run.run_id)) }}/>
+      <div className="composer-meta">
+        <WorktreeInfo work={work}/>
+        {!online ? <Badge variant="warning">Offline</Badge> : <span>Shift + Enter for a new line</span>}
       </div>
-      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        <GitBranch size={14} className="shrink-0"/>
-        <code className="max-w-1/3 shrink-0 truncate" title={work.target_branch}>{work.target_branch}</code>
-        <span>·</span>
-        <code className="min-w-0 truncate" title={work.worktree_path}>{work.worktree_path.split(/[\\/]/).slice(-3).join('/')}</code>
+    </div>
+  </section>
+}
+
+function UserMessage({ text }: { text: string }) {
+  return <Message from="user"><MessageContent className="user-bubble">{text}</MessageContent></Message>
+}
+
+function TurnHeader({ run, name, waiting }: { run: Run; name: string; waiting: boolean }) {
+  const active = run.resource_state === 'active'
+  const done = run.state === 'completed' && !active
+  const demo = run.harness_id === 'demo'
+  return <div className="turn-heading">
+    {demo || run.harness_id === 'tdagent-acp' ? <img src={logo} alt="" width="21" height="21"/> : <Bot size={19} className="text-primary"/>}
+    <strong>{demo ? 'AgentHub' : name.replace(/ \(ACP\)$/, '')}</strong>
+    {demo && <span>Demo</span>}
+    {run.resource_state === 'draining' ? <span>Draining</span> :
+      waiting ? <span className="text-warning">Waiting for input</span> :
+      done ? <Check size={14} className="text-success" aria-label="Completed"/> :
+        <span className="inline-flex items-center gap-1.5">{active && <LoaderCircle size={13} className="motion-safe:animate-spin"/>}{run.state.replaceAll('_', ' ')}</span>}
+    {!!run.created_at && <time dateTime={new Date(run.created_at).toISOString()}>
+      {new Date(run.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+    </time>}
+  </div>
+}
+
+function WorktreeInfo({ work }: { work: Work }) {
+  return <Popover>
+    <PopoverTrigger asChild>
+      <Button variant="ghost" size="xs" className="min-w-0 max-w-full shrink px-1.5" aria-label="Worktree details">
+        <GitBranch size={13}/><span className="truncate">{work.target_branch}</span><ChevronDown size={12}/>
+      </Button>
+    </PopoverTrigger>
+    <PopoverContent side="top" className="w-[min(25rem,90vw)] p-4">
+      <strong className="text-sm">Isolated worktree</strong>
+      <div className="mt-2 flex items-center gap-2">
+        <code className="flex-1 text-xs break-all">{work.worktree_path}</code>
         <CopyButton value={work.worktree_path} label="Copy worktree path"/>
       </div>
-    </header>
-    <Conversation key={'conversation:' + run?.run_id}>
-      {(run?.instruction || work.goal) && <div className="ml-auto w-fit max-w-[90%] rounded-2xl rounded-br-sm bg-primary-soft px-4 py-3 whitespace-pre-wrap">
-        {run?.instruction || work.goal}
-      </div>}
-      {run ? <>
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <Bot size={17} className="text-primary"/>
-          <strong>{harness?.display_name || run.harness_id}</strong>
-          {run.harness_id === 'demo' && <Badge variant="info">Demo</Badge>}
-          <span className="text-muted-foreground">Run {run.attempt}</span>
-          <Badge variant={run.error_message ? 'destructive' : pending?.length ? 'warning' : 'secondary'}>
-            {pending?.length ? 'Waiting for input' : run.state.replaceAll('_', ' ')}
-          </Badge>
-          {run.resource_state === 'draining' && <Badge>Draining</Badge>}
-        </div>
-        {harness && !harness.capabilities.interactive_permissions &&
-          <p className="text-xs text-muted-foreground">Non-interactive run · Review changes before delivery.</p>}
-        <RunOutput run={run} online={online} liveDelta={liveDelta} onError={onError}/>
-        {run.error_message && <p role="alert" className="text-destructive">{run.error_message}</p>}
-      </> : <p className="text-muted-foreground">Send an instruction or capture existing worktree edits.</p>}
-      {pending?.map(item => <ApprovalCard key={item.interaction_id} item={item} boundary={work.worktree_path}
-        disabled={!allowed('decide_interaction')}
-        decide={(decision, answer) => submit('decide_interaction', () =>
-          (onDecideInteraction ?? api.decide)(item, decision, answer))}/>)}
-    </Conversation>
-    <PromptInput key={run?.run_id} run={run} history={agents ?? []} harnesses={harnesses} defaultHarnessId={defaultHarnessId}
-      canStart={allowed('start_run')} canCapture={allowed('capture_revision')} canCancel={allowed('cancel_run')}
-      start={(id, instruction, resume) => submit('start_run', () => api.start(work.work_id, id, instruction, resume))}
-      capture={() => void submit('capture_revision', () => api.capture(work.work_id))}
-      cancel={() => { if (run) void submit('cancel_run', () => api.cancel(run.run_id)) }}/>
-  </section>
+      <p className="mt-3 border-t pt-3 text-xs break-all text-muted-foreground">Target branch · {work.target_branch}</p>
+    </PopoverContent>
+  </Popover>
 }

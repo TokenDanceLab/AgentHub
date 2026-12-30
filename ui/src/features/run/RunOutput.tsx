@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
-import { Message } from '@/components/ai-elements/Message'
+import { MessageResponse } from '@/components/ai-elements/Message'
 import { Reasoning, ToolTrace } from '@/components/ai-elements/Trace'
 import { Button } from '@/components/ui'
 import { api, type Run, type RunOutputPage } from '@/lib/api'
@@ -42,7 +42,7 @@ function blocks(text: string) {
   return items
 }
 
-type Props = Pick<ExecutionPaneProps, 'liveDelta' | 'online' | 'onError'> & { run: Run }
+type Props = Pick<ExecutionPaneProps, 'liveDelta' | 'online' | 'onError'> & { run: Run; previous?: boolean }
 
 const maxBytes = 256 * 1024
 const encoder = new TextEncoder()
@@ -67,7 +67,7 @@ export function RunOutput(props: Props) {
   return <OutputStream key={run.run_id + ':' + phase} {...props} finished={finished}/>
 }
 
-function OutputStream({ run, liveDelta, online, onError, finished }: Props & { finished: boolean }) {
+function OutputStream({ run, liveDelta, online, onError, finished, previous }: Props & { finished: boolean }) {
   const id = run.run_id
   const [output, setOutput] = useState<RunOutputPage>()
   const [failed, setFailed] = useState(false)
@@ -177,14 +177,14 @@ function OutputStream({ run, liveDelta, online, onError, finished }: Props & { f
   let empty = finished ? 'No output recorded.' : 'Waiting for output…'
   if (!output) empty = online ? 'Loading output…' : 'Output offline.'
   if (output?.unavailable) empty = 'Output unavailable for this run.'
-  return <div aria-label="Run output" className="space-y-3">
+  return <div aria-label={previous ? 'Earlier output' : 'Run output'} className="turn-output">
     {output?.truncated && <p className="text-xs text-warning">Earlier output was truncated.</p>}
     {failed && <Button size="sm" disabled={!online} onClick={() => setRetry(n => n + 1)}>Retry output</Button>}
     {!text && !failed && <p className="text-muted-foreground">{empty}</p>}
     {blocks(text).map((item, i) => {
       if (item.kind === 'thinking') return <Reasoning key={i} {...item}/>
       if (item.kind === 'tool') return <ToolTrace key={i} {...item}/>
-      return item.text.trim() && <Message key={i} text={item.text}/>
+      return item.text.trim() && <MessageResponse key={i} text={item.text} streaming={!finished}/>
     })}
   </div>
 }

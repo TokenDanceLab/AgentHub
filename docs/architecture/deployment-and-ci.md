@@ -60,23 +60,25 @@ Docker Compose 宿主机端口默认只绑 `127.0.0.1`（裸机直接运行 `age
 
 ## CI：7 个 required checks
 
-`.github/workflows/checks.yml` 由路径过滤驱动，`concurrency` 取消同一 PR 旧运行。`master` 分支保护要求以下 7 个稳定 required check 全绿（`verify-ci-invariants.py` 机器守护）：
+`.github/workflows/checks.yml` 由路径过滤驱动，`concurrency` 取消同一 PR 旧运行。`master` 分支保护要求以下 7 个稳定 required check 全绿。仓内由 `scripts/verify/verify-ci-invariants.py` 检查工作流接线，分支保护设置须在 GitHub 单独核对：
 
 | required check | 作用 |
 |---|---|
 | `validate` | whitespace、actionlint、提交消息（PR）、ruff、secret 门禁、doc SSOT、OpenAPI/shared REST/outbound HTTP/OIDC 契约、安全/合同门禁自测 |
-| `go-daemon` | 路径过滤的 Edge gosec+vet、race 单元测试、govulncheck、desktop 纯 Go 测试 |
-| `go-server` | 路径过滤的 Hub golangci-lint、gosec+vet、race 单元测试、govulncheck |
+| `go-daemon` | 路径过滤的 Edge gosec、vet、race 单元测试、govulncheck 和 desktop 纯 Go 测试 |
+| `go-server` | 路径过滤的 Hub golangci-lint、gosec、vet、race 单元测试和 govulncheck |
 | `windows-go` | Windows 原生 Go 单元（edge/hub + desktop） |
 | `windows-frontend` | Windows 原生前端（Desktop typecheck/test/build） |
-| `backend-required` | 聚合 `go-daemon`、`go-server`、`backend-integration`（PostgreSQL+Redis 集成 + e2e-local）与 `engine-check`（Linux/Windows 纯 Go `engine/` 测试、构建、race 与安全扫描） |
-| `frontend-required` | 聚合 `frontend-check`（lint/boundaries/CSS、web+desktop typecheck、单元测试、build） |
+| `backend-required` | 聚合 `go-daemon`、`go-server`、`backend-integration`（PostgreSQL+Redis 集成 + e2e-local）与 `engine-check`（Linux 和 Windows 测试引擎，Windows 验证 `shell/`，Linux 执行 race 和 gosec） |
+| `frontend-required` | 聚合协作前端 `frontend-check` 与独立工作台 `ui-check`，后者在同一检出执行 `make build-engine-ui` 并交叉编译 Windows MyGo 宿主 |
 
 规则：
 
 - 聚合/承载 job 用 `if: always()` 或 `!cancelled()` 汇总结果；路径未选中时报告受控 no-op success，changes 失败时 fail-closed。
 - `validate` 与安全门禁 fail-closed，禁用 `continue-on-error` 或 `|| true`。
 - 单元车道不自动重试；浏览器 E2E 仅允许有限重试吸收环境抖动。
+
+工作台的 `ui/`、`engine/`、`shell/` 采用源码构建。协作桌面端的发行流程使用 `app/desktop-ui` 和 `desktop/`，不能用其打包结果证明工作台已发布。
 
 ## 版本、Tag 与发布纪律
 

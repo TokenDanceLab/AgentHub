@@ -81,19 +81,17 @@ test.each([['Approve once', 'approved_once'], ['Allow for this run', 'approved_f
     expect(api.decide).toHaveBeenCalledExactlyOnceWith(permission, decision, undefined)
   })
 
-test('T2 blocks run grants and implicit Enter, and routes explicit shortcuts through the shell', async () => {
+test('T2 blocks run grants and implicit Enter, and submits explicit shortcuts through the normal decision path', async () => {
   const item = { ...permission, tier: 'T2' as const }
-  const decide = vi.fn().mockResolvedValue(undefined)
-  render(<ExecutionPane {...props} detail={{ ...detail, interactions: [item] }} onDecideInteraction={decide}/>)
+  render(<ExecutionPane {...props} detail={{ ...detail, interactions: [item] }}/>)
   expect(screen.queryByText('Allow for this run')).toBeNull()
   const approve = screen.getByText('Approve once')
   fireEvent.keyDown(approve, { key: 'r', altKey: true })
   expect(fireEvent.keyDown(approve, { key: 'Enter' })).toBe(false)
-  expect(decide).not.toHaveBeenCalled()
+  expect(api.decide).not.toHaveBeenCalled()
   fireEvent.keyDown(approve, { key: 'a', altKey: true })
   await screen.findByText('Decision sent')
-  expect(decide).toHaveBeenCalledExactlyOnceWith(item, 'approved_once', undefined)
-  expect(api.decide).not.toHaveBeenCalled()
+  expect(api.decide).toHaveBeenCalledExactlyOnceWith(item, 'approved_once', undefined)
 })
 
 test('offline actions are inert and stop targets the active agent, ignoring checks', async () => {
@@ -158,7 +156,7 @@ test('capture follows engine actions and is scoped to the selected work', async 
   expect(props.onChanged).not.toHaveBeenCalled()
 })
 
-test('switching attempts replaces the old transcript and ignores stale session references', async () => {
+test('a follow-up keeps earlier turns in the same conversation without inheriting a stale session', async () => {
   const user = userEvent.setup()
   const start = vi.spyOn(api, 'start').mockResolvedValue(run)
   const harnesses = [{ ...props.harnesses[0], capabilities: { interactive_permissions: true, session_resume: true } }]
@@ -171,7 +169,7 @@ test('switching attempts replaces the old transcript and ignores stale session r
   expect(screen.getByLabelText('Resume session')).toBeTruthy()
   rerender(<ExecutionPane {...props} harnesses={harnesses} detail={{ ...selected, runs: [previous, last] }}/>)
   await screen.findByText('Transcript last')
-  expect(screen.queryByText('Transcript r')).toBeNull()
+  expect(screen.getAllByText('Transcript r')).toHaveLength(1)
   expect(screen.getAllByRole('region', { name: 'Conversation' })).toHaveLength(1)
   expect(screen.queryByLabelText('Resume session')).toBeNull()
   await user.type(screen.getByLabelText('Follow-up instruction'), 'Try again{Enter}')
@@ -198,7 +196,8 @@ test('returning to an earlier harness resumes its session', async () => {
   const resumable = { ...props.harnesses[0], capabilities: { interactive_permissions: true, session_resume: true } }
   render(<ExecutionPane {...props} harnesses={[resumable, { ...resumable, id: 'other' }]}
     detail={{ ...detail, runs: [previous, latest], interactions: [], allowed_actions: ['start_run'] }}/>)
-  await user.selectOptions(screen.getByLabelText('Harness'), 'demo')
+  await user.click(screen.getByRole('combobox', { name: 'Harness' }))
+  await user.click(screen.getAllByRole('option')[0])
   await user.type(screen.getByLabelText('Follow-up instruction'), 'Continue{Enter}')
   expect(start).toHaveBeenCalledWith('w', 'demo', 'Continue', true)
 })
@@ -354,4 +353,23 @@ test('a mismatched terminal response can be retried without showing another run 
   await screen.findByText('saved')
   expect(api.output).toHaveBeenLastCalledWith('r', '', expect.any(AbortSignal))
   expect(api.output).toHaveBeenCalledTimes(2)
+})
+
+test('only loads recent agent runs, expands older turns on demand and excludes checks', async () => {
+  const user = userEvent.setup()
+  const runs = Array.from({ length: 6 }, (_, n) => ({
+    ...run, run_id: String(n), attempt: n + 1, instruction: 'Request ' + n,
+    resource_state: 'quiescent' as const, state: 'completed',
+  }))
+  vi.mocked(api.output).mockImplementation(async id => ({ ...page, run_id: id, content: 'Response ' + id }))
+  render(<ExecutionPane {...props} detail={{ ...detail, interactions: [],
+    runs: [...runs, { ...run, run_id: 'check', kind: 'check' }] }}/>)
+  await screen.findByText('Response 5')
+  expect(screen.queryByText('Request 2')).toBeNull()
+  expect(api.output).toHaveBeenCalledTimes(3)
+  await user.click(screen.getByRole('button', { name: /Show earlier turns/ }))
+  await screen.findByText('Response 0')
+  expect(screen.getAllByRole('article')).toHaveLength(6)
+  expect(api.output).toHaveBeenCalledTimes(6)
+  expect(screen.queryByText('Response check')).toBeNull()
 })

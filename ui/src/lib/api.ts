@@ -40,6 +40,8 @@ export type Work = {
 export type Run = {
   run_id: string
   attempt: number
+  created_at?: number
+  finished_at?: number
   kind: 'agent' | 'check'
   harness_id: string
   harness_session_ref?: string
@@ -73,6 +75,7 @@ export type Revision = {
   work_id: string
   revision_id: string
   seq: number
+  diff_summary_json?: string
   content_digest: string
   base_commit: string
   state: 'draft' | 'verified' | 'check_failed' | 'approved' | 'rejected' | 'delivered' | 'stale'

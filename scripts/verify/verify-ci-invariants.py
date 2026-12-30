@@ -10,38 +10,21 @@ import argparse
 import os
 import re
 import sys
+from pathlib import Path
 
 import yaml
 
+# GitHub branch protection uses these exact, always-reported names.
+REQUIRED_CHECKS = (
+    "validate", "go-server", "go-daemon", "windows-go", "windows-frontend",
+    "backend-required", "frontend-required",
+)
+
 POLICY = {
     "checks.yml": {
-        "required_jobs": (
-            "validate",
-            "go-server",
-            "go-daemon",
-            "windows-go",
-            "windows-frontend",
-            "backend-required",
-            "frontend-required",
-        ),
-        "must_always_report": (
-            "validate",
-            "go-server",
-            "go-daemon",
-            "windows-go",
-            "windows-frontend",
-            "backend-required",
-            "frontend-required",
-        ),
-        "exact_check_names": (
-            "validate",
-            "go-server",
-            "go-daemon",
-            "windows-go",
-            "windows-frontend",
-            "backend-required",
-            "frontend-required",
-        ),
+        "required_jobs": REQUIRED_CHECKS,
+        "must_always_report": REQUIRED_CHECKS,
+        "exact_check_names": REQUIRED_CHECKS,
         "verifier_jobs": {
             "vuln-scan-js": "verify-vulnerability-gates.sh",
             "vuln-scan-go": "verify-vulnerability-gates.sh",
@@ -135,22 +118,87 @@ def check_engine(jobs, errors):
     for script in ("verify-gosec-gates.sh", "run-govulncheck.sh"):
         if not any(command_invokes(step, script) and step.get("if") in (None, "runner.os == 'Linux'") for step in steps):
             errors.append(f"checks.yml: engine-check does not run {script} on Linux")
+    if not any(command_invokes(step, "go -C shell test") and step.get("if") in (None, "runner.os == 'Windows'") for step in steps):
+        errors.append("checks.yml: engine-check must keep native Windows shell tests")
 
-    backend = jobs.get("backend-required") or {}
-    if "engine-check" not in (backend.get("needs") or []):
-        errors.append("checks.yml: backend-required must depend on engine-check")
-    for key, expression in (
-        ("ENGINE_SELECTED", "${{ needs.changes.outputs.engine }}"),
-        ("ENGINE_RESULT", "${{ needs.engine-check.result }}"),
+
+def check_aggregators(jobs, errors):
+    outputs = (jobs.get("changes") or {}).get("outputs") or {}
+    for name, legacy, lane, results in (
+        ("backend-required", "go", "engine", {
+            "DAEMON_RESULT": "go-daemon", "SERVER_RESULT": "go-server", "INTEGRATION_RESULT": "backend-integration",
+        }),
+        ("frontend-required", "frontend", "ui", {"CHECK_RESULT": "frontend-check"}),
     ):
-        if (backend.get("env") or {}).get(key) != expression:
-            errors.append(f"checks.yml: backend-required must map {key} to {expression}")
+        job = jobs.get(name) or {}
+        steps = job_steps(job)
+        if job.get("if") != "always()" or not steps or any(advisory(step) or "if" in step for step in steps):
+            errors.append(f"checks.yml: {name} must always evaluate its gates without advisory steps")
+        for output in (legacy, lane):
+            if outputs.get(output) != "${{ steps.filter.outputs.%s }}" % output:
+                errors.append(f"checks.yml: changes must forward the {output} filter")
+        results = results | {f"{lane.upper()}_RESULT": f"{lane}-check"}
+        for dependency in ("changes", *results.values()):
+            if dependency not in (job.get("needs") or []):
+                errors.append(f"checks.yml: {name} must depend on {dependency}")
+        bindings = {
+            "EVENT_NAME": "${{ github.event_name }}",
+            "CHANGES_STATUS": "${{ needs.changes.result }}",
+            "CHANGE_RESULT": "${{ needs.changes.outputs.%s }}" % legacy,
+            f"{lane.upper()}_SELECTED": "${{ needs.changes.outputs.%s }}" % lane,
+            **{key: "${{ needs.%s.result }}" % dep for key, dep in results.items()},
+        }
+        for key, expression in bindings.items():
+            if (job.get("env") or {}).get(key) != expression:
+                errors.append(f"checks.yml: {name} must map {key} to {expression}")
+
+
+def check_ui(jobs, errors):
+    changes = job_steps(jobs.get("changes") or {})
+    path_filter = next((step for step in changes if step.get("id") == "filter"), {})
+    filters = yaml.safe_load((path_filter.get("with") or {}).get("filters") or "{}")
+    for pattern in (
+        "ui/**", "engine/**", "shell/**", "pkg/**", "go.work*", "daemon/go.*", "desktop/go.*",
+        "server/go.*", "Makefile", ".github/workflows/checks.yml",
+    ):
+        if pattern not in (filters.get("ui") or []):
+            errors.append(f"checks.yml: ui filter must cover {pattern}")
+
+    if ".github/actions/setup-node-pnpm/**" not in (filters.get("frontend") or []):
+        errors.append("checks.yml: frontend filter must include its setup action")
+    job = jobs.get("ui-check") or {}
+    condition = "github.event_name == 'workflow_dispatch' || needs.changes.outputs.ui == 'true'"
+    if job.get("needs") != "changes" or job.get("if") != condition:
+        errors.append("checks.yml: ui-check must run on UI changes and dispatch")
+    steps = job_steps(job)
+    if advisory(job) or any(advisory(step) or "if" in step for step in steps):
+        errors.append("checks.yml: ui-check steps cannot be skipped or made advisory")
+    checkouts = [step for step in steps if step.get("uses", "").startswith("actions/checkout@")]
+    build = next((step for step in steps if command_invokes(step, "make build-engine-ui")), None)
+    if len(checkouts) != 1 or not build or steps.index(checkouts[0]) > steps.index(build):
+        errors.append("checks.yml: ui-check must install, build and verify in one checkout")
+        return
+    defaults = (job.get("defaults") or {}).get("run") or {}
+    directory = build.get("working-directory", defaults.get("working-directory"))
+    if directory not in (None, ".") or (build.get("env") or {}).get("CGO_ENABLED") != "0":
+        errors.append("checks.yml: ui-check must build from the repository root with CGO_ENABLED=0")
+
+    # The Windows shell must consume the bundle just verified by the Go test.
+    lines = (line.strip() for line in build["run"].splitlines())
+    for command in (
+        "make build-engine-ui", "GOOS=windows GOARCH=amd64 go -C shell build",
+    ):
+        if not any((line == command or line.startswith(command + " ")) and "||" not in line for line in lines):
+            errors.append(f"checks.yml: ui-check missing or out of order: {command}")
+            break
 
 
 def check_workflow(name, workflow, requirements, errors):
     jobs = workflow.get("jobs") or {}
     if name == "checks.yml":
         check_engine(jobs, errors)
+        check_aggregators(jobs, errors)
+        check_ui(jobs, errors)
     for job_name in requirements["required_jobs"]:
         if not isinstance(jobs.get(job_name), dict):
             errors.append(f"{name}: required job '{job_name}' is missing")
@@ -179,6 +227,7 @@ def check_workflow(name, workflow, requirements, errors):
     for job_name, script in requirements.get("verifier_jobs", {}).items():
         job = jobs.get(job_name)
         if not isinstance(job, dict):
+            errors.append(f"{name}: missing verifier job {job_name}")
             continue
         matching = [step for step in job_steps(job) if command_invokes(step, script)]
         if not matching:
@@ -337,31 +386,47 @@ def run_self_test():
         if (expected is None and errors) or (expected and not any(expected in error for error in errors)):
             raise AssertionError(f"expected {expected!r} for {image}, {gate}, got {errors!r}")
 
-    engine = {
-        "runs-on": "${{ matrix.os }}",
-        "strategy": {"matrix": {"os": ["ubuntu-latest", "windows-latest"]}},
-        "steps": [{"run": "bash verify-gosec-gates.sh\nbash run-govulncheck.sh", "if": "runner.os == 'Linux'"}],
-    }
-    backend = {
-        "needs": ["engine-check"],
-        "env": {"ENGINE_SELECTED": "${{ needs.changes.outputs.engine }}", "ENGINE_RESULT": "${{ needs.engine-check.result }}"},
-    }
-    for job, aggregator, expected in (
-        (engine, backend, None),
-        (None, backend, "missing engine-check"),
-        (engine | {"strategy": {"matrix": {"os": ["ubuntu-latest"]}}}, backend, "matrix"),
-        (engine | {"runs-on": "windows-latest"}, backend, "matrix"),
-        (engine | {"continue-on-error": True}, backend, "advisory"),
-        (engine | {"steps": [{"run": "bash run-govulncheck.sh"}]}, backend, "verify-gosec-gates.sh"),
-        (engine | {"steps": [{"run": "bash verify-gosec-gates.sh"}]}, backend, "run-govulncheck.sh"),
-        (engine, backend | {"needs": ["changes"]}, "depend on engine-check"),
-        (engine, backend | {"env": {}}, "ENGINE_SELECTED"),
-        (engine, backend | {"env": backend["env"] | {"ENGINE_RESULT": "${{ needs.go-server.result }}"}}, "ENGINE_RESULT"),
-    ):
+    # Mutate the actual wiring so the positive fixture follows the checked-in workflow.
+    checks = Path(__file__).resolve().parents[2] / ".github/workflows/checks.yml"
+    jobs = yaml.safe_load(checks.read_text(encoding="utf-8"))["jobs"]
+
+    def check_case(name, patch, expected):
+        job = jobs[name] | patch if patch is not None else None
         errors = []
-        check_engine({"engine-check": job, "backend-required": aggregator}, errors)
+        check_workflow("checks.yml", {"jobs": jobs | {name: job}}, POLICY["checks.yml"], errors)
         if (expected is None and errors) or (expected and not any(expected in error for error in errors)):
-            raise AssertionError(f"expected {expected!r} for {job}, {aggregator}, got {errors!r}")
+            raise AssertionError(f"expected {expected!r} for {name}, got {errors!r}")
+
+    check_case("engine-check", {}, None)
+    check_case("vuln-scan-js", None, "missing verifier job vuln-scan-js")
+    check_case("vuln-scan-go", None, "missing verifier job vuln-scan-go")
+    check_case("engine-check", None, "missing engine-check")
+    check_case("engine-check", {"strategy": {"matrix": {"os": ["ubuntu-latest"]}}}, "matrix")
+    check_case("engine-check", {"runs-on": "windows-latest"}, "matrix")
+    check_case("engine-check", {"continue-on-error": True}, "advisory")
+    check_case("engine-check", {"steps": [{"run": "bash run-govulncheck.sh"}]}, "verify-gosec-gates.sh")
+    check_case("engine-check", {"steps": [{"run": "bash verify-gosec-gates.sh"}]}, "run-govulncheck.sh")
+    check_case("engine-check", {"steps": []}, "native Windows shell tests")
+    for name, lane in (("backend-required", "engine"), ("frontend-required", "ui")):
+        check_case(name, {"needs": ["changes"]}, f"depend on {lane}-check")
+        for key in ("CHANGE_RESULT", f"{lane.upper()}_SELECTED", f"{lane.upper()}_RESULT"):
+            check_case(name, {"env": jobs[name]["env"] | {key: "${{ needs.changes.result }}"}}, key)
+        check_case(name, {"steps": [{"if": "false", "run": "true"}]}, "must always evaluate")
+    check_case("changes", {"outputs": {}}, "forward the ui filter")
+    check_case("changes", {"steps": [{"id": "filter", "with": {"filters": "ui: ['ui/**']"}}]}, "cover shell/**")
+    check_case("ui-check", {"if": "false"}, "must run on UI changes")
+    check_case("ui-check", {"continue-on-error": True}, "advisory")
+    steps = jobs["ui-check"]["steps"]
+    build = next(step for step in steps if command_invokes(step, "make build-engine-ui"))
+    check_case("ui-check", {"steps": [build]}, "one checkout")
+    for patch, expected in (
+        ({"if": False}, "skipped"),
+        ({"env": {"CGO_ENABLED": "1"}}, "CGO_ENABLED=0"),
+        ({"run": build["run"].replace("make build-engine-ui", "make build-engine")}, "one checkout"),
+        ({"run": build["run"].replace("GOOS=windows", "")}, "GOOS=windows"),
+        ({"run": "\n".join(reversed(build["run"].splitlines()))}, "out of order"),
+    ):
+        check_case("ui-check", {"steps": [step | patch if step is build else step for step in steps]}, expected)
 
     print("CI invariant self-test ok")
 

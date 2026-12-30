@@ -1,6 +1,8 @@
 {
   "name": "agenthub-review",
   "private": true,
+  "packageManager": "pnpm@10.32.1",
+  "engines": { "node": ">=24" },
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -10,19 +12,25 @@
     "bundle": "node scripts/bundle.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/inter": "^6.0.1",
+    "@fontsource-variable/jetbrains-mono": "^6.0.1",
     "@radix-ui/react-collapsible": "^1.1.11",
     "@radix-ui/react-dialog": "^1.1.14",
     "@radix-ui/react-popover": "^1.1.14",
+    "@radix-ui/react-select": "2.5.3",
+    "@radix-ui/react-slot": "1.5.6",
     "@radix-ui/react-tabs": "^1.1.12",
     "@radix-ui/react-tooltip": "^1.2.7",
+    "@streamdown/cjk": "^1.0.8",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-react": "^1.16.0",
+    "motion": "^15.0.4",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
-    "react-markdown": "^10.1.0",
-    "remark-gfm": "^4.0.1",
-    "tailwind-merge": "^3.2.0"
+    "streamdown": "^2.8.4",
+    "tailwind-merge": "^3.2.0",
+    "use-stick-to-bottom": "^1.1.6"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.3",
@@ -37,5 +45,10 @@
     "typescript": "^5.9.3",
     "vite": "^8.0.0",
     "vitest": "^4.1.0"
+  },
+  "pnpm": {
+    "patchedDependencies": {
+      "@radix-ui/react-select@2.5.3": "src/components/ui/radix-select.patch"
+    }
   }
 }

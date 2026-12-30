@@ -32,22 +32,21 @@ export function ApprovalCard({ item, boundary, disabled, decide }: Props) {
   }
 
   return <section aria-label={question ? 'Clarification' : 'Approval required'}
-    className={cn('space-y-3 rounded-xl border p-4', high
-      ? 'border-destructive-border bg-destructive-bg' : 'border-warning-border bg-warning-bg')}>
-    <div className="flex flex-wrap items-center gap-2 font-semibold">
+    className={cn('approval', high && 'high-risk')}>
+    <div className="approval-heading">
       {question ? <><MessageCircleQuestion size={16}/> Clarification requested</> :
-        <><ShieldAlert size={16} className={high ? 'text-destructive' : 'text-warning'}/>
+        <><ShieldAlert size={17} className={high ? 'text-destructive' : 'text-warning'}/>
           Approval required
           <Badge variant={high ? 'destructive' : 'warning'}>
             {item.tier}{high ? ' · High risk' : item.tier === 'T1' ? ' · Write' : ''}
           </Badge></>}
     </div>
-    <p className="whitespace-pre-wrap">{item.action_summary}</p>
+    <p className="approval-action">{item.action_summary}</p>
     {details && details !== item.action_summary &&
       <pre className="rounded-md border bg-surface p-3 text-xs whitespace-pre-wrap">{details}</pre>}
-    <div className="space-y-1 text-xs text-muted-foreground">
-      <div>Worktree · <code>{boundary}</code></div>
-      {item.scope_key && <div>Scope · <code>{item.scope_key}</code></div>}
+    <div className="approval-scope">
+      <span>Worktree</span><code>{boundary}</code>
+      {item.scope_key && <><span>Scope</span><code>{item.scope_key}</code></>}
     </div>
     {submitted ? <p role="status">Decision sent</p> : question ?
       <form className="flex gap-2" onSubmit={event => {
@@ -58,7 +57,7 @@ export function ApprovalCard({ item, boundary, disabled, decide }: Props) {
           onChange={e => setAnswer(e.target.value)}/>
         <Button type="submit" variant="default" disabled={locked || !answer.trim()}>Answer</Button>
       </form> :
-      <div className="flex flex-wrap gap-2" onKeyDown={event => {
+      <div className="approval-actions" onKeyDown={event => {
         if (high && event.key === 'Enter') event.preventDefault()
         if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.repeat) return
         const key = event.key.toLowerCase()
@@ -72,7 +71,7 @@ export function ApprovalCard({ item, boundary, disabled, decide }: Props) {
         {item.tier === 'T1' &&
           <Button disabled={locked} aria-keyshortcuts="Alt+R" title="Alt+R"
             onClick={() => void send('approved_for_run')}>Allow for this run</Button>}
-        <Button variant="destructive" disabled={locked} aria-keyshortcuts="Alt+D" title="Alt+D"
+        <Button variant="ghost" className="text-destructive" disabled={locked} aria-keyshortcuts="Alt+D" title="Alt+D"
           onClick={() => void send('rejected')}>Reject</Button>
       </div>}
   </section>

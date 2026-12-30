@@ -1,6 +1,4 @@
-import type { Detail, Harness, Interaction, InteractionDecision } from '@/lib/api'
-
-export type ThemeMode = 'dark' | 'light'
+import type { Detail, Harness } from '@/lib/api'
 
 export type DeltaEnvelope = {
   run: string
@@ -10,22 +8,14 @@ export type DeltaEnvelope = {
   id: number
 }
 
-/**
- * Frozen contract between W3 (AI Elements Execution & Approval Pane)
- * and W4 (App Shell, WorkRail & Review/Delivery Inspector).
- */
 export type ExecutionPaneProps = {
-  detail: Detail | null
+  detail: Detail
   harnesses: Harness[]
   defaultHarnessId: string
   online: boolean
   liveDelta: DeltaEnvelope | null
   onChanged: () => void
   onError: (error: unknown) => void
-  onOpenNewWork?: () => void
-  onDecideInteraction?: (
-    item: Interaction,
-    decision: InteractionDecision,
-    answer?: string,
-  ) => Promise<void>
+  changes?: { files: number; additions: number; deletions: number }
+  onReview?: () => void
 }

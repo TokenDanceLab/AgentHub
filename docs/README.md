@@ -1,13 +1,13 @@
 # AgentHub 文档
 
-> 规则入口：[../AGENTS.md](../AGENTS.md)。API 契约 SSOT：[../api/](../api/)。
+> 规则入口：[../AGENTS.md](../AGENTS.md)。[本地工作台](architecture.md#local-workbench)使用引擎 REST 和 SSE。[协作协议](../api/)用于 Hub 和 Edge。
 
 ## 文档地图
 
 | 文档 | 回答什么 |
 |---|---|
 | [developer-quickstart.md](developer-quickstart.md) · [English](developer-quickstart.en.md) | 如何本地启动、打包纯 Go 桌面端、测试、排障与提交 |
-| [architecture.md](architecture.md) | 系统分层：Server 控制面 / Daemon 数据面 / MyGo Desktop / Web |
+| [architecture.md](architecture.md) | 本地工作台与多人协作两条运行路径的职责、数据和恢复方式 |
 | [runtime-adapters.md](runtime-adapters.md) | ACP / Direct SDK 双接缝、Git Worktree 隔离、Run 生命周期与确定性审批 |
 | [../ROADMAP.md](../ROADMAP.md) | 产品路线图与演进方向 |
 | [architecture/auth-identity.md](architecture/auth-identity.md) | 登录、会话、设备凭据与安全不变量 |

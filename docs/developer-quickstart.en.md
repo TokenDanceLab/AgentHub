@@ -6,8 +6,8 @@
 
 | Tool | Purpose |
 |---|---|
-| Go 1.27.3+ | `server` (collaboration control plane), `daemon` (ADE data plane), `desktop` (pure-Go MyGo host) |
-| Node.js 24+ + `pnpm` 10.32.1 | `app/` pnpm workspace (`@agenthub/web`, `@agenthub/desktop`, `@agenthub/workbench`, `@agenthub/shared`); Node 25+ no longer bundles `corepack` — install with `npm install -g pnpm@10.32.1` |
+| Go 1.27.3+ | Local workbench (`engine/`, `shell/`) and collaboration stack (`server/`, `daemon/`, `desktop/`) |
+| Node.js 24+ + `pnpm` 10.32.1 | Standalone `ui/` and `app/` workspace (`@agenthub/web`, `@agenthub/desktop`, `@agenthub/workbench`, `@agenthub/shared`); Node 25+ no longer bundles `corepack` — install with `npm install -g pnpm@10.32.1` |
 | PostgreSQL 18.6 | `server` database |
 | Redis 7+ | `server` cache / session / rate-limit store |
 | Python 3.10+ + PyYAML | Doc SSOT, CI invariant, OpenAPI & contract verifiers |
@@ -46,7 +46,13 @@ Send follow-ups from the run pane. When the latest session for that harness and 
 
 ### Try TokenDance Agent
 
-Use an [Agent SDK checkout](https://github.com/TokenDanceLab/agent-sdk-go) that includes `cmd/tdagent`. Run `go install ./cmd/tdagent` in the SDK repository and put `tdagent` on the workbench's `PATH`. For an offline check, save this profile as `harnesses.json`.
+Install the optional [TokenDance Agent](https://github.com/TokenDanceLab/agent-sdk-go/tree/v0.4.0/cmd/tdagent) and put the Go binary directory on the workbench's `PATH`.
+
+```sh
+go install github.com/TokenDanceLab/agent-sdk-go/cmd/tdagent@v0.4.0
+```
+
+For an offline check, save this profile as `harnesses.json`.
 
 ```json
 [{"id":"tdagent-acp","args":["acp","--offline"],"auth_env_keys":[]}]
@@ -54,7 +60,11 @@ Use an [Agent SDK checkout](https://github.com/TokenDanceLab/agent-sdk-go) that 
 
 Run `go run ./engine/cmd/agenthub serve --allow <repository-root> --harnesses harnesses.json` and choose **TokenDance Agent (ACP)** in **New Work**. Offline mode streams scripted text. To connect a model, remove the offline profile and set `AGENT_BASE_URL` (including `/v1`), `AGENT_MODEL` and optionally `AGENT_API_KEY` before starting the workbench. The default command `tdagent acp` uses Responses. If you override the executable, list its permitted `auth_env_keys` explicitly.
 
-The initial adapter starts a new session for each run. Its read-only tools search and read Go files in the selected worktree. Choose a repository whose prompts and requested file contents you can share with the configured provider.
+Version `v0.4.0` starts a new session for each run. Its read-only tools search and read Go files in the selected worktree. Choose a repository whose prompts and requested file contents you can share with the configured provider.
+
+### History and review
+
+The conversation shows the three most recent turns. Choose **Show earlier turns** to load older output. Select the branch below the composer to view and copy the worktree path. On wide screens the review pane opens when files change. Toggle it with **Changes**. On narrow screens switch between **Conversation** and **Review**.
 
 ### UI development with live reload
 
@@ -176,11 +186,13 @@ Run from the repository root (canonical targets live in `Makefile`):
 
 | Layer | Command | Scope |
 |---|---|---|
-| Go unit tests | `make test` / `make test-ci` | `test-daemon` + `test-server` (`go test -short`) |
+| Local workbench | `make ui-check` / `make test-engine` | Frozen UI install, typecheck, tests and build / engine and shared Git tests |
+| Local builds | `make build-engine-ui` / `make build-shell` | Bundle and verify the Vite output, compile the CLI, then optionally build the MyGo host |
+| Go unit tests | `make test` / `make test-ci` | `test-engine` and the short suites for `daemon/` and `server/` |
 | Go fixture E2E | `make test-daemon-e2e` / `make e2e-local` | In-process mock server / in-memory SQLite |
-| Pure-Go desktop | `make test-desktop` | `desktop/` unit & boundary tests (`CGO_ENABLED=0`) |
-| Frontend | `make fe-test` / `make fe-typecheck` / `make fe-build` / `pnpm --dir app lint:boundaries` | Single-process Vitest, `tsc`, Vite builds, package boundary lint |
-| Contracts & GC | `make gc-check` | Doc SSOT, CI invariants, OpenAPI, shared REST, OIDC SSOT, outbound hygiene, 3 Go architecture guards |
+| Collaboration desktop | `make test-desktop` | `desktop/` unit & boundary tests (`CGO_ENABLED=0`) |
+| Collaboration frontend | `make fe-test` / `make fe-typecheck` / `make fe-build` / `pnpm --dir app lint:boundaries` | Single-process Vitest, `tsc`, Vite builds, package boundary lint |
+| Contracts & GC | `make gc-check` | Doc SSOT, CI invariants, OpenAPI, shared REST, OIDC SSOT, outbound hygiene, Go architecture checks |
 | Whitespace & tree | `git diff --check` / `git status --short` | Clean diff & working tree |
 
 PostgreSQL + Redis integration tests run separately via `make test-server-integration`. Always report untested layers honestly as pending/skipped in PRs.
