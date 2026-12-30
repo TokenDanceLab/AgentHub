@@ -1,26 +1,35 @@
+import * as Slot from '@radix-ui/react-slot'
 import { cva, type VariantProps } from 'class-variance-authority'
-import type { ButtonHTMLAttributes } from 'react'
+import type { ComponentProps } from 'react'
 import { cn } from '@/lib/utils'
 
-export const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-45 cursor-pointer select-none',
+const buttonVariants = cva(
+  [
+    'group/button inline-flex shrink-0 cursor-pointer items-center justify-center rounded-lg border border-transparent bg-clip-padding text-[13px] font-medium whitespace-nowrap select-none',
+    'transition-colors outline-hidden focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50',
+    'aria-invalid:border-destructive aria-invalid:ring-2 aria-invalid:ring-destructive/20 [&_svg]:pointer-events-none [&_svg]:shrink-0',
+  ],
   {
     variants: {
       variant: {
-        default: 'bg-primary text-primary-foreground hover:bg-primary-hover shadow-xs',
-        secondary: 'bg-surface-elevated text-foreground border border-border-strong hover:bg-surface-hover',
-        outline: 'border border-border-strong bg-transparent text-foreground hover:bg-surface-hover',
-        ghost: 'text-muted-foreground hover:bg-surface-hover hover:text-foreground',
+        default: 'bg-primary text-primary-foreground shadow-xs hover:bg-primary-hover',
+        outline: 'border-border-strong bg-transparent text-foreground hover:bg-surface-hover aria-expanded:bg-surface-hover',
+        secondary: 'border-border-strong bg-surface-elevated text-foreground shadow-xs hover:bg-surface-hover aria-expanded:bg-surface-hover',
+        ghost: 'text-muted-foreground hover:bg-surface-hover hover:text-foreground aria-expanded:bg-surface-hover aria-expanded:text-foreground',
         destructive:
-          'bg-destructive-bg text-destructive border border-destructive-border hover:bg-destructive hover:text-destructive-foreground',
-        success:
-          'bg-success-bg text-success border border-success-border hover:bg-success hover:text-primary-foreground',
+          'border-destructive-border bg-destructive-bg text-destructive hover:bg-destructive hover:text-destructive-foreground focus-visible:ring-destructive/40',
+        success: 'border-success-border bg-success-bg text-success hover:bg-success hover:text-primary-foreground',
+        link: 'text-primary underline-offset-4 hover:underline',
       },
       size: {
-        xs: 'h-6 px-2 text-[11px] rounded',
-        sm: 'h-7 px-2.5 text-xs',
-        default: 'h-8 px-3 text-xs',
-        icon: 'h-7 w-7 p-0',
+        default: 'h-[32px] gap-1.5 px-3 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2',
+        xs: 'h-[24px] gap-1 rounded-[7px] px-2 text-[12px]',
+        sm: 'h-[28px] gap-1.5 rounded-[7px] px-2.5 text-[12px]',
+        lg: 'h-[36px] gap-1.5 px-4',
+        icon: 'size-[28px] p-0',
+        'icon-xs': 'size-[24px] rounded-[7px]',
+        'icon-sm': 'size-[28px] rounded-[7px]',
+        'icon-lg': 'size-[36px]',
       },
     },
     defaultVariants: {
@@ -30,8 +39,30 @@ export const buttonVariants = cva(
   },
 )
 
-export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & VariantProps<typeof buttonVariants>
-
-export function Button({ className, variant, size, type = 'button', ...props }: ButtonProps) {
-  return <button type={type} className={cn(buttonVariants({ variant, size }), className)} {...props} />
+export type ButtonProps = ComponentProps<'button'> & VariantProps<typeof buttonVariants> & {
+  asChild?: boolean
 }
+
+function Button({
+  className,
+  variant = 'secondary',
+  size = 'default',
+  asChild = false,
+  type = asChild ? undefined : 'button',
+  ...props
+}: ButtonProps) {
+  const Comp = asChild ? Slot.Root : 'button'
+
+  return (
+    <Comp
+      type={type}
+      data-slot="button"
+      data-variant={variant}
+      data-size={size}
+      className={cn(buttonVariants({ variant, size, className }))}
+      {...props}
+    />
+  )
+}
+
+export { Button, buttonVariants }

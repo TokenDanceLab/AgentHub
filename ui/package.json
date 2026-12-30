@@ -13,6 +13,8 @@
     "@radix-ui/react-collapsible": "^1.1.11",
     "@radix-ui/react-dialog": "^1.1.14",
     "@radix-ui/react-popover": "^1.1.14",
+    "@radix-ui/react-select": "2.5.3",
+    "@radix-ui/react-slot": "1.5.6",
     "@radix-ui/react-tabs": "^1.1.12",
     "@radix-ui/react-tooltip": "^1.2.7",
     "class-variance-authority": "^0.7.1",
@@ -37,5 +39,10 @@
     "typescript": "^5.9.3",
     "vite": "^8.0.0",
     "vitest": "^4.1.0"
+  },
+  "pnpm": {
+    "patchedDependencies": {
+      "@radix-ui/react-select@2.5.3": "src/components/ui/radix-select.patch"
+    }
   }
 }
