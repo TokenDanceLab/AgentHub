@@ -44,7 +44,9 @@ Both `serve` and the desktop app accept `--harnesses <file>` for runner profiles
 
 To work manually, clear **Start run immediately**, edit the isolated worktree shown in the run pane, then choose **Capture**. If the engine saves work but fails to start its run, retry from the saved item. API clients can recover it from `details.created_work_id` in the error response to `POST /v2/works`.
 
-Switching tasks preserves each task’s draft and runner selection. Sending clears the submitted text only after the engine accepts it. Drafts live in memory and disappear when you reload or close the window.
+Each work item keeps its own draft and runner selection. Reloading a browser tab clears drafts. The Windows desktop host keeps the selected work and up to 16 drafts of at most 64 KiB each in memory. Quitting clears them.
+
+If the desktop view exits unexpectedly, the workbench tries to restore the window and reloads tasks and pending approvals. After two automatic attempts per window, select **Retry** in the dialog or **Retry workbench** in the tray menu. Recovery never submits drafts or approves requests. The last edits may not have reached the host. If the view closed during submission, check the conversation before resending.
 
 Send follow-ups from the run pane. When the latest session for that harness and work item supports loading, keep **Resume session** checked to continue it or clear it to start fresh. The workbench saves the last 256 KiB of output at the end of each run. Older runs and runs interrupted by an engine crash may have no saved output.
 
