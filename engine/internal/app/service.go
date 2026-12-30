@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -800,6 +801,13 @@ func (s *Service) StartCheck(ctx context.Context, in domain.StartCheckInput) (do
 
 func (s *Service) executeCheck(ctx context.Context, worktree string, checkRun domain.Run, chk domain.Check, tmpl CheckTemplate) {
 	env, err := proc.SanitizeEnv(os.Environ(), nil, nil)
+	if err == nil && tmpl.Executable == "go" {
+		// A parent workspace can redirect Go to modules outside the revision.
+		// Keep the worktree's own go.work (including errors in that file).
+		if _, statErr := os.Lstat(filepath.Join(worktree, "go.work")); os.IsNotExist(statErr) {
+			env = append(env, "GOWORK=off")
+		}
+	}
 	sup := s.supervisors()
 	defer func() { _ = sup.Close() }()
 
