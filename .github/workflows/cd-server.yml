@@ -20,8 +20,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # `latest` stays owned by cd-production.yml (after a release); this workflow
-  # deliberately passes push-latest: false.
+  # Only release.yml publishes the versioned server image and stable latest.
   image:
     permissions:
       contents: read
@@ -33,4 +32,3 @@ jobs:
       dockerfile: server/deployments/Dockerfile
       cache-scope: server
       build-args: VERSION=${{ github.sha }}
-      push-latest: false
