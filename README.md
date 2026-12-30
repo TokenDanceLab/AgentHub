@@ -36,6 +36,8 @@ go run ./engine/cmd/agenthub demo
 
 在 Windows 上使用 MyGo 桌面窗口时，将最后一行换成 `go run ./shell --demo`。详见[本地工作台演示](docs/developer-quickstart.md#workbench-demo)。
 
+使用自己的项目时，运行 `go run ./shell` 选择仓库，或运行 `go run ./engine/cmd/agenthub serve --allow <仓库根目录>`。在 **New Work** 选择已安装的运行器，也可以[离线试用 TokenDance Agent 并验证重启续接](docs/developer-quickstart.md#试用-tokendance-agent)。
+
 ### 2. 从本地源码启动（开发 / 自托管协作）
 
 环境要求：Go 1.27.3+、Node.js 24+、`pnpm` 10.32.1（见 `app/package.json` `packageManager`）、Docker（启动本地 PostgreSQL 与 Redis）。

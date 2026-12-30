@@ -107,6 +107,25 @@ test('offline actions are inert and stop targets the active agent, ignoring chec
   expect(cancel).toHaveBeenCalledExactlyOnceWith('r')
 })
 
+test('draft recovery waits for quiescence and leaves the active approval untouched', async () => {
+  const user = userEvent.setup()
+  const start = vi.spyOn(api, 'start').mockResolvedValue(run)
+  vi.mocked(api.output).mockImplementation(async run_id => ({ ...page, run_id }))
+  const failed: Run = { ...run, run_id: 'previous', state: 'failed', resource_state: 'draining' }
+  const { rerender } = render(<ExecutionPane {...props} detail={{ ...detail, runs: [failed] }}/>)
+  expect(screen.queryByRole('button', { name: /Use in draft/ })).toBeNull()
+  rerender(<ExecutionPane {...props} detail={{ ...detail,
+    runs: [{ ...failed, resource_state: 'quiescent' }, { ...run, attempt: 2 }] }}/>)
+  const reuse = screen.getByRole<HTMLButtonElement>('button', { name: /Use in draft/ })
+  expect(reuse.disabled).toBe(true)
+  await user.click(reuse)
+  expect(screen.getByLabelText<HTMLTextAreaElement>('Follow-up instruction').value).toBe('')
+  expect(start).not.toHaveBeenCalled()
+  expect(api.decide).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: 'Approve once' }))
+  expect(api.decide).toHaveBeenCalledExactlyOnceWith(permission, 'approved_once', undefined)
+})
+
 test('preserves a failed draft, respects IME and Shift+Enter, then clears on successful send', async () => {
   const start = vi.spyOn(api, 'start').mockRejectedValueOnce(new Error('retry')).mockResolvedValue(run)
   const user = userEvent.setup()

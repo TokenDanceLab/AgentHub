@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -407,31 +408,16 @@ func (s *Service) StartRun(ctx context.Context, in domain.StartRunInput) (domain
 	if err != nil {
 		return domain.Run{}, err
 	}
-	var resumeID string
+	create := s.store.CreateRun
 	if in.ResumeSession {
 		if !profile.Capabilities.SessionResume {
-			return domain.Run{}, domain.NewError(domain.ErrCodeHarnessUnavailable, "session loading disabled for this harness")
+			return domain.Run{}, domain.NewError(domain.ErrCodeHarnessUnavailable, "Session continuation is disabled for this runner. Start a new session.")
 		}
-		previous, err := s.store.ListRunsByWork(ctx, work.WorkID)
-		if err != nil {
-			return domain.Run{}, err
-		}
-		for i := len(previous) - 1; i >= 0; i-- {
-			r := previous[i]
-			if r.Kind == domain.RunKindAgent && r.HarnessID == in.HarnessID {
-				if r.HarnessSessionRef != nil {
-					resumeID = *r.HarnessSessionRef
-				}
-				break
-			}
-		}
-		if resumeID == "" {
-			return domain.Run{}, domain.NewError(domain.ErrCodeInvalidRequest, "no resumable session for this work and harness")
-		}
+		create = s.store.CreateResumedRun
 	}
 	now := domain.NowMillis()
 	startedAt := now
-	run, err := s.store.CreateRun(ctx, domain.Run{
+	run, err := create(ctx, domain.Run{
 		RunID:         domain.NewUUIDv7(),
 		WorkID:        work.WorkID,
 		Kind:          domain.RunKindAgent,
@@ -447,7 +433,7 @@ func (s *Service) StartRun(ctx context.Context, in domain.StartRunInput) (domain
 	}
 
 	runCtx, cancel := context.WithCancel(context.Background())
-	sink := &runSink{svc: s, workID: work.WorkID, runID: run.RunID}
+	sink := &runSink{svc: s, workID: work.WorkID, runID: run.RunID, canResume: profile.Capabilities.SessionResume}
 	s.runsMu.Lock()
 	s.runs[run.RunID] = activeRun{cancel: cancel, harness: run.HarnessID, output: sink}
 	s.runsMu.Unlock()
@@ -458,12 +444,16 @@ func (s *Service) StartRun(ctx context.Context, in domain.StartRunInput) (domain
 	go func() {
 		defer s.wg.Done()
 		defer s.releaseRun(run.RunID, cancel)
-		s.executeAgentRun(runCtx, work, run, resumeID, sink)
+		s.executeAgentRun(runCtx, work, run, sink)
 	}()
 	return run, nil
 }
 
-func (s *Service) executeAgentRun(ctx context.Context, work domain.Work, run domain.Run, resumeID string, sink *runSink) {
+func (s *Service) executeAgentRun(ctx context.Context, work domain.Work, run domain.Run, sink *runSink) {
+	var resumeID string
+	if run.HarnessSessionRef != nil {
+		resumeID = *run.HarnessSessionRef
+	}
 	req := domain.TurnRequest{
 		Owner:           domain.RunIdentity{WorkID: work.WorkID, RunID: run.RunID, Attempt: run.Attempt},
 		WorktreeRoot:    work.WorktreePath,
@@ -479,7 +469,7 @@ func (s *Service) executeAgentRun(ctx context.Context, work domain.Work, run dom
 		ResourceState: domain.ResourceStateQuiescent,
 		FinishedAt:    &finished,
 	}
-	if res.SessionResume && res.SessionID != "" && sink.Redact(res.SessionID) == res.SessionID {
+	if sink.canResume && res.SessionResume && res.SessionID != "" && sink.Redact(res.SessionID) == res.SessionID {
 		sid := res.SessionID
 		next.HarnessSessionRef = &sid
 	} else if err != nil && res.SessionID == "" && resumeID != "" && sink.Redact(resumeID) == resumeID {
@@ -811,6 +801,13 @@ func (s *Service) StartCheck(ctx context.Context, in domain.StartCheckInput) (do
 
 func (s *Service) executeCheck(ctx context.Context, worktree string, checkRun domain.Run, chk domain.Check, tmpl CheckTemplate) {
 	env, err := proc.SanitizeEnv(os.Environ(), nil, nil)
+	if err == nil && tmpl.Executable == "go" {
+		// A parent workspace can redirect Go to modules outside the revision.
+		// Keep the worktree's own go.work (including errors in that file).
+		if _, statErr := os.Lstat(filepath.Join(worktree, "go.work")); os.IsNotExist(statErr) {
+			env = append(env, "GOWORK=off")
+		}
+	}
 	sup := s.supervisors()
 	defer func() { _ = sup.Close() }()
 

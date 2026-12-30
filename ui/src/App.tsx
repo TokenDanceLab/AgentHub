@@ -71,7 +71,7 @@ type Modal = keyof typeof titles
 function Workbench({ host, unauthorized, dark, toggle }: {
   host: HostBootstrap; unauthorized: () => void; dark: boolean; toggle: () => void
 }) {
-  const engine = useEngine(host.demoWorkID || '', unauthorized)
+  const engine = useEngine(host.demoWorkID || '', unauthorized, host.recovery?.state.work_id)
   const { snapshot, online, locked, submit, select, refresh, report, liveDelta, notice, dismiss, stale } = engine
   const [modal, setModal] = useState<Modal>()
   const [filter, setFilter] = useState('')
@@ -219,7 +219,7 @@ function Workbench({ host, unauthorized, dark, toggle }: {
         </nav>}
         <div className="ah-grid">
           <div className="ah-run">
-            <PromptDrafts>
+            <PromptDrafts snapshot={snapshot} recovery={host.recovery}>
               {detail ? <ExecutionPane key={detail.work.work_id} detail={detail} harnesses={harnesses} defaultHarnessId={harness}
                 online={online} liveDelta={liveDelta} onChanged={refresh} onError={report} changes={review.changes}
                 onReview={() => review.show('diff')}/>

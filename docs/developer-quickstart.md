@@ -45,27 +45,41 @@ go run ./shell --demo
 
 手动工作时取消勾选 **Start run immediately**，在执行栏显示的独立工作树中编辑文件，再点 **Capture**。若工作已保存但启动失败，直接在该工作中重试。API 客户端可从 `POST /v2/works` 的错误响应中读取 `details.created_work_id` 找回这项工作。
 
-切换工作时，输入框保留各自的草稿和运行器选择。发送成功才清空已发送的文字。草稿只留在当前窗口的内存中，刷新或关闭窗口会清空。
+切换工作时，每项工作保留自己的草稿和运行器选择。浏览器刷新后草稿会清空。Windows 桌面端在宿主内存中暂存最近选中的工作和最多 16 份草稿，每份最多 64 KiB。正常退出会清空草稿。
+
+桌面视图意外退出时，工作台会在原窗口尝试恢复，重新读取任务和待审批操作。每个窗口最多自动恢复两次，之后可在提示框点 **Retry**，或从托盘选择 **Retry workbench**。恢复不会自动发送草稿或批准操作。最后几次输入可能尚未传到宿主。若发送时断开，请先检查对话记录。
 
 在执行栏发送后续指令。若该运行器对当前工作项的最近会话支持恢复，保留勾选 **Resume session** 即可续接，取消勾选可另开会话。工作台在运行结束时保存最近 256 KiB 输出，重启后可回看。旧版记录或意外中断的运行可能没有保存输出。
 
 ### 试用 TokenDance Agent
 
-安装可选的 [TokenDance Agent](https://github.com/TokenDanceLab/agent-sdk-go/tree/v0.4.0/cmd/tdagent)，确保工作台能通过 `PATH` 找到 Go 安装的可执行文件。
+可选的 [TokenDance Agent](https://github.com/TokenDanceLab/agent-sdk-go/tree/v0.5.0/cmd/tdagent) 通过 ACP 接入。用 Go 1.27.5 或更高版本安装，把 Go 的可执行文件目录加入工作台的 `PATH`。
 
 ```sh
-go install github.com/TokenDanceLab/agent-sdk-go/cmd/tdagent@v0.4.0
+go install github.com/TokenDanceLab/agent-sdk-go/cmd/tdagent@v0.5.0
 ```
 
-离线试用时，将以下内容保存为 `harnesses.json`。
+先离线试用。将以下内容保存为仓库外的 `harnesses.json`。运行器会分段回显指令，不访问模型或调用工具。
 
 ```json
 [{"id":"tdagent-acp","args":["acp","--offline"],"auth_env_keys":[]}]
 ```
 
-桌面端运行 `go run ./shell --harnesses harnesses.json`，浏览器端运行 `go run ./engine/cmd/agenthub serve --allow <仓库根目录> --harnesses harnesses.json`。在 **New Work** 里选择 **TokenDance Agent (ACP)**。离线模式返回预设文本。连接模型时移除离线配置，启动工作台前设置 `AGENT_BASE_URL`（含 `/v1`）、`AGENT_MODEL` 和可选的 `AGENT_API_KEY`。默认命令 `tdagent acp` 使用 Responses。自定义启动程序需要显式列出允许传入的 `auth_env_keys`。
+启动桌面端时用 `go run ./shell --harnesses <配置文件路径>`，浏览器端用 `go run ./engine/cmd/agenthub serve --allow <仓库根目录> --harnesses <配置文件路径>`。在 **New Work** 选择 **TokenDance Agent (ACP)**。默认每轮启动新进程，上面的配置会显示 **New session each turn**。
 
-`v0.4.0` 每轮新建会话，只能搜索和读取当前工作树中的 Go 文件。提问和请求读取的内容会发送到所选模型服务，请只使用适合该服务的仓库。
+#### 重启后接着上次的工作
+
+1. 在项目外新建一个仅自己能访问的本地目录。Windows 可使用个人配置目录下的专用子目录，Unix 可用 `mktemp -d` 试用。已完成的对话以明文保存，不同账号请分目录存放。
+2. 将配置中的 `args` 改为 `["acp","--offline","--session-dir","/absolute/path/to/sessions"]`。将示例路径替换为该目录的绝对路径。Windows 的 JSON 路径可以用正斜杠。
+3. 重启工作台。在 **New Work** 确认显示 `session/resume`，发送一条指令并等它完成。退出后用同一配置和数据目录重新打开该工作，勾选 **Resume session** 发送下一条指令。原来的回答只显示一次。
+
+请保留原工作树和会话目录。若恢复失败，核对配置并重试，或取消勾选 **Resume session** 开新会话。取消、中断或失败后，可在输入框为空时点 **Use in draft** 取回指令，检查工作树后再发送。
+
+#### 连接模型
+
+移除离线配置，启动工作台前设置 `AGENT_BASE_URL`（含 `/v1`）、`AGENT_MODEL` 和可选的 `AGENT_API_KEY`。默认命令 `tdagent acp` 使用 Responses。在线续接需要单独配置 `--session-dir`，保持协议、端点和模型一致。自定义启动程序需显式列出允许传入的 `auth_env_keys`。
+
+该版本的工具只搜索和读取工作树中的 Go 文件。提问、同一会话中此前的成功对话和工具返回的内容会发送到所选模型服务。请只使用适合该服务的仓库。要手动修改代码，在独立工作树中编辑并点 **Capture**。
 
 ### 回看与审阅
 

@@ -4,7 +4,7 @@ import { api, ApiError, type EngineSnapshot } from '@/lib/api'
 import { subscribe } from '@/lib/events'
 import type { DeltaEnvelope } from '@/types/workbench'
 
-export function useEngine(initial: string, unauthorized: () => void) {
+export function useEngine(initial: string, unauthorized: () => void, restoredWork?: string) {
   const [snapshot, setSnapshot] = useState<EngineSnapshot>()
   const [notice, setNotice] = useState('')
   const [conflict, setConflict] = useState<{work: string; revision?: string; code: string}>()
@@ -12,6 +12,7 @@ export function useEngine(initial: string, unauthorized: () => void) {
   const [busy, setBusy] = useState(false)
   const [liveDelta, setDelta] = useState<DeltaEnvelope | null>(null)
   const selection = useRef(initial)
+  const preferred = useRef(restoredWork)
   const connection = useRef(false)
   const writing = useRef(false)
   const pending = useRef<AbortController | null>(null)
@@ -38,10 +39,13 @@ export function useEngine(initial: string, unauthorized: () => void) {
       const work = selection.current
       let next = await api.snapshot(work, signal)
       if (signal.aborted) return
-      if (!work && !next.selected && next.works?.length) {
-        next = await api.snapshot(next.works[0].work_id, signal)
+      const restored = preferred.current && next.works?.find(w => w.work_id === preferred.current)
+      const target = restored || (!work && !next.selected && next.works?.[0])
+      if (target && target.work_id !== next.selected?.work.work_id) {
+        next = await api.snapshot(target.work_id, signal)
       }
       if (signal.aborted) return
+      preferred.current = undefined
       current.current = next.selected
       selection.current = next.selected?.work.work_id ?? ''
       setSnapshot(next)

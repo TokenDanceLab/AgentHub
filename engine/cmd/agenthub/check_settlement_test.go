@@ -37,6 +37,38 @@ func checkEvent(t *testing.T, events <-chan domain.LiveEvent, id string) string 
 	}
 }
 
+func TestGoChecksStayInsideTheSelectedWorktree(t *testing.T) {
+	f := setupReview(t)
+	ctx := t.Context()
+	events, err := f.svc.SubscribeEvents(ctx)
+	requireOK(t, err)
+	root := f.work.WorktreePath
+	write := func(dir, name, body string) {
+		t.Helper()
+		requireOK(t, os.WriteFile(filepath.Join(dir, name), []byte(body), 0600))
+	}
+	// A different checkout can enclose both a managed repository and its
+	// worktrees. Its workspace file is outside the reviewed revision.
+	write(filepath.Dir(root), "go.work", "go 1.22\nuse ./unrelated\n")
+	write(root, "go.mod", "module example.org/standalone\n\ngo 1.22\n")
+	write(root, "standalone.go", "package standalone\n")
+	check := func(name, want string) {
+		t.Helper()
+		rev, err := f.svc.CaptureRevision(ctx, f.work.WorkID)
+		requireOK(t, err)
+		c, err := f.svc.StartCheck(ctx, domain.StartCheckInput{WorkID: f.work.WorkID, RevisionID: rev.RevisionID, ExpectedRevisionDigest: rev.ContentDigest, CheckName: name})
+		requireOK(t, err)
+		if got := checkEvent(t, events, *c.RunID); got != want {
+			t.Fatalf("%s: got %s, want %s, checks=%+v", name, got, want, f.selected(t).Checks)
+		}
+	}
+	check("go-test", "check.passed")
+	check("go-vet", "check.passed")
+	// An invalid workspace inside the revision must still fail the check.
+	write(root, "go.work", "go 1.22\nuse ./missing\n")
+	check("go-test", "check.failed")
+}
+
 func TestCheckRegistrationRollsBackWithRun(t *testing.T) {
 	f := newRunFixture(t, nil)
 	ctx := t.Context()

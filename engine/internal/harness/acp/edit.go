@@ -11,7 +11,8 @@ import (
 // The SDK dispatches permission requests concurrently with queued updates.
 // Observe the original line order so the display uses the last diff before
 // the request, even if a handler runs late. Never change the stream or the
-// authorization inputs. Only the SDK's reader goroutine writes this index.
+// authorization inputs. Track each permission before dispatch, including
+// during replay. Only the SDK's reader goroutine writes the edit index.
 type editObserver struct {
 	client  *client
 	partial []byte
@@ -37,12 +38,33 @@ func (o *editObserver) Write(p []byte) (int, error) {
 }
 
 func (o *editObserver) observe(line []byte) {
-	// Read only routing and path fields. Do not retain diff bodies or raw input.
+	// Track requests using the same envelope types as the SDK. Extra fields
+	// in permission params must not be interpreted as a session update.
 	var frame struct {
-		Method string
-		Params struct {
+		JSONRPC string
+		ID      json.RawMessage
+		Method  string
+		Params  json.RawMessage
+		Error   *sdk.RequestError
+	}
+	if json.Unmarshal(line, &frame) != nil {
+		return
+	}
+	switch frame.Method {
+	case sdk.ClientMethodSessionRequestPermission:
+		o.client.replies.expect(frame.ID)
+		var p struct {
 			SessionId sdk.SessionId
 			ToolCall  struct{ ToolCallId sdk.ToolCallId }
+		}
+		if json.Unmarshal(frame.Params, &p) == nil && o.client.bound(p.SessionId) {
+			id := p.ToolCall.ToolCallId
+			o.client.edits.record(id, o.active[id])
+		}
+	case sdk.ClientMethodSessionUpdate:
+		// Read only routing and path fields. Do not retain diff bodies or raw input.
+		var p struct {
+			SessionId sdk.SessionId
 			Update    struct {
 				SessionUpdate string
 				ToolCallId    sdk.ToolCallId
@@ -51,13 +73,10 @@ func (o *editObserver) observe(line []byte) {
 				Content       []struct{ Type, Path string }
 			}
 		}
-	}
-	if json.Unmarshal(line, &frame) != nil || !o.client.bound(frame.Params.SessionId) {
-		return
-	}
-	switch frame.Method {
-	case sdk.ClientMethodSessionUpdate:
-		u := frame.Params.Update
+		if json.Unmarshal(frame.Params, &p) != nil || !o.client.bound(p.SessionId) {
+			return
+		}
+		u := p.Update
 		id := u.ToolCallId
 		if id == "" || (u.SessionUpdate != "tool_call" && u.SessionUpdate != "tool_call_update") {
 			return
@@ -84,9 +103,6 @@ func (o *editObserver) observe(line []byte) {
 			}
 			o.active[id] = paths
 		}
-	case sdk.ClientMethodSessionRequestPermission:
-		id := frame.Params.ToolCall.ToolCallId
-		o.client.edits.record(id, o.active[id])
 	}
 }
 

@@ -1,10 +1,11 @@
 import { useRef, useState } from 'react'
-import { Check, ChevronDown, ChevronRight, FileDiff, GitBranch, LoaderCircle } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, FileDiff, GitBranch, LoaderCircle, PencilLine } from 'lucide-react'
 import { HarnessIcon } from '@/components/HarnessIcon'
 import { ApprovalCard } from '@/components/ai-elements/ApprovalCard'
 import { Conversation, ConversationContent, ConversationScrollButton } from '@/components/ai-elements/Conversation'
 import { CopyButton, Message, MessageContent } from '@/components/ai-elements/Message'
-import { PromptInput } from '@/components/ai-elements/PromptInput'
+import { usePromptDraft } from '@/components/ai-elements/PromptDrafts'
+import { isStoppedTurn, PromptInput } from '@/components/ai-elements/PromptInput'
 import { Badge, Button, Popover, PopoverContent, PopoverTrigger } from '@/components/ui'
 import { api, type Run, type Work } from '@/lib/api'
 import type { ExecutionPaneProps } from '@/types/workbench'
@@ -14,13 +15,31 @@ import './thread.css'
 export function ExecutionPane({ detail, harnesses, defaultHarnessId, online, liveDelta, onChanged, onError,
   changes, onReview }: ExecutionPaneProps) {
   const { work, interactions, allowed_actions } = detail
-  const agents = detail.runs?.filter(r => r.kind === 'agent') ?? []
+  const agents = detail.runs?.filter(r => r.kind === 'agent' && (r.work_id === undefined || r.work_id === work.work_id)) ?? []
   const [visible, setVisible] = useState(3)
   const run = agents.find(r => r.resource_state !== 'quiescent') ?? agents.at(-1)
   const pending = interactions?.filter(i => i.state === 'pending' && i.run_id === run?.run_id)
   const [busy, setBusy] = useState(false)
   const lock = useRef(false)
   const allowed = (action: string) => online && !busy && !!allowed_actions?.includes(action)
+  const canStart = allowed('start_run') && !!harnesses.length && (!run || run.resource_state === 'quiescent')
+  const composer = usePromptDraft(work.work_id)
+  const input = useRef<HTMLTextAreaElement>(null)
+
+  function draftAction(text: string, attempt?: number) {
+    if (!text?.trim() || !harnesses.length) return null
+    const occupied = !!composer.draft.text
+    return <Button type="button" variant="ghost" size="xs" className="mt-2"
+      disabled={!canStart || occupied || !!composer.draft.sending}
+      aria-label={attempt === undefined ? 'Use in draft from the first instruction' : 'Use in draft from turn ' + attempt}
+      title={occupied ? 'Your draft already contains text.' : 'Review the instruction before sending.'}
+      onClick={() => {
+        composer.edit({ text })
+        input.current?.focus()
+      }}>
+      <PencilLine size={13}/>Use in draft
+    </Button>
+  }
 
   async function submit(action: string, command: () => Promise<unknown>) {
     if (!allowed(action) || lock.current) return false
@@ -48,7 +67,10 @@ export function ExecutionPane({ detail, harnesses, defaultHarnessId, online, liv
         </Button>}
         {!run && <div className="manual-start">
           {work.goal && <UserMessage text={work.goal}/>}
-          <p>Send an instruction or capture existing worktree edits.</p>
+          {!!harnesses.length && <div>
+            <p>Send an instruction or capture existing worktree edits.</p>
+            {draftAction(work.goal)}
+          </div>}
         </div>}
         {agents.slice(-visible).map((turn, index) => {
           const current = turn.run_id === run?.run_id
@@ -64,6 +86,7 @@ export function ExecutionPane({ detail, harnesses, defaultHarnessId, online, liv
                   <p className="mb-2 text-xs text-muted-foreground">Non-interactive run · Review changes before delivery.</p>}
                 <RunOutput run={turn} online={online} liveDelta={current ? liveDelta : null} previous={!current} onError={onError}/>
                 {turn.error_message && <p role={current ? 'alert' : undefined} className="mt-2 text-sm text-destructive">{turn.error_message}</p>}
+                {isStoppedTurn(turn) && draftAction(turn.instruction, turn.attempt)}
               </MessageContent>
             </Message>
           </article>
@@ -82,8 +105,8 @@ export function ExecutionPane({ detail, harnesses, defaultHarnessId, online, liv
       <ConversationScrollButton/>
     </Conversation>
     <div className="composer-wrap">
-      <PromptInput workId={work.work_id} run={run} history={agents} harnesses={harnesses} defaultHarnessId={defaultHarnessId}
-        canStart={allowed('start_run')} canCapture={allowed('capture_revision')} canCancel={allowed('cancel_run')}
+      <PromptInput prompt={composer} inputRef={input} run={run} history={agents} harnesses={harnesses} defaultHarnessId={defaultHarnessId}
+        canStart={canStart} canCapture={allowed('capture_revision')} canCancel={allowed('cancel_run')}
         start={(id, instruction, resume) => submit('start_run', () => api.start(work.work_id, id, instruction, resume))}
         capture={() => void submit('capture_revision', () => api.capture(work.work_id))}
         cancel={() => { if (run) void submit('cancel_run', () => api.cancel(run.run_id)) }}/>

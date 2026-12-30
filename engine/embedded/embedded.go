@@ -258,6 +258,20 @@ func (i *Instance) URL() string { return "http://" + i.srv.Addr() }
 // BearerToken returns the per-process loopback bearer token.
 func (i *Instance) BearerToken() string { return i.srv.BearerToken() }
 
+// HarnessIDs returns the runner IDs configured for this instance, without
+// exposing commands, arguments or environment settings to the host.
+func (i *Instance) HarnessIDs(ctx context.Context) ([]string, error) {
+	profiles, err := i.svc.ListHarnesses(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, len(profiles))
+	for n, profile := range profiles {
+		ids[n] = profile.ID
+	}
+	return ids, nil
+}
+
 // IssuePairCode mints a single-use browser login code and callback URL.
 func (i *Instance) IssuePairCode() (code, loginURL string, expires time.Time, err error) {
 	code, expires = i.srv.IssuePairCode()
