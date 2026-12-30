@@ -28,7 +28,9 @@
 
 ### 1. 首次使用（打包桌面端）
 
-仅在本机体验单人本地工作台时，无需安装 Go、Node.js 或 Docker：直接从 [GitHub Releases](https://github.com/TokenDanceLab/AgentHub/releases) 下载对应平台的桌面安装包（Windows 提供 `x64-setup.exe` / `x64-portable.zip`，Linux 提供 `amd64.deb` / `x86_64.AppImage`，附 `SHA256SUMS` 校验文件），运行即可使用内嵌本地 `daemon`（接入自托管协作服务端见 [开发快速上手](docs/developer-quickstart.md)）。
+想在自己电脑上直接体验，不需要安装 Go、Node.js 或 Docker：从 [GitHub Releases](https://github.com/TokenDanceLab/AgentHub/releases) 下载最新正式版（当前为 [`v0.7.1`](https://github.com/TokenDanceLab/AgentHub/releases/tag/v0.7.1)，Windows 提供 `x64-setup.exe` / `x64-portable.zip`，Linux 提供 `amd64.deb` / `x86_64.AppImage`，附 `SHA256SUMS` 校验文件），安装或解压运行即可使用内嵌本地 `daemon` 的单人工作台（接入自托管协作服务端见 [开发快速上手](docs/developer-quickstart.md)）。
+
+最新正式版（`v0.7.1`）提供开箱即用的打包桌面端与可自托管协作服务端；`master` 主干在此基础上持续开发新一代独立本地执行引擎（`engine/`）与审阅工作台前端（`ui/`），尚未打入正式安装包。
 
 ### 2. 从本地源码启动（开发 / 自托管协作）
 
@@ -78,6 +80,8 @@ Windows PowerShell 配置、独立调试本地 `daemon`、OIDC 登录及生产�
 | `app/` | React 19 + TypeScript 前端工作区（`web`、`desktop-ui`、`workbench`、`shared`） |
 | `pkg/` | Go 公共基础包 |
 | `api/` | OpenAPI 与 WebSocket 协议契约 |
+| `engine/` | 新一代本地执行与验证引擎（`master` 主干开发中）：SQLite WAL、进程树监督、ACP / CLI 驱动与受控 Git 交付 |
+| `ui/` | 独立审阅工作台前端（`master` 主干开发中，配合 `engine/` 使用） |
 
 ## 文档导航
 
@@ -91,7 +95,7 @@ Windows PowerShell 配置、独立调试本地 `daemon`、OIDC 登录及生产�
 
 ## 参与贡献
 
-欢迎提交 Issue、建议与 Pull Request，贡献流程见 [CONTRIBUTING.md](CONTRIBUTING.md)；安全漏洞请按 [SECURITY.md](SECURITY.md) 私下报告。
+欢迎提交 Issue、建议与 Pull Request，贡献流程见 [CONTRIBUTING.md](CONTRIBUTING.md)，行为准则见 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)；安全漏洞请按 [SECURITY.md](SECURITY.md) 私下报告。
 
 <a href="https://github.com/TokenDanceLab/AgentHub/graphs/contributors">
   <img src="https://contrib.rocks/image?repo=TokenDanceLab/AgentHub" alt="AgentHub Contributors" />

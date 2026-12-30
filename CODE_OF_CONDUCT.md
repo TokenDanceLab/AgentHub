@@ -47,7 +47,8 @@ representative at an online or offline event.
 ## Enforcement
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
-reported to the community leaders responsible for enforcement. All complaints
+reported to the community leaders responsible for enforcement at
+[contact@tokendancelab.com](mailto:contact@tokendancelab.com). All complaints
 will be reviewed and investigated promptly and fairly.
 
 Community leaders are obligated to respect the privacy and security of the
