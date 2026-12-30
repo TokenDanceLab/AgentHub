@@ -5,11 +5,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -255,7 +257,54 @@ func worktreeIgnore() string {
 	return "/.gitignore\n/" + hex(8) + "-" + hex(4) + "-7" + hex(3) + "-[89ab]" + hex(3) + "-" + hex(12) + "/\n"
 }
 
-func prepareWorktreeDir(ctx context.Context, root string, missing bool) error {
+// Older releases created the worktrees without an ignore file. Only adopt
+// a nonempty directory where every entry is a verified linked checkout.
+func (a *Adapter) legacyWorktrees(ctx context.Context, root string, parent *os.Root) bool {
+	entries, err := fs.ReadDir(parent.FS(), ".")
+	if err != nil || len(entries) == 0 {
+		return false
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() || !domain.IsValidUUIDv7(entry.Name()) {
+			return false
+		}
+		if dot, err := parent.Lstat(filepath.Join(entry.Name(), ".git")); err != nil || !dot.Mode().IsRegular() {
+			return false
+		}
+	}
+	// Check both the index and HEAD, including staged deletions of user rules.
+	tracked, err := git(ctx, root, "ls-files", "-z", "--with-tree=HEAD", "--", worktree.WorktreesDirName)
+	if err != nil || tracked != "" {
+		return false
+	}
+	trees, err := a.currentManager().List(ctx, root)
+	if err != nil {
+		return false
+	}
+	registered := make(map[string]worktree.WorktreeInfo)
+	for _, tree := range trees {
+		if !tree.Main && !tree.Prunable && same(filepath.Dir(tree.Path), parent.Name()) {
+			registered[filepath.Base(tree.Path)] = tree
+		}
+	}
+	for _, entry := range entries {
+		tree, ok := registered[entry.Name()]
+		if !ok || tree.BranchShort() != worktree.BranchName(entry.Name()) || !oidPattern.MatchString(tree.Head) || tree.Head == zeros {
+			return false
+		}
+		ref := domain.WorktreeRef{RepoRoot: root, WorktreePath: tree.Path, BranchName: tree.BranchShort()}
+		if _, err := a.managed(ctx, ref); err != nil {
+			return false
+		}
+	}
+	// Someone may have added unrelated files while Git was checking the links.
+	now, err := fs.ReadDir(parent.FS(), ".")
+	return err == nil && slices.EqualFunc(entries, now, func(before, after fs.DirEntry) bool {
+		return before.Name() == after.Name() && after.IsDir()
+	})
+}
+
+func (a *Adapter) prepareWorktreeDir(ctx context.Context, root string, missing bool) error {
 	const dir = worktree.WorktreesDirName
 	repo, err := os.OpenRoot(root)
 	if err != nil {
@@ -263,8 +312,7 @@ func prepareWorktreeDir(ctx context.Context, root string, missing bool) error {
 	}
 	defer repo.Close()
 
-	// Only the creator writes rules. Never take over an existing directory,
-	// including one omitted by a sparse checkout or deleted by the user.
+	// Don't recreate a tracked directory omitted by a sparse checkout or deleted by the user.
 	created := false
 	if missing {
 		tracked, err := git(ctx, root, "ls-files", "-z", "--", dir)
@@ -295,12 +343,24 @@ func prepareWorktreeDir(ctx context.Context, root string, missing bool) error {
 		return denied()
 	}
 	if !created {
-		if info, err := parent.Lstat(".gitignore"); !os.IsNotExist(err) && (err != nil || !info.Mode().IsRegular()) {
+		if info, err := parent.Lstat(".gitignore"); !os.IsNotExist(err) {
+			if err != nil || !info.Mode().IsRegular() {
+				return denied()
+			}
+			return nil
+		}
+		if !a.legacyWorktrees(ctx, root, parent) {
+			return nil
+		}
+	}
+	f, err := parent.OpenFile(".gitignore", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if os.IsExist(err) {
+		// A concurrent creator won. Never replace its file or follow a link.
+		if info, err := parent.Lstat(".gitignore"); err != nil || !info.Mode().IsRegular() {
 			return denied()
 		}
 		return nil
 	}
-	f, err := parent.OpenFile(".gitignore", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return err
 	}
@@ -349,7 +409,7 @@ func (a *Adapter) PrepareWorktree(ctx context.Context, spec domain.WorktreeSpec)
 	if !checkoutSafe(ctx, root) {
 		return zero, unsupported()
 	}
-	if err := prepareWorktreeDir(ctx, root, parentInfo == nil); err != nil {
+	if err := a.prepareWorktreeDir(ctx, root, parentInfo == nil); err != nil {
 		return zero, err
 	}
 	info, err := a.currentManager().Create(ctx, worktree.CreateRequest{
