@@ -112,6 +112,26 @@ func (s *Store) BeginDeliveryCommit(ctx context.Context, id, digest, phase strin
 	})
 }
 
+func (s *Store) FailPlannedDelivery(ctx context.Context, id string, code domain.ErrorCode, now int64) error {
+	if code == "" {
+		code = domain.ErrCodeDeliveryNotApplied
+	}
+	return s.write(ctx, func(tx *sql.Tx) error {
+		d, err := scanDelivery(tx.QueryRowContext(ctx, deliveries+" WHERE delivery_id=?", id))
+		if err != nil {
+			return err
+		}
+		if d.State != domain.DeliveryStatePlanned {
+			return nil
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE deliveries SET state='failed',error_code=?,updated_at=?
+			WHERE delivery_id=? AND state='planned'`, string(code), now, id); err != nil {
+			return err
+		}
+		return audit(ctx, tx, d.WorkID, "", "delivery.failed", payload{"delivery_id": id, "error_code": string(code)}, now)
+	})
+}
+
 func (s *Store) FinishDelivery(ctx context.Context, id string, obs domain.DeliveryObservation, now int64) error {
 	changed, err := s.SettleCommittingDelivery(ctx, id, "", obs, now)
 	if err == nil && !changed {
@@ -158,8 +178,14 @@ func (s *Store) SettleCommittingDelivery(ctx context.Context, id, bootID string,
 			return err
 		}
 		if state == domain.DeliveryStateCommitted {
-			if err := cas(ctx, tx, domain.ErrCodeStaleRevision, `UPDATE revisions SET state='delivered' WHERE revision_id=?
-				AND work_id=? AND content_digest=? AND state NOT IN ('stale','delivered')`, d.RevisionID, d.WorkID, d.ContentDigest); err != nil {
+			revQuery := `UPDATE revisions SET state='delivered' WHERE revision_id=?
+				AND work_id=? AND content_digest=? AND state NOT IN ('stale','delivered')`
+			if d.State == domain.DeliveryStateUncertain {
+				// An uncertain delivery verified as applied in Git must settle even if a newer revision superseded it.
+				revQuery = `UPDATE revisions SET state='delivered' WHERE revision_id=?
+					AND work_id=? AND content_digest=? AND state<>'delivered'`
+			}
+			if err := cas(ctx, tx, domain.ErrCodeStaleRevision, revQuery, d.RevisionID, d.WorkID, d.ContentDigest); err != nil {
 				return err
 			}
 			if err := cas(ctx, tx, domain.ErrCodeNotFound, "UPDATE works SET updated_at=? WHERE work_id=?", now, d.WorkID); err != nil {

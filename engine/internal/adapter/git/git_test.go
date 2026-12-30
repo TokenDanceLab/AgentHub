@@ -467,3 +467,53 @@ func TestF05OversizeAndRedirectedCheckout(t *testing.T) {
 		t.Fatal("created redirected checkout")
 	}
 }
+
+func TestAutoCRLFWorktreeCleanAndIgnoredConflictBlocked(t *testing.T) {
+	t.Parallel()
+	f := setup(t)
+	run(t, f.repo, "config", "core.autocrlf", "true")
+	ref2, err := f.a.PrepareWorktree(t.Context(), domain.WorktreeSpec{RepoRoot: f.repo, WorkID: "lf-check", BaseRef: "main"})
+	must(t, err)
+	if !clean(t.Context(), ref2.WorktreePath, ref2.BaseCommit) {
+		t.Fatal("new worktree dirty under core.autocrlf=true")
+	}
+
+	// Set up .gitignore covering local-config and unrelated.log on main.
+	put(t, f.repo, ".gitignore", "local-config\nunrelated.log\n")
+	run(t, f.repo, "add", ".gitignore")
+	run(t, f.repo, "commit", "-m", "ignore local files")
+	baseAfterIgnore, err := f.a.SyncBase(t.Context(), f.ref, "main")
+	must(t, err)
+	f.ref.BaseCommit = baseAfterIgnore
+
+	// Worktree introduces tracked local-config; main checkout has an untracked ignored local-config + unrelated.log.
+	put(t, f.work, "local-config", "from-agent\n")
+	run(t, f.work, "add", "-f", "local-config")
+	s := f.snapshot(t)
+	put(t, f.repo, "local-config", "user-secret-config\n")
+	put(t, f.repo, "unrelated.log", "keep-me\n")
+
+	_, intent := f.plan(t, s, domain.DeliveryModeLocalApply)
+	obs, err := f.a.ExecuteDelivery(t.Context(), intent)
+	checkCode(t, err, domain.ErrCodeTargetDirty)
+	if obs.Outcome != domain.ObservationOutcomeNotApplied {
+		t.Fatalf("expected not_applied on ignored conflict, got %+v", obs)
+	}
+	if read(t, f.repo, "local-config") != "user-secret-config\n" || read(t, f.repo, "unrelated.log") != "keep-me\n" {
+		t.Fatal("ignored local file modified despite conflict")
+	}
+
+	// SyncBase must also refuse to overwrite a conflicting ignored file in the worktree.
+	put(t, f.repo, "from-main", "tracked-on-main\n")
+	run(t, f.repo, "add", "from-main")
+	run(t, f.repo, "commit", "-m", "add from-main")
+	put(t, ref2.WorktreePath, ".gitignore", "from-main\n")
+	run(t, ref2.WorktreePath, "add", ".gitignore")
+	run(t, ref2.WorktreePath, "commit", "-m", "ignore from-main")
+	put(t, ref2.WorktreePath, "from-main", "worktree-ignored-local\n")
+	_, err = f.a.SyncBase(t.Context(), ref2, "main")
+	checkCode(t, err, domain.ErrCodeWorkBusy)
+	if read(t, ref2.WorktreePath, "from-main") != "worktree-ignored-local\n" {
+		t.Fatal("SyncBase overwrote ignored worktree file")
+	}
+}

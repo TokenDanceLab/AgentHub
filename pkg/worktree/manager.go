@@ -70,6 +70,9 @@ type CreateRequest struct {
 	// BaseDir optionally overrides the parent directory of the worktree.
 	// It must be inside the allowlist; the worktree path is BaseDir/ThreadID.
 	BaseDir string
+	// GitConfig optionally specifies extra `-c key=value` overrides passed to
+	// `git worktree add` (for example `core.autocrlf=false`).
+	GitConfig []string
 }
 
 // WorktreeInfo describes a single git worktree entry.
@@ -182,7 +185,16 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (WorktreeInfo, 
 
 	// `git worktree add -b <branch> -- <path> <baseRef>` creates the branch
 	// and the isolated working tree atomically with respect to git metadata.
-	if _, err := runGit(ctx, repoRoot, "worktree", "add", "-b", branch, "--", target, baseRef); err != nil {
+	addArgs := make([]string, 0, len(req.GitConfig)*2+7)
+	for _, kv := range req.GitConfig {
+		kv = strings.TrimSpace(kv)
+		if kv == "" || !strings.Contains(kv, "=") || strings.HasPrefix(kv, "-") {
+			return WorktreeInfo{}, fmt.Errorf("worktree: invalid git config %q", kv)
+		}
+		addArgs = append(addArgs, "-c", kv)
+	}
+	addArgs = append(addArgs, "worktree", "add", "-b", branch, "--", target, baseRef)
+	if _, err := runGit(ctx, repoRoot, addArgs...); err != nil {
 		return WorktreeInfo{}, err
 	}
 

@@ -87,6 +87,7 @@ type Store interface {
 	// bindings match identically.
 	PlanDelivery(ctx context.Context, del Delivery) (Delivery, bool, error)
 	BeginDeliveryCommit(ctx context.Context, deliveryID, expectedRevisionDigest, phasePayloadJSON string, nowMillis int64) error
+	FailPlannedDelivery(ctx context.Context, deliveryID string, code ErrorCode, nowMillis int64) error
 	FinishDelivery(ctx context.Context, deliveryID string, obs DeliveryObservation, nowMillis int64) error
 	GetDelivery(ctx context.Context, deliveryID string) (Delivery, error)
 	GetDeliveryByIdempotencyKey(ctx context.Context, idempotencyKey string) (Delivery, error)

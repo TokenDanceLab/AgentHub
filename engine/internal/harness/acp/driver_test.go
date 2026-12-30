@@ -315,3 +315,22 @@ func TestCancelPendingPermission(t *testing.T) {
 		t.Fatalf("cancel: %v, notified %v, stopped %v", err, supervisor.notified.Load(), supervisor.cancelled.Load())
 	}
 }
+
+func TestSanitizeCommandForApproval(t *testing.T) {
+	got := sanitizeCommandForApproval("curl -H 'Authorization: Bearer supersecret' API_KEY=topsecret --token mytok https://example.com")
+	if strings.Contains(got, "supersecret") || strings.Contains(got, "topsecret") || strings.Contains(got, "mytok") {
+		t.Fatalf("secret leaked in command display: %q", got)
+	}
+	if !strings.Contains(got, "[REDACTED]") {
+		t.Fatalf("expected redaction marker: %q", got)
+	}
+}
+
+func TestPreStartFailureReturnsQuiescent(t *testing.T) {
+	d, p, req, s, _ := fixture(t, "allow")
+	p.Executable = filepath.Join(req.WorktreeRoot, "missing-bin")
+	res, err := d.RunTurn(t.Context(), p, req, s)
+	if !domain.HasCode(err, domain.ErrCodeHarnessUnavailable) || !res.Quiescent {
+		t.Fatalf("expected quiescent=true on missing executable, got res=%+v err=%v", res, err)
+	}
+}

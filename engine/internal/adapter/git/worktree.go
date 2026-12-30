@@ -198,7 +198,12 @@ func (a *Adapter) PrepareWorktree(ctx context.Context, spec domain.WorktreeSpec)
 	if !checkoutSafe(ctx, root) {
 		return zero, unsupported()
 	}
-	info, err := a.manager.Create(ctx, worktree.CreateRequest{RepoRoot: root, ThreadID: spec.WorkID, BaseRef: oid})
+	info, err := a.manager.Create(ctx, worktree.CreateRequest{
+		RepoRoot:  root,
+		ThreadID:  spec.WorkID,
+		BaseRef:   oid,
+		GitConfig: []string{"core.autocrlf=false", "core.hooksPath=" + os.DevNull, "core.ignoreCase=false"},
+	})
 	if err != nil {
 		return zero, err
 	}
@@ -289,6 +294,9 @@ func (a *Adapter) SyncBase(ctx context.Context, ref domain.WorktreeRef, targetBr
 	base, err := git(ctx, path, "rev-parse", "--verify", target)
 	if err != nil || !oidPattern.MatchString(base) {
 		return "", moved()
+	}
+	if hasIgnoredConflict(ctx, path, base) {
+		return "", busy()
 	}
 	if _, err := git(ctx, path, "rebase", "--no-autostash", "--no-update-refs", base); err != nil {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)

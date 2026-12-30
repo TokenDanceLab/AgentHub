@@ -54,6 +54,12 @@ func TestSanitizeEnv(t *testing.T) {
 			t.Errorf("unexpected base result %v", err)
 		}
 	}
+	if runtime.GOOS == "windows" {
+		got, err := SanitizeEnv([]string{"=C:=C:\\workspace", "=::=::\\", "PATH=tools"}, nil, nil)
+		if err != nil || !slices.Equal(got, []string{"PATH=tools"}) {
+			t.Fatalf("windows hidden drive env rejected: got=%q err=%v", got, err)
+		}
+	}
 }
 
 func TestRedactAcrossReads(t *testing.T) {

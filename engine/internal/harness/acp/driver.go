@@ -85,7 +85,7 @@ func (d *Driver) Probe(ctx context.Context, p domain.HarnessProfile) (domain.Pro
 
 func (d *Driver) RunTurn(ctx context.Context, p domain.HarnessProfile, req domain.TurnRequest, sink domain.TurnSink) (domain.TurnResult, error) {
 	if sink == nil || req.WorktreeRoot == "" {
-		return domain.TurnResult{}, domain.NewError(domain.ErrCodeInvalidRequest, "ACP requires a worktree and sink")
+		return domain.TurnResult{Quiescent: true}, domain.NewError(domain.ErrCodeInvalidRequest, "ACP requires a worktree and sink")
 	}
 	return d.runtime.Run(ctx, p, req, func(ctx context.Context, s domain.ProcStreams) (domain.TurnResult, error) {
 		var result domain.TurnResult

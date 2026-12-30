@@ -166,6 +166,9 @@ func (a *Adapter) ExecuteDelivery(ctx context.Context, in domain.DeliveryIntent)
 		if !clean(ctx, repo, s.Base) {
 			return notApplied(), domain.NewError(domain.ErrCodeTargetDirty, "commit or stash target edits first")
 		}
+		if hasIgnoredConflict(ctx, repo, s.Commit) {
+			return notApplied(), domain.NewError(domain.ErrCodeTargetDirty, "ignored local file conflicts with delivery")
+		}
 		if _, err := git(ctx, repo, "read-tree", "-n", "-m", "-u", s.Base, s.Commit); err != nil {
 			return notApplied(), domain.WrapError(domain.ErrCodeTargetDirty, "checkout preflight failed", err)
 		}

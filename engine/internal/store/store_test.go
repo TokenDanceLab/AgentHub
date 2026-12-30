@@ -335,3 +335,67 @@ func TestTransitionRunCancelsPendingInteractions(t *testing.T) {
 	equal(t, len(pending), 0)
 	code(t, s.DecideInteraction(ctx, interID, r.RunID, domain.InteractionStateApprovedOnce, `{"allow":true}`, 21), domain.ErrCodeInteractionClosed)
 }
+
+func TestCreateCheckReplacesTerminalAndRejectsInflight(t *testing.T) {
+	ctx := t.Context()
+	s := open(t, t.TempDir())
+	w := work(t, s, repo(t, s))
+	rev, err := s.CaptureRevision(ctx, revision(w, digestA))
+	must(t, err)
+
+	c1 := check(rev)
+	must(t, s.CreateCheck(ctx, c1))
+	// Duplicate while still running must fail with WORK_BUSY.
+	code(t, s.CreateCheck(ctx, check(rev)), domain.ErrCodeWorkBusy)
+
+	// After c1 fails, retrying the same check name atomically marks c1 stale and inserts c2.
+	must(t, s.CompleteCheck(ctx, c1.CheckID, domain.CheckStatusFailed, new(int(1)), `{"err":"flake"}`, false, 10))
+	c2 := check(rev)
+	must(t, s.CreateCheck(ctx, c2))
+	must(t, s.CompleteCheck(ctx, c2.CheckID, domain.CheckStatusPassed, new(int(0)), `{"ok":true}`, false, 20))
+	gotRev, err := s.GetRevision(ctx, rev.RevisionID)
+	must(t, err)
+	equal(t, gotRev.State, domain.RevisionStateVerified)
+}
+
+func TestFailPlannedDeliveryAndUncertainSettleOnSupersededRevision(t *testing.T) {
+	ctx := t.Context()
+	s := open(t, t.TempDir())
+	w := work(t, s, repo(t, s))
+	d1 := candidate(t, s, w)
+	plan(t, s, d1)
+	must(t, s.FailPlannedDelivery(ctx, d1.DeliveryID, domain.ErrCodeStaleRevision, 15))
+	got, err := s.GetDelivery(ctx, d1.DeliveryID)
+	must(t, err)
+	equal(t, got.State, domain.DeliveryStateFailed)
+
+	// Target lock is released, so a new delivery for the same target succeeds.
+	d2 := d1
+	d2.DeliveryID = domain.NewUUIDv7()
+	d2.IdempotencyKey = domain.NewUUIDv7()
+	begin(t, s, d2)
+	_, err = s.SettleCommittingDelivery(ctx, d2.DeliveryID, "boot1", domain.DeliveryObservation{
+		Outcome: domain.ObservationOutcomeUnknown, ErrorCode: domain.ErrCodeDeliveryUncertain,
+	}, 20)
+	must(t, err)
+
+	// A new revision supersedes the old revision while d2 is uncertain.
+	_, err = s.CaptureRevision(ctx, revision(w, digestB))
+	must(t, err)
+	oldRev, err := s.GetRevision(ctx, d2.RevisionID)
+	must(t, err)
+	equal(t, oldRev.State, domain.RevisionStateStale)
+
+	// Manual probe confirming Git applied must still settle uncertain -> committed.
+	changed, err := s.SettleCommittingDelivery(ctx, d2.DeliveryID, "", domain.DeliveryObservation{
+		Outcome: domain.ObservationOutcomeApplied, ReceiptJSON: `{"commit":"ok"}`,
+	}, 30)
+	must(t, err)
+	equal(t, changed, true)
+	settled, err := s.GetDelivery(ctx, d2.DeliveryID)
+	must(t, err)
+	equal(t, settled.State, domain.DeliveryStateCommitted)
+	oldRev, err = s.GetRevision(ctx, d2.RevisionID)
+	must(t, err)
+	equal(t, oldRev.State, domain.RevisionStateDelivered)
+}

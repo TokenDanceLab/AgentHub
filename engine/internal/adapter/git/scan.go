@@ -231,3 +231,49 @@ func clean(ctx context.Context, dir, commit string) bool {
 	}
 	return true
 }
+
+// hasIgnoredConflict reports whether checking out targetCommit into dir would
+// overwrite any existing gitignored file or directory (or fail to inspect).
+// Unrelated ignored files do not conflict and remain untouched.
+func hasIgnoredConflict(ctx context.Context, dir, targetCommit string) bool {
+	out, err := command(ctx, dir, "ls-files", "--others", "--ignored", "--exclude-standard", "-z").Output()
+	if err != nil {
+		return true
+	}
+	var ignored []string
+	for _, raw := range strings.Split(string(out), "\x00") {
+		p := strings.TrimSuffix(raw, "/")
+		if p != "" {
+			ignored = append(ignored, p)
+		}
+	}
+	if len(ignored) == 0 {
+		return false
+	}
+	treeOut, err := command(ctx, dir, "ls-tree", "-r", "-z", "--name-only", targetCommit).Output()
+	if err != nil {
+		return true
+	}
+	norm := func(p string) string {
+		if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+			return strings.ToLower(p)
+		}
+		return p
+	}
+	ignoredNorm := make([]string, len(ignored))
+	for i, p := range ignored {
+		ignoredNorm[i] = norm(p)
+	}
+	for _, raw := range strings.Split(string(treeOut), "\x00") {
+		if raw == "" {
+			continue
+		}
+		tp := norm(raw)
+		for _, ig := range ignoredNorm {
+			if tp == ig || strings.HasPrefix(tp, ig+"/") || strings.HasPrefix(ig, tp+"/") {
+				return true
+			}
+		}
+	}
+	return false
+}

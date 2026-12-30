@@ -64,7 +64,7 @@ func (r *Registry) Probe(ctx context.Context, id string) (domain.ProbeResult, er
 func (r *Registry) RunTurn(ctx context.Context, id string, req domain.TurnRequest, sink domain.TurnSink) (domain.TurnResult, error) {
 	p, d, err := r.resolve(id)
 	if err != nil {
-		return domain.TurnResult{}, err
+		return domain.TurnResult{Quiescent: true}, err
 	}
 	return d.RunTurn(ctx, p, req, sink)
 }

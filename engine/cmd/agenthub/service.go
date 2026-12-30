@@ -68,7 +68,27 @@ func (s *scopedSupervisor) Start(ctx context.Context, spec domain.ProcSpec) (dom
 	if spec.ScopeID != "" {
 		if sp, ok := s.inner.(scopeProvider); ok {
 			if scope := sp.ScopeJSON(); scope != "" {
-				_ = s.store.UpdateRunScope(context.Background(), spec.ScopeID, scope)
+				if err := s.store.UpdateRunScope(context.Background(), spec.ScopeID, scope); err != nil {
+					if streams.Stdin != nil {
+						_ = streams.Stdin.Close()
+					}
+					if streams.Stdout != nil {
+						_ = streams.Stdout.Close()
+					}
+					if streams.Stderr != nil {
+						_ = streams.Stderr.Close()
+					}
+					cleanup, done := context.WithTimeout(context.Background(), 5*time.Second)
+					defer done()
+					if cancelErr := s.inner.Cancel(cleanup); cancelErr != nil {
+						_ = s.inner.ForceKill()
+					}
+					if _, waitErr := s.inner.WaitQuiescent(cleanup); waitErr != nil {
+						_ = s.inner.ForceKill()
+						return domain.ProcStreams{}, domain.WrapError(domain.ErrCodeProcessTreeUnconfirmed, "failed to persist process scope and confirm drain", errors.Join(err, waitErr))
+					}
+					return domain.ProcStreams{}, domain.WrapError(domain.ErrCodeWorkBusy, "failed to persist process scope", err)
+				}
 			}
 		}
 	}
@@ -689,25 +709,34 @@ func (s *engineService) StartCheck(ctx context.Context, in domain.StartCheckInpu
 	}
 	unlock()
 
+	timeout := cmp.Or(tmpl.Timeout, 5*time.Minute)
+	checkCtx, cancel := context.WithTimeout(context.Background(), timeout)
+	s.runsMu.Lock()
+	s.runCancels[checkRun.RunID] = cancel
+	s.runsMu.Unlock()
+
 	// Execute check with ZERO model API keys via supervised process tree.
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
-		s.executeCheck(work, rev, checkRun, chk, tmpl)
+		defer func() {
+			cancel()
+			s.runsMu.Lock()
+			delete(s.runCancels, checkRun.RunID)
+			s.runsMu.Unlock()
+		}()
+		s.executeCheck(checkCtx, work, rev, checkRun, chk, tmpl)
 	}()
 	return chk, nil
 }
 
-func (s *engineService) executeCheck(work domain.Work, rev domain.Revision, checkRun domain.Run, chk domain.Check, tmpl checkTemplate) {
-	timeout := cmp.Or(tmpl.Timeout, 5*time.Minute)
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-
+func (s *engineService) executeCheck(ctx context.Context, work domain.Work, rev domain.Revision, checkRun domain.Run, chk domain.Check, tmpl checkTemplate) {
 	env, err := proc.SanitizeEnv(os.Environ(), nil, nil)
 	sup := s.supervisors()
 	defer func() { _ = sup.Close() }()
 
 	status := domain.CheckStatusFailed
+	resourceState := domain.ResourceStateQuiescent
 	var exitCode int
 	var summary string
 
@@ -721,20 +750,77 @@ func (s *engineService) executeCheck(work domain.Work, rev domain.Revision, chec
 			Env:        env,
 		})
 		if err == nil {
+			resourceState = domain.ResourceStateDraining
 			_ = streams.Stdin.Close()
+			var closePipesOnce sync.Once
+			closePipes := func() {
+				closePipesOnce.Do(func() {
+					if streams.Stdout != nil {
+						_ = streams.Stdout.Close()
+					}
+					if streams.Stderr != nil {
+						_ = streams.Stderr.Close()
+					}
+				})
+			}
+			defer closePipes()
+
+			stopped := make(chan struct{})
+			stop := context.AfterFunc(ctx, func() {
+				defer close(stopped)
+				cleanup, done := context.WithTimeout(context.Background(), 3*time.Second)
+				defer done()
+				if cErr := sup.Cancel(cleanup); cErr != nil {
+					_ = sup.ForceKill()
+				}
+				closePipes()
+			})
+
+			// Drain stderr concurrently so stdout and stderr never block each other.
+			stderrDone := make(chan struct{})
+			go func() {
+				defer close(stderrDone)
+				if streams.Stderr != nil {
+					_, _ = io.Copy(io.Discard, streams.Stderr)
+				}
+			}()
+			// Retain at most 16 KiB of stdout, then discard the rest so verbose checks
+			// like `go test ./...` never deadlock on a full pipe.
 			outBytes, _ := io.ReadAll(io.LimitReader(streams.Stdout, 16<<10))
-			_, _ = io.Copy(io.Discard, streams.Stderr)
-			_ = streams.Stdout.Close()
-			_ = streams.Stderr.Close()
-			exit, wErr := sup.WaitQuiescent(ctx)
+			_, _ = io.Copy(io.Discard, streams.Stdout)
+			<-stderrDone
+			closePipes()
+
+			drainCtx, drainCancel := context.WithTimeout(context.Background(), 7*time.Second)
+			defer drainCancel()
+			exit, wErr := sup.WaitQuiescent(drainCtx)
+			if !stop() {
+				<-stopped
+			}
 			exitCode = exit.Code
 			summary = strings.TrimSpace(string(outBytes) + "\n" + exit.StderrTail)
-			if wErr == nil && exit.Code == 0 {
-				status = domain.CheckStatusPassed
-			} else if wErr != nil {
+			if wErr == nil {
+				resourceState = domain.ResourceStateQuiescent
+				if ctx.Err() != nil {
+					status = domain.CheckStatusCancelled
+					summary = cmp.Or(summary, ctx.Err().Error())
+				} else if exit.Code == 0 && !exit.Forced && exit.Signal == "" {
+					status = domain.CheckStatusPassed
+				}
+			} else {
+				_ = sup.ForceKill()
+				if ctx.Err() != nil {
+					status = domain.CheckStatusCancelled
+				}
 				summary = wErr.Error()
 			}
 		} else {
+			if domain.HasCode(err, domain.ErrCodeProcessTreeUnconfirmed) {
+				resourceState = domain.ResourceStateDraining
+			}
+			if ctx.Err() != nil {
+				status = domain.CheckStatusCancelled
+			}
 			summary = err.Error()
 		}
 	} else {
@@ -756,11 +842,16 @@ func (s *engineService) executeCheck(work domain.Work, rev domain.Revision, chec
 	finished := domain.NowMillis()
 	_ = s.store.CompleteCheck(context.Background(), chk.CheckID, status, &exitCode, string(evBytes), markStale, finished)
 	runState := domain.RunStateCompleted
-	if status != domain.CheckStatusPassed {
+	switch status {
+	case domain.CheckStatusPassed:
+		runState = domain.RunStateCompleted
+	case domain.CheckStatusCancelled:
+		runState = domain.RunStateCancelled
+	default:
 		runState = domain.RunStateFailed
 	}
 	_ = s.store.TransitionRun(context.Background(), checkRun.RunID, domain.RunStateRunning, domain.Run{
-		State: runState, ResourceState: domain.ResourceStateQuiescent, FinishedAt: &finished,
+		State: runState, ResourceState: resourceState, FinishedAt: &finished,
 	})
 	s.publish(domain.LiveEvent{Kind: "change", EventType: "check." + string(status), WorkID: work.WorkID, RunID: checkRun.RunID})
 }
@@ -812,6 +903,21 @@ func (s *engineService) Deliver(ctx context.Context, in domain.DeliverInput) (do
 	unlock := s.lockWork(work.WorkID)
 	defer unlock()
 
+	mode := cmp.Or(in.Mode, domain.DeliveryModeBranch)
+	rawKey := strings.TrimSpace(in.IdempotencyKey)
+	if rawKey != "" {
+		existing, err := s.store.GetDeliveryByIdempotencyKey(ctx, rawKey)
+		if err == nil {
+			if !deliveryMatchesInput(existing, work.WorkID, in, mode) {
+				return domain.Delivery{}, domain.NewError(domain.ErrCodeIdempotencyConflict, "idempotency key bound to different delivery request")
+			}
+			return existing, nil
+		}
+		if !domain.HasCode(err, domain.ErrCodeNotFound) {
+			return domain.Delivery{}, err
+		}
+	}
+
 	// Freshness gate before planning (catches F03!).
 	rev, err := s.verifyFresh(ctx, work, in.RevisionID, in.ExpectedRevisionDigest)
 	if err != nil {
@@ -821,8 +927,7 @@ func (s *engineService) Deliver(ctx context.Context, in domain.DeliverInput) (do
 	if err != nil {
 		return domain.Delivery{}, err
 	}
-	mode := cmp.Or(in.Mode, domain.DeliveryModeBranch)
-	idemKey := cmp.Or(strings.TrimSpace(in.IdempotencyKey), domain.NewUUIDv7())
+	idemKey := cmp.Or(rawKey, domain.NewUUIDv7())
 	delID := domain.NewUUIDv7()
 
 	plan, err := s.adapter.PlanDelivery(ctx, domain.DeliveryRequest{
@@ -864,16 +969,16 @@ func (s *engineService) Deliver(ctx context.Context, in domain.DeliverInput) (do
 		return del, nil
 	}
 
-	// Re-check freshness right before T1 committing!
+	// Re-check freshness right before T1 committing! Release planned lock if pre-commit fails.
 	if _, err := s.verifyFresh(ctx, work, rev.RevisionID, rev.ContentDigest); err != nil {
-		return domain.Delivery{}, err
+		return domain.Delivery{}, s.failPlannedDelivery(del.DeliveryID, err)
 	}
 	phaseJSON, _ := json.Marshal(map[string]string{
 		"commit_oid":    plan.CommitOID,
 		"expected_tree": plan.ExpectedTree,
 	})
 	if err := s.store.BeginDeliveryCommit(ctx, del.DeliveryID, rev.ContentDigest, string(phaseJSON), domain.NowMillis()); err != nil {
-		return domain.Delivery{}, err
+		return domain.Delivery{}, s.failPlannedDelivery(del.DeliveryID, err)
 	}
 
 	obs, execErr := s.adapter.ExecuteDelivery(ctx, domain.DeliveryIntent{
@@ -905,10 +1010,54 @@ func (s *engineService) Deliver(ctx context.Context, in domain.DeliverInput) (do
 	return settled, nil
 }
 
+func deliveryMatchesInput(existing domain.Delivery, workID string, in domain.DeliverInput, mode domain.DeliveryMode) bool {
+	if existing.WorkID != workID || existing.RevisionID != in.RevisionID ||
+		existing.ContentDigest != in.ExpectedRevisionDigest || existing.DecisionID != in.DecisionID ||
+		existing.Mode != mode {
+		return false
+	}
+	if mode == domain.DeliveryModeBranch {
+		var spec struct {
+			DeliveryBranch string `json:"delivery_branch"`
+		}
+		if json.Unmarshal([]byte(existing.TargetSpecJSON), &spec) != nil {
+			return false
+		}
+		wantBranch := strings.TrimPrefix(strings.TrimSpace(in.DeliveryBranch), "refs/heads/")
+		if wantBranch == "" {
+			wantBranch = "agenthub/" + workID
+		}
+		if spec.DeliveryBranch != "refs/heads/"+wantBranch {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *engineService) failPlannedDelivery(deliveryID string, cause error) error {
+	cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	code := cmp.Or(domain.CodeOf(cause), domain.ErrCodeDeliveryNotApplied)
+	if err := s.store.FailPlannedDelivery(cleanupCtx, deliveryID, code, domain.NowMillis()); err != nil {
+		return errors.Join(cause, err)
+	}
+	return cause
+}
+
 func (s *engineService) probeExistingDelivery(ctx context.Context, deliveryID string) (domain.Delivery, error) {
 	del, err := s.store.GetDelivery(ctx, deliveryID)
 	if err != nil {
 		return domain.Delivery{}, err
+	}
+	// Serialize with Deliver so probe cannot race an in-flight commit and mark it failed.
+	unlock := s.lockWork(del.WorkID)
+	defer unlock()
+	del, err = s.store.GetDelivery(ctx, deliveryID)
+	if err != nil {
+		return domain.Delivery{}, err
+	}
+	if del.State != domain.DeliveryStateCommitting && del.State != domain.DeliveryStateUncertain {
+		return del, nil
 	}
 	var phases []domain.Event
 	if evs, err := s.store.ListEventsSince(ctx, del.WorkID, 0, 1000); err == nil {
@@ -937,18 +1086,16 @@ func (s *engineService) probeExistingDelivery(ctx context.Context, deliveryID st
 			Reason:    err.Error(),
 		}
 	}
-	if del.State == domain.DeliveryStateCommitting || del.State == domain.DeliveryStateUncertain {
-		changed, sErr := s.store.SettleCommittingDelivery(ctx, del.DeliveryID, "", obs, domain.NowMillis())
-		if sErr != nil {
-			return domain.Delivery{}, sErr
-		}
-		del, err = s.store.GetDelivery(ctx, del.DeliveryID)
-		if err != nil {
-			return domain.Delivery{}, err
-		}
-		if changed {
-			s.publish(domain.LiveEvent{Kind: "change", EventType: "delivery." + string(del.State), WorkID: del.WorkID})
-		}
+	changed, sErr := s.store.SettleCommittingDelivery(ctx, del.DeliveryID, "", obs, domain.NowMillis())
+	if sErr != nil {
+		return domain.Delivery{}, sErr
+	}
+	del, err = s.store.GetDelivery(ctx, del.DeliveryID)
+	if err != nil {
+		return domain.Delivery{}, err
+	}
+	if changed {
+		s.publish(domain.LiveEvent{Kind: "change", EventType: "delivery." + string(del.State), WorkID: del.WorkID})
 	}
 	return del, nil
 }

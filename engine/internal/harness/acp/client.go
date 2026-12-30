@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"regexp"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -128,9 +130,27 @@ func (c *client) RequestPermission(ctx context.Context, p sdk.RequestPermissionR
 		return denied, nil
 	}
 	// Only persist action metadata. Raw arguments can contain file bodies or credentials.
-	payload, err := json.Marshal(map[string]any{"kind": kind, "paths": paths, "call_id": call.ToolCallId})
+	// For execute-like requests, expose the redacted classified command so approvers
+	// cannot be misled by a benign display title.
+	displayCmd := ""
+	if rawCmd, ok := raw["command"].(string); ok && strings.TrimSpace(rawCmd) != "" {
+		displayCmd = sanitizeCommandForApproval(rawCmd)
+	}
+	meta := map[string]any{"kind": kind, "paths": paths, "call_id": call.ToolCallId}
+	if displayCmd != "" {
+		meta["command"] = displayCmd
+	}
+	payload, err := json.Marshal(meta)
 	if err != nil {
 		return denied, nil
+	}
+	summary := cmp.Or(title, kind, "Unknown tool")
+	if displayCmd != "" {
+		if strings.TrimSpace(title) == "" || strings.TrimSpace(title) == displayCmd {
+			summary = displayCmd
+		} else {
+			summary = title + " [cmd: " + displayCmd + "]"
+		}
 	}
 	wait, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -138,12 +158,31 @@ func (c *client) RequestPermission(ctx context.Context, p sdk.RequestPermissionR
 	defer stop()
 	outcome, err := c.sink.RequestPermission(wait, domain.PermissionRequest{
 		Owner: c.req.Owner, RequestID: domain.NewUUIDv7(), Tier: tier, ScopeKey: scope,
-		ActionSummary: cmp.Or(title, kind, "Unknown tool"), TargetPath: target, PayloadJSON: string(payload), ExpiresAt: time.Now().Add(5 * time.Minute),
+		ActionSummary: summary, TargetPath: target, PayloadJSON: string(payload), ExpiresAt: time.Now().Add(5 * time.Minute),
 	})
 	if err != nil || !outcome.Allow || wait.Err() != nil || !c.bound(p.SessionId) {
 		return denied, nil
 	}
 	return sdk.RequestPermissionResponse{Outcome: sdk.NewRequestPermissionOutcomeSelected(once)}, nil
+}
+
+var (
+	cmdBearerPattern = regexp.MustCompile(`(?i)\b(Bearer|Basic)\s+[^\s'"]+`)
+	cmdSecretAssign  = regexp.MustCompile(`(?i)\b([A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|AUTH)[A-Z0-9_]*)=([^\s'"]+|'[^']*'|"[^"]*")`)
+	cmdSecretFlag    = regexp.MustCompile(`(?i)(--?(?:api[-_]?key|token|secret|password|passwd|auth(?:orization)?)(?:=|\s+))([^\s'"]+|'[^']*'|"[^"]*")`)
+)
+
+func sanitizeCommandForApproval(raw string) string {
+	s := strings.Join(strings.Fields(raw), " ")
+	s = cmdBearerPattern.ReplaceAllString(s, "$1 [REDACTED]")
+	s = cmdSecretAssign.ReplaceAllString(s, "$1=[REDACTED]")
+	s = cmdSecretFlag.ReplaceAllString(s, "$1[REDACTED]")
+	const maxRunes = 240
+	runes := []rune(s)
+	if len(runes) > maxRunes {
+		return string(runes[:maxRunes-3]) + "..."
+	}
+	return s
 }
 
 // These methods are deliberately absent from our advertised capabilities.

@@ -45,7 +45,7 @@ func (d *Driver) RunTurn(ctx context.Context, p domain.HarnessProfile, req domai
 	p.PromptMode = cmp.Or(p.PromptMode, "arg")
 	p.OutputFormat = cmp.Or(p.OutputFormat, "text")
 	if sink == nil || req.WorktreeRoot == "" || req.ResumeSessionID != "" || (p.OutputFormat != "text" && p.OutputFormat != "stream-json") {
-		return domain.TurnResult{}, domain.NewError(domain.ErrCodeInvalidRequest, "invalid CLI turn or output format")
+		return domain.TurnResult{Quiescent: true}, domain.NewError(domain.ErrCodeInvalidRequest, "invalid CLI turn or output format")
 	}
 	switch p.PromptMode {
 	case "arg":
@@ -62,7 +62,7 @@ func (d *Driver) RunTurn(ctx context.Context, p domain.HarnessProfile, req domai
 		}
 	case "stdin":
 	default:
-		return domain.TurnResult{}, domain.NewError(domain.ErrCodeInvalidRequest, "unsupported CLI prompt mode")
+		return domain.TurnResult{Quiescent: true}, domain.NewError(domain.ErrCodeInvalidRequest, "unsupported CLI prompt mode")
 	}
 	return d.runtime.Run(ctx, p, req, func(ctx context.Context, streams domain.ProcStreams) (domain.TurnResult, error) {
 		// A child can fill stdout before reading a large stdin prompt.

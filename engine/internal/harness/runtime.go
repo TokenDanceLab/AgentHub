@@ -31,7 +31,7 @@ func (r *Runtime) Cancel(_ context.Context, owner domain.RunIdentity) error {
 type Exchange func(context.Context, domain.ProcStreams) (domain.TurnResult, error)
 
 func (r *Runtime) Run(ctx context.Context, p domain.HarnessProfile, req domain.TurnRequest, exchange Exchange) (domain.TurnResult, error) {
-	var result domain.TurnResult
+	result := domain.TurnResult{Quiescent: true}
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
@@ -53,7 +53,8 @@ func (r *Runtime) Run(ctx context.Context, p domain.HarnessProfile, req domain.T
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	if _, busy := r.active.LoadOrStore(req.Owner, cancel); busy {
-		return result, domain.NewError(domain.ErrCodeWorkBusy, "turn already active")
+		// Another turn owns this identity; do not claim the owner is quiescent.
+		return domain.TurnResult{Quiescent: false}, domain.NewError(domain.ErrCodeWorkBusy, "turn already active")
 	}
 	defer r.active.Delete(req.Owner)
 	supervisor := r.Factory()
@@ -63,13 +64,25 @@ func (r *Runtime) Run(ctx context.Context, p domain.HarnessProfile, req domain.T
 	defer func() { _ = supervisor.Close() }()
 	streams, err := supervisor.Start(ctx, domain.ProcSpec{ScopeID: req.Owner.RunID, Dir: req.WorktreeRoot, Executable: exe, Args: p.Args, Env: env, Grace: 2 * time.Second})
 	if err != nil {
+		if domain.HasCode(err, domain.ErrCodeProcessTreeUnconfirmed) {
+			return domain.TurnResult{Quiescent: false}, err
+		}
 		return result, domain.WrapError(domain.ErrCodeHarnessUnavailable, "harness startup failed", err)
 	}
+	result.Quiescent = false
 	if streams.Stderr != nil {
 		defer func() { _ = streams.Stderr.Close() }()
 		go func() { _, _ = io.Copy(io.Discard, streams.Stderr) }()
 	}
-	defer func() { _ = streams.Stdout.Close() }()
+	var closeStdoutOnce sync.Once
+	closeStdout := func() {
+		closeStdoutOnce.Do(func() {
+			if streams.Stdout != nil {
+				_ = streams.Stdout.Close()
+			}
+		})
+	}
+	defer closeStdout()
 	stopped := make(chan struct{})
 	stop := context.AfterFunc(ctx, func() {
 		defer close(stopped)
@@ -78,6 +91,9 @@ func (r *Runtime) Run(ctx context.Context, p domain.HarnessProfile, req domain.T
 		if err := supervisor.Cancel(cleanup); err != nil {
 			_ = supervisor.ForceKill()
 		}
+		// After finite cancellation budget, unblock stdout readers if a detached
+		// descendant kept the pipe open so execution still reaches WaitQuiescent.
+		closeStdout()
 	})
 	result, err = exchange(ctx, streams)
 	if ctx.Err() != nil {

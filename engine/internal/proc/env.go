@@ -19,6 +19,18 @@ func envKey(key string) string {
 	return key
 }
 
+// isWindowsHiddenEnv recognizes Windows console per-drive current-directory and
+// shell internal entries (e.g. "=C:=C:\workspace", "=::=::\", "=ExitCode=00000000")
+// that os.Environ() preserves on Windows. Bare "=value" without a second '=' is
+// still rejected.
+func isWindowsHiddenEnv(item string) bool {
+	if runtime.GOOS != "windows" || len(item) < 3 || item[0] != '=' {
+		return false
+	}
+	idx := strings.IndexByte(item[1:], '=')
+	return idx > 0
+}
+
 func systemKey(key string) bool {
 	switch key {
 	case "PATH", "SYSTEMROOT", "COMSPEC", "WINDIR", "TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE",
@@ -54,8 +66,14 @@ func SanitizeEnv(baseEnv, profileAuthKeys []string, extraEnv map[string]string) 
 	}
 	values := make(map[string]string)
 	for _, item := range baseEnv {
+		if strings.ContainsRune(item, 0) {
+			return nil, envDenied()
+		}
+		if isWindowsHiddenEnv(item) {
+			continue
+		}
 		key, value, ok := strings.Cut(item, "=")
-		if !ok || key == "" || strings.ContainsRune(item, 0) {
+		if !ok || key == "" {
 			return nil, envDenied()
 		}
 		k := envKey(key)

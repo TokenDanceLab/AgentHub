@@ -36,7 +36,10 @@ func TestM1HelperProcess(t *testing.T) {
 	}
 }
 
-var m1CheckFlag = flag.Bool("ah-m1-check", false, "run as check verifier subprocess")
+var (
+	m1CheckFlag   = flag.Bool("ah-m1-check", false, "run as check verifier subprocess")
+	m1VerboseFlag = flag.Bool("ah-m1-verbose", false, "emit >128KiB stdout during check")
+)
 
 func TestM1CheckVerifier(t *testing.T) {
 	if !*m1CheckFlag {
@@ -48,6 +51,11 @@ func TestM1CheckVerifier(t *testing.T) {
 	raw, err := os.ReadFile("hello.txt")
 	if err != nil || len(raw) == 0 {
 		t.Fatalf("expected worktree hello.txt in check cwd, err=%v", err)
+	}
+	if *m1VerboseFlag {
+		// Emit 192 KiB (> OS pipe buffer) to verify stdout is fully drained without deadlock.
+		chunk := strings.Repeat("check-output-line-0123456789abcdef\n", 5600)
+		_, _ = io.WriteString(os.Stdout, chunk)
 	}
 	_, _ = io.WriteString(os.Stdout, "check verified\n")
 }
@@ -143,7 +151,7 @@ func TestM1E2E_J1_And_F03_StaleRejection_BranchDelivery(t *testing.T) {
 		EnvBuilder:  envBuilder,
 		Supervisors: proc.NewSupervisor,
 		Checks: map[string]checkTemplate{
-			"smoke": {Name: "smoke", Executable: testBin, Args: []string{"-test.run=^TestM1CheckVerifier$", "-ah-m1-check"}, Timeout: 10 * time.Second},
+			"smoke": {Name: "smoke", Executable: testBin, Args: []string{"-test.run=^TestM1CheckVerifier$", "-ah-m1-check", "-ah-m1-verbose"}, Timeout: 15 * time.Second},
 		},
 	})
 	if err != nil {
@@ -346,6 +354,29 @@ func TestM1E2E_J1_And_F03_StaleRejection_BranchDelivery(t *testing.T) {
 	if string(out) != "from-cli-v2\n" {
 		t.Fatalf("delivered file content = %q, want %q", string(out), "from-cli-v2\n")
 	}
+
+	// Idempotent retry with same IdempotencyKey MUST replay the committed delivery cleanly;
+	// reusing the key with different bindings MUST return 409 IDEMPOTENCY_KEY_CONFLICT!
+	status, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/v2/deliveries", domain.DeliverInput{
+		Op: "deliver", Mode: domain.DeliveryModeBranch, WorkID: created.Work.WorkID,
+		RevisionID: rev2.RevisionID, ExpectedRevisionDigest: rev2.ContentDigest, DecisionID: dec2.DecisionID,
+		IdempotencyKey: "idem-v2-ship",
+	})
+	if status != http.StatusAccepted {
+		t.Fatalf("idempotent replay HTTP %d: %s", status, raw)
+	}
+	var replayed domain.Delivery
+	if err := json.Unmarshal(raw, &replayed); err != nil || replayed.DeliveryID != del.DeliveryID || replayed.State != domain.DeliveryStateCommitted {
+		t.Fatalf("expected exact replayed delivery %s, got %+v err=%v", del.DeliveryID, replayed, err)
+	}
+	status, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/v2/deliveries", domain.DeliverInput{
+		Op: "deliver", Mode: domain.DeliveryModeBranch, WorkID: created.Work.WorkID,
+		RevisionID: rev1.RevisionID, ExpectedRevisionDigest: rev1.ContentDigest, DecisionID: dec1.DecisionID,
+		IdempotencyKey: "idem-v2-ship",
+	})
+	if status != http.StatusConflict || !strings.Contains(string(raw), string(domain.ErrCodeIdempotencyConflict)) {
+		t.Fatalf("expected 409 IDEMPOTENCY_KEY_CONFLICT, got HTTP %d: %s", status, raw)
+	}
 }
 
 func TestM1E2E_ExternalSubmit_And_LocalApply_And_F02_Reconcile(t *testing.T) {
@@ -370,7 +401,7 @@ func TestM1E2E_ExternalSubmit_And_LocalApply_And_F02_Reconcile(t *testing.T) {
 		Adapter:     adapter,
 		Supervisors: proc.NewSupervisor,
 		Checks: map[string]checkTemplate{
-			"smoke": {Name: "smoke", Executable: testBin, Args: []string{"-test.run=^TestM1CheckVerifier$", "-ah-m1-check"}, Timeout: 10 * time.Second},
+			"smoke": {Name: "smoke", Executable: testBin, Args: []string{"-test.run=^TestM1CheckVerifier$", "-ah-m1-check", "-ah-m1-verbose"}, Timeout: 15 * time.Second},
 		},
 	})
 	if err != nil {
