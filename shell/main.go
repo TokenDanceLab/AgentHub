@@ -3,10 +3,14 @@ package main
 import (
 	"context"
 	_ "embed"
+	"encoding/json"
 	"errors"
 	"flag"
+	"fmt"
 	"log"
+	"os"
 	"runtime"
+	"strings"
 
 	"github.com/TokenDanceLab/AgentHub/engine/embedded"
 	"github.com/egoist/mygo"
@@ -24,38 +28,79 @@ func webOrigin() string {
 	return frontend
 }
 
-func start(ctx context.Context, demo bool, dataDir string) (*HostService, error) {
+func start(ctx context.Context, fs *flag.FlagSet, args []string) (*HostService, error) {
+	demo := fs.Bool("demo", false, "Run an isolated local demo")
+	dataDir := fs.String("data-dir", "", "engine data directory")
+	harnesses := fs.String("harnesses", "", "optional JSON harness profiles file")
+	if err := fs.Parse(args); err != nil {
+		return nil, err
+	}
+	if fs.NArg() != 0 {
+		return nil, errors.New("unexpected positional argument")
+	}
+	var pathErr error
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name != "data-dir" && f.Name != "harnesses" {
+			return
+		}
+		if *demo {
+			pathErr = fmt.Errorf("--demo cannot be combined with --%s", f.Name)
+		} else if v := strings.TrimSpace(f.Value.String()); v == "" || strings.HasPrefix(v, "-") {
+			pathErr = fmt.Errorf("--%s requires a path", f.Name)
+		}
+	})
+	if pathErr != nil {
+		return nil, pathErr
+	}
+
 	origins := []string{webOrigin()}
-	h := &HostService{caller: callerURL, pick: pickDirectory, open: mygo.Shell.OpenExternal, demo: demo}
-	if demo {
+	h := &HostService{caller: callerURL, pick: pickDirectory, open: mygo.Shell.OpenExternal, demo: *demo}
+	if *demo {
 		d, err := embedded.StartDemo(ctx, embedded.DemoOptions{AllowedOrigins: origins})
 		if err != nil {
 			return nil, err
 		}
 		h.engine, h.workID = d.Instance, d.WorkID
-	} else {
-		inst, err := embedded.Start(ctx, embedded.Options{DataDir: dataDir, AllowedOrigins: origins})
-		if err != nil {
+		return h, nil
+	}
+
+	// The engine treats a missing profile file as optional. An explicit path must exist.
+	if *harnesses != "" {
+		if info, err := os.Stat(*harnesses); err != nil || !info.Mode().IsRegular() {
+			return nil, errors.New("--harnesses must point to an existing JSON file")
+		}
+	}
+	if *dataDir != "" {
+		if info, err := os.Stat(strings.TrimSpace(*dataDir)); err == nil && !info.IsDir() {
+			return nil, errors.New("--data-dir must be a directory")
+		}
+	}
+	inst, err := embedded.Start(ctx, embedded.Options{
+		DataDir: *dataDir, HarnessConfig: *harnesses, AllowedOrigins: origins,
+	})
+	if err != nil {
+		if *harnesses == "" {
 			return nil, err
 		}
-		h.engine = inst
+		// Profile errors can include user-provided IDs, keys and values.
+		var syntax *json.SyntaxError
+		if errors.As(err, &syntax) {
+			return nil, fmt.Errorf("invalid --harnesses JSON at byte %d", syntax.Offset)
+		}
+		return nil, errors.New("cannot start engine: check --harnesses JSON profiles and ensure --data-dir is writable and not in use")
 	}
+	h.engine = inst
 	return h, nil
 }
 
 func main() {
-	demo := flag.Bool("demo", false, "Run an isolated local demo")
-	flag.Parse()
-	if flag.NArg() != 0 {
-		log.Fatal("unexpected positional argument")
-	}
-	if err := run(*demo); err != nil {
+	if err := run(); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(demo bool) (err error) {
-	h, err := start(context.Background(), demo, "")
+func run() (err error) {
+	h, err := start(context.Background(), flag.CommandLine, os.Args[1:])
 	if err != nil {
 		return err
 	}
