@@ -70,6 +70,10 @@ test-ci:
 
 test-engine:
 	cd engine && CGO_ENABLED=0 go test ./... $(GO_TEST_FLAGS) -timeout 10m
+	cd pkg && CGO_ENABLED=0 go test ./pathguard ./worktree $(GO_TEST_FLAGS) -timeout 5m
+ifeq ($(OS),Windows_NT)
+	cd pkg && CGO_ENABLED=0 go test ./winjob $(GO_TEST_FLAGS) -timeout 5m
+endif
 
 build-engine:
 	mkdir -p dist

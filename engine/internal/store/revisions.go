@@ -99,6 +99,18 @@ func (s *Store) CreateCheck(ctx context.Context, c domain.Check) error {
 		if err != nil {
 			return err
 		}
+		var activeInflight bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM checks WHERE revision_id=? AND check_name=?
+			AND stale=0 AND status IN ('queued','running'))`, c.RevisionID, c.CheckName).Scan(&activeInflight); err != nil {
+			return err
+		}
+		if activeInflight {
+			return domain.NewError(domain.ErrCodeWorkBusy, "check already in progress")
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE checks SET stale=1 WHERE revision_id=? AND check_name=?
+			AND stale=0 AND status NOT IN ('queued','running')`, c.RevisionID, c.CheckName); err != nil {
+			return err
+		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO checks VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, c.CheckID, c.RevisionID, c.ContentDigest, c.RunID,
 			c.CheckName, c.CommandDigest, c.Status, c.ExitCode, c.EvidenceJSON, c.Stale, c.StartedAt, c.FinishedAt)
 		if err != nil {

@@ -18,9 +18,21 @@ const (
 	ErrCodeStoreBusy          ErrorCode = "STORE_BUSY"
 
 	// Request & lookup errors
-	ErrCodeInvalidRequest ErrorCode = "INVALID_REQUEST"
-	ErrCodeNotFound       ErrorCode = "NOT_FOUND"
-	ErrCodeForbidden      ErrorCode = "FORBIDDEN"
+	ErrCodeInvalidRequest   ErrorCode = "INVALID_REQUEST"
+	ErrCodeUnauthorized     ErrorCode = "UNAUTHORIZED"
+	ErrCodeNotFound         ErrorCode = "NOT_FOUND"
+	ErrCodeForbidden        ErrorCode = "FORBIDDEN"
+	ErrCodeHostDenied       ErrorCode = "HOST_DENIED"
+	ErrCodeOriginDenied     ErrorCode = "ORIGIN_DENIED"
+	ErrCodeCSRFRequired     ErrorCode = "CSRF_REQUIRED"
+	ErrCodeRequestTooLarge  ErrorCode = "REQUEST_TOO_LARGE"
+	ErrCodeSnapshotTooLarge ErrorCode = "SNAPSHOT_TOO_LARGE"
+
+	// Snapshot, target & env validation errors (HTTP 422)
+	ErrCodeUnsupportedSnapshot ErrorCode = "UNSUPPORTED_SNAPSHOT"
+	ErrCodeEmptyDelivery       ErrorCode = "EMPTY_DELIVERY"
+	ErrCodeInvalidTarget       ErrorCode = "INVALID_TARGET"
+	ErrCodeEnvDenied           ErrorCode = "ENV_DENIED"
 
 	// Concurrency, staleness & delivery gate errors (HTTP 409)
 	ErrCodeWorkBusy            ErrorCode = "WORK_BUSY"

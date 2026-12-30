@@ -1,0 +1,315 @@
+// Package gitadapter implements isolated Git work and recoverable local delivery.
+package gitadapter
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
+	"github.com/TokenDanceLab/AgentHub/pkg/pathguard"
+	"github.com/TokenDanceLab/AgentHub/pkg/worktree"
+)
+
+var (
+	_             domain.DomainAdapter = (*Adapter)(nil)
+	_             domain.DeliveryProbe = (*Adapter)(nil)
+	idPattern                          = regexp.MustCompile("^[a-zA-Z0-9_-]{1,128}$")
+	oidPattern                         = regexp.MustCompile("^[a-f0-9]{40}$")
+	digestPattern                      = regexp.MustCompile("^[a-f0-9]{64}$")
+)
+
+type AdapterConfig struct {
+	Allowlist    []string
+	SnapshotRoot string
+}
+
+type Adapter struct {
+	roots     []string
+	snapshots string
+	manager   *worktree.Manager
+}
+
+func New(cfg AdapterConfig) *Adapter {
+	a := &Adapter{}
+	if strings.TrimSpace(cfg.SnapshotRoot) != "" {
+		if path, err := filepath.Abs(cfg.SnapshotRoot); err == nil {
+			a.snapshots = path
+		}
+	}
+	for _, root := range cfg.Allowlist {
+		if strings.TrimSpace(root) == "" {
+			continue
+		}
+		if real, err := pathguard.NormalizedRealPath(root); err == nil {
+			a.roots = append(a.roots, real)
+		}
+	}
+	a.manager = worktree.NewManager(a.roots)
+	return a
+}
+
+func denied() error {
+	return domain.NewError(domain.ErrCodePathDenied, "path outside managed workspace")
+}
+func invalid() error {
+	return domain.NewError(domain.ErrCodeInvalidTarget, "invalid Git delivery target")
+}
+func moved() error {
+	return domain.NewError(domain.ErrCodeTargetMoved, "target changed; sync base and review again")
+}
+func busy() error {
+	return domain.NewError(domain.ErrCodeWorkBusy, "worktree changed or has pending edits")
+}
+
+func same(a, b string) bool { return a == b || runtime.GOOS == "windows" && strings.EqualFold(a, b) }
+
+func (a *Adapter) allowed(path string) (string, error) {
+	if len(a.roots) == 0 || strings.TrimSpace(path) == "" {
+		return "", denied()
+	}
+	real, err := pathguard.NormalizedRealPath(path)
+	if err == nil {
+		for _, root := range a.roots {
+			if pathguard.IsPathWithin(root, real) {
+				return real, nil
+			}
+		}
+	}
+	return "", denied()
+}
+
+// Require the main checkout's own Git directory, not an arbitrary .git
+// redirect or a parent repository discovered above the requested root.
+func (a *Adapter) repository(ctx context.Context, path string) (string, error) {
+	root, err := a.allowed(path)
+	if err != nil {
+		return "", err
+	}
+	dot := filepath.Join(root, ".git")
+	if info, err := os.Lstat(dot); err != nil || !info.IsDir() {
+		return "", denied()
+	}
+	dirs, err := git(ctx, root, "rev-parse", "--absolute-git-dir", "--show-toplevel")
+	dir, top, ok := strings.Cut(dirs, "\n")
+	if err != nil || !ok || !same(filepath.Clean(dir), dot) || !same(filepath.Clean(top), root) {
+		return "", denied()
+	}
+	return root, nil
+}
+
+func command(ctx context.Context, dir string, args ...string) *exec.Cmd {
+	flags := []string{"--no-replace-objects", "--no-optional-locks",
+		"-c", "core.hooksPath=/dev/null", "-c", "core.ignoreCase=false", "-c", "core.autocrlf=false",
+		"-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-c", "core.splitIndex=false",
+		"-c", "commit.gpgSign=false", "-c", "gc.auto=0", "-c", "maintenance.auto=false",
+		"-c", "user.name=AgentHub", "-c", "user.email=agenthub@localhost"}
+	// #nosec G204 -- fixed executable and subcommands, validated refs and path arguments; no shell.
+	cmd := exec.CommandContext(ctx, "git", append(flags, args...)...)
+	cmd.Dir = dir
+	cmd.Env = []string{"GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1", "GIT_NO_LAZY_FETCH=1", "GIT_CONFIG_GLOBAL=" + os.DevNull, "LC_ALL=C"}
+	for _, key := range []string{"PATH", "SystemRoot", "TEMP", "TMP", "TMPDIR"} {
+		if v, ok := os.LookupEnv(key); ok {
+			cmd.Env = append(cmd.Env, key+"="+v)
+		}
+	}
+	return cmd
+}
+
+func git(ctx context.Context, dir string, args ...string) (string, error) {
+	out, err := command(ctx, dir, args...).Output()
+	if err != nil {
+		return "", fmt.Errorf("git %s: %w", args[0], err)
+	}
+	return strings.TrimSuffix(strings.TrimSuffix(string(out), "\n"), "\r"), nil
+}
+
+func branchRef(ctx context.Context, dir, name string) (string, error) {
+	name = strings.TrimPrefix(name, "refs/heads/")
+	if name == "" || strings.HasPrefix(name, "-") || strings.HasPrefix(name, "refs/") || name == "HEAD" {
+		return "", invalid()
+	}
+	ref := "refs/heads/" + name
+	if _, err := git(ctx, dir, "check-ref-format", ref); err != nil {
+		return "", invalid()
+	}
+	return ref, nil
+}
+
+// Checkout and rebase can invoke repository-defined external commands even
+// with global/system configuration disabled. Refuse those transformations.
+func checkoutSafe(ctx context.Context, dir string) bool {
+	_, err := git(ctx, dir, "config", "--name-only", "--get-regexp", "^(filter\\..*\\.(clean|smudge|process)|merge\\..*\\.driver)$")
+	return exitOne(err)
+}
+
+// Manager owns worktree lifecycle and inherits the process Git environment.
+// Reject overrides that would redirect its commands to another repository.
+func managerSafe() bool {
+	for _, key := range []string{"GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS"} {
+		if os.Getenv(key) != "" {
+			return false
+		}
+	}
+	return true
+}
+
+func (a *Adapter) PrepareWorktree(ctx context.Context, spec domain.WorktreeSpec) (domain.WorktreeRef, error) {
+	var zero domain.WorktreeRef
+	root, err := a.repository(ctx, spec.RepoRoot)
+	if err != nil {
+		return zero, err
+	}
+	if spec.AllowlistRoot != "" {
+		limit, err := a.allowed(spec.AllowlistRoot)
+		if err != nil || !pathguard.IsPathWithin(limit, root) {
+			return zero, denied()
+		}
+	}
+	if !managerSafe() || !idPattern.MatchString(spec.WorkID) || !validPath(spec.WorkID) {
+		return zero, denied()
+	}
+	parent := filepath.Join(root, worktree.WorktreesDirName)
+	if info, err := os.Lstat(parent); !os.IsNotExist(err) && (err != nil || !info.IsDir()) {
+		return zero, denied()
+	}
+	dest := filepath.Join(parent, spec.WorkID)
+	if real, err := pathguard.ResolveWithin(root, dest); err != nil || !same(real, dest) {
+		return zero, denied()
+	}
+	if info, err := os.Lstat(dest); !os.IsNotExist(err) && (err != nil || !info.IsDir()) {
+		return zero, denied()
+	}
+	base := spec.BaseRef
+	if base == "" {
+		base = "HEAD"
+	}
+	oid, err := git(ctx, root, "rev-parse", "--verify", "--end-of-options", base+"^{commit}")
+	if err != nil || !oidPattern.MatchString(oid) {
+		return zero, invalid()
+	}
+	if !checkoutSafe(ctx, root) {
+		return zero, unsupported()
+	}
+	info, err := a.manager.Create(ctx, worktree.CreateRequest{
+		RepoRoot:  root,
+		ThreadID:  spec.WorkID,
+		BaseRef:   oid,
+		GitConfig: []string{"core.autocrlf=false", "core.hooksPath=" + os.DevNull, "core.ignoreCase=false"},
+	})
+	if err != nil {
+		return zero, err
+	}
+	return domain.WorktreeRef{RepoRoot: root, WorktreePath: info.Path, BranchName: info.BranchShort(), BaseCommit: info.Head}, nil
+}
+
+func (a *Adapter) managed(ctx context.Context, ref domain.WorktreeRef) (string, error) {
+	root, err := a.repository(ctx, ref.RepoRoot)
+	if err != nil {
+		return "", err
+	}
+	path, err := a.allowed(ref.WorktreePath)
+	if err != nil {
+		return "", err
+	}
+	if same(path, root) {
+		return "", domain.NewError(domain.ErrCodeMainWorktreeProtected, "cannot operate on main worktree")
+	}
+	id := filepath.Base(path)
+	if !same(filepath.Dir(path), filepath.Join(root, worktree.WorktreesDirName)) || !idPattern.MatchString(id) ||
+		ref.BranchName != worktree.BranchName(id) {
+		return "", denied()
+	}
+	dirs, err := git(ctx, path, "rev-parse", "--absolute-git-dir", "--show-toplevel", "--path-format=absolute", "--git-common-dir")
+	parts := strings.Split(dirs, "\n")
+	if err != nil || len(parts) != 3 || !same(filepath.Clean(parts[1]), path) || !same(filepath.Clean(parts[2]), filepath.Join(root, ".git")) {
+		return "", denied()
+	}
+	admin, err := pathguard.NormalizedRealPath(parts[0])
+	if err != nil || !same(filepath.Dir(admin), filepath.Join(root, ".git", "worktrees")) {
+		return "", denied()
+	}
+	back, err := os.ReadFile(filepath.Join(admin, "gitdir")) // #nosec G304 -- resolved linked worktree admin directory.
+	if err != nil {
+		return "", denied()
+	}
+	link := strings.TrimSpace(string(back))
+	if !filepath.IsAbs(link) {
+		link = filepath.Join(admin, link)
+	}
+	if !same(filepath.Clean(link), filepath.Join(path, ".git")) {
+		return "", denied()
+	}
+	branch, err := git(ctx, path, "symbolic-ref", "-q", "HEAD")
+	if err != nil || branch != "refs/heads/"+ref.BranchName {
+		return "", denied()
+	}
+	return path, nil
+}
+
+func (a *Adapter) CleanupWorktree(ctx context.Context, ref domain.WorktreeRef) error {
+	path, err := a.managed(ctx, ref)
+	if err != nil {
+		return err
+	}
+	if !managerSafe() {
+		return denied()
+	}
+	if !checkoutSafe(ctx, path) {
+		return unsupported()
+	}
+	err = a.manager.Remove(ctx, ref.RepoRoot, path, false)
+	if errors.Is(err, worktree.ErrNotManagedWorktree) || errors.Is(err, worktree.ErrOutsideAllowlist) {
+		return denied()
+	}
+	if errors.Is(err, worktree.ErrMainWorktree) {
+		return domain.WrapError(domain.ErrCodeMainWorktreeProtected, "protected worktree", err)
+	}
+	return err
+}
+
+func (a *Adapter) SyncBase(ctx context.Context, ref domain.WorktreeRef, targetBranch string) (string, error) {
+	path, err := a.managed(ctx, ref)
+	if err != nil {
+		return "", err
+	}
+	target, err := branchRef(ctx, path, targetBranch)
+	if err != nil {
+		return "", err
+	}
+	if !checkoutSafe(ctx, path) {
+		return "", unsupported()
+	}
+	head, err := git(ctx, path, "rev-parse", "HEAD")
+	if err != nil || !idle(ctx, path) || !clean(ctx, path, head) {
+		return "", busy()
+	}
+	base, err := git(ctx, path, "rev-parse", "--verify", target)
+	if err != nil || !oidPattern.MatchString(base) {
+		return "", moved()
+	}
+	if hasIgnoredConflict(ctx, path, base) {
+		return "", busy()
+	}
+	if _, err := git(ctx, path, "rebase", "--no-autostash", "--no-update-refs", base); err != nil {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+		defer cancel()
+		if !idle(cleanup, path) {
+			if _, abortErr := git(cleanup, path, "rebase", "--abort"); abortErr != nil {
+				return "", domain.WrapError(domain.ErrCodeWorkBusy, "rebase failed; inspect worktree before retrying", abortErr)
+			}
+		}
+		return "", domain.WrapError(domain.ErrCodeTargetMoved, "rebase failed; resolve conflicting edits before syncing again", err)
+	}
+	if current, err := git(ctx, path, "rev-parse", target); err != nil || current != base {
+		return "", moved()
+	}
+	return base, nil
+}
