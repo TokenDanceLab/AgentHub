@@ -158,3 +158,44 @@ test.each(['New draft', 'Original'])('a late success preserves a newly typed "%s
   await act(async () => finish(run))
   expect(input().value).toBe(text)
 })
+
+test('switching back during a late receipt cannot resubmit the pending instruction', async () => {
+  const { user, choose, start, alpha } = await open()
+  let finish!: (r: Run) => void
+  start.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  await user.type(input(), 'Apply once{Enter}')
+  await choose('Beta')
+  alpha.runs = [run]
+  await choose('Alpha')
+  await user.click(input())
+  await user.keyboard('{Enter}')
+  expect(start).toHaveBeenCalledTimes(1)
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Send follow-up' }).disabled).toBe(true)
+  await user.type(input(), ' more')
+  await act(async () => finish(run))
+  expect(input().value).toBe('Apply once more')
+  await user.keyboard('{Enter}')
+  expect(start).toHaveBeenCalledTimes(2)
+})
+
+test('a fresh-session choice stays with the draft and harness across work switches', async () => {
+  const { alpha, user, start, choose, selectSecond } = await open()
+  alpha.runs = [
+    { ...run, harness_id: 'second', harness_session_ref: 'second-session' },
+    { ...run, run_id: 'two', attempt: 2, harness_session_ref: 'first-session' },
+  ]
+  await act(async () => stream.refresh())
+  const resume = () => screen.getByLabelText<HTMLInputElement>('Resume session')
+  await user.type(input(), 'New context')
+  await user.click(resume())
+  await choose('Beta')
+  await choose('Alpha')
+  expect(resume().checked).toBe(false)
+  await selectSecond()
+  expect(resume().checked).toBe(true)
+  await user.click(harness())
+  await user.click(screen.getByRole('option', { name: 'first' }))
+  expect(resume().checked).toBe(false)
+  await user.click(screen.getByRole('button', { name: 'Send follow-up' }))
+  expect(start).toHaveBeenCalledExactlyOnceWith('Alpha', 'first', 'New context', false)
+})

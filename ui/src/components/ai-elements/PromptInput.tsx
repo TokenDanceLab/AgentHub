@@ -1,5 +1,5 @@
 // Adapted from Vercel AI Elements prompt-input. Local changes and Apache-2.0 terms in LICENSE.
-import { useState, type ComponentProps, type HTMLAttributes } from 'react'
+import type { ComponentProps, HTMLAttributes } from 'react'
 import { ArrowUp, Camera, Square } from 'lucide-react'
 import { HarnessLabel } from '@/components/HarnessIcon'
 import { Button, Textarea, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui'
@@ -50,23 +50,19 @@ type Props = {
   cancel: () => void
 }
 
-export function PromptInput({ workId, ...props }: Props & { workId: string }) {
-  const draft = usePromptDraft(workId)
-  return <PromptForm key={props.run?.run_id} {...props} {...draft}/>
-}
-
-function PromptForm({ harnesses, defaultHarnessId, run, history, canStart, canCapture, canCancel,
-  start, capture, cancel, draft, edit, clearSent }: Props & ReturnType<typeof usePromptDraft>) {
-  const [resume, setResume] = useState(true)
+export function PromptInput({ workId, harnesses, defaultHarnessId, run, history, canStart, canCapture, canCancel,
+  start, capture, cancel }: Props & { workId: string }) {
+  const { draft, edit, send } = usePromptDraft(workId)
   const harness = [draft.selection, run?.harness_id, defaultHarnessId].map(id =>
     harnesses.find(h => h.id === id)).find(Boolean) ?? harnesses[0]
   const active = run && run.resource_state !== 'quiescent'
   const resumable = harness?.capabilities.session_resume && history.findLast(r => r.harness_id === harness.id)?.harness_session_ref
-  const ready = !!harness && canStart && !active && !!draft.text.trim()
+  const resume = draft.resume?.get(harness?.id) ?? true
+  const ready = !!harness && !draft.sending && canStart && !active && !!draft.text.trim()
 
   return <form className="composer" onSubmit={async event => {
     event.preventDefault()
-    if (ready && await start(harness.id, draft.text.trim(), !!resumable && resume)) clearSent()
+    if (ready) await send(harness.id, () => start(harness.id, draft.text.trim(), !!resumable && resume))
   }}>
     <Textarea aria-label="Follow-up instruction" rows={2} placeholder={active ? 'Agent is working…' :
       run ? 'Ask for a follow-up or describe a change…' : 'What would you like to work on?'}
@@ -87,7 +83,7 @@ function PromptForm({ harnesses, defaultHarnessId, run, history, canStart, canCa
           </SelectContent>
         </Select>
         {resumable && !active && <label className="resume-option">
-          <input type="checkbox" checked={resume} onChange={e => setResume(e.target.checked)}/> Resume session
+          <input type="checkbox" checked={resume} onChange={e => edit({ resume: new Map(draft.resume).set(harness.id, e.target.checked) })}/> Resume session
         </label>}
       </PromptInputTools>
       <Button variant="ghost" size="sm" disabled={!canCapture} onClick={capture} aria-label="Capture" title="Capture worktree changes">
