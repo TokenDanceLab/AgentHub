@@ -32,6 +32,9 @@ func (d *sessionDriver) Cancel(context.Context, domain.RunIdentity) error {
 }
 
 func (d *sessionDriver) RunTurn(ctx context.Context, _ domain.HarnessProfile, req domain.TurnRequest, sink domain.TurnSink) (domain.TurnResult, error) {
+	if req.Instruction == "launcher unavailable" {
+		return domain.TurnResult{Quiescent: true}, domain.NewError(domain.ErrCodeHarnessUnavailable, "missing executable")
+	}
 	result := domain.TurnResult{Quiescent: true, SessionResume: req.Instruction != "unsupported", SessionID: req.Owner.RunID}
 	if req.Instruction == "cancel" {
 		d.turn <- ctx
@@ -136,6 +139,16 @@ func TestContinuationAndReplayAfterRestart(t *testing.T) {
 	if _, err := svc.StartRun(ctx, domain.StartRunInput{WorkID: other.WorkID, HarnessID: "one", ResumeSession: true}); !domain.HasCode(err, domain.ErrCodeInvalidRequest) {
 		t.Fatalf("cross-work resume: %v", err)
 	}
+	turn("one", "launcher unavailable", true, domain.RunStateFailed)
+	snapshot, err := svc.GetSnapshot(ctx, w.WorkID)
+	requireOK(t, err)
+	newest := snapshot.Selected.Runs[len(snapshot.Selected.Runs)-1]
+	if newest.HarnessSessionRef == nil || *newest.HarnessSessionRef != first {
+		t.Fatal("failed launch hid the last confirmed session from the workbench")
+	}
+	svc.Shutdown()
+	requireOK(t, st.Close())
+	svc, st = open()
 	resumed := turn("one", "continue", true, domain.RunStateCompleted)
 	page, err := svc.GetRunOutput(ctx, resumed, "")
 	requireOK(t, err)

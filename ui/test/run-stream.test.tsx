@@ -178,6 +178,18 @@ test('switching attempts replaces the old transcript and ignores stale session r
   expect(start).toHaveBeenCalledWith('w', 'demo', 'Try again', false)
 })
 
+test('a failed resume before binding can retry the confirmed session', async () => {
+  const user = userEvent.setup()
+  const start = vi.spyOn(api, 'start').mockResolvedValue(run)
+  const latest = { ...run, state: 'failed', error_message: 'Launcher unavailable',
+    harness_session_ref: 'confirmed', resource_state: 'quiescent' as const }
+  const harnesses = [{ ...props.harnesses[0], capabilities: { interactive_permissions: true, session_resume: true } }]
+  render(<ExecutionPane {...props} harnesses={harnesses}
+    detail={{ ...detail, runs: [latest], interactions: [], allowed_actions: ['start_run'] }}/>)
+  await user.type(screen.getByLabelText('Follow-up instruction'), 'Try again{Enter}')
+  expect(start).toHaveBeenCalledWith('w', 'demo', 'Try again', true)
+})
+
 test('returning to an earlier harness resumes its session', async () => {
   const user = userEvent.setup()
   const start = vi.spyOn(api, 'start').mockResolvedValue(run)

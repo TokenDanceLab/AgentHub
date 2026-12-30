@@ -474,6 +474,10 @@ func (s *Service) executeAgentRun(ctx context.Context, work domain.Work, run dom
 	if res.SessionResume && res.SessionID != "" && sink.Redact(res.SessionID) == res.SessionID {
 		sid := res.SessionID
 		next.HarnessSessionRef = &sid
+	} else if err != nil && res.SessionID == "" && resumeID != "" && sink.Redact(resumeID) == resumeID {
+		// A retry before binding still targets the previously verified session.
+		// Binding a different, non-loadable session must supersede it.
+		next.HarnessSessionRef = &resumeID
 	}
 	if !res.Quiescent && err != nil {
 		next.ResourceState = domain.ResourceStateDraining
