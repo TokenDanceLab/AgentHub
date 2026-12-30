@@ -129,13 +129,13 @@ type jsonStream struct {
 	stopReason string
 }
 
-func (s *jsonStream) assistant(value any) bool {
+func assistantStopReason(value any) string {
 	msg, _ := value.(map[string]any)
-	if reason, _ := msg["stopReason"].(string); msg["role"] == "assistant" && reason != "" {
-		s.stopReason = reason
-		return true
+	if msg["role"] != "assistant" {
+		return ""
 	}
-	return false
+	reason, _ := msg["stopReason"].(string)
+	return reason
 }
 
 func (s *jsonStream) parseLine(format, line string) domain.TurnEvent {
@@ -149,6 +149,7 @@ func (s *jsonStream) parseLine(format, line string) domain.TurnEvent {
 	}
 	field := func(k string) string { s, _ := m[k].(string); return s }
 	kind := cmp.Or(field("type"), field("kind"), field("event"))
+	var reason string
 	switch kind {
 	case "tool_call", "tool_use", "tool_result", "tool_execution_start", "tool_execution_end":
 		event := "tool_call"
@@ -157,24 +158,17 @@ func (s *jsonStream) parseLine(format, line string) domain.TurnEvent {
 		}
 		return domain.TurnEvent{Kind: event, CallID: cmp.Or(field("toolCallId"), field("tool_call_id"), field("call_id"), field("id")), Summary: cmp.Or(field("toolName"), field("name"), field("title"), field("summary"), field("result"))}
 	case "message_end", "turn_end":
-		s.assistant(m["message"])
-		if s.stopReason == "error" || s.stopReason == "aborted" {
-			return domain.TurnEvent{}
-		}
+		reason = assistantStopReason(m["message"])
 	case "agent_end":
 		messages, _ := m["messages"].([]any)
 		for _, message := range slices.Backward(messages) {
-			if s.assistant(message) {
+			if reason = assistantStopReason(message); reason != "" {
 				break
 			}
 		}
-		if s.stopReason == "error" || s.stopReason == "aborted" {
-			return domain.TurnEvent{}
-		}
 	case "agent_settled":
 		if m["aborted"] == true {
-			s.stopReason = "aborted"
-			return domain.TurnEvent{}
+			reason = "aborted"
 		}
 	case "message_update":
 		update, _ := m["assistantMessageEvent"].(map[string]any)
@@ -185,6 +179,14 @@ func (s *jsonStream) parseLine(format, line string) domain.TurnEvent {
 	case "content_block_delta":
 		m, _ = m["delta"].(map[string]any)
 		if m["type"] != "text_delta" {
+			return domain.TurnEvent{}
+		}
+	}
+	// The last terminal reason determines the turn outcome. Only this
+	// frame's own error can suppress its text during a retry.
+	if reason != "" {
+		s.stopReason = reason
+		if reason == "error" || reason == "aborted" {
 			return domain.TurnEvent{}
 		}
 	}

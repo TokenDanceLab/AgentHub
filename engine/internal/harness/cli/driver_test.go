@@ -226,6 +226,32 @@ func TestCustomStreamPreservesTerminalText(t *testing.T) {
 	}
 }
 
+func TestStreamKeepsRetryTextAfterTerminalFailure(t *testing.T) {
+	for _, tc := range []struct{ reason, final string }{
+		{"error", "error"}, {"aborted", "aborted"}, {"error", "end_turn"},
+	} {
+		t.Run(tc.final, func(t *testing.T) {
+			d, p, req, _ := fixture(t, "stream")
+			p.OutputFormat = "stream-json"
+			req.Instruction = `{"type":"message_end","message":{"role":"assistant","stopReason":"` + tc.reason + `"},"text":"private response"}
+{"type":"turn_end","text":"retry progress"}
+{"type":"agent_end","messages":[{"role":"user","stopReason":"stop"}],"content":"still retrying"}`
+			if tc.final == "end_turn" {
+				req.Instruction += "\n" + `{"type":"agent_end","messages":[{"role":"assistant","stopReason":"stop"}]}`
+			}
+			sink := &recordingSink{}
+			result, err := d.RunTurn(t.Context(), p, req, sink)
+			if !result.Quiescent || result.StopReason != tc.final || (err == nil) != (tc.final == "end_turn") {
+				t.Fatalf("result=%+v err=%v", result, err)
+			}
+			want := []domain.TurnEvent{{Kind: "text_delta", Delta: "retry progress"}, {Kind: "text_delta", Delta: "still retrying"}}
+			if !slices.Equal(sink.events, want) {
+				t.Fatalf("output=%+v", sink.events)
+			}
+		})
+	}
+}
+
 func TestCancel(t *testing.T) {
 	d, p, req, s := fixture(t, "cancel")
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
