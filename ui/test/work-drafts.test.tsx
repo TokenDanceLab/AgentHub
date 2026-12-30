@@ -4,6 +4,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { App } from '@/App'
 import { api, type Detail, type Run } from '@/lib/api'
 import type { StreamHandlers } from '@/lib/events'
+import type { WorkbenchState } from '@/lib/host'
 
 let stream: StreamHandlers
 vi.mock('@/lib/events', () => ({
@@ -17,6 +18,7 @@ vi.mock('@/lib/events', () => ({
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   localStorage.clear()
 })
 
@@ -58,8 +60,119 @@ async function open() {
     await user.click(harness())
     await user.click(screen.getByRole('option', { name: 'second' }))
   }
-  return { user, alpha, harnesses, choose, selectSecond, start }
+  return { user, alpha, beta, harnesses, choose, selectSecond, start }
 }
+
+function desktop(initial: WorkbenchState = { work_id: '', drafts: [] }) {
+  let state = initial
+  let page = 0
+  const call = vi.fn(async (method: string, ...args: unknown[]) => {
+    if (method === 'HostService.Bootstrap') return { base_url: 'http://localhost:8899', bearer_token: 'fixture' }
+    if (method === 'HostService.RestoreWorkbench') return { page: ++page, state }
+    if (method === 'HostService.SaveWorkbench') state = structuredClone(args[2] as WorkbenchState)
+  })
+  vi.stubGlobal('mygo', { call })
+  return { call, saved: () => state }
+}
+
+async function reload(work: string) {
+  cleanup()
+  render(<App/>)
+  await screen.findByRole('heading', { name: work })
+}
+
+test('desktop reload restores the selected Work and independent unsent drafts without replay', async () => {
+  const { call, saved } = desktop()
+  const { user, choose, beta, selectSecond, start } = await open()
+  const storage = JSON.stringify([localStorage, sessionStorage])
+  await user.type(input(), 'For Alpha')
+  beta.runs = [
+    { ...run, harness_id: 'second', harness_session_ref: 'session' },
+    { ...run, run_id: 'two', attempt: 2 },
+  ]
+  await choose('Beta')
+  await selectSecond()
+  await user.click(screen.getByLabelText('Resume session'))
+  await user.type(input(), '  改动{Shift>}{Enter}{/Shift}二  ')
+  expect(saved()).toEqual({ work_id: 'Beta', drafts: [
+    { work_id: 'Beta', text: '  改动\n二  ', harness_id: 'second', fresh_sessions: ['second'] },
+    { work_id: 'Alpha', text: 'For Alpha', harness_id: '', fresh_sessions: [] },
+  ] })
+  const writes = call.mock.calls.filter(([method]) => method === 'HostService.SaveWorkbench')
+  expect(writes.map(([, page, seq]) => [page, seq])).toEqual(writes.map((_, i) => [1, i + 1]))
+  await reload('Beta')
+  expect(input().value).toBe('  改动\n二  ')
+  expect(harness().textContent).toBe('second')
+  expect(screen.getByLabelText<HTMLInputElement>('Resume session').checked).toBe(false)
+  expect(start).not.toHaveBeenCalled()
+  expect(JSON.stringify([localStorage, sessionStorage])).toBe(storage)
+  await user.click(screen.getByRole('button', { name: 'Send follow-up' }))
+  expect(start).toHaveBeenCalledExactlyOnceWith('Beta', 'second', '改动\n二', false)
+  await waitFor(() => expect(input().value).toBe(''))
+  await reload('Beta')
+  expect(input().value).toBe('')
+  expect(screen.getByLabelText<HTMLInputElement>('Resume session').checked).toBe(true)
+  await choose('Alpha')
+  expect(input().value).toBe('For Alpha')
+  await user.clear(input())
+  await reload('Alpha')
+  expect(input().value).toBe('')
+  expect(saved().drafts.some(d => d.text)).toBe(false)
+  expect(start).toHaveBeenCalledTimes(1)
+})
+
+test('desktop ignores removed Works and runners, preserving text only for the matching Work', async () => {
+  const { saved } = desktop({ work_id: 'gone', drafts: [
+    { work_id: 'gone', text: 'Other task', harness_id: 'second', fresh_sessions: [] },
+    { work_id: 'Beta', text: 'Still here', harness_id: 'removed', fresh_sessions: ['removed'] },
+  ] })
+  const { choose, start } = await open()
+  expect(api.snapshot).not.toHaveBeenCalledWith('gone', expect.anything())
+  expect(input().value).toBe('')
+  expect(saved()).toEqual({ work_id: 'Alpha', drafts: [
+    { work_id: 'Beta', text: 'Still here', harness_id: '', fresh_sessions: [] },
+  ] })
+  await choose('Beta')
+  expect(input().value).toBe('Still here')
+  expect(harness().textContent).toBe('first')
+  expect(start).not.toHaveBeenCalled()
+})
+
+test('desktop keeps rejected input but does not restore an in-flight submission or lock', async () => {
+  desktop()
+  const { user, start } = await open()
+  let finish!: (r: Run) => void
+  start.mockRejectedValueOnce(new Error('Rejected')).mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  await user.type(input(), 'Original{Enter}')
+  await screen.findByRole('alert')
+  await reload('Alpha')
+  expect(input().value).toBe('Original')
+  await user.click(screen.getByRole('button', { name: 'Start run' }))
+  await reload('Alpha')
+  expect(input().value).toBe('')
+  await user.type(input(), 'Next')
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Start run' }).disabled).toBe(false)
+  await act(async () => finish(run))
+  await reload('Alpha')
+  expect(input().value).toBe('Next')
+  expect(start).toHaveBeenCalledTimes(2)
+})
+
+test('desktop recovers a new edit while the previous submission is still awaiting a receipt', async () => {
+  desktop()
+  const { user, start, choose } = await open()
+  let finish!: (r: Run) => void
+  start.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  await user.type(input(), 'Submitted{Enter}')
+  await choose('Beta')
+  await choose('Alpha')
+  await user.clear(input())
+  await user.type(input(), 'New draft')
+  await reload('Alpha')
+  await act(async () => finish(run))
+  expect(input().value).toBe('New draft')
+  expect(start).toHaveBeenCalledExactlyOnceWith('Alpha', 'first', 'Submitted', false)
+})
 
 test('offline dialogs cannot probe or launch, and reconnect rechecks only the selected runner', async () => {
   const probe = vi.spyOn(api, 'probeHarness').mockImplementation(async harness_id => ({

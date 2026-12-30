@@ -16,11 +16,17 @@ type HostWindow = Window & {
   __mygo?: { runtime?: MyGoRuntime }
 }
 
+export type WorkbenchState = {
+  work_id: string
+  drafts: { work_id: string; text: string; harness_id: string; fresh_sessions: string[] }[]
+}
+
 export type HostBootstrap = {
   mode: 'desktop' | 'web'
   baseURL: string
   demoMode: boolean
   demoWorkID?: string
+  recovery?: { state: WorkbenchState; save: (state: WorkbenchState) => void }
 }
 
 type DesktopBootstrapResponse = {
@@ -48,11 +54,21 @@ export async function bootstrapHost(): Promise<HostBootstrap> {
     baseURL: info.base_url.replace(/\/$/, ''),
     bearerToken: info.bearer_token,
   })
+  const restored = await rt.call<{ page: number; state: WorkbenchState }>('HostService.RestoreWorkbench')
+    .catch(() => undefined)
+  let sequence = 0
   return {
     mode: 'desktop',
     baseURL: info.base_url.replace(/\/$/, ''),
     demoMode: Boolean(info.demo_mode),
     demoWorkID: info.demo_work_id || undefined,
+    recovery: restored?.page ? {
+      state: restored.state,
+      save(state) {
+        // Losing a best-effort copy must not block editing or sending.
+        void rt.call('HostService.SaveWorkbench', restored.page, ++sequence, state).catch(() => {})
+      },
+    } : undefined,
   }
 }
 

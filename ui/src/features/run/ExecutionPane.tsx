@@ -30,7 +30,7 @@ export function ExecutionPane({ detail, harnesses, defaultHarnessId, online, liv
     if (!text?.trim() || !harnesses.length) return null
     const occupied = !!composer.draft.text
     return <Button type="button" variant="ghost" size="xs" className="mt-2"
-      disabled={!canStart || occupied || composer.draft.sending}
+      disabled={!canStart || occupied || !!composer.draft.sending}
       aria-label={attempt === undefined ? 'Use in draft from the first instruction' : 'Use in draft from turn ' + attempt}
       title={occupied ? 'Your draft already contains text.' : 'Review the instruction before sending.'}
       onClick={() => {
