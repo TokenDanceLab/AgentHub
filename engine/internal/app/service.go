@@ -303,14 +303,40 @@ func (s *Service) RegisterRepo(ctx context.Context, in domain.RegisterRepoInput)
 	if err != nil {
 		return domain.Repo{}, err
 	}
+	// A retry must still pass checkout authorization, even after a restart.
+	lookup := func() (domain.Repo, error) {
+		repos, err := s.store.ListRepos(ctx)
+		if err != nil {
+			return domain.Repo{}, err
+		}
+		for _, existing := range repos {
+			if existing.RootPath == root {
+				return existing, nil
+			}
+		}
+		return domain.Repo{}, nil
+	}
+	if existing, err := lookup(); err != nil || existing.RepoID != "" {
+		return existing, err
+	}
+	branch, err := s.adapter.DefaultBranch(ctx, root, strings.TrimSpace(in.DefaultBranch))
+	if err != nil {
+		return domain.Repo{}, err
+	}
 	repo := domain.Repo{
 		RepoID:        domain.NewUUIDv7(),
 		RootPath:      root,
-		DefaultBranch: cmp.Or(strings.TrimSpace(in.DefaultBranch), "main"),
+		DefaultBranch: branch,
 		State:         domain.RepoStateActive,
 		CreatedAt:     domain.NowMillis(),
 	}
 	if err := s.store.CreateRepo(ctx, repo); err != nil {
+		// A concurrent registration won the unique root_path insert.
+		if domain.HasCode(err, domain.ErrCodeIdempotencyConflict) {
+			if existing, readErr := lookup(); readErr != nil || existing.RepoID != "" {
+				return existing, readErr
+			}
+		}
 		return domain.Repo{}, err
 	}
 	s.publish(domain.LiveEvent{Kind: "change", EventType: "repo.created"})

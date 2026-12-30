@@ -124,6 +124,7 @@ type DeliveryPlan struct {
 
 type DomainAdapter interface {
 	Repository(ctx context.Context, path string) (string, error)
+	DefaultBranch(ctx context.Context, root, requested string) (string, error)
 	PrepareWorktree(ctx context.Context, spec WorktreeSpec) (WorktreeRef, error)
 	SyncBase(ctx context.Context, ref WorktreeRef, targetBranch string) (newBaseCommit string, err error)
 	ComputeRevision(ctx context.Context, ref WorktreeRef) (Snapshot, error)
