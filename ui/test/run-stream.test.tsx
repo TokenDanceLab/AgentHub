@@ -158,6 +158,26 @@ test('capture follows engine actions and is scoped to the selected work', async 
   expect(props.onChanged).not.toHaveBeenCalled()
 })
 
+test('switching attempts replaces the old transcript and ignores stale session references', async () => {
+  const user = userEvent.setup()
+  const start = vi.spyOn(api, 'start').mockResolvedValue(run)
+  const harnesses = [{ ...props.harnesses[0], capabilities: { interactive_permissions: true, session_resume: true } }]
+  const previous = { ...run, harness_session_ref: 'previous', resource_state: 'quiescent' as const }
+  const last = { ...run, run_id: 'last', attempt: 2, resource_state: 'quiescent' as const }
+  const selected = { ...detail, runs: [previous], interactions: [], allowed_actions: ['start_run'] }
+  vi.mocked(api.output).mockImplementation(async id => ({ ...page, run_id: id, content: 'Transcript ' + id }))
+  const { rerender } = render(<ExecutionPane {...props} detail={selected} harnesses={harnesses}/>)
+  await screen.findByText('Transcript r')
+  expect(screen.getByLabelText('Resume session')).toBeTruthy()
+  rerender(<ExecutionPane {...props} harnesses={harnesses} detail={{ ...selected, runs: [previous, last] }}/>)
+  await screen.findByText('Transcript last')
+  expect(screen.queryByText('Transcript r')).toBeNull()
+  expect(screen.getAllByRole('region', { name: 'Conversation' })).toHaveLength(1)
+  expect(screen.queryByLabelText('Resume session')).toBeNull()
+  await user.type(screen.getByLabelText('Follow-up instruction'), 'Try again{Enter}')
+  expect(start).toHaveBeenCalledWith('w', 'demo', 'Try again', false)
+})
+
 test('returning to an earlier harness resumes its session', async () => {
   const user = userEvent.setup()
   const start = vi.spyOn(api, 'start').mockResolvedValue(run)

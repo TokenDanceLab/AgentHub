@@ -42,6 +42,18 @@ With **Start run immediately** selected, AgentHub checks the chosen harness. ACP
 
 To work manually, clear **Start run immediately**, edit the isolated worktree shown in the run pane, then choose **Capture**. If the engine saves work but fails to start its run, retry from the saved item. API clients can recover it from `details.created_work_id` in the error response to `POST /v2/works`.
 
+Send follow-ups from the run pane. When the latest session for that harness and work item supports loading, keep **Resume session** checked to continue it or clear it to start fresh. The workbench saves the last 256 KiB of output at the end of each run. Older runs and runs interrupted by an engine crash may have no saved output.
+
+### Try TokenDance Agent
+
+Use an [Agent SDK checkout](https://github.com/TokenDanceLab/agent-sdk-go) that includes `cmd/tdagent`. Run `go install ./cmd/tdagent` in the SDK repository and put `tdagent` on the workbench's `PATH`. For an offline check, save this profile as `harnesses.json`.
+
+```json
+[{"id":"tdagent-acp","args":["acp","--offline"]}]
+```
+
+Run `go run ./engine/cmd/agenthub serve --allow <repository-root> --harnesses harnesses.json` and choose **TokenDance Agent (ACP)** in **New Work**. Offline mode streams scripted text. The default command, `tdagent acp`, reads `AGENT_BASE_URL`, `AGENT_MODEL` and optionally `AGENT_API_KEY`. The initial adapter is read-only and starts a new session for each run.
+
 ### UI development with live reload
 
 Run `go run ./engine/cmd/agenthub serve --addr 127.0.0.1:5176 --allow <repository-root>` from the repository root and `pnpm --dir ui dev` in another terminal. In the one-time login URL printed by the engine, change only the port to `5175` and open it in the browser. Keep the host as `127.0.0.1`. Vite proxies pairing, API calls and SSE to the local engine. Get another link with `agenthub open --print-only` if needed.

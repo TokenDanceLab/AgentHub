@@ -233,10 +233,12 @@ type DeliverInput struct {
 }
 
 type RunOutputPage struct {
-	RunID      string `json:"run_id"`
-	Content    string `json:"content"`
-	Truncated  bool   `json:"truncated"`
-	NextCursor string `json:"next_cursor,omitempty"`
+	RunID       string `json:"run_id"`
+	Content     string `json:"content"`
+	Truncated   bool   `json:"truncated"`
+	NextCursor  string `json:"next_cursor,omitempty"`
+	Reset       bool   `json:"reset,omitempty"`
+	Unavailable bool   `json:"unavailable,omitempty"`
 }
 
 type EngineService interface {

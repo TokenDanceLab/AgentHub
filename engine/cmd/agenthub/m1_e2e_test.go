@@ -31,7 +31,7 @@ func TestM1HelperProcess(t *testing.T) {
 		if err := os.WriteFile("hello.txt", []byte("from-cli-v1\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		_, _ = io.WriteString(os.Stdout, "edited hello.txt\n")
+		_, _ = io.WriteString(os.Stdout, "edited hello.txt\n"+os.Getenv("AH_M1_TEST_ROLE")+"\n")
 		os.Exit(0)
 	}
 }
@@ -226,6 +226,11 @@ func TestM1E2E_J1_And_F03_StaleRejection_BranchDelivery(t *testing.T) {
 	runs, err := st.ListRunsByWork(context.Background(), created.Work.WorkID)
 	if err != nil || len(runs) != 1 || runs[0].ProcessScopeJSON == nil || *runs[0].ProcessScopeJSON == "" {
 		t.Fatalf("expected persisted process_scope_json on agent run, got %+v err=%v", runs, err)
+	}
+	status, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodGet, "/v2/runs/"+runs[0].RunID+"/output", nil)
+	var output domain.RunOutputPage
+	if status != http.StatusOK || json.Unmarshal(raw, &output) != nil || output.Content != "edited hello.txt\n[REDACTED]\n" {
+		t.Fatalf("unexpected output HTTP %d: %s", status, raw)
 	}
 	status, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodGet, "/v2/revisions/"+rev1.RevisionID+"/diff?content_digest="+rev1.ContentDigest, nil)
 	if status != http.StatusOK || !strings.Contains(string(raw), "from-cli-v1") {
@@ -526,7 +531,14 @@ func TestM1E2E_ExternalSubmit_And_LocalApply_And_F02_Reconcile(t *testing.T) {
 		t.Fatalf("F02 late decide expected 409 INTERACTION_CLOSED, got HTTP %d: %s", status, raw)
 	}
 
-	// Verify all 6 built-in harnesses are listed via GET /v2/harnesses.
+	// Runs interrupted before a checkpoint are distinguishable from empty output.
+	status, raw = apiJSON(t, srv2.Addr(), srv2.BearerToken(), http.MethodGet, "/v2/runs/"+r.RunID+"/output", nil)
+	var page domain.RunOutputPage
+	if status != http.StatusOK || json.Unmarshal(raw, &page) != nil || !page.Unavailable {
+		t.Fatalf("interrupted output HTTP %d: %s", status, raw)
+	}
+
+	// Verify the built-in harnesses are listed via GET /v2/harnesses.
 	status, raw = apiJSON(t, srv2.Addr(), srv2.BearerToken(), http.MethodGet, "/v2/harnesses", nil)
 	if status != http.StatusOK {
 		t.Fatalf("list harnesses HTTP %d: %s", status, raw)
@@ -534,7 +546,16 @@ func TestM1E2E_ExternalSubmit_And_LocalApply_And_F02_Reconcile(t *testing.T) {
 	var hResp struct {
 		Harnesses []domain.HarnessProfile `json:"harnesses"`
 	}
-	if err := json.Unmarshal(raw, &hResp); err != nil || len(hResp.Harnesses) != 6 {
-		t.Fatalf("expected 6 built-in harnesses, got %d: %s", len(hResp.Harnesses), raw)
+	if err := json.Unmarshal(raw, &hResp); err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, p := range hResp.Harnesses {
+		seen[p.ID] = true
+	}
+	for _, id := range []string{"codex-acp", "claude-acp", "opencode-acp", "agy", "pi", "dsh", "tdagent-acp"} {
+		if !seen[id] {
+			t.Errorf("missing built-in harness %q", id)
+		}
 	}
 }
