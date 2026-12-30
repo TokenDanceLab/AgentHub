@@ -55,8 +55,7 @@ func NewUUIDv7() string {
 	b[5] = byte(ms)
 
 	// Version 7 (0b0111) + 12-bit monotonic sequence.
-	b[6] = 0x70 | byte((seq>>8)&0x0f)
-	b[7] = byte(seq)
+	binary.BigEndian.PutUint16(b[6:8], 0x7000|(seq&0x0fff))
 	// Variant RFC 4122/9562 (0b10xx).
 	b[8] = (b[8] & 0x3f) | 0x80
 

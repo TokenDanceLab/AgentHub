@@ -83,12 +83,12 @@ func Open(dataDir string) (*Store, error) {
 		return nil, err
 	}
 	if err = lockFile(f); err != nil {
-		f.Close()
+		_ = f.Close()
 		return nil, domain.WrapError(domain.ErrCodeEngineLocked, "cannot acquire engine.lock", err)
 	}
 	s := &Store{lock: f}
 	if err = s.openDB(dir); err != nil {
-		s.Close()
+		_ = s.Close()
 		return nil, dbError(err)
 	}
 	return s, nil
