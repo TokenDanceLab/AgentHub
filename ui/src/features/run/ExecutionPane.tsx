@@ -82,7 +82,7 @@ export function ExecutionPane({ detail, harnesses, defaultHarnessId, online, liv
       <ConversationScrollButton/>
     </Conversation>
     <div className="composer-wrap">
-      <PromptInput key={run?.run_id} run={run} history={agents} harnesses={harnesses} defaultHarnessId={defaultHarnessId}
+      <PromptInput workId={work.work_id} run={run} history={agents} harnesses={harnesses} defaultHarnessId={defaultHarnessId}
         canStart={allowed('start_run')} canCapture={allowed('capture_revision')} canCancel={allowed('cancel_run')}
         start={(id, instruction, resume) => submit('start_run', () => api.start(work.work_id, id, instruction, resume))}
         capture={() => void submit('capture_revision', () => api.capture(work.work_id))}

@@ -39,6 +39,7 @@ export type Work = {
 
 export type Run = {
   run_id: string
+  work_id?: string
   attempt: number
   created_at?: number
   finished_at?: number
@@ -98,6 +99,7 @@ export type RevisionDiff = Pick<Revision, 'revision_id' | 'content_digest'> & {
 
 export type Check = {
   check_id: string
+  run_id?: string
   revision_id: string
   content_digest: string
   check_name: string
