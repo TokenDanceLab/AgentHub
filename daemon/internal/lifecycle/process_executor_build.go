@@ -20,6 +20,7 @@ import (
 // All fields are read-only to the caller after buildAndStartProcess returns.
 type startedProcess struct {
 	cmd             *exec.Cmd
+	managed         *managedProcess
 	stdout          io.ReadCloser
 	stderr          io.ReadCloser
 	stdin           io.WriteCloser
@@ -85,6 +86,10 @@ func (e *ProcessExecutor) buildAndStartProcess(
 
 	e.snapshotWorkdir(run, workDir)
 
+	if inProcess, ok := adapter.(adapters.InProcessAdapter); ok && inProcess.RunsInProcess() {
+		return e.startInProcessAdapter(ctx, run, workDir, adapterLabel, recordStart, runStartTime)
+	}
+
 	_, extraEnv, err := e.profile.ExtraEnvTemplate.Expand(runCtx)
 	if err != nil {
 		e.publishFailed(run, err)
@@ -104,11 +109,13 @@ func (e *ProcessExecutor) buildAndStartProcess(
 	setResourceLimits(cmd)
 	slog.Debug("executor.subprocess.starting", subprocessStartingLogArgs(run.ID, cmdPath, args, attempt)...)
 	subprocessStart := time.Now()
-	startErr := cmd.Start()
+	managed, startErr := startManagedProcess(cmd)
 	switch classifyCmdStartOutcome(startErr, ctx.Err()) {
 	case cmdStartCancelled:
-		if cmd.Process != nil {
-			_, _ = cmd.Process.Wait()
+		if managed != nil {
+			_ = killProcessTree(managed)
+			_ = cmd.Wait()
+			managed.waitProcessTreeReleased()
 		}
 		e.publishCancelled(run)
 		return nil, ctx.Err()
@@ -119,44 +126,27 @@ func (e *ProcessExecutor) buildAndStartProcess(
 		// Process started successfully; continue to post-start setup.
 	}
 	if ctxErr := ctx.Err(); ctxErr != nil {
-		_ = killProcessTree(cmd.Process)
-		_, _ = cmd.Process.Wait()
+		_ = killProcessTree(managed)
+		_ = cmd.Wait()
+		managed.waitProcessTreeReleased()
 		e.publishCancelled(run)
 		return nil, ctxErr
 	}
 
-	slog.Debug("executor.subprocess.started", subprocessStartedLogArgs(run.ID, cmd.Process)...)
+	slog.Debug("executor.subprocess.started", subprocessStartedLogArgs(run.ID, managed.osProcess())...)
 
 	// Track process for graceful shutdown signals.
 	watchStop := make(chan struct{})
 	e.mu.Lock()
-	e.processes[run.ID] = cmd.Process
+	e.processes[run.ID] = managed
 	e.mu.Unlock()
-	safego.SafeGo("watchRunProcess", func() { e.watchRunProcess(ctx, run.ID, cmd.Process, watchStop) })
+	safego.SafeGo("watchRunProcess", func() { e.watchRunProcess(ctx, run.ID, managed, watchStop) })
 
-	// Record metrics: run has started successfully
-	if recordStart {
-		e.metrics.RecordRunStart(adapterLabel)
-		*runStartTime = time.Now()
-	}
-
-	// Record the executor-resolved workDir as run evidence before the started
-	// transition so run.started carries it (#1967). Empty workDir is honest:
-	// it means no workspace was resolved and run review stays read-only.
-	if workDir != "" {
-		if _, ok := e.store.SetRunWorkDir(run.ID, workDir); !ok {
-			slog.Warn("executor.run.workdir_record_failed", "runId", run.ID, "workDir", workDir)
-		}
-	}
-	started, ok := e.store.SetRunStatusIf(run.ID, "started", "queued")
-	if ok {
-		e.bus.Publish("run.started", runScope(started), RunResponse(started))
-		e.fireHubAck(run.ID)
-	}
-	e.checkPersistError(run.ID)
+	e.recordRunStarted(run, workDir, adapterLabel, recordStart, runStartTime)
 
 	return &startedProcess{
 		cmd:             cmd,
+		managed:         managed,
 		stdout:          stdout,
 		stderr:          stderr,
 		stdin:           stdin,
@@ -219,6 +209,11 @@ func (e *ProcessExecutor) collectAndWaitOutput(
 		e.mu.Unlock()
 	}
 
+	if proc.cmd == nil {
+		parseErr = e.collectInProcessOutput(ctx, run, runCtx, adapter)
+		return
+	}
+
 	var wg sync.WaitGroup
 	outputLimiter := newRunOutputLimiter(e.maxRunOutputBytes)
 	wg.Add(1)
@@ -246,6 +241,7 @@ func (e *ProcessExecutor) collectAndWaitOutput(
 	// Stop the context watcher before Wait so it cannot race with reaping.
 	close(proc.watchStop)
 	waitErr = proc.cmd.Wait()
+	proc.managed.waitProcessTreeReleased()
 	return
 }
 

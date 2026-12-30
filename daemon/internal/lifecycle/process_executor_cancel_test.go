@@ -119,7 +119,7 @@ func TestProcessExecutorCancelGraceNotImmediateKill(t *testing.T) {
 	// Immediately after Cancel the child must still be alive. If CommandContext
 	// were wired to the same ctx, Go would already have SIGKILLed it.
 	time.Sleep(80 * time.Millisecond)
-	if !processLikelyAlive(procAfter) {
+	if !processLikelyAlive(procAfter.osProcess()) {
 		t.Fatal("process died immediately after Cancel; grace period was defeated")
 	}
 

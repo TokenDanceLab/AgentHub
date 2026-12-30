@@ -111,6 +111,7 @@ export interface ComposerIntent {
   attachments: ComposerAttachment[];
   approvalMode: ApprovalMode;
   workDir?: string;
+  worktreeIsolation?: boolean;
   replyTo?: ReplyToContext;
   quote?: QuoteContext;
   /**

@@ -131,6 +131,16 @@ type PreflightAdapter interface {
 	PreflightCheck() error
 }
 
+// InProcessAdapter is implemented by adapters whose execution happens inside
+// the daemon process instead of in a child process. ProcessExecutor skips
+// starting and reaping a child process for these adapters while preserving the
+// normal lifecycle, context propagation, event wrappers, cancellation, and
+// error classification. ParseStream must not require subprocess stdio.
+type InProcessAdapter interface {
+	AgentAdapter
+	RunsInProcess() bool
+}
+
 // _ is a compile-time assertion that the contract types stay importable
 // through this package for existing call sites.
 var _ = orchestration.AgentAdapter(nil)

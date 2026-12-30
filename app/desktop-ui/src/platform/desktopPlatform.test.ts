@@ -71,6 +71,65 @@ describe('createDesktopPlatform', () => {
     expect(submitRun.mock.calls[0]?.[0]).not.toHaveProperty('provider');
   });
 
+  it.each([true, false])(
+    'forwards explicit worktreeIsolation=%s through the Local Edge run request',
+    async (worktreeIsolation) => {
+      const submitRun = vi.fn().mockResolvedValue({
+        runId: 'run-edge-1',
+        projectId: 'project-edge',
+        threadId: 'thread-edge',
+        status: 'queued',
+      });
+      const platform = createDesktopPlatform({
+        activeProjectId: 'project-edge',
+        activeThreadId: 'thread-edge',
+        submitRun,
+      });
+
+      await platform.runs.submitComposerIntent({
+        conversationId: 'thread-edge',
+        text: 'isolate this run',
+        mode: 'code',
+        mentions: [],
+        attachments: [],
+        approvalMode: 'suggest',
+        workDir: '/workspace/AgentHub',
+        worktreeIsolation,
+      });
+
+      expect(submitRun).toHaveBeenCalledWith(expect.objectContaining({
+        workDir: '/workspace/AgentHub',
+        worktreeIsolation,
+      }));
+    },
+  );
+
+  it('omits worktreeIsolation when the composer intent does not specify it', async () => {
+    const submitRun = vi.fn().mockResolvedValue({
+      runId: 'run-edge-1',
+      projectId: 'project-edge',
+      threadId: 'thread-edge',
+      status: 'queued',
+    });
+    const platform = createDesktopPlatform({
+      activeProjectId: 'project-edge',
+      activeThreadId: 'thread-edge',
+      submitRun,
+    });
+
+    await platform.runs.submitComposerIntent({
+      conversationId: 'thread-edge',
+      text: 'use legacy working directory behavior',
+      mode: 'code',
+      mentions: [],
+      attachments: [],
+      approvalMode: 'suggest',
+      workDir: '/workspace/AgentHub',
+    });
+
+    expect(submitRun.mock.calls[0]?.[0]).not.toHaveProperty('worktreeIsolation');
+  });
+
   it('keeps Desktop run submission owned by the Local Edge target preference', async () => {
     const submitRun = vi.fn().mockResolvedValue({
       runId: 'run-edge-1',

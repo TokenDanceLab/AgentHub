@@ -418,7 +418,9 @@ test.describe('OIDC Login — Session Persistence', () => {
     await page.getByRole('button', { name: /^(退出登录|Log out|user\.logout)$/ }).click();
 
     await expect.poll(() => logoutCalls).toBe(1);
-    await expect(page.getByRole('heading', { name: /登录 AgentHub|Sign in to AgentHub/i })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: /在本地开始使用 AgentHub|Get started locally with AgentHub/i }),
+    ).toBeVisible();
     await expect.poll(() => page.evaluate(() => ({
       accessToken: sessionStorage.getItem('agenthub_hub_token'),
       tokenSource: localStorage.getItem('agenthub_token_source'),

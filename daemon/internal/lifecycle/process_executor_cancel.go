@@ -3,7 +3,6 @@ package lifecycle
 import (
 	"context"
 	"log/slog"
-	"os"
 	"time"
 
 	"github.com/TokenDanceLab/AgentHub/pkg/safego"
@@ -64,8 +63,9 @@ func (e *ProcessExecutor) Cancel(runID string) CancelResult {
 			if err := killProcessTree(proc); err != nil {
 				slog.Debug("process: force kill failed", "run_id", runID, "error", err)
 			}
-			// run() also Wait()s; a second Wait is best-effort reaping only.
-			if _, err := proc.Wait(); err != nil {
+			// run() owns os.Process reaping through Cmd.Wait. Wait here for
+			// the platform process tree to finish draining after the kill.
+			if err := proc.waitAfterForceKill(); err != nil {
 				slog.Warn("process wait error after kill", "run_id", runID, "error", err)
 			}
 		})
@@ -89,7 +89,7 @@ func (e *ProcessExecutor) Cancel(runID string) CancelResult {
 // watchRunProcess terminates a child when the run context ends and Cancel has
 // not already armed a grace path. Without this, dropping CommandContext would
 // leave run-timeout processes orphaned (#988).
-func (e *ProcessExecutor) watchRunProcess(ctx context.Context, runID string, proc *os.Process, stop <-chan struct{}) {
+func (e *ProcessExecutor) watchRunProcess(ctx context.Context, runID string, proc *managedProcess, stop <-chan struct{}) {
 	select {
 	case <-stop:
 		return

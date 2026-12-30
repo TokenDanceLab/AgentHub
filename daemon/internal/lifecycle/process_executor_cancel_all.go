@@ -3,7 +3,6 @@ package lifecycle
 import (
 	"context"
 	"log/slog"
-	"os"
 )
 
 // CancelAll synchronously cancels every in-flight run managed by this executor.
@@ -26,7 +25,7 @@ func (e *ProcessExecutor) CancelAll(ctx context.Context) {
 	e.mu.Lock()
 	runIDs := make([]string, 0, len(e.running))
 	cancels := make([]context.CancelFunc, 0, len(e.running))
-	procs := make(map[string]*os.Process, len(e.processes))
+	procs := make(map[string]*managedProcess, len(e.processes))
 	for id, cancel := range e.running {
 		runIDs = append(runIDs, id)
 		cancels = append(cancels, cancel)

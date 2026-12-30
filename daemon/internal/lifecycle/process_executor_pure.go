@@ -43,10 +43,9 @@ type ProcessExecutorConfig struct {
 	// Zero means use defaultShutdownGracePeriod (10 seconds).
 	ShutdownGracePeriod time.Duration
 
-	// ShutdownForceTimeout is how long to wait after sending SIGTERM (Unix)
-	// before escalating to SIGKILL. Zero means use defaultShutdownForceTimeout
-	// (5 seconds). Only relevant on Unix; on Windows we escalate directly to
-	// os.Kill after the grace period.
+	// ShutdownForceTimeout is how long to wait after the graceful signal
+	// (SIGTERM on Unix) before escalating to force-kill the process tree.
+	// Zero means use defaultShutdownForceTimeout (5 seconds).
 	ShutdownForceTimeout time.Duration
 }
 
@@ -111,7 +110,7 @@ func buildProcessExecutor(
 		evidenceGateCfg:           evidenceGateCfg,
 		faultEscalationCfg:        faultEscalationCfg,
 		running:                   make(map[string]context.CancelFunc),
-		processes:                 make(map[string]*os.Process),
+		processes:                 make(map[string]*managedProcess),
 		runOutputs:                make(map[string]*runnerctx.RunOutputStore),
 		runToAgent:                make(map[string]string),
 		hubTasks:                  make(map[string]string),

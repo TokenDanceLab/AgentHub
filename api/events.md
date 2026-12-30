@@ -36,6 +36,8 @@ Hub/Edge 实时面均为 **at-least-once**：重连、离线队列、outbox、�
 
 ## Edge EventEnvelope
 
+浏览器 `/v1/events` 客户端可将固定 `agenthub.edge.bearer.v1` 子协议标记与 Edge 凭据一并提交。服务端沿用既有 Edge 凭据鉴权，仅在客户端提交该标记时协商标记，绝不回显凭据，也不对未提交标记的客户端添加该响应头。
+
 ```json
 {
   "version": "v1",

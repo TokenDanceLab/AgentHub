@@ -52,7 +52,7 @@ export async function installEdgeSession(page: Page): Promise<void> {
 
 export async function enterEdgeWorkbench(page: Page): Promise<void> {
   await page.goto('/', { waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: /Local Edge/ }).click();
+  await page.getByRole('button', { name: /^(进入本地工作台|Open local workspace)$/ }).click();
   await expect(page.getByTestId('agenthub-workbench')).toBeVisible();
   await expect(page.getByRole('log')).toContainText('Ready');
 }
