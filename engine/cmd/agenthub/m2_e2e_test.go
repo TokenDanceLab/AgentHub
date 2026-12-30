@@ -76,11 +76,13 @@ func TestM2E2E_MCP_And_OpenCookieSession(t *testing.T) {
 		t.Fatalf("unexpected open URL: %q", callbackURL)
 	}
 	jar, _ := cookiejar.New(nil)
-	browser := &http.Client{Jar: jar, Timeout: 10 * time.Second}
+	browser := &http.Client{Jar: jar, Transport: &http.Transport{}, Timeout: 10 * time.Second}
+	t.Cleanup(browser.CloseIdleConnections)
 	resp, err := browser.Get(callbackURL)
 	if err != nil {
 		t.Fatal(err)
 	}
+	_, _ = io.Copy(io.Discard, resp.Body)
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusOK || resp.Request.URL.Path != "/" {
 		t.Fatalf("expected 302 -> / 200, got %d at %s", resp.StatusCode, resp.Request.URL.String())
@@ -90,6 +92,7 @@ func TestM2E2E_MCP_And_OpenCookieSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	_, _ = io.Copy(io.Discard, snapResp.Body)
 	_ = snapResp.Body.Close()
 	if snapResp.StatusCode != http.StatusOK {
 		t.Fatalf("F5 snapshot with cookie returned %d", snapResp.StatusCode)
@@ -102,6 +105,7 @@ func TestM2E2E_MCP_And_OpenCookieSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	_, _ = io.Copy(io.Discard, pairResp.Body)
 	_ = pairResp.Body.Close()
 	if pairResp.StatusCode != http.StatusForbidden {
 		t.Fatalf("cookie on /v2/pair-code expected 403, got %d", pairResp.StatusCode)

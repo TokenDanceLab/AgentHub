@@ -567,11 +567,13 @@ func TestPairCodeBearerOnly(t *testing.T) {
 	// Browser session cookie must be rejected with 403 FORBIDDEN.
 	code, _ := l.IssuePairCode()
 	jar, _ := cookiejar.New(nil)
-	browser := &http.Client{Jar: jar}
+	browser := &http.Client{Jar: jar, Transport: &http.Transport{}, Timeout: 5 * time.Second}
+	defer browser.CloseIdleConnections()
 	r, err := browser.Get("http://" + l.Addr() + "/auth/callback?code=" + code)
 	if err != nil {
 		t.Fatal(err)
 	}
+	_, _ = io.Copy(io.Discard, r.Body)
 	_ = r.Body.Close()
 	req, _ := http.NewRequest("POST", "http://"+l.Addr()+"/v2/pair-code", strings.NewReader("{}"))
 	req.Header.Set("Origin", "http://"+l.Addr())
@@ -580,6 +582,7 @@ func TestPairCodeBearerOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	_, _ = io.Copy(io.Discard, out.Body)
 	_ = out.Body.Close()
 	if out.StatusCode != 403 {
 		t.Fatalf("cookie /v2/pair-code status = %d, want 403", out.StatusCode)
