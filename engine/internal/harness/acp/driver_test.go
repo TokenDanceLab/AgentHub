@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -97,6 +98,10 @@ func TestMain(m *testing.M) {
 		<-time.After(time.Minute)
 		os.Exit(12)
 	}
+	if len(os.Args) == 2 && os.Args[1] == "permission-boundaries" {
+		runPermissionPeer()
+		os.Exit(0)
+	}
 	if len(os.Args) == 3 && os.Args[1] == "invalid-binding" {
 		replyWithoutBinding(os.Args[2])
 		os.Exit(0)
@@ -136,9 +141,22 @@ func replyWithoutBinding(mode string) {
 		case "session/load", "session/resume":
 			// A real result for an unrelated ID does not confirm this request.
 			_ = out.Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID + 80, "result": map[string]any{}})
-			if strings.HasSuffix(mode, "null") {
+			switch {
+			case strings.HasSuffix(mode, "null"):
 				reply["result"] = nil
+			case strings.HasSuffix(mode, "decimal"), strings.HasSuffix(mode, "exponent"):
+				suffix := ".0"
+				if strings.HasSuffix(mode, "exponent") {
+					suffix = "e0"
+				}
+				reply["id"] = json.Number(strconv.Itoa(req.ID) + suffix)
+				reply["result"] = map[string]any{}
+			case strings.HasSuffix(mode, "duplicate"):
+				_ = out.Encode(map[string]any{"jsonrpc": "2.0", "id": json.Number(strconv.Itoa(req.ID) + ".0"), "result": nil})
+				reply["result"] = map[string]any{}
 			}
+		case "session/prompt":
+			reply["result"] = sdk.PromptResponse{StopReason: sdk.StopReasonEndTurn}
 		default:
 			return
 		}
@@ -507,7 +525,12 @@ func TestCancelPendingPermission(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { _, err := d.RunTurn(ctx, p, req, s); done <- err }()
+	var result domain.TurnResult
+	go func() {
+		var err error
+		result, err = d.RunTurn(ctx, p, req, s)
+		done <- err
+	}()
 	select {
 	case <-s.requests:
 	case err := <-done:
@@ -518,8 +541,8 @@ func TestCancelPendingPermission(t *testing.T) {
 	if err := d.Cancel(ctx, req.Owner); err != nil {
 		t.Fatal(err)
 	}
-	if err := <-done; !errors.Is(err, context.Canceled) || !supervisor.notified.Load() || !supervisor.cancelled.Load() {
-		t.Fatalf("cancel: %v, notified %v, stopped %v", err, supervisor.notified.Load(), supervisor.cancelled.Load())
+	if err := <-done; !errors.Is(err, context.Canceled) || !supervisor.notified.Load() || !result.Quiescent {
+		t.Fatalf("cancel: %v, notified %v, quiescent %v", err, supervisor.notified.Load(), result.Quiescent)
 	}
 }
 

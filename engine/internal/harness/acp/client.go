@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"io"
 	"maps"
 	"regexp"
 	"strings"
@@ -18,67 +17,14 @@ import (
 )
 
 type client struct {
-	req       domain.TurnRequest
-	sink      domain.TurnSink
-	ctx       context.Context
-	abort     context.CancelCauseFunc
-	session   atomic.Pointer[sdk.SessionId]
-	restoreID atomic.Uint64
-	restored  atomic.Bool
+	req     domain.TurnRequest
+	sink    domain.TurnSink
+	ctx     context.Context
+	abort   context.CancelCauseFunc
+	session atomic.Pointer[sdk.SessionId]
+	replies permissionReplies
 	// One client per prompt. Retain only announced edit paths, never file bodies.
 	edits pendingEdits
-}
-
-// The SDK writes one serialized JSON-RPC frame at a time under its write
-// lock. Check at that boundary as cancellation may win during encoding.
-type sessionInput struct {
-	client *client
-	stdin  io.Writer
-}
-
-func (w sessionInput) Write(frame []byte) (int, error) {
-	c := w.client
-	restoring := c.req.ResumeSessionID != "" && c.session.Load() == nil
-	if restoring || c.ctx.Err() != nil {
-		var request struct {
-			Method string
-			ID     json.RawMessage
-		}
-		if err := json.Unmarshal(frame, &request); err != nil {
-			return 0, err
-		}
-		switch request.Method {
-		case sdk.AgentMethodSessionPrompt:
-			if err := context.Cause(c.ctx); err != nil {
-				return 0, err
-			}
-		case sdk.AgentMethodSessionLoad, sdk.AgentMethodSessionResume:
-			var id uint64
-			if err := json.Unmarshal(request.ID, &id); err != nil {
-				return 0, err
-			}
-			c.restoreID.Store(id)
-		}
-	}
-	return w.stdin.Write(frame)
-}
-
-// Missing and null results decode to the same zero value as {} in the
-// typed SDK. Only the first response for the restore request can confirm it.
-func (c *client) observeRestore(line []byte) {
-	id := c.restoreID.Load()
-	if id == 0 {
-		return
-	}
-	var response struct {
-		ID     uint64
-		Method string
-		Result *struct{}
-	}
-	if json.Unmarshal(line, &response) == nil && response.Method == "" && response.ID == id {
-		c.restoreID.Store(0)
-		c.restored.Store(response.Result != nil)
-	}
 }
 
 func (c *client) bound(id sdk.SessionId) bool {
@@ -266,27 +212,4 @@ func sanitizeCommandForApproval(raw string) string {
 		return string(runes[:maxRunes-3]) + "..."
 	}
 	return s
-}
-
-// These methods are deliberately absent from our advertised capabilities.
-func (*client) ReadTextFile(context.Context, sdk.ReadTextFileRequest) (sdk.ReadTextFileResponse, error) {
-	return sdk.ReadTextFileResponse{}, sdk.NewMethodNotFound("fs/read_text_file")
-}
-func (*client) WriteTextFile(context.Context, sdk.WriteTextFileRequest) (sdk.WriteTextFileResponse, error) {
-	return sdk.WriteTextFileResponse{}, sdk.NewMethodNotFound("fs/write_text_file")
-}
-func (*client) CreateTerminal(context.Context, sdk.CreateTerminalRequest) (sdk.CreateTerminalResponse, error) {
-	return sdk.CreateTerminalResponse{}, sdk.NewMethodNotFound("terminal/create")
-}
-func (*client) KillTerminal(context.Context, sdk.KillTerminalRequest) (sdk.KillTerminalResponse, error) {
-	return sdk.KillTerminalResponse{}, sdk.NewMethodNotFound("terminal/kill")
-}
-func (*client) TerminalOutput(context.Context, sdk.TerminalOutputRequest) (sdk.TerminalOutputResponse, error) {
-	return sdk.TerminalOutputResponse{}, sdk.NewMethodNotFound("terminal/output")
-}
-func (*client) ReleaseTerminal(context.Context, sdk.ReleaseTerminalRequest) (sdk.ReleaseTerminalResponse, error) {
-	return sdk.ReleaseTerminalResponse{}, sdk.NewMethodNotFound("terminal/release")
-}
-func (*client) WaitForTerminalExit(context.Context, sdk.WaitForTerminalExitRequest) (sdk.WaitForTerminalExitResponse, error) {
-	return sdk.WaitForTerminalExitResponse{}, sdk.NewMethodNotFound("terminal/wait_for_exit")
 }

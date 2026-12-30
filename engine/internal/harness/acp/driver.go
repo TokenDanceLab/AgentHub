@@ -68,16 +68,18 @@ func (g *gatedReader) Read(p []byte) (int, error) {
 	return g.inner.Read(p)
 }
 
-func initialize(ctx context.Context, h *client, s domain.ProcStreams) (*sdk.ClientSideConnection, sdk.InitializeResponse, error) {
-	// acp-go-sdk spawns its receive goroutine inside NewClientSideConnection before
+func initialize(ctx context.Context, h *client, s domain.ProcStreams) (*sdk.Connection, sdk.InitializeResponse, error) {
+	// acp-go-sdk spawns its receive goroutine inside NewConnection before
 	// SetLogger can run. Gate the first Read until SetLogger finishes so shutdown
 	// logging cannot race with SetLogger.
 	ready := make(chan struct{})
 	reader := &gatedReader{ready: ready, inner: s.Stdout}
-	conn := sdk.NewClientSideConnection(h, sessionInput{h, s.Stdin}, io.TeeReader(reader, &editObserver{client: h}))
+	conn := sdk.NewConnection(h.handle, sessionInput{h, s.Stdin}, io.TeeReader(reader, &editObserver{client: h}))
 	conn.SetLogger(slog.New(slog.NewTextHandler(io.Discard, nil)))
 	close(ready)
-	resp, err := conn.Initialize(ctx, sdk.InitializeRequest{ProtocolVersion: sdk.ProtocolVersionNumber, ClientInfo: &sdk.Implementation{Name: "agenthub", Version: "1"}})
+	resp, err := sdk.SendRequest[sdk.InitializeResponse](conn, ctx, sdk.AgentMethodInitialize, sdk.InitializeRequest{
+		ProtocolVersion: sdk.ProtocolVersionNumber, ClientInfo: &sdk.Implementation{Name: "agenthub", Version: "1"},
+	})
 	if err != nil {
 		return nil, resp, protocolError("initialize failed", err)
 	}
@@ -149,6 +151,11 @@ func (d *Driver) RunTurn(ctx context.Context, p domain.HarnessProfile, req domai
 	if sink == nil || !filepath.IsAbs(req.WorktreeRoot) {
 		return domain.TurnResult{Quiescent: true}, domain.NewError(domain.ErrCodeInvalidRequest, "ACP requires an absolute worktree path and sink")
 	}
+	// On cooperative cancellation, close stdin and give the peer time to
+	// consume its last replies and exit within the notification budget.
+	var cancelled bool
+	done := make(chan struct{})
+	defer close(done)
 	res, err := d.runtime.Run(ctx, p, req, func(ctx context.Context, s domain.ProcStreams) (domain.TurnResult, error) {
 		var result domain.TurnResult
 		ctx, abort := context.WithCancelCause(ctx)
@@ -162,23 +169,34 @@ func (d *Driver) RunTurn(ctx context.Context, p domain.HarnessProfile, req domai
 		}
 		method := sessionResumeMethod(p, init.AgentCapabilities)
 		id := sdk.SessionId(req.ResumeSessionID)
+		confirmed := id == ""
 		switch {
 		case id == "":
-			sess, err := conn.NewSession(ctx, sdk.NewSessionRequest{Cwd: req.WorktreeRoot, McpServers: []sdk.McpServer{}})
+			sess, err := sdk.SendRequest[sdk.NewSessionResponse](conn, ctx, sdk.AgentMethodSessionNew, sdk.NewSessionRequest{
+				Cwd: req.WorktreeRoot, McpServers: []sdk.McpServer{},
+			})
 			if err != nil || sess.SessionId == "" {
 				return result, protocolError("could not start a session. Check the runner configuration. No prompt was sent.", err)
 			}
 			id = sess.SessionId
 		case method == methodResume:
-			_, err = conn.ResumeSession(ctx, sdk.ResumeSessionRequest{Cwd: req.WorktreeRoot, SessionId: id})
+			var reply *sdk.ResumeSessionResponse
+			reply, err = sdk.SendRequest[*sdk.ResumeSessionResponse](conn, ctx, sdk.AgentMethodSessionResume, sdk.ResumeSessionRequest{
+				Cwd: req.WorktreeRoot, SessionId: id,
+			})
+			confirmed = reply != nil
 		case method == methodLoad:
-			_, err = conn.LoadSession(ctx, sdk.LoadSessionRequest{Cwd: req.WorktreeRoot, SessionId: id, McpServers: []sdk.McpServer{}})
+			var reply *sdk.LoadSessionResponse
+			reply, err = sdk.SendRequest[*sdk.LoadSessionResponse](conn, ctx, sdk.AgentMethodSessionLoad, sdk.LoadSessionRequest{
+				Cwd: req.WorktreeRoot, SessionId: id, McpServers: []sdk.McpServer{},
+			})
+			confirmed = reply != nil
 		case !p.Capabilities.SessionResume:
 			return result, domain.NewError(domain.ErrCodeHarnessUnavailable, "ACP session continuation is disabled. Enable it in the runner profile or start a new session. No prompt was sent.")
 		default:
 			return result, domain.NewError(domain.ErrCodeHarnessUnavailable, "ACP runner advertised neither session/resume nor session/load. Check the runner configuration or start a new session. No prompt was sent.")
 		}
-		if err != nil || (req.ResumeSessionID != "" && !h.restored.Load()) {
+		if err != nil || !confirmed {
 			return result, protocolError("could not restore the session. Check the runner's session storage or start a new session. No prompt was sent.", err)
 		}
 		if err := sink.Emit(ctx, domain.TurnEvent{Kind: "session_bound", SessionID: string(id), SessionResume: method != ""}); err != nil {
@@ -188,35 +206,36 @@ func (d *Driver) RunTurn(ctx context.Context, p domain.HarnessProfile, req domai
 		result.SessionResume = method != ""
 		active := &activePrompt{
 			stopEvents: stopEvents,
-			notify:     func(ctx context.Context) error { return conn.Cancel(ctx, sdk.CancelNotification{SessionId: id}) },
-			done:       make(chan struct{}),
+			notify: func(ctx context.Context) error {
+				return conn.SendNotification(ctx, sdk.AgentMethodSessionCancel, sdk.CancelNotification{SessionId: id})
+			},
+			done: done,
 		}
 		d.sessions.Store(req.Owner, active)
 		defer d.sessions.Delete(req.Owner)
-		defer close(active.done)
-		// The SDK writes a request before checking its context. Recording the
-		// binding can take long enough for the user to cancel the turn.
-		if err := context.Cause(events); err != nil {
+		// The SDK has drained replay notifications. Drain any independently
+		// dispatched permission requests before enabling live approvals.
+		if err := h.finishReplies(events, conn.Done(), &id); err != nil {
 			return result, err
 		}
-		// LoadSession drains replay notifications before returning. Only forward
-		// updates for the new prompt after that barrier and session_bound.
-		h.session.Store(&id)
-		prompt, err := conn.Prompt(ctx, sdk.PromptRequest{SessionId: id, Prompt: []sdk.ContentBlock{sdk.TextBlock(req.Instruction)}})
+		prompt, err := sdk.SendRequest[sdk.PromptResponse](conn, ctx, sdk.AgentMethodSessionPrompt, sdk.PromptRequest{
+			SessionId: id, Prompt: []sdk.ContentBlock{sdk.TextBlock(req.Instruction)},
+		})
 		if ctx.Err() != nil {
 			return result, context.Cause(ctx)
 		}
 		result.StopReason = string(prompt.StopReason)
 		if events.Err() != nil {
-			return result, context.Canceled
+			cancelled = true
+			return result, h.finishReplies(ctx, conn.Done(), nil)
 		}
 		if err != nil {
 			return result, protocolError("prompt failed", err)
 		}
 		return result, nil
 	})
-	if err == nil && res.StopReason == string(sdk.StopReasonCancelled) {
-		err = context.Canceled
+	if cancelled || res.StopReason == string(sdk.StopReasonCancelled) {
+		err = errors.Join(context.Canceled, err)
 	}
 	return res, err
 }

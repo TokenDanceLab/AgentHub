@@ -127,7 +127,7 @@ func TestCancelledInputDropsLatePromptOnly(t *testing.T) {
 
 func TestRestoreRequiresAnExplicitResult(t *testing.T) {
 	for _, mode := range []string{"load", "resume"} {
-		for _, shape := range []string{"missing", "null"} {
+		for _, shape := range []string{"missing", "null", "duplicate"} {
 			t.Run(mode+"/"+shape, func(t *testing.T) {
 				d, p, req, s, supervisor := fixture(t, "codex-acp", "do not send")
 				p.Args = []string{"invalid-binding", mode + "-" + shape}
@@ -141,6 +141,20 @@ func TestRestoreRequiresAnExplicitResult(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestRestoreUsesSDKRequestIdentity(t *testing.T) {
+	for _, mode := range []string{"load-decimal", "resume-exponent"} {
+		t.Run(mode, func(t *testing.T) {
+			d, p, req, s, _ := fixture(t, "codex-acp", "continue")
+			p.Args = []string{"invalid-binding", mode}
+			req.ResumeSessionID = "session"
+			res, err := d.RunTurn(t.Context(), p, req, s)
+			if err != nil || res.StopReason != "end_turn" || !res.Quiescent || res.SessionID != "session" {
+				t.Fatalf("valid reply: result=%+v err=%v", res, err)
+			}
+		})
 	}
 }
 
