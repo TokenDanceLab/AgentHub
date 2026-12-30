@@ -8,14 +8,9 @@
   [中文](README.md) · [Website](https://hub.tokendancelab.com/) · [Quickstart](docs/developer-quickstart.en.md) · [Docs](docs/README.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md)
 
   [![CI](https://img.shields.io/github/actions/workflow/status/TokenDanceLab/agenthub/checks.yml?branch=master&style=flat-square&label=CI)](https://github.com/TokenDanceLab/agenthub/actions/workflows/checks.yml)
-  [![Release](https://img.shields.io/github/v/release/TokenDanceLab/agenthub?style=flat-square)](https://github.com/TokenDanceLab/agenthub/releases)
   [![Stars](https://img.shields.io/github/stars/TokenDanceLab/agenthub?style=flat-square)](https://github.com/TokenDanceLab/agenthub/stargazers)
   [![License](https://img.shields.io/badge/license-Apache--2.0-lightgrey?style=flat-square)](LICENSE)
 </div>
-
-<br />
-
-[![AgentHub](https://github.com/TokenDanceLab/agenthub/releases/download/promo-v1/agenthub-promo-cover.png)](https://github.com/TokenDanceLab/agenthub/releases/download/promo-v1/agenthub-promo.mp4)
 
 ## Highlights
 
@@ -26,11 +21,20 @@
 
 ## Quick Start
 
-### 1. First-Time Use (Packaged Desktop App)
+### 1. Run the local demo
 
-To run AgentHub on your own machine without installing Go, Node.js, or Docker, download the latest release ([`v0.7.1`](https://github.com/TokenDanceLab/agenthub/releases/tag/v0.7.1)) from [GitHub Releases](https://github.com/TokenDanceLab/agenthub/releases) (Windows `x64-setup.exe` / `x64-portable.zip`, Linux `amd64.deb` / `x86_64.AppImage`, verified with `SHA256SUMS`). Launch it to use the standalone workbench with the embedded local `daemon` out of the box (see [Developer Quickstart](docs/developer-quickstart.en.md) to connect to a self-hosted Server).
+Install Git, Go 1.27.3+, Node.js 24+, and pnpm 10.32.1. The demo creates a task in a temporary Git repository. Approve an action, review the diff, run the tests, and deliver the change to a branch. No API key, Docker, or database is required.
 
-Try the [local workbench demo](docs/developer-quickstart.en.md#workbench-demo) from source on `master`. Review a change, run Go tests, and deliver it to a temporary Git repository in a browser or the MyGo desktop app. The demo uses a scripted agent and needs no API key. It is not included in `v0.7.1`.
+```sh
+git clone https://github.com/TokenDanceLab/agenthub.git
+cd agenthub
+pnpm --dir ui install --frozen-lockfile
+pnpm --dir ui build
+pnpm --dir ui run bundle
+go run ./engine/cmd/agenthub demo
+```
+
+For the MyGo desktop window on Windows, replace the last command with `go run ./shell --demo`. See the [local workbench demo](docs/developer-quickstart.en.md#workbench-demo) for details.
 
 ### 2. Run from Local Source (Development / Self-Hosted Collaboration)
 

@@ -8,14 +8,9 @@
   [English](README_EN.md) · [官网](https://hub.tokendancelab.com/) · [快速上手](docs/developer-quickstart.md) · [文档](docs/README.md) · [路线图](ROADMAP.md) · [参与贡献](CONTRIBUTING.md)
 
   [![CI](https://img.shields.io/github/actions/workflow/status/TokenDanceLab/agenthub/checks.yml?branch=master&style=flat-square&label=CI)](https://github.com/TokenDanceLab/agenthub/actions/workflows/checks.yml)
-  [![Release](https://img.shields.io/github/v/release/TokenDanceLab/agenthub?style=flat-square)](https://github.com/TokenDanceLab/agenthub/releases)
   [![Stars](https://img.shields.io/github/stars/TokenDanceLab/agenthub?style=flat-square)](https://github.com/TokenDanceLab/agenthub/stargazers)
   [![License](https://img.shields.io/badge/license-Apache--2.0-lightgrey?style=flat-square)](LICENSE)
 </div>
-
-<br />
-
-[![AgentHub](https://github.com/TokenDanceLab/agenthub/releases/download/promo-v1/agenthub-promo-cover.png)](https://github.com/TokenDanceLab/agenthub/releases/download/promo-v1/agenthub-promo.mp4)
 
 ## 为什么做 AgentHub
 
@@ -26,11 +21,20 @@
 
 ## 快速开始
 
-### 1. 首次使用（打包桌面端）
+### 1. 运行本地演示
 
-想在自己电脑上直接体验，不需要安装 Go、Node.js 或 Docker：从 [GitHub Releases](https://github.com/TokenDanceLab/agenthub/releases) 下载最新正式版（当前为 [`v0.7.1`](https://github.com/TokenDanceLab/agenthub/releases/tag/v0.7.1)，Windows 提供 `x64-setup.exe` / `x64-portable.zip`，Linux 提供 `amd64.deb` / `x86_64.AppImage`，附 `SHA256SUMS` 校验文件），安装或解压运行即可使用内嵌本地 `daemon` 的单人工作台（接入自托管协作服务端见 [开发快速上手](docs/developer-quickstart.md)）。
+安装 Git、Go 1.27.3+、Node.js 24+ 和 pnpm 10.32.1，运行以下命令。演示会在临时 Git 仓库里创建一个任务，你可以审批操作、审阅差异、运行测试，再把改动交付到分支。无需 API Key、Docker 或数据库。
 
-想体验新工作台，可以从 `master` 源码运行[本地演示](docs/developer-quickstart.md#workbench-demo)。在浏览器或 MyGo 桌面窗口里审阅改动、运行 Go 测试，再交付到临时 Git 仓库。演示使用预设脚本，无需 API Key。正式版 `v0.7.1` 尚未包含这个入口。
+```sh
+git clone https://github.com/TokenDanceLab/agenthub.git
+cd agenthub
+pnpm --dir ui install --frozen-lockfile
+pnpm --dir ui build
+pnpm --dir ui run bundle
+go run ./engine/cmd/agenthub demo
+```
+
+在 Windows 上使用 MyGo 桌面窗口时，将最后一行换成 `go run ./shell --demo`。详见[本地工作台演示](docs/developer-quickstart.md#workbench-demo)。
 
 ### 2. 从本地源码启动（开发 / 自托管协作）
 
