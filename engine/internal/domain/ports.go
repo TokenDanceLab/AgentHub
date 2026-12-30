@@ -86,7 +86,8 @@ type Store interface {
 	GetRevision(ctx context.Context, revisionID string) (Revision, error)
 	GetActiveRevision(ctx context.Context, workID string) (Revision, error)
 
-	CreateCheck(ctx context.Context, check Check) error
+	// CreateCheckRun registers the check and its process owner in one transaction.
+	CreateCheckRun(ctx context.Context, run Run, check Check) error
 	// FinishCheck commits the evidence, process state and any worktree drift together.
 	FinishCheck(ctx context.Context, check Check, run Run, capture *Revision) error
 
