@@ -21,6 +21,7 @@ export type HarnessProbeResult = {
   protocol: string
   available: boolean
   session_resume?: boolean
+  session_resume_method?: 'resume' | 'load'
   version?: string
   reason?: string
 }

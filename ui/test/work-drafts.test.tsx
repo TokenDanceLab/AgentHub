@@ -61,6 +61,33 @@ async function open() {
   return { user, alpha, harnesses, choose, selectSecond, start }
 }
 
+test('offline dialogs cannot probe or launch, and reconnect rechecks only the selected runner', async () => {
+  const probe = vi.spyOn(api, 'probeHarness').mockImplementation(async harness_id => ({
+    harness_id, available: true, protocol: 'acp', version: '0.5.0', session_resume: true, session_resume_method: 'resume',
+  }))
+  const { user } = await open()
+  await user.click(screen.getByRole('button', { name: 'Harnesses' }))
+  const dialog = () => within(screen.getByRole('dialog'))
+  await act(async () => stream.connection(false))
+  expect(dialog().getByRole<HTMLButtonElement>('button', { name: 'Probe all' }).disabled).toBe(true)
+  await act(async () => { stream.connection(true); await stream.refresh() })
+  expect(probe).not.toHaveBeenCalled()
+  await user.keyboard('{Escape}')
+  await user.click(screen.getByRole('button', { name: 'New Work' }))
+  await dialog().findByText(/0\.5\.0.*session\/resume/)
+  const create = dialog().getByRole<HTMLButtonElement>('button', { name: 'Create work' })
+  expect(create.disabled).toBe(false)
+  await act(async () => stream.connection(false))
+  expect(create.disabled).toBe(true)
+  expect(dialog().getByRole('status').textContent).toMatch(/Offline/)
+  await user.click(dialog().getByRole('combobox', { name: 'Harness' }))
+  await user.click(screen.getByRole('option', { name: 'second' }))
+  expect(probe).toHaveBeenCalledExactlyOnceWith('first')
+  await act(async () => { stream.connection(true); await stream.refresh() })
+  expect(probe.mock.calls).toEqual([['first'], ['second']])
+  expect(create.disabled).toBe(false)
+})
+
 test('keeps text and agent per Work through review and switching, scoped to one workbench', async () => {
   const { user, choose, selectSecond } = await open()
   const storage = JSON.stringify(localStorage)

@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { ChevronRight, CircleCheck, CircleDashed, CircleDot, FolderClosed, FolderPlus, GitPullRequest, LoaderCircle, Plus, Search, ShieldAlert, SquarePen, TriangleAlert } from 'lucide-react'
-import { HarnessIcon, HarnessLabel } from '@/components/HarnessIcon'
+import { HarnessIcon, HarnessLabel, HarnessProbeInfo } from '@/components/HarnessIcon'
 import { Button, Input, Textarea, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui'
-import { api, ApiError, type Repo } from '@/lib/api'
+import { api, ApiError, type HarnessProbeResult, type Repo } from '@/lib/api'
 import { useControls } from '../shell/controls'
 
 export function repoName(repo: Repo) {
@@ -108,24 +108,23 @@ export function Rail({ filter, create, choose, onFilter, add, search, demo }: {
 
 function useHarnessProbe(id: string) {
   const [attempt, setAttempt] = useState(0)
-  const [result, setResult] = useState<{ id: string; available: boolean; reason?: string }>()
+  const [result, setResult] = useState<HarnessProbeResult>()
   useEffect(() => {
     setResult(undefined)
     if (!id) return
     let active = true
+    const unavailable = { harness_id: id, protocol: '', available: false }
     api.probeHarness(id).then(probe => {
       if (!active) return
-      setResult(probe.harness_id === id
-        ? { id, available: probe.available === true, reason: probe.reason }
-        : { id, available: false, reason: 'Unexpected harness response.' })
+      setResult(probe.harness_id === id ? probe : { ...unavailable, reason: 'Unexpected harness response.' })
     }, error => {
-      if (active) setResult({ id, available: false, reason: error instanceof Error ? error.message : 'Probe failed.' })
+      if (active) setResult({ ...unavailable, reason: error instanceof Error ? error.message : 'Probe failed.' })
     })
     return () => { active = false }
   }, [id, attempt])
 
   return {
-    probe: result?.id === id ? result : undefined,
+    probe: result?.harness_id === id ? result : undefined,
     retry() {
       setResult(undefined)
       setAttempt(n => n + 1)
@@ -136,7 +135,7 @@ function useHarnessProbe(id: string) {
 export function WorkForm({ filter, harness, choose }: {
   filter: string; harness: string; choose: (id: string, notice?: string) => void
 }) {
-  const { snapshot, submit, locked } = useControls()
+  const { snapshot, submit, locked, online } = useControls()
   const [start, setStart] = useState(true)
   const [repoId, setRepoId] = useState(filter || snapshot?.selected?.work.repo_id)
   const [selected, setSelected] = useState(harness)
@@ -144,8 +143,9 @@ export function WorkForm({ filter, harness, choose }: {
   const harnesses = snapshot?.harnesses ?? []
   const harnessId = harnesses.find(h => h.id === selected)?.id ?? harnesses[0]?.id ?? ''
   const demo = harnessId === 'demo'
-  const { probe, retry } = useHarnessProbe(start && !demo ? harnessId : '')
-  const disabled = locked || !repo || (start && (!harnessId || (!demo && !probe?.available)))
+  const { probe, retry } = useHarnessProbe(online && start && !demo ? harnessId : '')
+  const unavailable = !harnessId || (probe && probe.available !== true)
+  const disabled = locked || !repo || (start && !demo && probe?.available !== true)
   return <form className="ah-form" onSubmit={e => {
     e.preventDefault()
     if (disabled) return
@@ -178,20 +178,20 @@ export function WorkForm({ filter, harness, choose }: {
       <p id="branch-hint" className="mt-1 text-muted-foreground break-all">Leave blank to use the repository default ({repo.default_branch}).</p>
     </div>}
     <div>Agent
-      <Select name="harness" required={start} value={harnessId} onValueChange={setSelected}>
+      <Select name="harness" disabled={!harnessId} required={start} value={harnessId} onValueChange={setSelected}>
         <SelectTrigger aria-label="Harness" className="mt-1.5 w-full"><SelectValue placeholder="Choose agent"/></SelectTrigger>
         <SelectContent>
           {harnesses.map(h => <SelectItem key={h.id} value={h.id}><HarnessLabel harness={h}/></SelectItem>)}
         </SelectContent>
       </Select>
     </div>
-    {start && !demo && <div className="flex items-center gap-2">
-      <p role="status" className="break-words min-w-0">{!harnessId ? 'No harness configured.' :
-        !probe ? 'Checking harness…' : probe.available ? 'Harness available.' :
-          'Harness unavailable. ' + (probe.reason || 'Check your installation.')}
-        {(!harnessId || (probe && !probe.available)) && ' Uncheck “Start run immediately” to create work without a run.'}
+    {!demo && <div className="flex items-center gap-2">
+      <p role="status" className="wrap-anywhere min-w-0">{!online ? 'Offline. Waiting to reconnect…' :
+        !start ? 'After creating the work, edit its isolated worktree and select Capture.' :
+        !harnessId ? 'No harness configured.' : !probe ? 'Checking harness…' : <HarnessProbeInfo result={probe}/>}
+        {online && start && unavailable && ' Uncheck “Start run immediately”, create the work, then edit its isolated worktree and select Capture.'}
       </p>
-      {probe && !probe.available && <Button onClick={retry}>Retry</Button>}
+      {probe && unavailable && <Button onClick={retry}>Retry</Button>}
     </div>}
     <label>Title<Input name="title" required placeholder="Fix empty search results"/></label>
     <label>First instruction<Textarea name="goal" required rows={5} placeholder="Describe the change and how to verify it…"/></label>
