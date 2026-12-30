@@ -30,7 +30,7 @@
 
 To run AgentHub on your own machine without installing Go, Node.js, or Docker, download the latest release ([`v0.7.1`](https://github.com/TokenDanceLab/AgentHub/releases/tag/v0.7.1)) from [GitHub Releases](https://github.com/TokenDanceLab/AgentHub/releases) (Windows `x64-setup.exe` / `x64-portable.zip`, Linux `amd64.deb` / `x86_64.AppImage`, verified with `SHA256SUMS`). Launch it to use the standalone workbench with the embedded local `daemon` out of the box (see [Developer Quickstart](docs/developer-quickstart.en.md) to connect to a self-hosted Server).
 
-The latest release (`v0.7.1`) ships the packaged desktop app and self-hostable collaboration server. On `master`, the next-generation standalone local engine (`engine/`) and review UI (`ui/`) are under active development and are not yet part of packaged releases.
+Try the [local workbench demo](docs/developer-quickstart.en.md#workbench-demo) from source on `master`. Review a change, run Go tests, and deliver it to a temporary Git repository in a browser or the MyGo desktop app. The demo uses a scripted agent and needs no API key. It is not included in `v0.7.1`.
 
 ### 2. Run from Local Source (Development / Self-Hosted Collaboration)
 
@@ -82,6 +82,7 @@ See [Developer Quickstart](docs/developer-quickstart.en.md) for Windows PowerShe
 | `api/` | OpenAPI and WebSocket protocol specifications |
 | `engine/` | Next-generation local execution and verification engine (in development on `master`): SQLite WAL, process-tree supervision, ACP / CLI drivers, and gated Git delivery |
 | `ui/` | Standalone review cockpit frontend (in development on `master`, pairs with `engine/`) |
+| `shell/` | MyGo desktop host for the local engine and review UI |
 
 ## Documentation
 

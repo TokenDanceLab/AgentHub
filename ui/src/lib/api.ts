@@ -17,15 +17,11 @@ export type Harness = {
 }
 
 export type HarnessProbeResult = {
-  id: string
+  harness_id: string
+  protocol: string
   available: boolean
-  executable_path?: string
   version?: string
-  error?: string
-  capabilities?: {
-    interactive_permissions: boolean
-    session_resume: boolean
-  }
+  reason?: string
 }
 
 export type Work = {

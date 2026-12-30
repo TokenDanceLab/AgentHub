@@ -1,0 +1,156 @@
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { ExecutionPane } from '@/features/run/ExecutionPane'
+import { api, type Detail, type Interaction, type Run } from '@/lib/api'
+import type { ExecutionPaneProps } from '@/types/workbench'
+
+const run: Run = {
+  run_id: 'r', attempt: 1, kind: 'agent', harness_id: 'demo', instruction: 'Fix the sum',
+  state: 'running', resource_state: 'active',
+}
+const permission: Interaction = {
+  interaction_id: 'i', run_id: 'r', kind: 'permission', state: 'pending', tier: 'T1',
+  scope_key: 'edit', action_summary: 'Edit file', payload_json: '{"paths":["sum.go"],"private":"hidden"}',
+}
+const detail: Detail = {
+  work: { work_id: 'w', repo_id: 'repo', worktree_path: '/tree', title: 'Sum', goal: 'Fix',
+    target_branch: 'main', base_commit: 'abc', branch_name: 'work', state: 'open' },
+  runs: [run], interactions: [permission], revisions: null, checks: null, decisions: null,
+  deliveries: null, blockers: null, allowed_actions: ['cancel_run', 'decide_interaction'],
+}
+const props: ExecutionPaneProps = {
+  detail, online: true, liveDelta: null, defaultHarnessId: 'demo', onChanged: vi.fn(), onError: vi.fn(),
+  harnesses: [{ id: 'demo', display_name: 'Local demo',
+    capabilities: { interactive_permissions: true, session_resume: false } }],
+}
+const page = { run_id: 'r', content: '', truncated: false }
+beforeEach(() => {
+  vi.spyOn(api, 'output').mockResolvedValue(page)
+  vi.spyOn(api, 'decide').mockResolvedValue({ ok: true })
+})
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.clearAllMocks() })
+
+test('merges buffered deltas with replay and drops repeated sequences and unrelated runs', async () => {
+  let resolve!: (value: typeof page & { next_cursor: string }) => void
+  vi.mocked(api.output).mockReturnValueOnce(new Promise(done => { resolve = done }))
+  const { rerender } = render(<ExecutionPane {...props}/>)
+  function delta(id: number, seq: number, text: string, run = 'r') {
+    rerender(<ExecutionPane {...props} liveDelta={{ id, seq, text, run }}/>)
+  }
+  delta(1, 1, 'Hello')
+  delta(2, 2, ' world')
+  resolve({ ...page, content: 'Hello', next_cursor: '1' })
+  await screen.findByText('Hello world')
+  delta(3, 2, ' world')
+  delta(4, 3, 'ignored', 'other')
+  delta(5, 3, '!')
+  expect(screen.getByText('Hello world!')).toBeTruthy()
+})
+
+test('expands thinking and tool output separately and keeps fenced traces inert', async () => {
+  const user = userEvent.setup()
+  vi.mocked(api.output).mockResolvedValue({ ...page, content:
+    '[thinking] Inspect inputs\n[tool_call] Read sum.go\n[tool_result] found sum\n```go\n[tool_call] example\n```\n![offsite](https://example.com/x)' })
+  render(<ExecutionPane {...props}/>)
+  const thinking = await screen.findByRole('button', { name: /Thinking/ })
+  expect(screen.queryByText('Inspect inputs')).toBeNull()
+  await user.click(thinking)
+  expect(screen.getByText('Inspect inputs')).toBeTruthy()
+  await user.click(thinking)
+  expect(screen.queryByText('Inspect inputs')).toBeNull()
+  expect(screen.queryByText('found sum')).toBeNull()
+  await user.click(screen.getByRole('button', { name: /Read sum.go/ }))
+  expect(screen.getByText('found sum')).toBeTruthy()
+  expect(screen.queryByRole('img')).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Copy code' }))
+  expect(await navigator.clipboard.readText()).toBe('[tool_call] example')
+})
+
+test.each([['Approve once', 'approved_once'], ['Allow for this run', 'approved_for_run'], ['Reject', 'rejected']])(
+  'T1 %s binds the pending request and prevents duplicate submission', async (name, decision) => {
+    render(<ExecutionPane {...props}/>)
+    expect(screen.getByText('sum.go')).toBeTruthy()
+    expect(screen.queryByText(/hidden/)).toBeNull()
+    const button = screen.getByRole('button', { name })
+    fireEvent.click(button)
+    fireEvent.click(button)
+    await screen.findByText('Decision sent')
+    expect(api.decide).toHaveBeenCalledExactlyOnceWith(permission, decision, undefined)
+  })
+
+test('T2 blocks run grants and implicit Enter, and routes explicit shortcuts through the shell', async () => {
+  const item = { ...permission, tier: 'T2' as const }
+  const decide = vi.fn().mockResolvedValue(undefined)
+  render(<ExecutionPane {...props} detail={{ ...detail, interactions: [item] }} onDecideInteraction={decide}/>)
+  expect(screen.queryByText('Allow for this run')).toBeNull()
+  const approve = screen.getByText('Approve once')
+  fireEvent.keyDown(approve, { key: 'r', altKey: true })
+  expect(fireEvent.keyDown(approve, { key: 'Enter' })).toBe(false)
+  expect(decide).not.toHaveBeenCalled()
+  fireEvent.keyDown(approve, { key: 'a', altKey: true })
+  await screen.findByText('Decision sent')
+  expect(decide).toHaveBeenCalledExactlyOnceWith(item, 'approved_once', undefined)
+  expect(api.decide).not.toHaveBeenCalled()
+})
+
+test('offline actions are inert and stop targets the active agent, ignoring checks', async () => {
+  const cancel = vi.spyOn(api, 'cancel').mockResolvedValue({ ok: true })
+  const { rerender } = render(<ExecutionPane {...props} online={false}/>)
+  fireEvent.click(screen.getByText('Stop run'))
+  fireEvent.click(screen.getByText('Approve once'))
+  expect(api.decide).not.toHaveBeenCalled()
+  expect(cancel).not.toHaveBeenCalled()
+  rerender(<ExecutionPane {...props} detail={{ ...detail, runs: [run, { ...run, run_id: 'check', kind: 'check' }] }}/>)
+  fireEvent.click(screen.getByText('Stop run'))
+  await waitFor(() => expect(props.onChanged).toHaveBeenCalledOnce())
+  expect(cancel).toHaveBeenCalledExactlyOnceWith('r')
+})
+
+test('preserves a failed draft, respects IME and Shift+Enter, then clears on successful send', async () => {
+  const start = vi.spyOn(api, 'start').mockRejectedValueOnce(new Error('retry')).mockResolvedValue(run)
+  const user = userEvent.setup()
+  render(<ExecutionPane {...props} detail={{ ...detail, interactions: [], runs: [], allowed_actions: ['start_run'] }}/>)
+  const input = screen.getByLabelText('Follow-up instruction') as HTMLTextAreaElement
+  await user.type(input, 'One{Shift>}{Enter}{/Shift}Two')
+  fireEvent.keyDown(input, { key: 'Enter', isComposing: true })
+  expect(start).not.toHaveBeenCalled()
+  await user.keyboard('{Enter}')
+  await waitFor(() => expect(props.onError).toHaveBeenCalledOnce())
+  expect(input.value).toBe('One\nTwo')
+  await user.click(screen.getByLabelText('Start run'))
+  await waitFor(() => expect(input.value).toBe(''))
+  expect(start).toHaveBeenLastCalledWith('w', 'demo', 'One\nTwo', false)
+})
+
+test('recovers a missing frame while the initial replay is still in flight', async () => {
+  vi.mocked(api.output)
+    .mockResolvedValueOnce({ ...page, content: 'one', next_cursor: '1' })
+    .mockResolvedValueOnce({ ...page, content: 'one two three', next_cursor: '3' })
+  render(<ExecutionPane {...props} liveDelta={{ run: 'r', id: 1, seq: 3, text: ' three' }}/>)
+  expect(await screen.findByText('one two three')).toBeTruthy()
+})
+
+test('failed decisions remain actionable and clarification submits only a trimmed answer', async () => {
+  const item = { ...permission, kind: 'clarification' as const }
+  vi.mocked(api.decide).mockRejectedValueOnce(new Error('offline'))
+  const user = userEvent.setup()
+  render(<ExecutionPane {...props} detail={{ ...detail, interactions: [item] }}/>)
+  await user.type(screen.getByLabelText('Answer'), '  Keep both  {Enter}')
+  await waitFor(() => expect(props.onError).toHaveBeenCalledOnce())
+  await user.click(screen.getByRole('button', { name: 'Answer' }))
+  await screen.findByText('Decision sent')
+  expect(api.decide).toHaveBeenLastCalledWith(item, 'answered', 'Keep both')
+})
+
+test('capture follows engine actions and is scoped to the selected work', async () => {
+  const capture = vi.spyOn(api, 'capture').mockRejectedValue(new Error('stale work'))
+  const { rerender } = render(<ExecutionPane {...props}/>)
+  fireEvent.click(screen.getByText('Capture'))
+  expect(capture).not.toHaveBeenCalled()
+  rerender(<ExecutionPane {...props} detail={{ ...detail, runs: [], interactions: [], allowed_actions: ['capture_revision'] }}/>)
+  fireEvent.click(screen.getByText('Capture'))
+  await waitFor(() => expect(props.onError).toHaveBeenCalledOnce())
+  expect(capture).toHaveBeenCalledExactlyOnceWith('w')
+  expect(props.onChanged).not.toHaveBeenCalled()
+})

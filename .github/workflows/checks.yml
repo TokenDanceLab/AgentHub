@@ -55,6 +55,7 @@ jobs:
               - 'engine/go.sum'
               - 'go.work*'
             engine:
+              - 'shell/**'
               - 'engine/**'
               - 'pkg/**'
               - 'go.work*'
@@ -294,6 +295,9 @@ jobs:
           go -C engine test ./... -count=1 -timeout=10m
           go -C pkg test ./pathguard ./worktree -count=1 -timeout=5m
           if [[ "$RUNNER_OS" == "Windows" ]]; then
+            go -C shell vet ./...
+            go -C shell test ./... -count=1 -timeout=5m
+            go -C shell build -trimpath -o "$RUNNER_TEMP/agenthub-desktop.exe" .
             go -C pkg test ./winjob -count=1 -timeout=5m
           fi
           GOWORK=off go -C engine build -trimpath -o "$RUNNER_TEMP/agenthub$(go env GOEXE)" ./cmd/agenthub
@@ -443,12 +447,18 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
           cache-dependency-path: ui/pnpm-lock.yaml
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: engine/go.sum
       - name: Install, typecheck, test, and build UI cockpit
         run: |
           pnpm install --frozen-lockfile
           pnpm typecheck
           pnpm test
           pnpm build
+          pnpm run bundle
+          go -C ../engine test -tags release_bundle ./internal/server -run TestEmbeddedReleaseBundleIsRealViteOutput -count=1
 
   # ── Frontend-required: fail-closed aggregator ──
   frontend-required:

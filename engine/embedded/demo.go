@@ -131,6 +131,7 @@ func seedDemo(ctx context.Context, repo string) error {
 	}
 	// Do not inherit repository overrides, templates, signing or user hooks.
 	for _, args := range [][]string{{"init", "--template=", "-b", "main"}, {"add", "--", ".gitignore", "go.mod", "legacy.go"}, {"commit", "-m", "Add initial greeting formatter"}} {
+		// #nosec G204 -- fixed Git commands above, no shell or user-supplied arguments.
 		cmd := exec.CommandContext(ctx, "git", append([]string{"-c", "user.name=AgentHub Demo", "-c", "user.email=demo@example.com", "-c", "core.hooksPath=" + os.DevNull}, args...)...)
 		cmd.Dir = repo
 		cmd.Env = []string{"GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1", "GIT_AUTHOR_DATE=2024-01-01T00:00:00Z", "GIT_COMMITTER_DATE=2024-01-01T00:00:00Z"}

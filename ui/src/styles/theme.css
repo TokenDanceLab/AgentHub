@@ -115,8 +115,7 @@
   --color-diff-del-text: var(--diff-del-text);
   --color-diff-hunk-bg: var(--diff-hunk-bg);
   --color-diff-hunk-text: var(--diff-hunk-text);
-  --font-sans: var(--font-sans);
-  --font-mono: var(--font-mono);
+
 }
 
 @layer base {
@@ -132,7 +131,7 @@
     background-color: var(--background);
     color: var(--foreground);
     font-family: var(--font-sans);
-    font-size: 13px;
+    font-size: 15px;
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
@@ -168,11 +167,13 @@
 }
 
 .app-drag {
+  --app-region: drag;
   -webkit-app-region: drag;
   app-region: drag;
 }
 
 .app-no-drag {
+  --app-region: no-drag;
   -webkit-app-region: no-drag;
   app-region: no-drag;
 }

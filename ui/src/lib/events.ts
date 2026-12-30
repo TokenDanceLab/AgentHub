@@ -83,9 +83,11 @@ function subscribeWithFetchStream(handlers: StreamHandlers, refreshSoon: () => v
     try {
       const response = await fetch(`${baseURL}/v2/events`, {
         mode: baseURL ? 'cors' : 'same-origin',
+        redirect: 'error',
         headers,
         signal: controller.signal,
       })
+      if (closed) return
       if (!response.ok || !response.body) {
         throw new Error(`SSE HTTP ${response.status}`)
       }
@@ -101,7 +103,7 @@ function subscribeWithFetchStream(handlers: StreamHandlers, refreshSoon: () => v
 
       while (!closed) {
         const { done, value } = await reader.read()
-        if (done) break
+        if (closed || done) break
         buffer += decoder.decode(value, { stream: true })
         const lines = buffer.split(/\r?\n/)
         buffer = lines.pop() ?? ''

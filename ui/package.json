@@ -6,7 +6,8 @@
     "dev": "vite",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --environment jsdom",
-    "build": "vite build"
+    "build": "vite build",
+    "bundle": "node scripts/bundle.mjs"
   },
   "dependencies": {
     "@radix-ui/react-collapsible": "^1.1.11",

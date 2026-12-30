@@ -21,7 +21,7 @@ const PlaceholderMarker = "AgentHub review cockpit bundle is not embedded in thi
 //go:embed all:ui
 var embeddedUI embed.FS
 
-// EmbeddedUIFS returns the embedded static filesystem rooted at ui/dist.
+// EmbeddedUIFS serves the generated bundle when present, otherwise the development placeholder.
 func EmbeddedUIFS() fs.FS {
 	root := "ui/dist"
 	if _, err := fs.Stat(embeddedUI, "ui/bundle/index.html"); err == nil {
