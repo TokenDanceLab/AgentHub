@@ -7,6 +7,7 @@ import (
 	"maps"
 	"regexp"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -22,6 +23,8 @@ type client struct {
 	ctx     context.Context
 	abort   context.CancelCauseFunc
 	session atomic.Pointer[sdk.SessionId]
+	// One client per prompt. Retain only announced edit paths, never file bodies.
+	edits sync.Map // sdk.ToolCallId -> []string
 }
 
 func (c *client) bound(id sdk.SessionId) bool {
@@ -52,6 +55,12 @@ func (c *client) SessionUpdate(_ context.Context, n sdk.SessionNotification) err
 	case u.ToolCall != nil:
 		call := u.ToolCall
 		id, status = call.ToolCallId, call.Status
+		c.edits.Delete(id)
+		if id != "" && call.Kind == sdk.ToolKindEdit {
+			if paths := diffPaths(nil, call.Content); len(paths) > 0 {
+				c.edits.Store(id, paths)
+			}
+		}
 		if err := emit(domain.TurnEvent{Kind: "tool_call", CallID: string(id), Summary: cmp.Or(call.Title, string(call.Kind))}); err != nil {
 			return err
 		}
@@ -59,9 +68,19 @@ func (c *client) SessionUpdate(_ context.Context, n sdk.SessionNotification) err
 		id, status = u.ToolCallUpdate.ToolCallId, *u.ToolCallUpdate.Status
 	}
 	if status == sdk.ToolCallStatusCompleted || status == sdk.ToolCallStatusFailed {
+		c.edits.Delete(id)
 		return emit(domain.TurnEvent{Kind: "tool_result", CallID: string(id), Summary: string(status)})
 	}
 	return nil
+}
+
+func diffPaths(paths []string, content []sdk.ToolCallContent) []string {
+	for _, item := range content {
+		if item.Diff != nil {
+			paths = append(paths, item.Diff.Path)
+		}
+	}
+	return paths
 }
 
 func (c *client) RequestPermission(ctx context.Context, p sdk.RequestPermissionRequest) (sdk.RequestPermissionResponse, error) {
@@ -96,11 +115,7 @@ func (c *client) RequestPermission(ctx context.Context, p sdk.RequestPermissionR
 	for _, loc := range call.Locations {
 		paths = append(paths, loc.Path)
 	}
-	for _, content := range call.Content {
-		if content.Diff != nil {
-			paths = append(paths, content.Diff.Path)
-		}
-	}
+	paths = diffPaths(paths, call.Content)
 	var target string
 	for _, path := range paths {
 		resolved, err := pathguard.ResolveWithin(c.req.WorktreeRoot, path)
@@ -128,6 +143,19 @@ func (c *client) RequestPermission(ctx context.Context, p sdk.RequestPermissionR
 	tier, scope, allowed := harness.ClassifyAction(c.req.WorktreeRoot, kind, title, target, raw)
 	if !allowed {
 		return denied, nil
+	}
+	// Some agents announce a diff before sending a pathless edit request.
+	// Validate its paths for display only, after classifying the request on
+	// its own. A notification must never qualify a request for a run grant.
+	if tier == domain.PermissionTierT2 && kind == string(sdk.ToolKindEdit) && len(paths) == 0 {
+		if announced, ok := c.edits.Load(call.ToolCallId); ok {
+			for _, path := range announced.([]string) {
+				if _, err := pathguard.ResolveWithin(c.req.WorktreeRoot, path); path == "" || err != nil {
+					return denied, nil
+				}
+				paths = append(paths, path)
+			}
+		}
 	}
 	// Only persist action metadata. Raw arguments can contain file bodies or credentials.
 	// For execute-like requests, expose the redacted classified command so approvers

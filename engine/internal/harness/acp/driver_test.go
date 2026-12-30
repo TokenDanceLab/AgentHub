@@ -521,3 +521,74 @@ func TestPreStartFailureReturnsQuiescent(t *testing.T) {
 		t.Fatalf("expected quiescent=true on missing executable, got res=%+v err=%v", res, err)
 	}
 }
+
+func TestPendingEditContextNeverExpandsPermission(t *testing.T) {
+	ctx := t.Context()
+	id := sdk.SessionId("session")
+	for _, tc := range []struct {
+		name                                        string
+		badPath, otherSession, otherCall, completed bool
+	}{
+		{name: "announced diff"},
+		{name: "outside", badPath: true},
+		{name: "wrong session", otherSession: true},
+		{name: "wrong call", otherCall: true},
+		{name: "completed", completed: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, req, s, _ := fixture(t, "codex-acp", "allow")
+			c := &client{req: req, sink: s, ctx: ctx}
+			c.session.Store(&id)
+			call := sdk.StartToolCall("call", "Edit", sdk.WithStartKind(sdk.ToolKindEdit))
+			call.ToolCall.Content = []sdk.ToolCallContent{sdk.ToolDiffContent("fixture-secret.go", "private body")}
+			if tc.badPath {
+				call.ToolCall.Content = append(call.ToolCall.Content, sdk.ToolDiffContent("../outside", "body"))
+			}
+			announced := id
+			if tc.otherSession {
+				announced = "other"
+			}
+			send := func(u sdk.SessionUpdate) {
+				t.Helper()
+				if err := c.SessionUpdate(ctx, sdk.SessionNotification{SessionId: announced, Update: u}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			send(call)
+			if tc.completed {
+				send(sdk.UpdateToolCall("call", sdk.WithUpdateStatus(sdk.ToolCallStatusCompleted)))
+			}
+			p := sdk.RequestPermissionRequest{SessionId: id, ToolCall: sdk.ToolCallUpdate{ToolCallId: "call", Kind: sdk.Ptr(sdk.ToolKindEdit)},
+				Options: []sdk.PermissionOption{{Kind: sdk.PermissionOptionKindAllowOnce, Name: "Once", OptionId: "once"}}}
+			if tc.otherCall {
+				p.ToolCall.ToolCallId = "other"
+			}
+			got, err := c.RequestPermission(ctx, p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.badPath {
+				if got.Outcome.Cancelled == nil || len(s.requests) != 0 {
+					t.Fatal("untrusted paths reached approval")
+				}
+				return
+			}
+			if len(s.requests) != 1 {
+				t.Fatal("missing permission")
+			}
+			r := <-s.requests
+			var meta struct{ Paths []string }
+			if err := json.Unmarshal([]byte(r.PayloadJSON), &meta); err != nil {
+				t.Fatal(err)
+			}
+			var want []string
+			if !tc.completed && !tc.otherSession && !tc.otherCall {
+				want = []string{"[REDACTED].go"}
+			}
+			if r.Tier != domain.PermissionTierT2 || r.ScopeKey != "" || !slices.Equal(meta.Paths, want) ||
+				strings.Contains(r.PayloadJSON, "private body") || strings.Contains(r.PayloadJSON, "fixture-secret") {
+				t.Fatalf("unexpected permission context: %+v", r)
+			}
+		})
+	}
+}
