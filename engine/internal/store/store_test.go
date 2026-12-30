@@ -1,6 +1,7 @@
 package store
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -203,6 +204,38 @@ func TestCaptureStalesEvidenceAtomically(t *testing.T) {
 	equal(t, cs[0].Stale, true)
 	_, _, err = s.PlanDelivery(ctx, d)
 	code(t, err, domain.ErrCodeStaleRevision)
+}
+
+func TestCheckDriftRollbackPreservesOwnerAndApproval(t *testing.T) {
+	ctx := t.Context()
+	s := open(t, t.TempDir())
+	w := work(t, s, repo(t, s))
+	approved := candidate(t, s, w)
+	rev, err := s.GetActiveRevision(ctx, w.WorkID)
+	must(t, err)
+	r, err := s.CreateRun(ctx, run(w, domain.RunKindCheck))
+	must(t, err)
+	c := check(rev)
+	c.RunID = &r.RunID
+	must(t, s.CreateCheck(ctx, c))
+	before := snapshot(t, s, w.WorkID)
+	c.Status, c.ExitCode, c.FinishedAt, c.Stale = domain.CheckStatusPassed, new(0), new(int64(20)), true
+	r.ResourceState = domain.ResourceStateQuiescent
+	next := revision(w, digestB)
+	next.DiffSummaryJSON = "invalid"
+	code(t, s.FinishCheck(ctx, c, r, &next), domain.ErrCodeInvalidRequest)
+	if !reflect.DeepEqual(before, snapshot(t, s, w.WorkID)) {
+		t.Fatal("failed replacement changed the run, check, approval or event cursor")
+	}
+	_, _, err = s.PlanDelivery(ctx, approved)
+	code(t, err, domain.ErrCodeChecksRequired)
+	next.DiffSummaryJSON = "{}"
+	must(t, s.FinishCheck(ctx, c, r, &next))
+	after := snapshot(t, s, w.WorkID).Selected
+	equal(t, after.Runs[0].State, domain.RunStateCompleted)
+	equal(t, after.Revisions[0].State, domain.RevisionStateStale)
+	equal(t, after.Revisions[1].RevisionID, next.RevisionID)
+	equal(t, len(after.Decisions), 0)
 }
 
 func TestDeliveryIdempotency(t *testing.T) {

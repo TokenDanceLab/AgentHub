@@ -85,7 +85,8 @@ type Store interface {
 	GetActiveRevision(ctx context.Context, workID string) (Revision, error)
 
 	CreateCheck(ctx context.Context, check Check) error
-	CompleteCheck(ctx context.Context, checkID string, status CheckStatus, exitCode *int, evidenceJSON string, markStale bool, finishedAt int64) error
+	// FinishCheck commits the evidence, process state and any worktree drift together.
+	FinishCheck(ctx context.Context, check Check, run Run, capture *Revision) error
 
 	RecordDecision(ctx context.Context, dec Decision) error
 	GetActiveDecision(ctx context.Context, revisionID string) (Decision, error)

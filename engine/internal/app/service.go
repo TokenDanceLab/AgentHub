@@ -189,7 +189,22 @@ type activeRun struct {
 	cancel  context.CancelFunc
 	harness string
 	output  *runSink
-	pending *domain.Run // terminal failure awaiting a writable store
+	pending *pendingFailure
+}
+
+// Keep only the failure receipt while storage is blocked.
+type pendingFailure struct {
+	run   domain.Run
+	check *domain.Check
+}
+
+func (s *Service) releaseRun(id string, cancel context.CancelFunc) {
+	cancel()
+	s.runsMu.Lock()
+	defer s.runsMu.Unlock()
+	if s.runs[id].pending == nil {
+		delete(s.runs, id)
+	}
 }
 
 func (s *Service) activeRun(id string) activeRun {
@@ -442,14 +457,7 @@ func (s *Service) StartRun(ctx context.Context, in domain.StartRunInput) (domain
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
-		defer func() {
-			cancel()
-			s.runsMu.Lock()
-			if s.runs[run.RunID].pending == nil {
-				delete(s.runs, run.RunID)
-			}
-			s.runsMu.Unlock()
-		}()
+		defer s.releaseRun(run.RunID, cancel)
 		s.executeAgentRun(runCtx, work, run, resumeID, sink)
 	}()
 	return run, nil
@@ -544,7 +552,7 @@ func (s *Service) CancelRun(ctx context.Context, runID string) error {
 	if active.pending != nil {
 		unlock := s.lockWork(run.WorkID)
 		defer unlock()
-		return s.recordOutputFailure(ctx, runID, *active.pending)
+		return s.recordFailure(ctx, runID, *active.pending)
 	}
 	// Give the driver its bounded notification window while stdin is open.
 	// Cancelling the owner context first would let the supervisor close it.
@@ -616,25 +624,26 @@ func (s *Service) captureRevisionInternal(ctx context.Context, work domain.Work,
 	return rev, nil
 }
 
-func (s *Service) verifyFresh(ctx context.Context, work domain.Work, revID, expectedDigest string) (domain.Revision, error) {
+// Check completion must commit a replacement revision with its evidence.
+// Other callers can persist it immediately in verifyFresh.
+func (s *Service) inspectRevision(ctx context.Context, work domain.Work, revID, expectedDigest string) (domain.Revision, *domain.Revision, error) {
 	if !domain.IsValidDigest(expectedDigest) {
-		return domain.Revision{}, domain.NewError(domain.ErrCodeInvalidRequest, "invalid expected_revision_digest")
+		return domain.Revision{}, nil, domain.NewError(domain.ErrCodeInvalidRequest, "invalid expected_revision_digest")
 	}
 	ref, _, err := s.workRef(ctx, work)
 	if err != nil {
-		return domain.Revision{}, err
+		return domain.Revision{}, nil, err
 	}
 	snap, err := s.adapter.ComputeRevision(ctx, ref)
 	if err != nil {
-		return domain.Revision{}, err
+		return domain.Revision{}, nil, err
 	}
 	active, err := s.store.GetActiveRevision(ctx, work.WorkID)
 	if err != nil {
-		return domain.Revision{}, err
+		return domain.Revision{}, nil, err
 	}
 	if snap.ContentDigest != active.ContentDigest {
-		// Worktree drifted on disk: atomically create V(n+1) and stale old checks/decisions.
-		nextRev, capErr := s.store.CaptureRevision(ctx, domain.Revision{
+		return active, &domain.Revision{
 			RevisionID:      domain.NewUUIDv7(),
 			WorkID:          work.WorkID,
 			Source:          domain.RevisionSourceSubmit,
@@ -644,24 +653,10 @@ func (s *Service) verifyFresh(ctx context.Context, work domain.Work, revID, expe
 			DiffSummaryJSON: cmp.Or(snap.DiffSummaryJSON, "{}"),
 			State:           domain.RevisionStateDraft,
 			CreatedAt:       domain.NowMillis(),
-		})
-		if capErr != nil {
-			return domain.Revision{}, capErr
-		}
-		s.publish(domain.LiveEvent{Kind: "change", EventType: "revision.stale", WorkID: work.WorkID})
-		return domain.Revision{}, &domain.Error{
-			Code:    domain.ErrCodeStaleRevision,
-			Message: "worktree modified since revision was captured",
-			Details: map[string]any{
-				"revision_id":         revID,
-				"current_revision_id": nextRev.RevisionID,
-				"expected_digest":     expectedDigest,
-				"actual_digest":       snap.ContentDigest,
-			},
-		}
+		}, nil
 	}
 	if active.RevisionID != revID || active.ContentDigest != expectedDigest {
-		return domain.Revision{}, &domain.Error{
+		return domain.Revision{}, nil, &domain.Error{
 			Code:    domain.ErrCodeStaleRevision,
 			Message: "request targets a superseded revision",
 			Details: map[string]any{
@@ -672,7 +667,29 @@ func (s *Service) verifyFresh(ctx context.Context, work domain.Work, revID, expe
 			},
 		}
 	}
-	return active, nil
+	return active, nil, nil
+}
+
+func (s *Service) verifyFresh(ctx context.Context, work domain.Work, revID, expectedDigest string) (domain.Revision, error) {
+	active, drift, err := s.inspectRevision(ctx, work, revID, expectedDigest)
+	if err != nil || drift == nil {
+		return active, err
+	}
+	nextRev, err := s.store.CaptureRevision(ctx, *drift)
+	if err != nil {
+		return domain.Revision{}, err
+	}
+	s.publish(domain.LiveEvent{Kind: "change", EventType: "revision.stale", WorkID: work.WorkID})
+	return domain.Revision{}, &domain.Error{
+		Code:    domain.ErrCodeStaleRevision,
+		Message: "worktree modified since revision was captured",
+		Details: map[string]any{
+			"revision_id":         revID,
+			"current_revision_id": nextRev.RevisionID,
+			"expected_digest":     expectedDigest,
+			"actual_digest":       nextRev.ContentDigest,
+		},
+	}
 }
 
 func (s *Service) SyncBase(ctx context.Context, workID string) (domain.Revision, error) {
@@ -793,18 +810,13 @@ func (s *Service) StartCheck(ctx context.Context, in domain.StartCheckInput) (do
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
-		defer func() {
-			cancel()
-			s.runsMu.Lock()
-			delete(s.runs, checkRun.RunID)
-			s.runsMu.Unlock()
-		}()
-		s.executeCheck(checkCtx, work, rev, checkRun, chk, tmpl)
+		defer s.releaseRun(checkRun.RunID, cancel)
+		s.executeCheck(checkCtx, work.WorktreePath, checkRun, chk, tmpl)
 	}()
 	return chk, nil
 }
 
-func (s *Service) executeCheck(ctx context.Context, work domain.Work, rev domain.Revision, checkRun domain.Run, chk domain.Check, tmpl CheckTemplate) {
+func (s *Service) executeCheck(ctx context.Context, worktree string, checkRun domain.Run, chk domain.Check, tmpl CheckTemplate) {
 	env, err := proc.SanitizeEnv(os.Environ(), nil, nil)
 	sup := s.supervisors()
 	defer func() { _ = sup.Close() }()
@@ -820,7 +832,7 @@ func (s *Service) executeCheck(ctx context.Context, work domain.Work, rev domain
 			ScopeID:    checkRun.RunID,
 			Executable: tmpl.Executable,
 			Args:       tmpl.Args,
-			Dir:        work.WorktreePath,
+			Dir:        worktree,
 			Env:        env,
 		})
 		if err == nil {
@@ -901,40 +913,64 @@ func (s *Service) executeCheck(ctx context.Context, work domain.Work, rev domain
 		summary = err.Error()
 	}
 
-	// A successful process exit cannot authorize a revision whose final
-	// fingerprint could not be verified. Serialize capture with other writers.
-	unlock := s.lockWork(work.WorkID)
+	chk.Status, chk.ExitCode = status, &exitCode
+	checkRun.ResourceState = resourceState
+	s.finishCheck(checkRun, chk, summary)
+}
+
+func checkEvidence(summary string, stale bool) string {
+	data, _ := json.Marshal(map[string]any{"summary": summary, "stale": stale})
+	return string(data)
+}
+
+// A successful exit only counts after verifying the final fingerprint and
+// committing the evidence with the run that owns the worktree.
+func (s *Service) finishCheck(checkRun domain.Run, chk domain.Check, summary string) {
+	unlock := s.lockWork(checkRun.WorkID)
 	defer unlock()
 	finalCtx, done := context.WithTimeout(context.Background(), 30*time.Second)
 	defer done()
-	current, verifyErr := s.store.GetWorkForCheck(finalCtx, work.WorkID)
-	if verifyErr == nil {
-		_, verifyErr = s.verifyFresh(finalCtx, current, rev.RevisionID, rev.ContentDigest)
+	var drift *domain.Revision
+	current, verifyErr := s.store.GetWorkForCheck(finalCtx, checkRun.WorkID)
+	if verifyErr == nil && checkRun.ResourceState == domain.ResourceStateQuiescent {
+		_, drift, verifyErr = s.inspectRevision(finalCtx, current, chk.RevisionID, chk.ContentDigest)
 	}
-	markStale := domain.HasCode(verifyErr, domain.ErrCodeStaleRevision)
-	if verifyErr != nil && !markStale && status == domain.CheckStatusPassed {
-		status = domain.CheckStatusFailed
+	chk.Stale = drift != nil || domain.HasCode(verifyErr, domain.ErrCodeStaleRevision)
+	if verifyErr != nil && !chk.Stale && chk.Status == domain.CheckStatusPassed {
+		chk.Status = domain.CheckStatusFailed
 		summary = strings.TrimSpace(summary + "\nCould not verify the worktree after this check. Run it again.")
 	}
-	evBytes, _ := json.Marshal(map[string]any{
-		"summary": summary,
-		"stale":   markStale,
-	})
-	finished := domain.NowMillis()
-	_ = s.store.CompleteCheck(context.Background(), chk.CheckID, status, &exitCode, string(evBytes), markStale, finished)
-	runState := domain.RunStateCompleted
-	switch status {
-	case domain.CheckStatusPassed:
-		runState = domain.RunStateCompleted
-	case domain.CheckStatusCancelled:
-		runState = domain.RunStateCancelled
-	default:
-		runState = domain.RunStateFailed
+	chk.FinishedAt = new(domain.NowMillis())
+	next := domain.Run{RunID: checkRun.RunID, ResourceState: checkRun.ResourceState}
+	saveCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	save := func() error {
+		chk.EvidenceJSON = checkEvidence(summary, chk.Stale)
+		return s.store.FinishCheck(saveCtx, chk, next, drift)
 	}
-	_ = s.store.TransitionRun(context.Background(), checkRun.RunID, domain.RunStateRunning, domain.Run{
-		State: runState, ResourceState: resourceState, FinishedAt: &finished,
-	})
-	s.publish(domain.LiveEvent{Kind: "change", EventType: "check." + string(status), WorkID: work.WorkID, RunID: checkRun.RunID})
+	err := save()
+	if drift != nil && domain.HasCode(err, domain.ErrCodeWorkBusy) {
+		// Keep the current revision and the other check's Stop action visible.
+		// This check cannot attest to content that changed while it ran.
+		drift, chk.Stale = nil, false
+		if chk.Status == domain.CheckStatusPassed {
+			chk.Status = domain.CheckStatusFailed
+		}
+		summary = strings.TrimSpace(summary + "\nThe worktree changed. Retry after the other checks finish.")
+		err = save()
+	}
+	if err != nil {
+		next.ErrorCode = new("CHECK_RESULT_UNAVAILABLE")
+		next.ErrorMessage = new("Could not save the check result. Run the check again.")
+		chk.Status, chk.ExitCode, chk.Stale = domain.CheckStatusFailed, nil, false
+		chk.EvidenceJSON = checkEvidence(*next.ErrorMessage, false)
+		s.saveFailure(saveCtx, checkRun, pendingFailure{run: next, check: &chk})
+		return
+	}
+	if drift != nil {
+		s.publish(domain.LiveEvent{Kind: "change", EventType: "revision.stale", WorkID: checkRun.WorkID})
+	}
+	s.publish(domain.LiveEvent{Kind: "change", EventType: "check." + string(chk.Status), WorkID: checkRun.WorkID, RunID: checkRun.RunID})
 }
 
 func (s *Service) RecordDecision(ctx context.Context, in domain.RecordDecisionInput) (domain.Decision, error) {
