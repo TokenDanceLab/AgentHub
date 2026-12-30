@@ -153,6 +153,11 @@ func (s *Store) RecordDecision(ctx context.Context, d domain.Decision) error {
 		if d.Stale {
 			return stale()
 		}
+		if d.Verdict == domain.DecisionVerdictAccept {
+			if err := requirePassingChecks(ctx, tx, r); err != nil {
+				return err
+			}
+		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO decisions VALUES(?,?,?,?,?,?,0,?)`, d.DecisionID, d.RevisionID, d.ContentDigest,
 			d.TargetDigest, d.Verdict, d.Comment, d.DecidedAt)
 		if err != nil {

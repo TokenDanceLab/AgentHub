@@ -138,6 +138,7 @@ type DomainAdapter interface {
 // Application service facade consumed by internal/server and CLI.
 
 type WorkDetail struct {
+	Review         *ReviewState  `json:"review,omitempty"`
 	Work           Work          `json:"work"`
 	Runs           []Run         `json:"runs"`
 	Interactions   []Interaction `json:"interactions"`

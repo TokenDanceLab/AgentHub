@@ -1,6 +1,9 @@
 import { useState } from 'react'
 import { CheckCircle2, Circle, FileDiff, GitBranch, ListChecks, Play, RefreshCw } from 'lucide-react'
-import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, Input, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui'
+import {
+  Button, Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger,
+  Input, Tabs, TabsContent, TabsList, TabsTrigger,
+} from '@/components/ui'
 import { api, type Detail, type Mode, type Revision } from '@/lib/api'
 import { useControls } from '../shell/controls'
 import { Diff } from './Diff'
@@ -25,41 +28,81 @@ export function canRun(detail: Detail, revision: Revision, name: string) {
       c.check_name === name && ['queued', 'running'].includes(c.status))
 }
 
+function Deliver({ revision, target, approval }: {
+  revision: Revision; target: string; approval?: { mode: Mode; decisionId: string }
+}) {
+  const { submit, notice } = useControls()
+  if (!approval) return <Button variant="default" disabled>Deliver</Button>
+  const { mode, decisionId } = approval
+  const deliver = () => submit(() => api.deliver(revision, mode, decisionId))
+  if (mode === 'branch') return <Button variant="default" onClick={deliver}>Deliver</Button>
+  return <Dialog key={decisionId}>
+    <DialogTrigger asChild><Button variant="default">Deliver</Button></DialogTrigger>
+    <DialogContent className="w-[94vw] max-h-[90dvh] overflow-auto">
+      <DialogTitle className="pr-6 break-all">Apply to {target}?</DialogTitle>
+      <DialogDescription className="my-4">Local Apply updates the target branch directly with V{revision.seq}. Review your local changes first.</DialogDescription>
+      <dl className="grid gap-1 mb-4 text-xs">
+        <dt className="text-muted-foreground">Target base commit</dt>
+        <dd className="mb-2 break-all"><code>{revision.base_commit}</code></dd>
+        <dt className="text-muted-foreground">Revision fingerprint (AHG1)</dt>
+        <dd className="break-all"><code>{revision.content_digest}</code></dd>
+      </dl>
+      {notice && <p role="alert">{notice}</p>}
+      <div className="flex justify-end gap-2"><DialogClose asChild><Button>Cancel</Button></DialogClose>
+        <Button variant="destructive" onClick={deliver}>Confirm Local Apply</Button></div>
+    </DialogContent>
+  </Dialog>
+}
+
 function Checks({ detail, revision, current }: { detail: Detail; revision: Revision; current: boolean }) {
-  const { snapshot, submit, locked, moved, stale, sync, notice } = useControls()
+  const { snapshot, submit, locked, moved, stale, sync } = useControls()
   const { work, allowed_actions: actions, deliveries } = detail
-  const [mode, setMode] = useState<Mode>('branch')
+  const [draftMode, setDraftMode] = useState<Mode>('branch')
   const [comment, setComment] = useState('')
-  const [confirm, setConfirm] = useState('')
-  const checks = detail.checks?.filter(c => c.revision_id === revision.revision_id) ?? []
-  const active = checks.filter(c => !c.stale && c.content_digest === revision.content_digest)
-  const passed = active.length > 0 && active.every(c => c.status === 'passed')
-  const decision = detail.decisions?.find(d => !d.stale && d.verdict === 'accept' &&
-    d.revision_id === revision.revision_id && d.content_digest === revision.content_digest)
   const pending = deliveries?.find(d => d.state === 'uncertain' || d.state === 'planned' || d.state === 'committing')
   const here = deliveries?.filter(d => d.revision_id === revision.revision_id)
   const ready = current && !stale && !pending && !here?.some(d => d.state === 'committed')
-  const enabled = ready && !locked && !moved && passed && !detail.blockers?.length
-  const deliverable = enabled && actions?.includes('deliver') && decision
+  const checks = detail.checks?.filter(c => c.revision_id === revision.revision_id) ?? []
+  const templates = snapshot?.check_templates ?? []
+  const review = ready && detail.review?.revision_id === revision.revision_id ? detail.review : undefined
+  const reruns = review?.rerun_checks ?? []
+  const otherChecks = templates.filter(name => !reruns.includes(name))
+  const passed = review?.checks_passed === true && !reruns.length
+  const decision = detail.decisions?.find(d => d.stale === false && d.verdict === 'accept' &&
+    d.revision_id === revision.revision_id && d.content_digest === revision.content_digest)
+  const approval = decision?.decision_id && decision.target_digest &&
+    (review?.approved_mode === 'branch' || review?.approved_mode === 'local_apply')
+    ? { mode: review.approved_mode, decisionId: decision.decision_id } : undefined
+  const modeLocked = !!decision || review?.approved_mode !== undefined || revision.state === 'approved'
+  const mode = modeLocked ? approval?.mode : draftMode
+  const targetKnown = revision.work_id === work.work_id && !!work.target_branch?.trim() &&
+    !!work.base_commit && revision.base_commit === work.base_commit && !!revision.content_digest
   const target = mode === 'branch' ? 'agenthub/' + work.work_id : work.target_branch
+  const clear = targetKnown && !moved && !detail.blockers?.length
+  const enabled = !locked && passed && clear
 
-  function deliver() {
-    if (!deliverable) return
-    setConfirm('')
-    void submit(() => api.deliver(revision, mode, deliverable.decision_id))
+  function checkButton(name: string) {
+    return <Button key={name} disabled={locked || !ready || !canRun(detail, revision, name)}
+      onClick={() => submit(() => api.check(revision, name))}>
+      <Play size={13}/>{reruns.includes(name) ? 'Rerun' : 'Run'} {name}
+    </Button>
   }
 
   return <div className="grid gap-4 p-4 min-w-0 [overflow-wrap:anywhere]">
     <h3 className="font-semibold">Checks</h3>
-    {current && <div className="flex gap-2 flex-wrap">
-      {snapshot?.check_templates?.map(name => <Button key={name} disabled={locked || !ready || !canRun(detail, revision, name)}
-        onClick={() => submit(() => api.check(revision, name))}><Play size={13}/>Run {name}</Button>)}
+    {reruns.length > 0 && <div className="ah-warning">
+      <p>These checks were interrupted. Rerun each one before approval or delivery.</p>
+      <ul aria-label="Interrupted checks" className="flex gap-2 flex-wrap mt-2">
+        {reruns.map(name => <li key={name}>{templates.includes(name) ? checkButton(name) :
+          <span><code>{name}</code> · Template unavailable</span>}</li>)}
+      </ul>
     </div>}
+    {current && otherChecks.length > 0 && <div className="flex gap-2 flex-wrap">{otherChecks.map(checkButton)}</div>}
     {!checks.length && <p className="text-muted-foreground">{current ? 'No checks recorded.' : 'No historical checks in this snapshot.'}</p>}
     {checks.slice().reverse().map(check => <details key={check.check_id}>
       <summary className="cursor-pointer"><code>{check.check_name}</code>
         <span className={check.status === 'passed' ? 'text-success' : check.status === 'failed' ? 'text-destructive' : 'text-warning'}> · {check.status}</span>
-        {(!active.includes(check) || revision.state === 'stale' || (current && stale)) && ' · stale'}
+        {(check.stale || check.content_digest !== revision.content_digest || revision.state === 'stale' || (current && stale)) && ' · stale'}
       </summary>
       <pre className="ah-log">{evidence(check.evidence_json)}</pre>
     </details>)}
@@ -69,45 +112,36 @@ function Checks({ detail, revision, current }: { detail: Detail; revision: Revis
       {d.error_code && <p>{d.error_code}</p>}
       <pre className="ah-log">{evidence(d.receipt_json || d.target_spec_json)}</pre>
     </div>)}
-    {current && pending?.state === 'uncertain' && <div className="ah-warning">
-      <p>Delivery uncertain. Verify the target before continuing.</p>
+    {current && pending && pending.state !== 'planned' && <div className="ah-warning">
+      <p>{pending.state === 'committing' ? 'Awaiting delivery confirmation.' : 'Delivery uncertain.'} Verify the target before continuing.</p>
       <code>{pending.delivery_id}</code>
       <pre className="ah-log">{evidence(pending.target_spec_json)}</pre>
       <Button disabled={locked || !actions?.includes('probe_delivery')}
         onClick={() => submit(() => api.probe(pending.delivery_id))}>Verify delivery status</Button>
     </div>}
-    {current && pending && pending.state !== 'uncertain' && <p>Delivery in progress…</p>}
+    {current && pending?.state === 'planned' && <p>Delivery in progress…</p>}
     {ready && <>
       <ul className="grid gap-2">
-        <Gate ok={!moved && !detail.blockers?.length} label="No known worktree or target blockers"/>
+        <Gate ok={clear} label="No known worktree or target blockers"/>
         <Gate ok={passed} label="Current checks passed"/>
-        <Gate ok={Boolean(decision)} label="Revision approved"/>
+        <Gate ok={!!approval} label="Revision approved"/>
       </ul>
       {detail.blockers?.map(reason => <p className="text-warning" key={reason}>{reason}</p>)}
+      {!review ? <p className="ah-warning">Review unavailable for this revision. Refresh to check again.</p> :
+        (!targetKnown || (modeLocked && !approval)) && <p className="ah-warning">Cannot verify the delivery target for this revision.</p>}
       <label>Delivery mode
-        <select className="ah-field" value={mode} disabled={locked || !!confirm} onChange={e => setMode(e.target.value as Mode)}>
+        <select className="ah-field disabled:appearance-none" value={mode ?? ''} disabled={locked || modeLocked}
+          onChange={e => setDraftMode(e.target.value as Mode)}>
+          {!mode && <option value="">Unavailable</option>}
           <option value="branch">Branch</option><option value="local_apply">Local Apply</option>
         </select>
       </label>
-      <code>{target}</code>
-      {decision ? <>
-        <p className="text-muted-foreground">Use the mode chosen at approval. The engine verifies the target.</p>
-        <Button variant="default" disabled={!deliverable}
-          onClick={() => mode === 'branch' ? deliver() : setConfirm(decision.decision_id)}>Deliver</Button>
-        <Dialog open={!!confirm && confirm === decision.decision_id} onOpenChange={open => !open && setConfirm('')}>
-          <DialogContent>
-            <DialogTitle>Apply to {target}?</DialogTitle>
-            <DialogDescription className="my-4">Local Apply updates the target branch directly with V{revision.seq}. Review your local changes first.</DialogDescription>
-            <code className="block mb-4 break-all">{revision.content_digest}</code>
-            {notice && <p role="alert">{notice}</p>}
-            <div className="flex justify-end gap-2"><Button onClick={() => setConfirm('')}>Cancel</Button>
-              <Button variant="destructive" disabled={!deliverable} onClick={deliver}>Confirm Local Apply</Button></div>
-          </DialogContent>
-        </Dialog>
-      </> : <>
+      {mode && targetKnown && <code>{target}</code>}
+      {modeLocked ? <Deliver revision={revision} target={target}
+        approval={enabled && actions?.includes('deliver') ? approval : undefined}/> : <>
         <Input aria-label="Approval comment" placeholder="Optional approval comment" value={comment} onChange={e => setComment(e.target.value)}/>
         <Button variant="default" disabled={!enabled || !actions?.includes('record_decision')}
-          onClick={() => submit(() => api.approve(revision, mode, comment.trim()))}>Approve</Button>
+          onClick={() => submit(() => api.approve(revision, draftMode, comment.trim()))}>Approve</Button>
       </>}
       {!moved && <Button disabled={locked || !actions?.includes('sync_base')} onClick={sync}
         title="Rebase onto the target branch. Commit pending edits first."><RefreshCw size={14}/>Sync Base</Button>}

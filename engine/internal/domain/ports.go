@@ -46,13 +46,17 @@ type DeliveryProbe interface {
 type Store interface {
 	ReconcileStore
 
+	// ReadSnapshot reads the event cursor, repos, works, summaries and optional
+	// selection from one committed view. An unknown nonempty ID returns NOT_FOUND.
+	ReadSnapshot(ctx context.Context, selectedWorkID string) (EngineSnapshot, error)
+
 	CreateRepo(ctx context.Context, repo Repo) error
 	GetRepo(ctx context.Context, repoID string) (Repo, error)
 	ListRepos(ctx context.Context) ([]Repo, error)
 
 	CreateWork(ctx context.Context, work Work) error
 	GetWork(ctx context.Context, workID string) (Work, error)
-	ListWorks(ctx context.Context, repoID string) ([]Work, error)
+	GetIdleWork(ctx context.Context, workID string) (Work, error)
 	UpdateWorkBaseCommit(ctx context.Context, workID, baseCommit string, updatedAt int64) error
 
 	CreateRun(ctx context.Context, run Run) (Run, error)
@@ -64,7 +68,6 @@ type Store interface {
 	CreateInteraction(ctx context.Context, interaction Interaction) error
 	DecideInteraction(ctx context.Context, interactionID, runID string, state InteractionState, decisionJSON string, nowMillis int64) error
 	HasRunGrant(ctx context.Context, runID, scopeKey string) (bool, error)
-	ListPendingInteractions(ctx context.Context, workID string) ([]Interaction, error)
 
 	// CaptureRevision persists a new immutable Revision for workID.
 	// If an active non-delivered revision exists, it marks that revision and its
@@ -73,11 +76,9 @@ type Store interface {
 	CaptureRevision(ctx context.Context, rev Revision) (Revision, error)
 	GetRevision(ctx context.Context, revisionID string) (Revision, error)
 	GetActiveRevision(ctx context.Context, workID string) (Revision, error)
-	ListRevisionsByWork(ctx context.Context, workID string) ([]Revision, error)
 
 	CreateCheck(ctx context.Context, check Check) error
 	CompleteCheck(ctx context.Context, checkID string, status CheckStatus, exitCode *int, evidenceJSON string, markStale bool, finishedAt int64) error
-	ListChecksByRevision(ctx context.Context, revisionID string) ([]Check, error)
 
 	RecordDecision(ctx context.Context, dec Decision) error
 	GetActiveDecision(ctx context.Context, revisionID string) (Decision, error)
@@ -90,11 +91,9 @@ type Store interface {
 	FailPlannedDelivery(ctx context.Context, deliveryID string, code ErrorCode, nowMillis int64) error
 	FinishDelivery(ctx context.Context, deliveryID string, obs DeliveryObservation, nowMillis int64) error
 	GetDelivery(ctx context.Context, deliveryID string) (Delivery, error)
+	DeliveryPhases(ctx context.Context, workID, deliveryID string) ([]Event, error)
 	GetDeliveryByIdempotencyKey(ctx context.Context, idempotencyKey string) (Delivery, error)
-	ListDeliveriesByWork(ctx context.Context, workID string) ([]Delivery, error)
 
-	ListEventsSince(ctx context.Context, workID string, afterSeq int64, limit int) ([]Event, error)
-	LatestEventSeq(ctx context.Context) (int64, error)
 	Close() error
 }
 
