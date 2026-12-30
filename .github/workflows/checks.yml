@@ -69,6 +69,14 @@ jobs:
               - 'app/**'
             ui:
               - 'ui/**'
+              - 'engine/**'
+              - 'shell/**'
+              - 'pkg/**'
+              - 'go.work*'
+              - 'daemon/go.*'
+              - 'desktop/go.*'
+              - 'server/go.*'
+              - 'Makefile'
               - '.github/workflows/checks.yml'
             docs_or_contracts:
               - 'docs/**'
@@ -391,8 +399,12 @@ jobs:
           elif [ "$ENGINE_SELECTED" != "false" ] || [ "$ENGINE_RESULT" != "skipped" ]; then
             echo "::error::Unexpected engine selection '$ENGINE_SELECTED' and result '$ENGINE_RESULT'"; exit 1
           fi
-          if [ "$EVENT_NAME" != "workflow_dispatch" ] && [ "$CHANGE_RESULT" != "true" ]; then
-            echo "No legacy Go changes selected by path filter."; exit 0
+          if [ "$EVENT_NAME" != "workflow_dispatch" ]; then
+            case "$CHANGE_RESULT" in
+              true) ;;
+              false) echo "No legacy Go changes selected by path filter."; exit 0 ;;
+              *) echo "::error::Unexpected Go selection '$CHANGE_RESULT'"; exit 1 ;;
+            esac
           fi
           for pair in "go-daemon:$DAEMON_RESULT" "go-server:$SERVER_RESULT" "backend-integration:$INTEGRATION_RESULT"; do
             if [ "${pair##*:}" != "success" ]; then echo "::error::${pair%%:*} result: ${pair##*:}"; exit 1; fi
@@ -425,13 +437,13 @@ jobs:
           pnpm test
           pnpm --filter @agenthub/web --filter @agenthub/desktop build
 
-  # ── Standalone UI cockpit (path filtered, aggregated by frontend-required) ──
+  # ── UI cockpit and bundled MyGo shell (aggregated by frontend-required) ──
   ui-check:
-    name: UI cockpit typecheck, test, build
+    name: UI cockpit and Windows MyGo build
     needs: changes
     if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.ui == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: ui
@@ -450,15 +462,22 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version: ${{ env.GO_VERSION }}
-          cache-dependency-path: engine/go.sum
-      - name: Install, typecheck, test, and build UI cockpit
+          cache-dependency-path: |
+            engine/go.sum
+            shell/go.sum
+            pkg/go.sum
+            go.work.sum
+      - name: Build UI, verify embedded bundle and compile Windows shell
+        env:
+          CGO_ENABLED: '0'
         run: |
           pnpm install --frozen-lockfile
           pnpm typecheck
           pnpm test
           pnpm build
           pnpm run bundle
-          go -C ../engine test -tags release_bundle ./internal/server -run TestEmbeddedReleaseBundleIsRealViteOutput -count=1
+          go -C ../engine test -tags release_bundle ./internal/server -run TestEmbeddedReleaseBundleIsRealViteOutput -count=1 -v
+          GOOS=windows GOARCH=amd64 go -C ../shell build -trimpath -o "$RUNNER_TEMP/agenthub-desktop.exe" .
 
   # ── Frontend-required: fail-closed aggregator ──
   frontend-required:
@@ -486,8 +505,12 @@ jobs:
           elif [ "$UI_SELECTED" != "false" ] || [ "$UI_RESULT" != "skipped" ]; then
             echo "::error::Unexpected ui selection '$UI_SELECTED' and result '$UI_RESULT'"; exit 1
           fi
-          if [ "$EVENT_NAME" != "workflow_dispatch" ] && [ "$CHANGE_RESULT" != "true" ]; then
-            echo "Frontend L0 not selected by path filter; treating as successful no-op."; exit 0
+          if [ "$EVENT_NAME" != "workflow_dispatch" ]; then
+            case "$CHANGE_RESULT" in
+              true) ;;
+              false) echo "Frontend L0 not selected by path filter; treating as successful no-op."; exit 0 ;;
+              *) echo "::error::Unexpected frontend selection '$CHANGE_RESULT'"; exit 1 ;;
+            esac
           fi
           if [ "$CHECK_RESULT" != "success" ]; then echo "::error::frontend-check result: $CHECK_RESULT"; exit 1; fi
 
