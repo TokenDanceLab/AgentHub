@@ -2,8 +2,12 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -13,7 +17,11 @@ import (
 func TestWorkbenchRecovery(t *testing.T) {
 	ctx := t.Context()
 	origin := workbenchURL
-	h := &HostService{caller: func(context.Context) string { return origin }}
+	h, err := startHost(t, "--data-dir", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.caller = func(context.Context) string { return origin }
 	restore := func() RestoredWorkbench {
 		t.Helper()
 		r, err := h.RestoreWorkbench(ctx)
@@ -31,7 +39,7 @@ func TestWorkbenchRecovery(t *testing.T) {
 	before := WorkbenchState{WorkID: "a", Drafts: []PromptDraft{{WorkID: "a", Text: "old"}}}
 	after := WorkbenchState{WorkID: "b", Drafts: []PromptDraft{
 		{WorkID: "a", Text: "edited"},
-		{WorkID: "b", Text: "  继续\n第二行 ", HarnessID: "second", FreshSessions: []string{"second"}},
+		{WorkID: "b", Text: "  继续\n第二行 ", HarnessID: "codex-acp", FreshSessions: []string{"codex-acp"}},
 	}}
 	p := restore().Page
 	save(p, 1, before)
@@ -115,15 +123,68 @@ func TestWorkbenchLimits(t *testing.T) {
 	if saved := roundTrip(state); len(saved.Drafts) != maxDrafts || saved.Drafts[0].WorkID != "0" {
 		t.Fatal("expected only the first bounded set of drafts")
 	}
-	long := strings.Repeat("a", maxIDBytes+1)
+	long := strings.Repeat("a", maxWorkIDBytes+1)
 	full := strings.Repeat("a", maxDraftBytes)
 	want := PromptDraft{WorkID: "keep", Text: full}
 	saved := roundTrip(WorkbenchState{WorkID: long, Drafts: []PromptDraft{
 		{WorkID: "0", Text: full + "界"}, {WorkID: long}, {WorkID: "1", HarnessID: long},
-		{WorkID: "2", FreshSessions: []string{long}}, {WorkID: "3", FreshSessions: make([]string, maxFreshSessions+1)},
+		{WorkID: "2", FreshSessions: []string{long}}, {WorkID: "3", FreshSessions: []string{"unknown"}},
 		want,
 	}})
 	if saved.WorkID != "" || !reflect.DeepEqual(saved.Drafts, []PromptDraft{want}) {
 		t.Fatal("oversized entries should be dropped without truncating or retaining stale text")
+	}
+}
+
+func TestWorkbenchUsesConfiguredRunnerIDsWithoutLosingDrafts(t *testing.T) {
+	var ids []string
+	var profiles []map[string]string
+	for i := range 17 {
+		id := "runner-" + strconv.Itoa(i)
+		ids = append(ids, id)
+	}
+	longID := strings.Repeat("界", 85) + "ab" // 257 bytes
+	for _, id := range append(ids, longID) {
+		profiles = append(profiles, map[string]string{"id": id, "protocol": "acp", "executable": "example-runner"})
+	}
+	raw, err := json.Marshal(profiles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "profiles.json")
+	if err := os.WriteFile(path, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	h, err := startHost(t, "--data-dir", t.TempDir(), "--harnesses", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.caller = func(context.Context) string { return workbenchURL }
+	ctx := t.Context()
+	r, err := h.RestoreWorkbench(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := WorkbenchState{WorkID: "many", Drafts: []PromptDraft{
+		{WorkID: "many", Text: "  independent choices\n", HarnessID: ids[16], FreshSessions: slices.Clone(ids)},
+		{WorkID: "long", Text: "保留输入", HarnessID: longID, FreshSessions: []string{longID}},
+		{WorkID: "mixed", Text: "still here", HarnessID: "missing", FreshSessions: []string{"missing", ids[1], ids[1], ids[2]}},
+	}}
+	if err := h.SaveWorkbench(ctx, r.Page, 1, state); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := h.RestoreWorkbench(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := restored.State
+	if got.WorkID != "many" || len(got.Drafts) != 3 {
+		t.Fatalf("restored %d of 3 drafts", len(got.Drafts))
+	}
+	if !reflect.DeepEqual(got.Drafts[:2], state.Drafts[:2]) {
+		t.Fatal("configured preferences or text lost")
+	}
+	if d := got.Drafts[2]; d.WorkID != "mixed" || d.Text != "still here" || d.HarnessID != "" || !slices.Equal(d.FreshSessions, ids[1:3]) {
+		t.Fatalf("unknown or duplicate IDs affected the draft: %+v", d)
 	}
 }

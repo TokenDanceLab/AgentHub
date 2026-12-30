@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"slices"
 	"sync"
 )
 
@@ -25,10 +24,11 @@ type RestoredWorkbench struct {
 
 // One window, one in-memory copy. MyGo dispatches calls on separate goroutines.
 type workbenchMemory struct {
-	mu       sync.Mutex
-	page     uint64
-	sequence uint64
-	state    WorkbenchState
+	mu         sync.Mutex
+	page       uint64
+	sequence   uint64
+	state      WorkbenchState
+	harnessIDs map[string]string
 }
 
 func (h *HostService) RestoreWorkbench(ctx context.Context) (RestoredWorkbench, error) {
@@ -41,16 +41,27 @@ func (h *HostService) RestoreWorkbench(ctx context.Context) (RestoredWorkbench, 
 	if err := ctx.Err(); err != nil {
 		return RestoredWorkbench{}, err
 	}
+	// The runner registry is fixed for the host's lifetime. Reuse its IDs
+	// so a draft can remember each configured runner at most once.
+	if m.harnessIDs == nil && h.engine != nil {
+		ids, err := h.engine.HarnessIDs(ctx)
+		if err != nil {
+			return RestoredWorkbench{}, err
+		}
+		m.harnessIDs = make(map[string]string, len(ids))
+		for _, id := range ids {
+			m.harnessIDs[id] = id
+		}
+	}
 	m.page++
 	m.sequence = 0
 	return RestoredWorkbench{Page: m.page, State: m.state}, nil
 }
 
 const (
-	maxDrafts        = 16
-	maxDraftBytes    = 64 << 10
-	maxIDBytes       = 256
-	maxFreshSessions = 16
+	maxDrafts      = 16
+	maxDraftBytes  = 64 << 10
+	maxWorkIDBytes = 256
 )
 
 func (h *HostService) SaveWorkbench(ctx context.Context, page, sequence uint64, state WorkbenchState) error {
@@ -67,13 +78,24 @@ func (h *HostService) SaveWorkbench(ctx context.Context, page, sequence uint64, 
 	// cleared or submitted draft. Don't retain the caller's unbounded slice.
 	m.sequence = sequence
 	m.state = WorkbenchState{}
-	if len(state.WorkID) <= maxIDBytes {
+	if len(state.WorkID) <= maxWorkIDBytes {
 		m.state.WorkID = state.WorkID
 	}
 	for _, draft := range state.Drafts[:min(len(state.Drafts), maxDrafts)] {
-		if draft.WorkID == "" || len(draft.WorkID) > maxIDBytes || len(draft.Text) > maxDraftBytes ||
-			len(draft.HarnessID) > maxIDBytes || len(draft.FreshSessions) > maxFreshSessions ||
-			slices.ContainsFunc(draft.FreshSessions, func(id string) bool { return len(id) > maxIDBytes }) {
+		if draft.WorkID == "" || len(draft.WorkID) > maxWorkIDBytes || len(draft.Text) > maxDraftBytes {
+			continue
+		}
+		draft.HarnessID = m.harnessIDs[draft.HarnessID]
+		seen := make(map[string]bool)
+		var fresh []string
+		for _, raw := range draft.FreshSessions {
+			if id := m.harnessIDs[raw]; id != "" && !seen[id] {
+				seen[id] = true
+				fresh = append(fresh, id)
+			}
+		}
+		draft.FreshSessions = fresh
+		if draft.Text == "" && draft.HarnessID == "" && len(fresh) == 0 {
 			continue
 		}
 		m.state.Drafts = append(m.state.Drafts, draft)

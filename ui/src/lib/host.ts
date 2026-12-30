@@ -18,7 +18,7 @@ type HostWindow = Window & {
 
 export type WorkbenchState = {
   work_id: string
-  drafts: { work_id: string; text: string; harness_id: string; fresh_sessions: string[] }[]
+  drafts: { work_id: string; text: string; harness_id: string; fresh_sessions: string[] | null }[]
 }
 
 export type HostBootstrap = {

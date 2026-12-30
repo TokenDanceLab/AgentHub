@@ -18,7 +18,7 @@ function useDrafts(snapshot?: EngineSnapshot, saved?: WorkbenchState) {
       drafts.set(draft.work_id, {
         text: draft.text,
         selection: known(draft.harness_id) ? draft.harness_id : '',
-        resume: new Map(draft.fresh_sessions.filter(known).map(id => [id, false])),
+        resume: new Map((draft.fresh_sessions ?? []).filter(known).map(id => [id, false])),
       })
     }
     return drafts

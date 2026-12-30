@@ -37,11 +37,11 @@ function detail(title: string): Detail {
 const input = () => screen.getByLabelText<HTMLTextAreaElement>('Follow-up instruction')
 const harness = () => screen.getByRole('combobox', { name: 'Harness' })
 
-async function open() {
+async function open(ids = ['first', 'second']) {
   const user = userEvent.setup()
   const alpha = detail('Alpha')
   const beta = detail('Beta')
-  const harnesses = ['first', 'second'].map(id => ({ id, display_name: id,
+  const harnesses = ids.map(id => ({ id, display_name: id,
     capabilities: { interactive_permissions: true, session_resume: true } }))
   const start = vi.spyOn(api, 'start').mockResolvedValue(run)
   vi.spyOn(api, 'snapshot').mockImplementation(async id => ({
@@ -119,6 +119,43 @@ test('desktop reload restores the selected Work and independent unsent drafts wi
   expect(input().value).toBe('')
   expect(saved().drafts.some(d => d.text)).toBe(false)
   expect(start).toHaveBeenCalledTimes(1)
+})
+
+test('desktop keeps long configured runner IDs and fresh-session choices across reloads', async () => {
+  const id = '界'.repeat(85) + 'ab'
+  const ids = Array.from({ length: 17 }, (_, n) => 'runner-' + n)
+  const { saved } = desktop({ work_id: 'Alpha', drafts: [
+    { work_id: 'Beta', text: '', harness_id: 'first', fresh_sessions: ids },
+  ] })
+  const { user, choose, harnesses, beta, start } = await open(['first', ...ids, id])
+  harnesses.at(-1)!.display_name = 'Custom runner'
+  beta.runs = [
+    { ...run, harness_id: id, harness_session_ref: 'prior' },
+    { ...run, run_id: 'two', attempt: 2 },
+  ]
+  await choose('Beta')
+  await user.click(harness())
+  await user.click(screen.getByRole('option', { name: 'Custom runner' }))
+  await user.click(screen.getByLabelText('Resume session'))
+  await user.type(input(), 'Keep this draft')
+  const draft = saved().drafts[0]
+  expect(draft.harness_id).toBe(id)
+  expect(draft.fresh_sessions).toEqual([...ids, id])
+  await reload('Beta')
+  expect(input().value).toBe('Keep this draft')
+  expect(harness().textContent).toBe('Custom runner')
+  expect(screen.getByLabelText<HTMLInputElement>('Resume session').checked).toBe(false)
+  expect(saved().drafts[0].fresh_sessions).toEqual([...ids, id])
+  expect(start).not.toHaveBeenCalled()
+})
+
+test('desktop restores text when the host has no session preferences', async () => {
+  desktop({ work_id: 'Alpha', drafts: [
+    { work_id: 'Alpha', text: 'Keep the text', harness_id: '', fresh_sessions: null },
+  ] })
+  const { start } = await open()
+  expect(input().value).toBe('Keep the text')
+  expect(start).not.toHaveBeenCalled()
 })
 
 test('desktop ignores removed Works and runners, preserving text only for the matching Work', async () => {
