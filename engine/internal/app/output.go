@@ -24,6 +24,7 @@ const (
 type runSink struct {
 	svc           *Service
 	workID, runID string
+	canResume     bool
 
 	mu                sync.Mutex
 	filter            proc.OutputFilter
@@ -51,11 +52,23 @@ func (s *runSink) RequestPermission(ctx context.Context, req domain.PermissionRe
 	return s.svc.broker.RequestPermission(ctx, req)
 }
 
-func (s *runSink) Emit(_ context.Context, ev domain.TurnEvent) error {
+func (s *runSink) Emit(ctx context.Context, ev domain.TurnEvent) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
 		return context.Canceled
+	}
+	if ev.Kind == "session_bound" {
+		if !s.canResume || !ev.SessionResume || ev.SessionID == "" || s.Redact(ev.SessionID) != ev.SessionID {
+			return nil
+		}
+		if err := s.svc.store.BindRunSession(ctx, s.workID, s.runID, ev.SessionID); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return domain.NewError(domain.ErrCodeStoreBusy, "Could not save the session. Check local storage and retry. No prompt was sent.")
+		}
+		return nil
 	}
 	text := ev.Delta
 	if text == "" && ev.Summary != "" {

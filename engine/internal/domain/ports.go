@@ -61,6 +61,9 @@ type Store interface {
 	UpdateWorkBaseCommit(ctx context.Context, workID, baseCommit string, updatedAt int64) error
 
 	CreateRun(ctx context.Context, run Run) (Run, error)
+	// CreateResumedRun copies the last confirmed reference for the same Work and harness.
+	CreateResumedRun(ctx context.Context, run Run) (Run, error)
+	BindRunSession(ctx context.Context, workID, runID, sessionID string) error
 	GetRun(ctx context.Context, runID string) (Run, error)
 	ListRunsByWork(ctx context.Context, workID string) ([]Run, error)
 	UpdateRunScope(ctx context.Context, runID, processScopeJSON string) error

@@ -155,3 +155,63 @@ func TestStoreReconcilePrimitives(t *testing.T) {
 	_, _, err = s.PlanDelivery(ctx, other)
 	code(t, err, domain.ErrCodeTargetBusy)
 }
+
+func TestInterruptedSessionRetainsBindingWithoutRestoringPermissions(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	s := open(t, dir)
+	repository := repo(t, s)
+	w := work(t, s, repository)
+	other := work(t, s, repository)
+	a, err := s.CreateRun(ctx, run(w, domain.RunKindAgent))
+	must(t, err)
+	code(t, s.BindRunSession(ctx, other.WorkID, a.RunID, "s1"), domain.ErrCodeWorkBusy)
+	must(t, s.BindRunSession(ctx, w.WorkID, a.RunID, "s1"))
+	code(t, s.BindRunSession(ctx, w.WorkID, a.RunID, "replacement"), domain.ErrCodeWorkBusy)
+	grant := interaction(a, domain.PermissionTierT1)
+	must(t, s.CreateInteraction(ctx, grant))
+	must(t, s.DecideInteraction(ctx, grant.InteractionID, a.RunID, domain.InteractionStateApprovedForRun, "{}", 6))
+	pending := interaction(a, domain.PermissionTierT2)
+	must(t, s.CreateInteraction(ctx, pending))
+	must(t, s.Close())
+	s = open(t, dir)
+	recovered, err := s.FailInflightOnBoot(ctx, "restart", 7)
+	must(t, err)
+	equal(t, recovered.RejectedInteractions, 1)
+	equal(t, recovered.InterruptedRuns, 1)
+	_, err = s.MarkRunQuiescent(ctx, a.RunID, "restart", "{}", 8)
+	must(t, err)
+	code(t, s.BindRunSession(ctx, w.WorkID, a.RunID, "stale"), domain.ErrCodeWorkBusy)
+	for _, input := range []domain.Run{run(other, domain.RunKindAgent), run(w, domain.RunKindCheck)} {
+		_, err = s.CreateResumedRun(ctx, input)
+		code(t, err, domain.ErrCodeInvalidRequest)
+	}
+	wrong := run(w, domain.RunKindAgent)
+	wrong.HarnessID = "other"
+	_, err = s.CreateResumedRun(ctx, wrong)
+	code(t, err, domain.ErrCodeInvalidRequest)
+	resumed, err := s.CreateResumedRun(ctx, run(w, domain.RunKindAgent))
+	must(t, err)
+	equal(t, *resumed.HarnessSessionRef, "s1")
+	equal(t, resumed.Attempt, 2)
+	for _, id := range []string{a.RunID, resumed.RunID} {
+		granted, err := s.HasRunGrant(ctx, id, grant.ScopeKey)
+		must(t, err)
+		equal(t, granted, false)
+	}
+	equal(t, len(snapshot(t, s, w.WorkID).Selected.Interactions), 0)
+	// Another interruption even before initialize must not erase an explicit
+	// continuation. A fresh run, however, must never inherit the old session.
+	_, err = s.FailInflightOnBoot(ctx, "again", 9)
+	must(t, err)
+	_, err = s.MarkRunQuiescent(ctx, resumed.RunID, "again", "{}", 10)
+	must(t, err)
+	retry, err := s.CreateResumedRun(ctx, run(w, domain.RunKindAgent))
+	must(t, err)
+	equal(t, *retry.HarnessSessionRef, "s1")
+	must(t, s.BindRunSession(ctx, w.WorkID, retry.RunID, "s1"))
+	done := domain.Run{State: domain.RunStateCompleted, ResourceState: domain.ResourceStateQuiescent, FinishedAt: new(int64(11))}
+	must(t, s.TransitionRun(ctx, retry.RunID, domain.RunStateRunning, done))
+	_, err = s.CreateResumedRun(ctx, run(w, domain.RunKindAgent))
+	code(t, err, domain.ErrCodeInvalidRequest)
+}

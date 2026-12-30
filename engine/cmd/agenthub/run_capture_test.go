@@ -55,7 +55,7 @@ func newRunFixture(t *testing.T, pauseCapture chan struct{}) runFixture {
 	svc, err := newEngineService(engineServiceOptions{
 		Store:        st,
 		Adapter:      adapter,
-		Profiles:     []domain.HarnessProfile{{ID: "test", Protocol: "edit"}},
+		Profiles:     []domain.HarnessProfile{{ID: "test", Protocol: "edit", Capabilities: domain.HarnessCapabilities{SessionResume: true}}},
 		ExtraDrivers: []domain.HarnessDriver{editDriver{}},
 		Checks:       map[string]checkTemplate{"status": {Name: "status", Executable: "git", Args: []string{"status", "--porcelain"}}},
 	})

@@ -1,6 +1,8 @@
 package app
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -119,5 +121,58 @@ func TestReplayExpiresFrameIndexIndependentlyOfText(t *testing.T) {
 	current, err := sink.svc.GetRunOutput(t.Context(), "r", "2")
 	if err != nil || current.Reset || len(current.Content) != maxFrameSizes {
 		t.Fatalf("cursor at boundary: %v, reset=%v, bytes=%d", err, current.Reset, len(current.Content))
+	}
+}
+
+type sessionBindingStore struct {
+	domain.Store
+	work, run, session string
+	failure            error
+}
+
+func (s *sessionBindingStore) BindRunSession(_ context.Context, work, run, session string) error {
+	s.work, s.run, s.session = work, run, session
+	return s.failure
+}
+
+func TestBindingPersistsOnlyNegotiatedNonSecretReferences(t *testing.T) {
+	const secret = "private-session-credential"
+	for _, tc := range []struct {
+		name                  string
+		permitted, negotiated bool
+		id, want              string
+	}{
+		{"enabled", true, true, "session-1", "session-1"},
+		{"disabled profile", false, true, "session-1", ""},
+		{"no capability", true, false, "session-1", ""},
+		{"redacted", true, true, "ref-" + secret, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			recorder := &sessionBindingStore{}
+			sink := liveSink(nil)
+			sink.workID = "work"
+			sink.svc.store = recorder
+			sink.canResume = tc.permitted
+			if err := sink.configure([]string{"TEST_API_KEY=" + secret}); err != nil {
+				t.Fatal(err)
+			}
+			if err := sink.Emit(t.Context(), domain.TurnEvent{Kind: "session_bound", SessionID: tc.id, SessionResume: tc.negotiated}); err != nil {
+				t.Fatal(err)
+			}
+			if recorder.session != tc.want || (tc.want != "" && (recorder.work != "work" || recorder.run != "r")) {
+				t.Fatal("unexpected session binding")
+			}
+			if got := sink.finish(); got.Content != "" || got.NextCursor != "" {
+				t.Fatal("binding leaked into run output")
+			}
+		})
+	}
+	recorder := &sessionBindingStore{failure: errors.New(secret)}
+	sink := liveSink(nil)
+	sink.svc.store = recorder
+	sink.canResume = true
+	err := sink.Emit(t.Context(), domain.TurnEvent{Kind: "session_bound", SessionID: "id", SessionResume: true})
+	if !domain.HasCode(err, domain.ErrCodeStoreBusy) || strings.Contains(err.Error(), secret) {
+		t.Fatal("binding failure must stop the prompt without exposing storage details")
 	}
 }

@@ -77,6 +77,54 @@ func (s *Store) CreateRun(ctx context.Context, r domain.Run) (domain.Run, error)
 	return r, nil
 }
 
+// Keep a confirmed continuation through a crash during process startup.
+// Do not scan the transcript or fall back past a newer non-resumable run.
+func (s *Store) CreateResumedRun(ctx context.Context, r domain.Run) (domain.Run, error) {
+	if r.Kind != domain.RunKindAgent || r.State != domain.RunStateRunning || r.HarnessSessionRef != nil {
+		return domain.Run{}, domain.NewError(domain.ErrCodeInvalidRequest, "invalid session continuation")
+	}
+	err := s.write(ctx, func(tx *sql.Tx) error {
+		var ref sql.NullString
+		err := tx.QueryRowContext(ctx, `SELECT CASE WHEN session_resumable THEN harness_session_ref END
+   FROM runs WHERE work_id=? AND harness_id=? AND kind='agent' ORDER BY attempt DESC LIMIT 1`, r.WorkID, r.HarnessID).Scan(&ref)
+		if err != nil && err != sql.ErrNoRows {
+			return err
+		}
+		if !ref.Valid || ref.String == "" {
+			return domain.NewError(domain.ErrCodeInvalidRequest, "no resumable session for this work and runner; start a new session")
+		}
+		if err := insertRun(ctx, tx, &r); err != nil {
+			return err
+		}
+		r.HarnessSessionRef = &ref.String
+		return bindRunSession(ctx, tx, r.WorkID, r.RunID, ref.String)
+	})
+	if err != nil {
+		return domain.Run{}, err
+	}
+	return r, nil
+}
+
+func bindRunSession(ctx context.Context, tx *sql.Tx, workID, runID, sessionID string) error {
+	return cas(ctx, tx, domain.ErrCodeWorkBusy, `UPDATE runs SET harness_session_ref=?,session_resumable=1
+  WHERE run_id=? AND work_id=? AND kind='agent' AND state='running' AND resource_state='active'
+   AND (session_resumable=0 OR harness_session_ref=?)`, sessionID, runID, workID, sessionID)
+}
+
+// BindRunSession commits the negotiated session before the first prompt.
+// No session reference or conversational content is copied to the event log.
+func (s *Store) BindRunSession(ctx context.Context, workID, runID, sessionID string) error {
+	if sessionID == "" {
+		return domain.NewError(domain.ErrCodeInvalidRequest, "missing session reference")
+	}
+	return s.write(ctx, func(tx *sql.Tx) error {
+		if err := bindRunSession(ctx, tx, workID, runID, sessionID); err != nil {
+			return err
+		}
+		return audit(ctx, tx, workID, runID, "run.session_bound", payload{}, domain.NowMillis())
+	})
+}
+
 func insertRun(ctx context.Context, tx *sql.Tx, r *domain.Run) error {
 	if r.Attempt == 0 {
 		if err := tx.QueryRowContext(ctx, "SELECT coalesce(max(attempt),0)+1 FROM runs WHERE work_id=?", r.WorkID).Scan(&r.Attempt); err != nil {
