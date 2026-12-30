@@ -38,9 +38,13 @@ After building and bundling the UI above, run `go run ./shell` and select a Git 
 
 Choose a checkout with at least one commit. Leaving the branch blank uses the checked-out local branch. For a detached HEAD, supply a local branch in the browser or check one out first. Reopening a repository preserves its original default. In **New Work**, you can target another existing local branch without changing that default.
 
-With **Start run immediately** selected, AgentHub checks the chosen harness. ACP probes initialize the protocol without sending a prompt. CLI probes check the launcher only. Neither proves model access. On Windows, standard npm Node wrappers are resolved to their JavaScript entry points. For other wrappers, configure the native executable and arguments in a profile with `serve --harnesses <file>`.
+With **Start run immediately** selected, AgentHub checks the chosen harness. ACP probes initialize the protocol without sending a prompt. CLI probes check the launcher only. Neither proves model access. On Windows, standard npm Node wrappers are resolved to their JavaScript entry points. Check a CLI runner’s tool permissions before starting it. AgentHub can review only the permission requests a runner sends.
+
+Both `serve` and the desktop app accept `--harnesses <file>` for runner profiles and `--data-dir <directory>` for workbench data. Only one host can open a data directory at a time. Startup stops if an explicit profile is missing or invalid. Desktop `--demo` uses a separate temporary environment.
 
 To work manually, clear **Start run immediately**, edit the isolated worktree shown in the run pane, then choose **Capture**. If the engine saves work but fails to start its run, retry from the saved item. API clients can recover it from `details.created_work_id` in the error response to `POST /v2/works`.
+
+Switching tasks preserves each task’s draft and runner selection. Sending clears the submitted text only after the engine accepts it. Drafts live in memory and disappear when you reload or close the window.
 
 Send follow-ups from the run pane. When the latest session for that harness and work item supports loading, keep **Resume session** checked to continue it or clear it to start fresh. The workbench saves the last 256 KiB of output at the end of each run. Older runs and runs interrupted by an engine crash may have no saved output.
 
@@ -58,13 +62,17 @@ For an offline check, save this profile as `harnesses.json`.
 [{"id":"tdagent-acp","args":["acp","--offline"],"auth_env_keys":[]}]
 ```
 
-Run `go run ./engine/cmd/agenthub serve --allow <repository-root> --harnesses harnesses.json` and choose **TokenDance Agent (ACP)** in **New Work**. Offline mode streams scripted text. To connect a model, remove the offline profile and set `AGENT_BASE_URL` (including `/v1`), `AGENT_MODEL` and optionally `AGENT_API_KEY` before starting the workbench. The default command `tdagent acp` uses Responses. If you override the executable, list its permitted `auth_env_keys` explicitly.
+For desktop, run `go run ./shell --harnesses harnesses.json`. For the browser, run `go run ./engine/cmd/agenthub serve --allow <repository-root> --harnesses harnesses.json`. Choose **TokenDance Agent (ACP)** in **New Work**. Offline mode streams scripted text. To connect a model, remove the offline profile and set `AGENT_BASE_URL` (including `/v1`), `AGENT_MODEL` and optionally `AGENT_API_KEY` before starting the workbench. The default command `tdagent acp` uses Responses. If you override the executable, list its permitted `auth_env_keys` explicitly.
 
 Version `v0.4.0` starts a new session for each run. Its read-only tools search and read Go files in the selected worktree. Choose a repository whose prompts and requested file contents you can share with the configured provider.
 
 ### History and review
 
 The conversation shows the three most recent turns. Choose **Show earlier turns** to load older output. Select the branch below the composer to view and copy the worktree path. On wide screens the review pane opens when files change. Toggle it with **Changes**. On narrow screens switch between **Conversation** and **Review**.
+
+Run checks in **Checks & Delivery**. Use **Stop** to cancel an individual check and **Retry** to run it again. After an interruption, use **Rerun** to pass the required check. Choose a delivery mode before approving the revision. **Branch** creates a delivery branch. **Local Apply** updates your local target branch after confirmation. If the target has moved, commit the changes you want to keep in the isolated worktree, choose **Sync Base**, and review again.
+
+If automatic capture fails, follow the message in the conversation, fix the files or storage, and choose **Capture**. AgentHub creates local ignore rules inside a new `.agenthub-worktrees/` directory. On upgrade it adds missing rules only if it can verify that every entry is a managed worktree of this repository. It leaves existing rules and mixed directories alone. Check `git status` before committing in the main checkout to avoid staging nested worktrees.
 
 ### UI development with live reload
 
