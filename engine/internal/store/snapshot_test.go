@@ -256,3 +256,44 @@ func TestSnapshotDoesNotAdvertiseInterruptedOrFailedApprovalAsVerified(t *testin
 	must(t, s.CompleteCheck(ctx, test.CheckID, domain.CheckStatusFailed, new(1), "{}", false, 24))
 	equal(t, snapshot(t, s, "").WorkSummaries[w.WorkID].Badge, "check_failed")
 }
+
+func TestSnapshotShowsLatestAgentOutcomeUntilNewWork(t *testing.T) {
+	ctx := t.Context()
+	s := open(t, t.TempDir())
+	registry := repo(t, s)
+	other := work(t, s, registry)
+	for _, tc := range []struct {
+		state      domain.RunState
+		code, want string
+	}{
+		{domain.RunStateFailed, "HARNESS_UNAVAILABLE", "failed"},
+		{domain.RunStateFailed, "REVISION_CAPTURE_FAILED", "capture_failed"},
+		{domain.RunStateCancelled, "", "cancelled"},
+		{domain.RunStateInterrupted, "ENGINE_RESTARTED", "interrupted"},
+	} {
+		t.Run(tc.want, func(t *testing.T) {
+			w := work(t, s, registry)
+			candidate(t, s, w)
+			a := run(w, domain.RunKindAgent)
+			a.HarnessID = "second"
+			a.State, a.ResourceState, a.FinishedAt = tc.state, domain.ResourceStateQuiescent, new(int64(11))
+			if tc.code != "" {
+				a.ErrorCode = &tc.code
+			}
+			_, err := s.CreateRun(ctx, a)
+			must(t, err)
+			for _, id := range []string{"", other.WorkID, w.WorkID} {
+				equal(t, snapshot(t, s, id).WorkSummaries[w.WorkID], domain.WorkSummary{Badge: tc.want, HarnessID: a.HarnessID})
+			}
+			// A manual capture supersedes the failed attempt even with equal timestamps.
+			r := revision(w, digestB)
+			r.CreatedAt = *a.FinishedAt
+			_, err = s.CaptureRevision(ctx, r)
+			must(t, err)
+			equal(t, snapshot(t, s, "").WorkSummaries[w.WorkID].Badge, "draft")
+			_, err = s.CreateRun(ctx, run(w, domain.RunKindCheck))
+			must(t, err)
+			equal(t, snapshot(t, s, other.WorkID).WorkSummaries[w.WorkID], domain.WorkSummary{Badge: "checking", HarnessID: a.HarnessID})
+		})
+	}
+}
