@@ -112,6 +112,21 @@ func (s *Store) TransitionRun(ctx context.Context, runID string, expected domain
 		} else if next.StartedAt != nil {
 			at = *next.StartedAt
 		}
+		if next.State.IsTerminal() {
+			closed, err := list(ctx, tx, func(row scanner) (id string, err error) {
+				err = row.Scan(&id)
+				return
+			}, `UPDATE interactions SET state='cancelled',decision_json='{"allow":false,"code":"RUN_TERMINATED"}',decided_at=?
+				WHERE run_id=? AND state='pending' RETURNING interaction_id`, at, runID)
+			if err != nil {
+				return err
+			}
+			for _, id := range closed {
+				if err := audit(ctx, tx, r.WorkID, runID, "interaction.cancelled", payload{"interaction_id": id, "reason": "RUN_TERMINATED"}, at); err != nil {
+					return err
+				}
+			}
+		}
 		return audit(ctx, tx, r.WorkID, runID, "run."+string(next.State), payload{"resource_state": next.ResourceState}, at)
 	})
 }

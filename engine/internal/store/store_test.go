@@ -277,3 +277,61 @@ func TestCheckAndDeliveryGate(t *testing.T) {
 	_, err = s.CaptureRevision(ctx, revision(w, digestB))
 	code(t, err, domain.ErrCodeWorkBusy)
 }
+
+func TestInterruptedCheckBlocksDeliveryUntilRerunPasses(t *testing.T) {
+	ctx := t.Context()
+	s := open(t, t.TempDir())
+	w := work(t, s, repo(t, s))
+	d := candidate(t, s, w)
+	rev, err := s.GetRevision(ctx, d.RevisionID)
+	must(t, err)
+
+	lint := check(rev)
+	lint.CheckName = "lint"
+	must(t, s.CreateCheck(ctx, lint))
+	_, _, err = s.PlanDelivery(ctx, d)
+	code(t, err, domain.ErrCodeChecksRequired)
+
+	// Boot recovery marks the unfinished lint check interrupted + stale=1; delivery must remain blocked.
+	summary, err := s.FailInflightOnBoot(ctx, domain.NewUUIDv7(), 20)
+	must(t, err)
+	equal(t, summary.InterruptedChecks, 1)
+	_, _, err = s.PlanDelivery(ctx, d)
+	code(t, err, domain.ErrCodeChecksRequired)
+
+	// Re-running lint and passing unblocks PlanDelivery and BeginDeliveryCommit.
+	rerun := check(rev)
+	rerun.CheckName = "lint"
+	must(t, s.CreateCheck(ctx, rerun))
+	_, _, err = s.PlanDelivery(ctx, d)
+	code(t, err, domain.ErrCodeChecksRequired)
+	must(t, s.CompleteCheck(ctx, rerun.CheckID, domain.CheckStatusPassed, new(int(0)), `{"ok":true}`, false, 25))
+	plan(t, s, d)
+	must(t, s.BeginDeliveryCommit(ctx, d.DeliveryID, d.ContentDigest, `{"commit":"abc"}`, 26))
+}
+
+func TestTransitionRunCancelsPendingInteractions(t *testing.T) {
+	ctx := t.Context()
+	s := open(t, t.TempDir())
+	w := work(t, s, repo(t, s))
+	r, err := s.CreateRun(ctx, run(w, domain.RunKindAgent))
+	must(t, err)
+	interID := domain.NewUUIDv7()
+	must(t, s.CreateInteraction(ctx, domain.Interaction{
+		InteractionID: interID, RunID: r.RunID, RequestID: "req-cancel-1",
+		Kind: domain.InteractionKindPermission, Tier: domain.PermissionTierT2,
+		ActionSummary: "git push", PayloadJSON: `{}`, State: domain.InteractionStatePending, CreatedAt: 10,
+	}))
+	pending, err := s.ListPendingInteractions(ctx, w.WorkID)
+	must(t, err)
+	equal(t, len(pending), 1)
+
+	finished := int64(20)
+	must(t, s.TransitionRun(ctx, r.RunID, domain.RunStateWaitingInteraction, domain.Run{
+		State: domain.RunStateCancelled, ResourceState: domain.ResourceStateDraining, FinishedAt: &finished,
+	}))
+	pending, err = s.ListPendingInteractions(ctx, w.WorkID)
+	must(t, err)
+	equal(t, len(pending), 0)
+	code(t, s.DecideInteraction(ctx, interID, r.RunID, domain.InteractionStateApprovedOnce, `{"allow":true}`, 21), domain.ErrCodeInteractionClosed)
+}

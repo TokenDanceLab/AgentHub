@@ -25,8 +25,14 @@ func gate(ctx context.Context, tx *sql.Tx, d domain.Delivery) error {
 	var approved, passed bool
 	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM decisions WHERE decision_id=? AND revision_id=?
 		AND content_digest=? AND target_digest=? AND verdict='accept' AND stale=0),
-		(SELECT count(*)>0 AND count(*)=count(*) FILTER (WHERE status='passed')
-		FROM checks WHERE revision_id=? AND stale=0)`, d.DecisionID, d.RevisionID, d.ContentDigest, d.TargetDigest, d.RevisionID).Scan(&approved, &passed)
+		((SELECT count(*)>0 AND count(*)=count(*) FILTER (WHERE status='passed')
+		FROM checks WHERE revision_id=? AND content_digest=? AND stale=0)
+		AND NOT EXISTS(SELECT 1 FROM checks c1 WHERE c1.revision_id=? AND c1.content_digest=?
+		AND c1.status='interrupted' AND NOT EXISTS(SELECT 1 FROM checks c2
+		WHERE c2.revision_id=c1.revision_id AND c2.content_digest=c1.content_digest
+		AND c2.check_name=c1.check_name AND c2.stale=0 AND c2.status='passed')))`,
+		d.DecisionID, d.RevisionID, d.ContentDigest, d.TargetDigest,
+		d.RevisionID, d.ContentDigest, d.RevisionID, d.ContentDigest).Scan(&approved, &passed)
 	if err != nil {
 		return err
 	}

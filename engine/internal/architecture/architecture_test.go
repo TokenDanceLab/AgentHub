@@ -82,12 +82,12 @@ func allowed(dir, dep string, test, external bool) bool {
 	switch dir {
 	case "internal/domain":
 		switch dep {
-		case "bytes", "cmp", "context", "errors", "fmt", "maps", "math", "math/big", "math/bits", "slices", "sort", "strconv", "strings", "sync", "sync/atomic", "time", "unicode", "unicode/utf8":
+		case "bytes", "cmp", "context", "crypto", "crypto/hmac", "crypto/rand", "crypto/sha256", "crypto/sha512", "crypto/subtle", "errors", "fmt", "maps", "math", "math/big", "math/bits", "slices", "sort", "strconv", "strings", "sync", "sync/atomic", "time", "unicode", "unicode/utf8":
 			return true
 		case "testing":
 			return test
 		default:
-			return strings.HasPrefix(dep, "crypto/") || strings.HasPrefix(dep, "encoding/")
+			return strings.HasPrefix(dep, "encoding/")
 		}
 	case "internal/reconcile":
 		return dep != "os/exec"
@@ -270,6 +270,7 @@ func TestGuardFixtures(t *testing.T) {
 		{"domain-store", "internal/domain/d.go", engine + "internal/store"},
 		{"domain-exec", "internal/domain/d_test.go", "os/exec"},
 		{"domain-network", "internal/domain/d.go", "net/http"},
+		{"domain-tls", "internal/domain/t.go", "crypto/tls"},
 		{"domain-testing", "internal/domain/d.go", "testing"},
 		{"reconcile-store", "internal/reconcile/r.go", engine + "internal/store"},
 		{"reconcile-exec", "internal/reconcile/r.go", "os/exec"},
