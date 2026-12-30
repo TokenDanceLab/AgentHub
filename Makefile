@@ -12,7 +12,7 @@
 #        make release  (via git push tag -> release.yml, not built here)
 #        make help        (show this help)
 .PHONY: test test-ci test-all test-daemon test-daemon-full test-server test-server-full test-daemon-e2e test-teamrun test-oidc test-server-integration e2e-local lint coverage sec bench ci release clean fmt \
-        test-desktop build-desktop gc-check fe-install fe-dev fe-build fe-test fe-test-changed fe-lint fe-typecheck help
+        test-engine build-engine test-desktop build-desktop gc-check fe-install fe-dev fe-build fe-test fe-test-changed fe-lint fe-typecheck help
 
 # ── Help ───────────────────────────────────────────
 
@@ -20,12 +20,14 @@ help:
 	@echo "AgentHub Makefile targets:"
 	@echo ""
 	@echo "  Backend:"
-	@echo "    test          本地快速单元测试 (daemon + server, -short, 复用 Go test cache)"
+	@echo "    test          本地单元测试 (daemon + server 用 -short，engine 全量，复用 Go test cache)"
 	@echo "    test-ci       同 test，但 -count=1 绕过测试缓存（CI 语义）"
 	@echo "    test-all      完整测试 (需 Redis + PG)"
 	@echo "    test-daemon   Daemon 单元测试"
 	@echo "    test-daemon-e2e Daemon→Server 回调冒烟 (零外部依赖, 进程内 mock server)"
 	@echo "    test-server   Server 单元测试"
+	@echo "    test-engine   Engine 单元测试 (CGO_ENABLED=0)"
+	@echo "    build-engine  构建独立 CLI 到 dist/ (CGO_ENABLED=0)"
 	@echo "    test-teamrun  团队编排 smoke (零外部依赖, in-memory sqlite)"
 	@echo "    test-oidc     OIDC/scenarios smoke (零外部依赖)"
 	@echo "    test-server-integration  Server 集成 lane (需 PG + Redis)"
@@ -54,17 +56,24 @@ help:
 	@echo "    release              发布 = git push tag（触发 release.yml）"
 	@echo ""
 	@echo "  GC:"
-	@echo "    gc-check     周期性仓库 GC：doc/CI/contract 门禁 + daemon/server/desktop architecture tests"
+	@echo "    gc-check     周期性仓库 GC：doc/CI/contract 门禁 + daemon/server/desktop/engine architecture tests"
 	@echo ""
 
 # ── Unit tests (no external deps) ────────────────────
 
 # 本地默认复用 Go test cache：未变化的包直接命中缓存。
 # 需要与 CI 一致的干净结果时用 make test-ci（-count=1）。
-test: test-daemon test-server
+test: test-daemon test-server test-engine
 
 test-ci:
-	$(MAKE) test-daemon test-server GO_TEST_FLAGS=-count=1
+	$(MAKE) test-daemon test-server test-engine GO_TEST_FLAGS=-count=1
+
+test-engine:
+	cd engine && CGO_ENABLED=0 go test ./... $(GO_TEST_FLAGS) -timeout 10m
+
+build-engine:
+	mkdir -p dist
+	cd engine && CGO_ENABLED=0 go build -trimpath -o ../dist/agenthub$(shell go env GOEXE) ./cmd/agenthub
 
 test-daemon:
 	cd daemon && go test ./... -short $(GO_TEST_FLAGS) -timeout 60s
@@ -94,7 +103,7 @@ e2e-local: test-daemon-e2e test-teamrun test-oidc
 # ── Full tests (requires Redis + PG) ─────────────────
 # test-all 含 integration lane（//go:build integration，需 PG + Redis service 容器）。
 
-test-all: test-daemon-full test-server-full test-server-integration
+test-all: test-daemon-full test-server-full test-server-integration test-engine
 
 test-daemon-full:
 	cd daemon && go test ./... -count=1 -timeout 120s -race
@@ -164,6 +173,7 @@ gc-check:
 	cd daemon && go test ./internal/architecture/... -count=1
 	cd server && go test ./internal/architecture/... -count=1
 	cd desktop && CGO_ENABLED=0 go test ./internal/architecture/... -count=1
+	cd engine && CGO_ENABLED=0 go test ./internal/architecture/... -count=1
 
 # ── Release ─────────────────────────────────────
 

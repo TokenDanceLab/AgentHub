@@ -69,7 +69,7 @@ Docker Compose 宿主机端口默认只绑 `127.0.0.1`（裸机直接运行 `age
 | `go-server` | 路径过滤的 Hub golangci-lint、gosec+vet、race 单元测试、govulncheck |
 | `windows-go` | Windows 原生 Go 单元（edge/hub + desktop） |
 | `windows-frontend` | Windows 原生前端（Desktop typecheck/test/build） |
-| `backend-required` | 聚合 `go-daemon`、`go-server`、`backend-integration`（PostgreSQL+Redis 集成 + e2e-local） |
+| `backend-required` | 聚合 `go-daemon`、`go-server`、`backend-integration`（PostgreSQL+Redis 集成 + e2e-local）与 `engine-check`（Linux/Windows 纯 Go `engine/` 测试、构建、race 与安全扫描） |
 | `frontend-required` | 聚合 `frontend-check`（lint/boundaries/CSS、web+desktop typecheck、单元测试、build） |
 
 规则：

@@ -20,6 +20,7 @@ COPY pkg/go.mod pkg/go.sum ./pkg/
 # pkg is a workspace module with external deps, so both go.mod and go.sum
 # must be in the build context before go mod download.
 COPY daemon/go.mod daemon/go.sum ./daemon/
+COPY engine/go.mod engine/go.sum ./engine/
 COPY desktop/go.mod desktop/go.sum ./desktop/
 COPY server/go.mod server/go.sum ./server/
 RUN cd server && go mod download
