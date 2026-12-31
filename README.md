@@ -3,11 +3,11 @@
 
   # AgentHub
 
-  **本地优先的多 Agent 编码工作台**
+  **本地优先、Harness 无关的开源智能体开发工作台（ADE）**
 
-  让一个 Agent 修复缺陷，同时让另一个重构模块。你可以在同一个工作台里查看进度、审阅改动，决定哪些代码进入分支。
+  接入任意编程 Harness，随时切换。放手让多个自主智能体在独立 Git 工作树中并行开发、自检收敛，并一键交付干净分支。
 
-  [下载](https://github.com/TokenDanceLab/agenthub/releases) · [快速上手](docs/developer-quickstart.md) · [官网](https://hub.tokendancelab.com/) · [文档](docs/README.md) · [参与贡献](CONTRIBUTING.md) · [English](README_EN.md)
+  [体验交互工作台](https://hub.tokendancelab.com/zh/#preview) · [下载桌面端](https://github.com/TokenDanceLab/agenthub/releases) · [快速上手](docs/developer-quickstart.md) · [文档](docs/README.md) · [参与贡献](CONTRIBUTING.md) · [English](README_EN.md)
 
   [![CI](https://img.shields.io/github/actions/workflow/status/TokenDanceLab/agenthub/checks.yml?branch=master&style=flat-square&label=CI)](https://github.com/TokenDanceLab/agenthub/actions/workflows/checks.yml)
   [![Stars](https://img.shields.io/github/stars/TokenDanceLab/agenthub?style=flat-square)](https://github.com/TokenDanceLab/agenthub/stargazers)
@@ -18,23 +18,25 @@
 
 ![AgentHub 工作台界面](docs/releases/workbench.png)
 
-## 每个任务都有独立的 Git 工作树
+## 接入任意 Harness，独立工作树并行推进
 
-在桌面或浏览器里打开仓库，把几个任务分给不同的 Agent。它们各自在自己的分支上工作，你可以随时切换任务，查看每段对话对应的代码差异。想亲手改几行，就在编辑器里打开对应的工作树，改完后回到同一个审阅流程。
+在桌面端或浏览器打开本地仓库，把多个目标同时交给不同的自主智能体。每个任务独占独立 Git 工作树与分支，互不干扰；你可以按任务擅长方向与成本，在 Claude Code、Codex、DeepSeek、Antigravity、Pi、TokenDance Agent 或任意自定义 [ACP / CLI Harness](docs/reference/harnesses.md) 间随时切换。
 
-按任务选择熟悉的工具。通过 [ACP 或 CLI 配置](docs/reference/harnesses.md)，可以接入 Codex、Claude Code、OpenCode、TokenDance Agent 等运行器。
+智能体拿到完整上下文与执行空间，自行读码、改写并推进实现；想亲手调整几行时，直接打开对应工作树编辑，随后重新捕获为新修订并重新运行检查，无缝汇入交付流程。
 
-## 审阅过的代码，才进入分支
+## 自主自检收敛，按需介入并一键交付
 
-检查和批准都对应你看到的那份修订。文件有变化，就重新审阅。你可以把结果交付到新的本地分支，准备提交 Pull Request，也可以直接应用到干净的目标分支。写入中断时，引擎能先核对 Git 里的实际结果，帮你判断下一步。
+智能体在工作树内自主编写代码并跑测试收敛；进入交付前，在工作台执行绑定精确内容指纹的检查，确保不拿过期产物进入分支。
 
-[在临时仓库里试一次离线任务](docs/developer-quickstart.md#workbench-rc) · [从源码运行](docs/developer-quickstart.md#workbench-demo)
+常规只读查询自动放行，工作树内的常规写入与测试支持按本轮放权减少打断，高风险或越界操作由护栏按次把关；你只需把握方向，按需展开 Unified 或 Split 差异查看关键改动。检查通过并确认后，一键交付到新的本地分支准备 Pull Request，或直接应用到干净的目标分支；写入中断时，引擎会先只读核对 Git 现场再决定下一步。
 
-## 从个人工作台到团队协作
+[在线体验交互工作台](https://hub.tokendancelab.com/zh/#preview) · [本地离线试用](docs/developer-quickstart.md#workbench-rc) · [从源码运行](docs/developer-quickstart.md#workbench-demo)
 
-我们希望你离开电脑后，仍能用手机查看进度，审阅开发机上的改动，再把选定的成果分享给同伴。每台机器上的 Engine 管理自己的工作树、私有会话与批准记录。本机工作台可以独立运行。
+## 从本机工作台到跨设备与团队协同
 
-[演进路线](ROADMAP.md)从多设备访问延伸到多台开发机。我们计划用 Connect 配对设备，用 Relay 将请求转发到选定的引擎，提供托管和自托管两种选择。团队成员可以在共享会话中通过 `@Agent` 发起任务，由目标引擎核验权限，只把获准分享的结果带回会话。
+我们的长期目标是让智能体在你的开发机上持续推进，你离开电脑后也能用手机或平板随时追踪进展、按需介入，并把选定成果分享给同伴。每台机器上的 Engine 独立管理本地工作树、私有会话与执行回执，本机工作台零云端依赖即可独立运行。
+
+[演进路线](ROADMAP.md)与 [RFC-005](docs/rfcs/005-remote-access-and-evolution.md) 从多设备接续延伸到多台远程开发机与团队协同：通过 Connect 配对设备、无状态 Relay 转发端到端加密通道（提供托管与自托管选项），团队成员可在共享会话中通过 `@Agent` 发起任务，由目标引擎核验权限并只分享授权结果。
 
 ## 参与贡献
 
