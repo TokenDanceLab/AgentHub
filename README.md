@@ -16,7 +16,7 @@
 
 ### 1. 运行本地演示
 
-在 [GitHub Releases](https://github.com/TokenDanceLab/agenthub/releases) 查找 **v0.8.0-rc.1**。这是 AgentHub v2 架构下的首个本地工作台预发布，版本仍为 0.x。若暂未列出，可[从源码运行工作台](#workbench-source)。[多人协作栈](#collaboration)保留在源码中，不随本次 RC 分发。
+在 [GitHub Releases](https://github.com/TokenDanceLab/agenthub/releases) 查找 **v0.1.0-rc.1**。这是 AgentHub v2 架构下的首个本地工作台预发布，版本仍为 0.x。若暂未列出，可[从源码运行工作台](#workbench-source)。[多人协作栈](#collaboration)保留在源码中，不随本次 RC 分发。
 
 启动演示需要 Git，运行示例检查并完成交付还需要 Go 1.22+。按[下载与校验指南](docs/developer-quickstart.md#workbench-rc)核对 `SHA256SUMS` 后解压。
 

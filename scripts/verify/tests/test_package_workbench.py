@@ -17,8 +17,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "scripts/release/package-workbench.py"
+sys.path.insert(0, str(SCRIPT.parent))
 PACKAGE = runpy.run_path(str(SCRIPT))
-TAG = "v0.8.0-rc.1"
+TAG = "v" + PACKAGE["workbench_manifest"](ROOT)["version"]
 COMMON = {"LICENSE", "UI-LICENSES.txt", "README.txt"}
 
 
@@ -31,7 +32,7 @@ class PackageTests(unittest.TestCase):
     def archive(self, target, suffix):
         for file in ("agenthub", "agenthub.exe", "agenthub-desktop.exe", "LICENSE", "UI-LICENSES.txt", ".env", "old.exe"):
             (self.stage / file).write_bytes(file.encode())
-        name = f"agenthub-0.8.0-rc.1-{target}"
+        name = f"agenthub-{TAG[1:]}-{target}"
         path = self.stage / (name + suffix)
         PACKAGE["write_archive"](self.stage, path, name, TAG, target)
         return path, name
@@ -77,14 +78,14 @@ class PackageTests(unittest.TestCase):
 
     def test_rejects_invalid_tags_targets_and_unsafe_output(self):
         native = "windows-amd64" if os.name == "nt" else "linux-amd64"
-        for tag in ("0.8.0", "v1.0.0", "v0.08.0", "v0.8.0-rc.01", "v0.8.0/other", "v0.8.0 -s"):
+        for tag in ("v0.0.0-rc.999", "0.1.0", "v1.0.0", "v0.01.0", "v0.1.0-rc.01", "v0.1.0/other", "v0.1.0 -s"):
             with self.subTest(tag=tag):
                 self.reject(tag, native, self.stage)
         self.reject(TAG, "linux-arm64", self.stage)
         self.reject(TAG, "linux-amd64" if os.name == "nt" else "windows-amd64", self.stage)
         self.reject(TAG, native, ROOT)
         suffix = ".zip" if os.name == "nt" else ".tar.gz"
-        existing = self.stage / f"agenthub-0.8.0-rc.1-{native}{suffix}"
+        existing = self.stage / f"agenthub-{TAG[1:]}-{native}{suffix}"
         existing.write_bytes(b"preserve")
         self.reject(TAG, native, self.stage)
         self.assertEqual(list(self.stage.iterdir()), [existing])

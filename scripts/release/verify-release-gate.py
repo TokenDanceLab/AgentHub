@@ -16,8 +16,10 @@ import os
 import re
 import subprocess
 import sys
+from pathlib import Path
 
 import yaml
+from workbench_version import validate_version, workbench_manifest
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(os.path.dirname(SCRIPT_DIR))
@@ -192,7 +194,7 @@ def assert_workflow_policy(repo_root: str) -> None:
             (
                 candidate
                 for candidate in steps(release_job)
-                if str(candidate.get("uses", "")).startswith("softprops/action-gh-release@v3")
+                if re.fullmatch(r"softprops/action-gh-release@[0-9a-f]{40}", str(candidate.get("uses", "")))
             ),
             None,
         )
@@ -200,7 +202,10 @@ def assert_workflow_policy(repo_root: str) -> None:
         blocker("release workflow GitHub Release uploader is missing")
     else:
         ready_check("release workflow has the real GitHub Release uploader in the release job")
-        prerelease = str((uploader.get("with") or {}).get("prerelease", "")).strip()
+        options = uploader.get("with") or {}
+        if options.get("fail_on_unmatched_files") is not True:
+            blocker("the uploader must fail on missing assets")
+        prerelease = str(options.get("prerelease", "")).strip()
         if re.fullmatch(r"\$\{\{\s*contains\(\s*github\.ref_name\s*,\s*'-'\s*\)\s*\}\}", prerelease):
             ready_check("RC tags become GitHub prereleases via contains(github.ref_name, '-')")
         else:
@@ -208,9 +213,11 @@ def assert_workflow_policy(repo_root: str) -> None:
 
 
 def get_workbench_version(repo_root: str) -> str:
-    path = os.path.join(repo_root, "ui", "package.json")
-    with open(path, encoding="utf-8") as handle:
-        version = str(json.load(handle).get("version", ""))
+    try:
+        version = workbench_manifest(Path(repo_root))["version"]
+    except (ValueError, OSError) as exc:
+        blocker(str(exc))
+        return ""
     ready_check(f"local workbench version: {version}")
     return version
 
@@ -240,9 +247,12 @@ def assert_workspace_versions_aligned(repo_root: str, expected_version: str, rel
 
 
 def assert_rc_tag_policy(version: str) -> None:
-    if not re.fullmatch(r"0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.(0|[1-9][0-9]*))?", version):
-        blocker(f"invalid workbench semver: {version}, expected 0.X.Y or 0.X.Y-rc.N")
-    elif "-rc." in version:
+    try:
+        validate_version(version)
+    except ValueError as exc:
+        blocker(str(exc))
+        return
+    if "-rc." in version:
         ready_check(f"release candidate: v{version}")
     else:
         warn(f"stable semver: {version}, use only after release blockers are closed")
@@ -265,7 +275,10 @@ def main() -> int:
     assert_workflow_policy(REPO_ROOT)
     version = get_workbench_version(REPO_ROOT)
     assert_workspace_versions_aligned(REPO_ROOT, version, args.ReleaseTag)
-    assert_rc_tag_policy(version)
+    if version:
+        assert_rc_tag_policy(version)
+        if not read_text(f"docs/releases/v{version}.md").strip():
+            blocker("release notes are missing or empty")
 
     step("blocking external approvals")
     assert_risk_review_gate(args.ReleaseTag)

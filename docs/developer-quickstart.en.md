@@ -5,23 +5,23 @@
 <a id="workbench-rc"></a>
 ## Try the local workbench preview
 
-Look for [v0.8.0-rc.1](releases/v0.8.0-rc.1.md) on [GitHub Releases](https://github.com/TokenDanceLab/agenthub/releases). The first local workbench RC uses the AgentHub v2 architecture and follows the 0.x release series. If it isn't listed yet, [run the demo from source](#workbench-demo). The [collaboration stack](#environment-configuration) runs separately from source.
+Look for [v0.1.0-rc.1](releases/v0.1.0-rc.1.md) on [GitHub Releases](https://github.com/TokenDanceLab/agenthub/releases). The first local workbench RC uses the AgentHub v2 architecture and follows the 0.x release series. If it isn't listed yet, [run the demo from source](#workbench-demo). The [collaboration stack](#environment-configuration) runs separately from source.
 
 Download your archive and `SHA256SUMS` from the same release. Both archives include the embedded web UI and license files. The binaries are unsigned. This RC has no macOS package or native Linux desktop app.
 
 | Platform | Archive | Extracted binaries |
 |---|---|---|
-| Windows x64 | `agenthub-0.8.0-rc.1-windows-amd64.zip` | `agenthub.exe` (CLI) and `agenthub-desktop.exe` (desktop) |
-| Linux x64 | `agenthub-0.8.0-rc.1-linux-amd64.tar.gz` | `agenthub` (CLI) |
+| Windows x64 | `agenthub-0.1.0-rc.1-windows-amd64.zip` | `agenthub.exe` (CLI) and `agenthub-desktop.exe` (desktop) |
+| Linux x64 | `agenthub-0.1.0-rc.1-linux-amd64.tar.gz` | `agenthub` (CLI) |
 
 In your download directory, run the command for your platform. Compare the full SHA-256 hash with the entry for that filename in `SHA256SUMS`, ignoring case. Extract only if the entry exists and matches.
 
 ```powershell
-(Get-FileHash .\agenthub-0.8.0-rc.1-windows-amd64.zip -Algorithm SHA256).Hash
+(Get-FileHash .\agenthub-0.1.0-rc.1-windows-amd64.zip -Algorithm SHA256).Hash
 ```
 
 ```sh
-sha256sum agenthub-0.8.0-rc.1-linux-amd64.tar.gz
+sha256sum agenthub-0.1.0-rc.1-linux-amd64.tar.gz
 ```
 
 Starting the demo requires Git on your `PATH` (2.40+ recommended). The `go-test` and `go-vet` checks run `go test ./...` and `go vet ./...` with your local Go installation (1.22+ for the sample module). You can inspect the diff without Go, but at least one check must pass before you can approve delivery. The demo needs no Node.js, pnpm, Docker, database server, or model credentials.
@@ -279,4 +279,4 @@ PostgreSQL + Redis integration tests run separately via `make test-server-integr
 ## Pull Requests & Releases
 
 - All changes land on `master` via Pull Request with **Squash and merge** and Conventional Commits (`type(scope): summary`). See [../CONTRIBUTING.md](../CONTRIBUTING.md) and [../AGENTS.md](../AGENTS.md).
-- Releases are driven strictly by pushing semver tags (`vX.Y.Z[-rc.N]`) through `.github/workflows/release.yml`.
+- The local workbench follows the [0.x release and approval process](architecture/deployment-and-ci.md#workbench-release). An annotated tag triggers the release workflow. Candidates are marked as prereleases on GitHub.

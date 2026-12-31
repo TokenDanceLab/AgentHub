@@ -16,7 +16,7 @@
 
 ### 1. Run the local demo
 
-Look for **v0.8.0-rc.1** on [GitHub Releases](https://github.com/TokenDanceLab/agenthub/releases). This first local workbench preview uses the AgentHub v2 architecture and follows the 0.x release series. If the RC isn't listed yet, [run the workbench from source](#workbench-source). The RC packages only the local workbench. You can [run the collaboration stack](#collaboration) separately from source.
+Look for **v0.1.0-rc.1** on [GitHub Releases](https://github.com/TokenDanceLab/agenthub/releases). This first local workbench preview uses the AgentHub v2 architecture and follows the 0.x release series. If the RC isn't listed yet, [run the workbench from source](#workbench-source). The RC packages only the local workbench. You can [run the collaboration stack](#collaboration) separately from source.
 
 Install Git. To run the demo's `go-test` check and deliver the change, you'll also need Go 1.22+. [Verify your download](docs/developer-quickstart.en.md#workbench-rc) against `SHA256SUMS` before extracting it.
 

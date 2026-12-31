@@ -8,8 +8,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   GO_VERSION: "1.27.5"
@@ -17,325 +17,143 @@ env:
   PNPM_VERSION: "10.32.1"
 
 jobs:
-  # ── Tag Guard: 发布入口守卫（格式 + master 祖先链）─────
   tag-guard:
-    name: Guard tag format & master ancestry
     if: ${{ !github.event.deleted }}
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-
-      - name: Assert tag matches release convention
+          persist-credentials: false
+      - name: Verify workbench version, annotated tag, master ancestry and release notes
+        id: check
         shell: bash
         run: |
-          if ! [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.(0|[1-9][0-9]*))?$ ]]; then
-            echo "::error::tag '$GITHUB_REF_NAME' 不符合发布规范 ^vX.Y.Z[-rc.N]$（禁止前导零），发布规则见 docs/architecture/deployment-and-ci.md"
-            exit 1
-          fi
-          echo "tag format ok: $GITHUB_REF_NAME"
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          python3 scripts/release/bump-version.py --check --expected "$version"
+          test "$(git cat-file -t "$GITHUB_REF")" = tag
+          test "$(git rev-parse "$GITHUB_REF^{commit}")" = "$GITHUB_SHA"
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/master
+          test -s "docs/releases/$GITHUB_REF_NAME.md"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
-      - name: Assert tag is an annotated git tag
-        shell: bash
-        run: |
-          tag_type="$(git cat-file -t "refs/tags/$GITHUB_REF_NAME")"
-          if [ "$tag_type" != "tag" ]; then
-            echo "::error::tag '$GITHUB_REF_NAME' 必须是 annotated tag（当前类型: $tag_type）；请使用 git tag -a $GITHUB_REF_NAME -m \"Release $GITHUB_REF_NAME\""
-            exit 1
-          fi
-          if [ "$(git rev-parse "refs/tags/$GITHUB_REF_NAME^{commit}")" != "$GITHUB_SHA" ]; then
-            echo "::error::tag '$GITHUB_REF_NAME' no longer points to the triggering commit"
-            exit 1
-          fi
-          echo "tag object type ok: annotated tag"
-
-      - name: Assert tag matches all app workspace versions
-        shell: bash
-        run: |
-          expected="${GITHUB_REF_NAME#v}"
-          python3 scripts/release/bump-version.py --check --expected "$expected"
-
-      - name: Assert tag is on master ancestry
-        shell: bash
-        run: |
-          git fetch origin master --quiet
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/master; then
-            echo "::error::tag '$GITHUB_REF_NAME' 不在 master 祖先链上，拒绝触发发布"
-            exit 1
-          fi
-          echo "tag ancestry ok: $GITHUB_REF_NAME is on master"
-
-  # ── Release gate: review + release prerequisites ─
-  # Hard-blocking (no continue-on-error): version, tag/ref and risk review
-  # must pass. Desktop is an unpackaged pure-Go binary, so the gate requires a
-  # release-scoped security risk review only.
   release-gate:
     name: Release readiness gate
     needs: tag-guard
-    # Protect this environment with required reviewers: the tag-scoped
-    # RELEASE_RISK_REVIEWED variable records the review, and the environment
-    # approval ties the run to a human decision.
     environment: release
     runs-on: ubuntu-latest
-    env:
-      RELEASE_TAG: ${{ github.ref_name }}
-      RELEASE_RISK_REVIEWED: ${{ vars.RELEASE_RISK_REVIEWED }}
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet PyYAML==6.0.3
+      - name: Check the approval for this exact tag
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_RISK_REVIEWED: ${{ vars.RELEASE_RISK_REVIEWED }}
+        run: python scripts/release/verify-release-gate.py -RepoRoot . -SkipRefCheck
+      - run: python scripts/verify/tests/test_verify_release_gate.py
 
-      - name: Run release gate verifier
-        shell: bash
-        run: |
-          python scripts/release/verify-release-gate.py -RepoRoot . -SkipRefCheck
-
-      - name: Self-test release gate
-        shell: bash
-        run: python scripts/verify/tests/test_verify_release_gate.py
-
-  # ── Go: Daemon + Server ──────────────────────
-  build-go:
+  build-workbench:
+    name: Package and smoke-test ${{ matrix.target }}
     needs: [tag-guard, release-gate]
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: windows-amd64
+            runner: windows-latest
+            suffix: .zip
+          - target: linux-amd64
+            runner: ubuntu-latest
+            suffix: .tar.gz
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    env:
+      CGO_ENABLED: '0'
     steps:
       - uses: actions/checkout@v7
-
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
       - uses: actions/setup-go@v7
         with:
           go-version: ${{ env.GO_VERSION }}
-
-      - name: Resolve release version
-        shell: bash
-        run: |
-          VER="${{ github.ref_name }}"
-          VER="${VER#v}"
-          echo "ver=${VER}" >> "$GITHUB_ENV"
-
-      - name: Create dist directory
-        run: mkdir -p dist
-
-      - name: Build Daemon (Linux)
-        working-directory: daemon
-        env:
-          GOOS: linux
-          GOARCH: amd64
-          CGO_ENABLED: "0"
-        run: go build -ldflags="-s -w" -o ../dist/agenthub-daemon-${ver}-linux-amd64 ./cmd/agenthub-daemon/
-
-      - name: Build Daemon (Windows)
-        working-directory: daemon
-        env:
-          GOOS: windows
-          GOARCH: amd64
-          CGO_ENABLED: "0"
-        run: go build -ldflags="-s -w" -o ../dist/agenthub-daemon-${ver}-windows-amd64.exe ./cmd/agenthub-daemon/
-
-      - name: Build Server (Linux)
-        working-directory: server
-        env:
-          GOOS: linux
-          GOARCH: amd64
-          CGO_ENABLED: "0"
-        run: go build -ldflags="-s -w -X github.com/TokenDanceLab/AgentHub/server/internal/app.Version=${{ github.ref_name }}" -o ../dist/agenthub-server-${ver}-linux-amd64 ./cmd/agenthub-server/
-
-      - name: Build Daemon (macOS amd64)
-        working-directory: daemon
-        env:
-          GOOS: darwin
-          GOARCH: amd64
-          CGO_ENABLED: "0"
-        run: go build -ldflags="-s -w" -o ../dist/agenthub-daemon-${ver}-darwin-amd64 ./cmd/agenthub-daemon/
-
-      - name: Build Daemon (macOS arm64)
-        working-directory: daemon
-        env:
-          GOOS: darwin
-          GOARCH: arm64
-          CGO_ENABLED: "0"
-        run: go build -ldflags="-s -w" -o ../dist/agenthub-daemon-${ver}-darwin-arm64 ./cmd/agenthub-daemon/
-
-      - name: Build Server (macOS amd64)
-        working-directory: server
-        env:
-          GOOS: darwin
-          GOARCH: amd64
-          CGO_ENABLED: "0"
-        run: go build -ldflags="-s -w -X github.com/TokenDanceLab/AgentHub/server/internal/app.Version=${{ github.ref_name }}" -o ../dist/agenthub-server-${ver}-darwin-amd64 ./cmd/agenthub-server/
-
-      - name: Build Server (macOS arm64)
-        working-directory: server
-        env:
-          GOOS: darwin
-          GOARCH: arm64
-          CGO_ENABLED: "0"
-        run: go build -ldflags="-s -w -X github.com/TokenDanceLab/AgentHub/server/internal/app.Version=${{ github.ref_name }}" -o ../dist/agenthub-server-${ver}-darwin-arm64 ./cmd/agenthub-server/
-
-      - name: Upload Go artifacts
-        uses: actions/upload-artifact@v7
-        with:
-          name: go-binaries
-          path: dist/
-
-  # ── Desktop shell (pure Go, CGO_ENABLED=0) + release web assets ──
-  build-desktop:
-    needs: build-go
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-go@v7
-        with:
-          go-version: ${{ env.GO_VERSION }}
-
+          cache-dependency-path: |
+            engine/go.sum
+            shell/go.sum
+            pkg/go.sum
+            go.work.sum
       - uses: pnpm/action-setup@v6
         with:
           version: ${{ env.PNPM_VERSION }}
-
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
-          cache-dependency-path: app/pnpm-lock.yaml
-
-      - name: Install web dependencies
-        working-directory: app
-        run: pnpm install --frozen-lockfile
-
-      - name: Build web and desktop renderer assets
-        working-directory: app
-        run: pnpm --filter @agenthub/web --filter @agenthub/desktop build
-
-      - name: Sync and verify desktop renderer bundle in desktop embed dir
+          cache-dependency-path: ui/pnpm-lock.yaml
+      - name: Build and verify embedded workbench
         shell: bash
         run: |
-          if [ ! -f app/desktop-ui/dist/index.html ] || [ ! -d app/desktop-ui/dist/assets ]; then
-            echo "::error::app/desktop-ui/dist/index.html or assets/ missing; renderer build produced no real bundle"
-            exit 1
-          fi
-          rm -rf desktop/internal/frontend/dist
-          mkdir -p desktop/internal/frontend/dist
-          cp -r app/desktop-ui/dist/. desktop/internal/frontend/dist/
-          (cd desktop && CGO_ENABLED=0 go test -tags release_bundle ./internal/frontend/... -count=1 -v)
-
-      - name: Resolve release version
+          set -euo pipefail
+          pnpm --dir ui install --frozen-lockfile
+          pnpm --dir ui build
+          pnpm --dir ui run bundle
+          go -C engine test -tags release_bundle ./internal/server/... -count=1
+      - name: Package and test the extracted CLI
         shell: bash
-        run: |
-          VER="${{ github.ref_name }}"
-          echo "ver=${VER#v}" >> "$GITHUB_ENV"
-
-      - name: Build desktop (Linux, Windows, macOS)
-        working-directory: desktop
-        shell: bash
-        run: |
-          mkdir -p ../dist
-          map=(
-            "linux amd64 agenthub-desktop-${ver}-linux-amd64"
-            "windows amd64 agenthub-desktop-${ver}-windows-amd64.exe"
-            "darwin amd64 agenthub-desktop-${ver}-darwin-amd64"
-            "darwin arm64 agenthub-desktop-${ver}-darwin-arm64"
-          )
-          for spec in "${map[@]}"; do
-            set -- $spec
-            GOOS="$1" GOARCH="$2" CGO_ENABLED=0 go build -ldflags="-s -w" -o "../dist/$3" ./cmd/agenthub-desktop
-          done
-
-      - name: Package web assets
-        shell: bash
-        run: |
-          if [ ! -f app/web/dist/index.html ]; then
-            echo "::error::app/web/dist/index.html missing; web build produced no bundle"
-            exit 1
-          fi
-          mkdir -p dist/web
-          cp -r app/web/dist/. dist/web/
-
-      - name: Upload Desktop + web artifacts
-        uses: actions/upload-artifact@v7
+        run: python scripts/release/package-workbench.py --tag "$GITHUB_REF_NAME" --target "${{ matrix.target }}" --out dist
+      - uses: actions/upload-artifact@v7
         with:
-          name: desktop-artifacts
-          path: dist/
+          name: workbench-${{ matrix.target }}
+          path: dist/agenthub-${{ needs.tag-guard.outputs.version }}-${{ matrix.target }}${{ matrix.suffix }}
+          if-no-files-found: error
+          compression-level: 0
 
-  # ── GitHub Release ───────────────────────────
   release:
-    needs: [build-go, build-desktop]
+    needs: [tag-guard, release-gate, build-workbench]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v7
         with:
+          persist-credentials: false
           fetch-depth: 0
-
-      - name: Download Go artifacts
-        uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@v8
         with:
-          name: go-binaries
+          pattern: workbench-*
+          merge-multiple: true
           path: dist
-
-      - name: Download Desktop + web artifacts
-        uses: actions/download-artifact@v8
-        with:
-          name: desktop-artifacts
-          path: dist
-
-      - name: List assets
-        run: ls -la dist/
-
-      - name: Generate release notes with git-cliff
-        # Community-standard changelog generator (git-cliff, cliff.toml at repo
-        # root): groups conventional commits, flags breaking changes, renders
-        # the bilingual body. --latest emits only the current tag's section
-        # (the tag is detected from HEAD — do not pass --tag, it would blank
-        # the version variable in the template).
+      - name: Recheck the remote tag and checksum the two approved archives
         shell: bash
+        env:
+          VERSION: ${{ needs.tag-guard.outputs.version }}
         run: |
-          curl -sSL -o git-cliff.tar.gz \
-            https://github.com/orhun/git-cliff/releases/download/v2.13.1/git-cliff-2.13.1-x86_64-unknown-linux-gnu.tar.gz
-          tar -xzf git-cliff.tar.gz
-          GIT_CLIFF=$(find . -maxdepth 2 -type f -name git-cliff | head -1)
-          if [ -z "$GIT_CLIFF" ]; then
-            echo "::error::git-cliff binary not found after extraction"
-            exit 1
-          fi
-          "$GIT_CLIFF" --latest -o release-notes.md
-          printf '%s\n' \
-            '> **未签名产物 / Unsigned binaries**：本发布产物未做代码签名；Windows 首次运行可能提示未知发布者，Linux/macOS 二进制未做签名校验。' \
-            '> Release binaries are not code-signed; Windows may warn on first run, and Linux/macOS binaries are unsigned.' \
-            >> release-notes.md
-
-      - name: Generate SHA256SUMS
-        shell: bash
-        run: |
+          set -euo pipefail
+          test "$(git ls-remote --refs origin "$GITHUB_REF" | cut -f1)" = "$(git rev-parse "$GITHUB_REF")"
+          test "$(git rev-parse "$GITHUB_REF^{commit}")" = "$GITHUB_SHA"
           cd dist
-          for f in *; do
-            [ "$f" = "SHA256SUMS" ] && continue
-            [ -d "$f" ] && continue
-            sha256sum "$f"
-          done > SHA256SUMS
-          cat SHA256SUMS
-
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v3
+          sha256sum "agenthub-$VERSION-windows-amd64.zip" "agenthub-$VERSION-linux-amd64.tar.gz" > SHA256SUMS
+          sha256sum --check SHA256SUMS
+      - name: Publish the local workbench
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3
         with:
           tag_name: ${{ github.ref_name }}
           name: AgentHub ${{ github.ref_name }}
-          body_path: release-notes.md
-          files: dist/*
-          draft: false
+          body_path: docs/releases/${{ github.ref_name }}.md
+          files: |
+            dist/agenthub-${{ needs.tag-guard.outputs.version }}-windows-amd64.zip
+            dist/agenthub-${{ needs.tag-guard.outputs.version }}-linux-amd64.tar.gz
+            dist/SHA256SUMS
+          fail_on_unmatched_files: true
           prerelease: ${{ contains(github.ref_name, '-') }}
-
-  server-image:
-    needs: [tag-guard, release-gate, release]
-    permissions:
-      contents: read
-      packages: write
-    uses: ./.github/workflows/cd-image.yml
-    with:
-      image: ghcr.io/tokendancelab/agenthub-server
-      context: .
-      dockerfile: server/deployments/Dockerfile
-      cache-scope: server
-      build-args: VERSION=${{ github.ref_name }}
-      publish-release: true
+          make_latest: ${{ contains(github.ref_name, '-') && 'false' || 'true' }}

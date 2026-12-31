@@ -5,23 +5,23 @@
 <a id="workbench-rc"></a>
 ## 试用本地工作台预发布包
 
-在 [GitHub Releases](https://github.com/TokenDanceLab/agenthub/releases) 查找 [v0.8.0-rc.1](releases/v0.8.0-rc.1.md)。这是采用 AgentHub v2 架构的首个本地工作台 RC，版本仍为 0.x。若尚未列出，可[从源码运行演示](#workbench-demo)。[多人协作栈](#环境配置)需另从源码启动。
+在 [GitHub Releases](https://github.com/TokenDanceLab/agenthub/releases) 查找 [v0.1.0-rc.1](releases/v0.1.0-rc.1.md)。这是采用 AgentHub v2 架构的首个本地工作台 RC，版本仍为 0.x。若尚未列出，可[从源码运行演示](#workbench-demo)。[多人协作栈](#环境配置)需另从源码启动。
 
 从同一版本下载对应的压缩包和 `SHA256SUMS`。两包都含内嵌的 WebUI 和许可文件。二进制文件未经签名。本次不提供 macOS 包或 Linux 原生桌面端。
 
 | 平台 | 压缩包 | 解压后的入口 |
 |---|---|---|
-| Windows x64 | `agenthub-0.8.0-rc.1-windows-amd64.zip` | `agenthub.exe`（CLI）和 `agenthub-desktop.exe`（桌面端） |
-| Linux x64 | `agenthub-0.8.0-rc.1-linux-amd64.tar.gz` | `agenthub`（CLI） |
+| Windows x64 | `agenthub-0.1.0-rc.1-windows-amd64.zip` | `agenthub.exe`（CLI）和 `agenthub-desktop.exe`（桌面端） |
+| Linux x64 | `agenthub-0.1.0-rc.1-linux-amd64.tar.gz` | `agenthub`（CLI） |
 
 在下载目录运行对应命令。将输出与 `SHA256SUMS` 中同名文件的 SHA-256 值逐位比对，忽略大小写。条目缺失或不符时请停止，确认一致后再解压。
 
 ```powershell
-(Get-FileHash .\agenthub-0.8.0-rc.1-windows-amd64.zip -Algorithm SHA256).Hash
+(Get-FileHash .\agenthub-0.1.0-rc.1-windows-amd64.zip -Algorithm SHA256).Hash
 ```
 
 ```sh
-sha256sum agenthub-0.8.0-rc.1-linux-amd64.tar.gz
+sha256sum agenthub-0.1.0-rc.1-linux-amd64.tar.gz
 ```
 
 启动演示需要在 `PATH` 中找到 Git（建议 2.40+）。`go-test` 和 `go-vet` 分别调用本机的 `go test ./...` 和 `go vet ./...`，示例模块要求 Go 1.22+。没有 Go 也能看差异，但至少要通过一项检查才能批准交付。演示无需 Node.js、pnpm、Docker、数据库服务或模型凭据。
@@ -280,4 +280,4 @@ Web 使用同源 HttpOnly browser session + `X-Hub-CSRF`；browser-session 未�
 
 ## 发布
 
-发布走 semver tag（`vX.Y.Z[-rc.N]`）触发 `.github/workflows/release.yml` 产出 GitHub Releases。
+工作台的 0.x 版本按[发布规则](architecture/deployment-and-ci.md#workbench-release)使用注解标签。候选包通过审批后在 GitHub Releases 标记为预发布。

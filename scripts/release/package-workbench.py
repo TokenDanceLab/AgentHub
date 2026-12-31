@@ -17,10 +17,11 @@ from contextlib import closing
 from http.client import HTTPConnection
 from pathlib import Path
 
+from workbench_version import workbench_manifest
+
 ROOT = Path(__file__).resolve().parents[2]
 BUNDLE = ROOT / "engine/internal/server/ui/bundle"
 TARGETS = {"windows-amd64": ".zip", "linux-amd64": ".tar.gz"}
-TAG = re.compile(r"v0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.(0|[1-9][0-9]*))?")
 LAUNCHERS = {
     "Desktop Demo.cmd": '"%~dp0agenthub-desktop.exe" --demo',
     "Browser Demo.cmd": '"%~dp0agenthub.exe" demo',
@@ -151,8 +152,12 @@ def main():
     parser.add_argument("--target", required=True, choices=TARGETS)
     parser.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
-    if not TAG.fullmatch(args.tag):
-        parser.error("expected v0.MINOR.PATCH or v0.MINOR.PATCH-rc.N without leading zeros")
+    try:
+        expected = "v" + workbench_manifest(ROOT)["version"]
+    except (ValueError, OSError) as exc:
+        parser.error(str(exc))
+    if args.tag != expected:
+        parser.error(f"workbench expects tag {expected}")
     if platform.machine().lower() not in ("amd64", "x86_64") or args.target != platform.system().lower() + "-amd64":
         parser.error("build on the requested native platform")
     out = args.out.resolve()
