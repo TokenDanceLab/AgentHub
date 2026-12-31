@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the release formats and failure paths without a Go or Node installation."""
 
+import hashlib
 import os
 import runpy
 import shutil
@@ -19,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "scripts/release/package-workbench.py"
 sys.path.insert(0, str(SCRIPT.parent))
 PACKAGE = runpy.run_path(str(SCRIPT))
+PUBLISH = runpy.run_path(str(SCRIPT.with_name("publish-workbench.py")))
 TAG = "v" + PACKAGE["workbench_manifest"](ROOT)["version"]
 COMMON = {"LICENSE", "UI-LICENSES.txt", "README.txt"}
 
@@ -90,6 +92,24 @@ class PackageTests(unittest.TestCase):
         self.reject(TAG, native, self.stage)
         self.assertEqual(list(self.stage.iterdir()), [existing])
         self.assertEqual(existing.read_bytes(), b"preserve")
+
+    def test_only_the_matching_complete_draft_can_be_published(self):
+        assets = []
+        for name in (f"agenthub-{TAG[1:]}-windows-amd64.zip", f"agenthub-{TAG[1:]}-linux-amd64.tar.gz", "SHA256SUMS"):
+            data = name.encode()
+            (self.stage / name).write_bytes(data)
+            assets.append({"name": name, "size": len(data), "digest": "sha256:" + hashlib.sha256(data).hexdigest(),
+                           "state": "uploaded"})
+        draft = {"id": 12, "draft": True, "tag_name": TAG, "assets": assets}
+        verify = PUBLISH["verify_draft"]
+        verify(draft, 12, TAG, self.stage)
+        for change in ({"id": 13}, {"draft": False}, {"tag_name": TAG + ".2"},
+                       {"assets": assets[:-1]}, {"assets": assets + assets[:1]}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                verify(draft | change, 12, TAG, self.stage)
+        for change in ({"size": 0}, {"state": "new"}, {"digest": None}, {"digest": "sha256:" + "0" * 64}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                verify(draft | {"assets": [*assets[:2], assets[2] | change]}, 12, TAG, self.stage)
 
     def test_checks_the_served_entry_and_assets_against_the_bundle(self):
         bundle = self.stage / "bundle"

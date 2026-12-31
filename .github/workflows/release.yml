@@ -128,6 +128,9 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
       - uses: actions/download-artifact@v8
         with:
           pattern: workbench-*
@@ -144,7 +147,12 @@ jobs:
           cd dist
           sha256sum "agenthub-$VERSION-windows-amd64.zip" "agenthub-$VERSION-linux-amd64.tar.gz" > SHA256SUMS
           sha256sum --check SHA256SUMS
-      - name: Publish the local workbench
+      - name: Reject an already published tag
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python scripts/release/publish-workbench.py --check
+      - name: Upload the workbench archives to a draft
+        id: draft
         uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3
         with:
           tag_name: ${{ github.ref_name }}
@@ -155,5 +163,11 @@ jobs:
             dist/agenthub-${{ needs.tag-guard.outputs.version }}-linux-amd64.tar.gz
             dist/SHA256SUMS
           fail_on_unmatched_files: true
+          draft: true
+          overwrite_files: false
           prerelease: ${{ contains(github.ref_name, '-') }}
-          make_latest: ${{ contains(github.ref_name, '-') && 'false' || 'true' }}
+      - name: Verify uploaded files and publish this draft
+        env:
+          DRAFT_ID: ${{ steps.draft.outputs.id }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python scripts/release/publish-workbench.py --draft-id "$DRAFT_ID"

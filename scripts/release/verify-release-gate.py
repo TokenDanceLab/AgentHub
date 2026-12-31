@@ -205,6 +205,16 @@ def assert_workflow_policy(repo_root: str) -> None:
         options = uploader.get("with") or {}
         if options.get("fail_on_unmatched_files") is not True:
             blocker("the uploader must fail on missing assets")
+        if options.get("draft") is not True or options.get("overwrite_files") is not False:
+            blocker("the uploader must stage a draft without overwriting assets")
+        pipeline = steps(release_job)
+        index = pipeline.index(uploader)
+        if not any(step_invokes(s, "scripts/release/publish-workbench.py", "--check") and not s.get("if")
+                   for s in pipeline[:index]):
+            blocker("missing published tag check before upload")
+        if not any(step_invokes(s, "scripts/release/publish-workbench.py", "--draft-id") and not s.get("if")
+                   for s in pipeline[index + 1:]):
+            blocker("missing draft verification after upload")
         prerelease = str(options.get("prerelease", "")).strip()
         if re.fullmatch(r"\$\{\{\s*contains\(\s*github\.ref_name\s*,\s*'-'\s*\)\s*\}\}", prerelease):
             ready_check("RC tags become GitHub prereleases via contains(github.ref_name, '-')")

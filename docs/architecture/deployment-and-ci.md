@@ -100,7 +100,7 @@ Docker Compose 宿主机端口默认只绑 `127.0.0.1`（裸机直接运行 `age
 2. 从干净主干核对目标 SHA，确认本地和远端均不存在同名标签。维护者检查打包清单、未签名提示、授权范围和验收证据。确认后在 GitHub 设置 `RELEASE_RISK_REVIEWED` 为完整目标标签，并核对 `release` 环境的审批人。旧标签或布尔值均无效。
 3. 在 `origin/master` 祖先链上的已验收提交创建注解标签。例如 `git tag -a v0.1.0-rc.1 <commit> -m "Release v0.1.0-rc.1"`，只推送该标签。不要移动已发布的标签。热修也先走主干 PR。
 4. [发布工作流](../../.github/workflows/release.yml) 验证标签、主干祖先、工作台版本和发布说明。通过受保护的 `release` 环境审批和风险检查后，Windows 与 Linux x64 原生运行器各自生成 WebUI 并验证嵌入资源。从解压后的 CLI 核对版本、离线演示资源和进程退出。
-5. 发布前再次核对远端标签。两份压缩包和 `SHA256SUMS` 一起发布。RC 标为 GitHub 预发布。下载后核对哈希，按[试用指南](../developer-quickstart.md#workbench-rc)验证。若某步失败，先查失败任务和已上传制品，避免重复发布。
+5. 上传前核对远端标签，拒绝已公开的同名 Release。把两份压缩包和 `SHA256SUMS` 上传到草稿，按 Release ID 核对标签、文件清单、字节数与 SHA-256 后再公开。RC 标为 GitHub 预发布，保留原有默认下载版本。下载后核对哈希，按[试用指南](../developer-quickstart.md#workbench-rc)验证。若某步失败，先查失败任务和已上传制品，避免重复发布。
 
 ### 本地验证打包
 

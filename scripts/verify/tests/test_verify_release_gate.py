@@ -44,11 +44,15 @@ jobs:
     permissions:
       contents: write
     steps:
+      - run: python scripts/release/publish-workbench.py --check
       - uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5
         with:
           fail_on_unmatched_files: true
+          draft: true
+          overwrite_files: false
           tag_name: ${{ github.ref_name }}
           prerelease: ${{ contains(github.ref_name, '-') }}
+      - run: python scripts/release/publish-workbench.py --draft-id "$DRAFT_ID"
 """
 
 
@@ -112,6 +116,15 @@ class ReleaseGatePolicyTests(unittest.TestCase):
         self.assert_blocked(self.check(RELEASE.replace("4b16ca36ffa01f3b44351ceb81325d21f48602d5", "main")), "uploader is missing")
         GATE.blockers.clear()
         self.assert_blocked(self.check(RELEASE.replace("fail_on_unmatched_files: true", "fail_on_unmatched_files: false")), "missing assets")
+
+    def test_release_stages_assets_before_publication(self):
+        for old, new, error in (("draft: true", "draft: false", "stage a draft"),
+                                ("overwrite_files: false", "overwrite_files: true", "overwriting"),
+                                ("--check", "--other", "published tag check"),
+                                ("--draft-id", "--other", "draft verification")):
+            with self.subTest(old=old):
+                GATE.blockers.clear()
+                self.assert_blocked(self.check(RELEASE.replace(old, new)), error)
 
     def test_prerelease_must_bind_to_the_uploader(self):
         blockers = self.check(RELEASE.replace(

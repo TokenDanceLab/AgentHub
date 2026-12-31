@@ -20,7 +20,7 @@
 | 前后端聚合检查的实际通过、失败和跳过条件 | `scripts/verify/tests/test_engine_aggregation.py` | checks.yml → validate |
 | 本地工作台 UI 依赖方向、渲染限制和业务行为 | `ui/test/boundaries.test.ts`、`ui/test/run-stream.test.tsx`、`ui/test/review-workbench.test.tsx` | checks.yml → ui-check → frontend-required |
 | Vite 产物嵌入引擎并编译 Windows 桌面宿主 | `ui/scripts/bundle.mjs`、`engine/internal/server/embed_release_test.go` | checks.yml → ui-check |
-| 工作台 0.x 版本、发布审批、原生打包与预发布标记 | `scripts/release/bump-version.py`、`scripts/release/verify-release-gate.py`、`scripts/release/package-workbench.py`、`scripts/verify/tests/test_verify_release_gate.py`、`scripts/verify/tests/test_package_workbench.py` | checks.yml → validate 验证策略及打包行为，release.yml → tag-guard、release-gate、build-workbench 验证候选制品 |
+| 工作台 0.x 版本、发布审批、原生打包与预发布标记 | `scripts/release/bump-version.py`、`scripts/release/verify-release-gate.py`、`scripts/release/package-workbench.py`、`scripts/release/publish-workbench.py`、`scripts/verify/tests/test_verify_release_gate.py`、`scripts/verify/tests/test_package_workbench.py` | checks.yml → validate 验证策略及打包行为，release.yml → tag-guard、release-gate、build-workbench、release 验证并发布候选制品 |
 | MyGo 工作台宿主的能力及目录授权 | `shell/host_test.go` | checks.yml → engine-check（Windows） |
 | 协作前端包依赖方向（`pnpm lint:boundaries`） | `app/eslint.boundaries.config.mjs` | checks.yml → frontend-check |
 | shared REST 客户端与 Hub router 合同一致 | `scripts/verify/verify-shared-rest-contract.py` | checks.yml → validate |
