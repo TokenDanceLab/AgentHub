@@ -55,7 +55,7 @@ func TestLoadProfiles(t *testing.T) {
 	}
 	for id, want := range map[string]bool{
 		"codex-acp": true, "claude-acp": false, "custom-acp": true, "disabled-acp": false,
-		"pi": false, "dsh": false, "custom": false,
+		"pi": false, "custom": false,
 	} {
 		if p, ok := registry.Get(id); !ok || p.Capabilities.SessionResume != want {
 			t.Errorf("%s: want session_resume=%t, got %+v", id, want, p)

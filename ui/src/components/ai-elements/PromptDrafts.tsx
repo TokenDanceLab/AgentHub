@@ -5,6 +5,8 @@ import type { HostBootstrap, WorkbenchState } from '@/lib/host'
 type Draft = {
   text: string
   selection: string
+  model?: string
+  reasoningEffort?: string
   resume?: ReadonlyMap<string, boolean>
   sending?: 'submitted' | 'edited'
 }

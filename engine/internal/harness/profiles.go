@@ -30,14 +30,16 @@ func BuiltInProfiles() []domain.HarnessProfile {
 			ID: "opencode-acp", DisplayName: "OpenCode (ACP)", Protocol: "acp", Executable: "opencode", Args: []string{"acp"}, PromptMode: "acp", OutputFormat: "acp", Capabilities: acp,
 			AuthEnvKeys: []string{"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "OPENROUTER_API_KEY", "GEMINI_API_KEY"},
 		},
-		{ID: "agy", DisplayName: "Antigravity (ACP)", Protocol: "acp", Executable: "agy", PromptMode: "acp", OutputFormat: "acp", Capabilities: acp},
+		{
+			ID: "agy", DisplayName: "Antigravity (ACP)", Protocol: "acp", Executable: "agy", Args: []string{"acp"}, PromptMode: "acp", OutputFormat: "acp", Capabilities: acp,
+			AuthEnvKeys: []string{"GEMINI_API_KEY"},
+		},
 		{
 			ID: "tdagent-acp", DisplayName: "TokenDance Agent (ACP)", Protocol: "acp", Executable: "tdagent", Args: []string{"acp"}, PromptMode: "acp", OutputFormat: "acp",
 			AuthEnvKeys:  []string{"AGENT_BASE_URL", "AGENT_MODEL", "AGENT_API_KEY"},
 			Capabilities: domain.HarnessCapabilities{Streaming: true, SessionResume: true},
 		},
 		{ID: "pi", DisplayName: "Pi", Protocol: "cli", Executable: "pi", Args: []string{"-p", "--mode", "json", "{{prompt}}"}, PromptMode: "arg", OutputFormat: "stream-json", Capabilities: cli},
-		{ID: "dsh", DisplayName: "DeepSeek Harness", Protocol: "cli", Executable: "dsh", PromptMode: "arg", OutputFormat: "text", Capabilities: cli},
 	}
 }
 

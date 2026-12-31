@@ -134,6 +134,9 @@ type Service struct {
 	subsMu sync.Mutex
 	subs   map[chan domain.LiveEvent]struct{}
 
+	probeMu    sync.RWMutex
+	probeCache map[string]domain.ProbeResult
+
 	wg sync.WaitGroup
 }
 
@@ -183,6 +186,7 @@ func NewService(opts ServiceOptions) (*Service, error) {
 	svc.checks = checks
 	svc.threadLocks = make(map[string]*sync.Mutex)
 	svc.subs = make(map[chan domain.LiveEvent]struct{})
+	svc.probeCache = make(map[string]domain.ProbeResult)
 	svc.broker = harness.NewInteractionBroker(opts.Store, func(inter domain.Interaction) {
 		svc.publish(domain.LiveEvent{
 			Kind:      "change",
@@ -290,6 +294,20 @@ func (s *Service) UpdateEnvironmentSettings(ctx context.Context, in domain.Envir
 			return domain.EnvironmentMeta{}, domain.NewError(domain.ErrCodeInvalidRequest, "invalid branch_prefix")
 		}
 		settings.BranchPrefix = prefix
+	}
+	if len(in.EnabledHarnesses) > 0 {
+		seen := make(map[string]struct{}, len(in.EnabledHarnesses))
+		for _, raw := range in.EnabledHarnesses {
+			id := strings.TrimSpace(raw)
+			if id == "" {
+				continue
+			}
+			if _, dup := seen[id]; dup {
+				continue
+			}
+			seen[id] = struct{}{}
+			settings.EnabledHarnesses = append(settings.EnabledHarnesses, id)
+		}
 	}
 	meta, err := s.store.UpdateEnvironmentSettings(ctx, settings, domain.NowMillis())
 	if err != nil {
@@ -617,19 +635,21 @@ func (s *Service) CreateThread(ctx context.Context, in domain.CreateThreadInput)
 	title := deriveThreadTitle(in.Title, instruction, in.Goal)
 	now := domain.NowMillis()
 	thread := domain.Thread{
-		ThreadID:      threadID,
-		ProjectID:     project.ProjectID,
-		Title:         title,
-		Goal:          strings.TrimSpace(in.Goal),
-		EnvMode:       envMode,
-		RuntimeMode:   runtimeMode,
-		WorkspacePath: workspacePath,
-		BranchName:    branchName,
-		BaseCommit:    baseCommit,
-		TargetBranch:  targetBranch,
-		State:         domain.ThreadStateActive,
-		CreatedAt:     now,
-		UpdatedAt:     now,
+		ThreadID:        threadID,
+		ProjectID:       project.ProjectID,
+		Title:           title,
+		Goal:            strings.TrimSpace(in.Goal),
+		EnvMode:         envMode,
+		RuntimeMode:     runtimeMode,
+		Model:           strings.TrimSpace(in.Model),
+		ReasoningEffort: strings.TrimSpace(in.ReasoningEffort),
+		WorkspacePath:   workspacePath,
+		BranchName:      branchName,
+		BaseCommit:      baseCommit,
+		TargetBranch:    targetBranch,
+		State:           domain.ThreadStateActive,
+		CreatedAt:       now,
+		UpdatedAt:       now,
 	}
 	if err := s.store.CreateThread(ctx, thread); err != nil {
 		if createdRef != nil {
@@ -642,10 +662,12 @@ func (s *Service) CreateThread(ctx context.Context, in domain.CreateThreadInput)
 		return thread, nil, nil
 	}
 	started, err := s.StartRun(ctx, domain.StartRunInput{
-		ThreadID:    thread.ThreadID,
-		HarnessID:   in.HarnessID,
-		Instruction: cmp.Or(instruction, thread.Title),
-		RuntimeMode: runtimeMode,
+		ThreadID:        thread.ThreadID,
+		HarnessID:       in.HarnessID,
+		Model:           thread.Model,
+		ReasoningEffort: thread.ReasoningEffort,
+		Instruction:     cmp.Or(instruction, thread.Title),
+		RuntimeMode:     runtimeMode,
 	})
 	if err != nil {
 		problem := domain.WrapError(cmp.Or(domain.CodeOf(err), domain.ErrorCode("INTERNAL_ERROR")), "Thread created, but the run could not start. Retry from this thread.", err)
@@ -683,6 +705,12 @@ func (s *Service) UpdateThread(ctx context.Context, in domain.UpdateThreadInput)
 			return domain.Thread{}, domain.NewError(domain.ErrCodeInvalidRequest, "invalid runtime_mode")
 		}
 		t.RuntimeMode = *in.RuntimeMode
+	}
+	if in.Model != nil {
+		t.Model = strings.TrimSpace(*in.Model)
+	}
+	if in.ReasoningEffort != nil {
+		t.ReasoningEffort = strings.TrimSpace(*in.ReasoningEffort)
 	}
 	t.UpdatedAt = domain.NowMillis()
 	if err := s.store.UpdateThread(ctx, t); err != nil {
@@ -756,8 +784,14 @@ func (s *Service) StartRun(ctx context.Context, in domain.StartRunInput) (domain
 		return domain.Run{}, err
 	}
 	runtimeMode := cmp.Or(in.RuntimeMode, thread.RuntimeMode, domain.RuntimeModeAutoEdit)
-	if in.RuntimeMode != "" && in.RuntimeMode != thread.RuntimeMode {
-		thread.RuntimeMode = in.RuntimeMode
+	model := cmp.Or(strings.TrimSpace(in.Model), thread.Model)
+	effort := cmp.Or(strings.TrimSpace(in.ReasoningEffort), thread.ReasoningEffort)
+	if (in.RuntimeMode != "" && in.RuntimeMode != thread.RuntimeMode) ||
+		(strings.TrimSpace(in.Model) != "" && model != thread.Model) ||
+		(strings.TrimSpace(in.ReasoningEffort) != "" && effort != thread.ReasoningEffort) {
+		thread.RuntimeMode = runtimeMode
+		thread.Model = model
+		thread.ReasoningEffort = effort
 		thread.UpdatedAt = domain.NowMillis()
 		_ = s.store.UpdateThread(ctx, thread)
 	}
@@ -771,16 +805,18 @@ func (s *Service) StartRun(ctx context.Context, in domain.StartRunInput) (domain
 	now := domain.NowMillis()
 	startedAt := now
 	run, err := create(ctx, domain.Run{
-		RunID:         domain.NewUUIDv7(),
-		ThreadID:      thread.ThreadID,
-		WorkspacePath: thread.WorkspacePath,
-		Kind:          domain.RunKindAgent,
-		HarnessID:     in.HarnessID,
-		Instruction:   in.Instruction,
-		State:         domain.RunStateRunning,
-		ResourceState: domain.ResourceStateActive,
-		CreatedAt:     now,
-		StartedAt:     &startedAt,
+		RunID:           domain.NewUUIDv7(),
+		ThreadID:        thread.ThreadID,
+		WorkspacePath:   thread.WorkspacePath,
+		Kind:            domain.RunKindAgent,
+		HarnessID:       in.HarnessID,
+		Model:           model,
+		ReasoningEffort: effort,
+		Instruction:     in.Instruction,
+		State:           domain.RunStateRunning,
+		ResourceState:   domain.ResourceStateActive,
+		CreatedAt:       now,
+		StartedAt:       &startedAt,
 	})
 	if err != nil {
 		return domain.Run{}, err
@@ -814,6 +850,8 @@ func (s *Service) executeAgentRun(ctx context.Context, thread domain.Thread, run
 		Instruction:     run.Instruction,
 		ResumeSessionID: resumeID,
 		RuntimeMode:     runtimeMode,
+		Model:           run.Model,
+		ReasoningEffort: run.ReasoningEffort,
 	}
 	res, err := s.harnesses.RunTurn(ctx, run.HarnessID, req, sink)
 	output := sink.finish()
@@ -1636,5 +1674,32 @@ func (s *Service) ListHarnesses(_ context.Context) ([]domain.HarnessProfile, err
 }
 
 func (s *Service) ProbeHarness(ctx context.Context, harnessID string) (domain.ProbeResult, error) {
-	return s.harnesses.Probe(ctx, harnessID)
+	res, err := s.harnesses.Probe(ctx, harnessID)
+	if res.HarnessID == "" {
+		res.HarnessID = harnessID
+	}
+	if res.ProbedAt == 0 {
+		res.ProbedAt = domain.NowMillis()
+	}
+	if err != nil && res.Reason == "" {
+		res.Reason = err.Error()
+	}
+	s.probeMu.Lock()
+	s.probeCache[harnessID] = res
+	s.probeMu.Unlock()
+	s.publish(domain.LiveEvent{Kind: "change", EventType: "harness.probed"})
+	return res, err
+}
+
+func (s *Service) cachedProbeStatus() map[string]domain.ProbeResult {
+	s.probeMu.RLock()
+	defer s.probeMu.RUnlock()
+	if len(s.probeCache) == 0 {
+		return nil
+	}
+	out := make(map[string]domain.ProbeResult, len(s.probeCache))
+	for k, v := range s.probeCache {
+		out[k] = v
+	}
+	return out
 }

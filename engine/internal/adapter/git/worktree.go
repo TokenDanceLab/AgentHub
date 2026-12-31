@@ -284,6 +284,7 @@ func command(ctx context.Context, dir string, args ...string) *exec.Cmd {
 		"-c", "user.name=AgentHub", "-c", "user.email=agenthub@localhost"}
 	// #nosec G204 -- fixed executable and subcommands, validated refs and path arguments; no shell.
 	cmd := exec.CommandContext(ctx, "git", append(flags, args...)...)
+	hideWindow(cmd)
 	cmd.Dir = dir
 	cmd.Env = []string{"GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1", "GIT_NO_LAZY_FETCH=1", "GIT_CONFIG_GLOBAL=" + os.DevNull, "LC_ALL=C"}
 	for _, key := range []string{"PATH", "SystemRoot", "TEMP", "TMP", "TMPDIR"} {

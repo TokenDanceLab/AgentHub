@@ -450,6 +450,7 @@ func gitCommand(ctx context.Context, dir string, args ...string) *exec.Cmd {
 	// #nosec G204 -- args are constructed from validated paths and fixed
 	// git subcommands, never from arbitrary shell interpolation.
 	cmd := exec.CommandContext(ctx, "git", full...)
+	hideWindow(cmd)
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
 	return cmd
 }

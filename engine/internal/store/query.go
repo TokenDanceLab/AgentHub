@@ -116,13 +116,13 @@ func (s *Store) ListProjectCommandApprovals(ctx context.Context, projectID strin
 	return approved, dbError(rows.Err())
 }
 
-const threadColumns = `thread_id,project_id,title,goal,env_mode,runtime_mode,workspace_path,branch_name,
+const threadColumns = `thread_id,project_id,title,goal,env_mode,runtime_mode,model,reasoning_effort,workspace_path,branch_name,
 	base_commit,target_branch,state,created_at,updated_at`
 const threadsQuery = "SELECT " + threadColumns + " FROM threads"
 const threadOrder = " ORDER BY updated_at DESC,thread_id"
 
 func threadFields(t *domain.Thread) []any {
-	return []any{&t.ThreadID, &t.ProjectID, &t.Title, &t.Goal, &t.EnvMode, &t.RuntimeMode,
+	return []any{&t.ThreadID, &t.ProjectID, &t.Title, &t.Goal, &t.EnvMode, &t.RuntimeMode, &t.Model, &t.ReasoningEffort,
 		&t.WorkspacePath, &t.BranchName, &t.BaseCommit, &t.TargetBranch, &t.State, &t.CreatedAt, &t.UpdatedAt}
 }
 
@@ -164,12 +164,12 @@ func (s *Store) ListThreads(ctx context.Context, projectID string) ([]domain.Thr
 	return list(ctx, s.db, scanThread, threadsQuery+" WHERE (?='' OR project_id=?)"+threadOrder, projectID, projectID)
 }
 
-const runsQuery = `SELECT run_id,thread_id,workspace_path,attempt,kind,harness_id,instruction,
+const runsQuery = `SELECT run_id,thread_id,workspace_path,attempt,kind,harness_id,model,reasoning_effort,instruction,
 	CASE WHEN session_resumable THEN harness_session_ref END,
 	process_scope_json,state,resource_state,created_at,started_at,finished_at,error_code,error_message FROM runs`
 
 func scanRun(row scanner) (r domain.Run, err error) {
-	err = dbError(row.Scan(&r.RunID, &r.ThreadID, &r.WorkspacePath, &r.Attempt, &r.Kind, &r.HarnessID, &r.Instruction, &r.HarnessSessionRef,
+	err = dbError(row.Scan(&r.RunID, &r.ThreadID, &r.WorkspacePath, &r.Attempt, &r.Kind, &r.HarnessID, &r.Model, &r.ReasoningEffort, &r.Instruction, &r.HarnessSessionRef,
 		&r.ProcessScopeJSON, &r.State, &r.ResourceState, &r.CreatedAt, &r.StartedAt, &r.FinishedAt, &r.ErrorCode, &r.ErrorMessage))
 	return
 }

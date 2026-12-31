@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { FolderOpen } from 'lucide-react'
-import { HarnessIcon, HarnessProbeInfo } from '@/components/HarnessIcon'
-import { Button, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui'
+import { FolderOpen, RefreshCw } from 'lucide-react'
+import { HarnessIcon, HarnessProbeInfo, harnessSetupHint } from '@/components/HarnessIcon'
+import { Badge, Button, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui'
 import {
   api, ApiError, type EnvMode, type EnvironmentSettings, type HarnessProbeResult,
   type Project, type RuntimeMode,
@@ -53,33 +53,56 @@ export function Palette({ commands }: { commands: Command[] }) {
 }
 
 export function Harnesses() {
-  const { snapshot, report, online } = useControls()
-  const [results, setResults] = useState<HarnessProbeResult[]>([])
-  const [busy, setBusy] = useState(false)
+  const { snapshot, report, online, submit, locked } = useControls()
+  const [results, setResults] = useState<Record<string, HarnessProbeResult>>({})
+  const [probingId, setProbingId] = useState('')
   const harnesses = snapshot?.harnesses ?? []
+  const installed = snapshot?.harness_installed
+  const envDefaults: EnvironmentSettings = snapshot?.environment?.settings ?? {
+    default_env_mode: 'local',
+    worktree_root: '',
+    branch_prefix: 'agenthub/',
+    default_runtime_mode: 'auto_edit',
+  }
+  const explicitEnabled = envDefaults.enabled_harnesses ?? []
+  const isEnabled = (id: string) => {
+    if (explicitEnabled.length > 0) return explicitEnabled.includes(id)
+    if (installed) return !!installed[id]
+    return true
+  }
 
-  async function probe() {
-    setBusy(true)
-    setResults([])
+  function toggleEnabled(id: string) {
+    const base = explicitEnabled.length > 0
+      ? explicitEnabled
+      : harnesses.filter(h => (installed ? !!installed[h.id] : true)).map(h => h.id)
+    const next = base.includes(id) ? base.filter(x => x !== id) : [...base, id]
+    if (next.length === 0) return
+    void submit(async () => {
+      await api.updateEnvironmentSettings({ ...envDefaults, enabled_harnesses: next })
+    })
+  }
+
+  async function probeOne(id: string) {
+    if (!online || probingId) return
+    setProbingId(id)
     try {
-      await Promise.all(harnesses.map(async h => {
-        let result: HarnessProbeResult
-        try {
-          result = await api.probeHarness(h.id)
-          if (result.harness_id !== h.id) throw new Error('Unexpected harness response.')
-        } catch (error) {
-          if (error instanceof ApiError && error.status === 401) report(error)
-          result = {
-            harness_id: h.id,
-            protocol: h.protocol ?? '',
-            available: false,
-            reason: error instanceof Error ? error.message : 'Probe failed.',
-          }
-        }
-        setResults(current => [...current, result])
+      const result = await api.probeHarness(id)
+      if (result.harness_id !== id) throw new Error('Unexpected harness response.')
+      setResults(prev => ({ ...prev, [id]: result }))
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) report(error)
+      const h = harnesses.find(item => item.id === id)
+      setResults(prev => ({
+        ...prev,
+        [id]: {
+          harness_id: id,
+          protocol: h?.protocol ?? '',
+          available: false,
+          reason: error instanceof Error ? error.message : 'Probe failed.',
+        },
       }))
     } finally {
-      setBusy(false)
+      setProbingId('')
     }
   }
 
@@ -87,30 +110,71 @@ export function Harnesses() {
     <div className="mt-3">
       <p className="text-xs text-muted-foreground">
         {!online
-          ? 'Offline. Reconnect to check agents.'
+          ? 'Offline. Reconnect to manage agents.'
           : !harnesses.length
             ? 'No agents configured.'
-            : 'Check which local coding agents are installed and ready on this machine.'}
+            : 'Choose which agents appear in your model picker. Agents are only probed when you select or check them.'}
       </p>
-      {harnesses.map(h => {
-        const result = results.find(r => r.harness_id === h.id)
-        return (
-          <div key={h.id} className="py-3 border-b wrap-anywhere">
-            <strong className="inline-flex items-center gap-2 align-middle text-sm">
-              <HarnessIcon id={h.id} size={17}/>
-              {h.display_name || h.id}
-            </strong>
-            <p role="status" className="mt-1 text-xs text-muted-foreground">
-              {!online ? 'Offline' : result ? <HarnessProbeInfo result={result}/> : busy ? 'Checking…' : 'Not checked yet'}
-            </p>
-          </div>
-        )
-      })}
-      {!!harnesses.length && (
-        <Button className="mt-4" size="sm" disabled={busy || !online} onClick={probe}>
-          {busy ? 'Checking…' : results.length ? 'Check again' : 'Check all agents'}
-        </Button>
-      )}
+      <div className="mt-2 max-h-[58dvh] overflow-auto">
+        {harnesses.map(h => {
+          const result = results[h.id] ?? snapshot?.harness_status?.[h.id]
+          const onPath = installed?.[h.id]
+          const enabled = isEnabled(h.id)
+          const hint = harnessSetupHint(h.id)
+          const checking = probingId === h.id
+          return (
+            <div key={h.id} className="py-3 border-b wrap-anywhere">
+              <div className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  aria-label={`Enable ${h.display_name || h.id}`}
+                  checked={enabled}
+                  disabled={locked || !online}
+                  onChange={() => toggleEnabled(h.id)}
+                />
+                <strong className="inline-flex items-center gap-2 text-sm">
+                  <HarnessIcon id={h.id} size={17}/>
+                  {h.display_name || h.id}
+                </strong>
+                {onPath === true && !result && <Badge variant="secondary">Installed</Badge>}
+                {onPath === false && !result && <Badge variant="outline">Not on PATH</Badge>}
+                {result?.available && !result.auth_required && <Badge variant="success">Ready</Badge>}
+                {result?.available && result.auth_required && <Badge variant="warning">Sign in</Badge>}
+                {result && !result.available && <Badge variant="destructive">Unavailable</Badge>}
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="ghost"
+                  className="ml-auto"
+                  disabled={!online || !!probingId}
+                  onClick={() => void probeOne(h.id)}
+                >
+                  <RefreshCw size={12} className={checking ? 'motion-safe:animate-spin' : ''}/>
+                  {checking ? 'Checking…' : result ? 'Recheck' : 'Check'}
+                </Button>
+              </div>
+              <p role="status" className="mt-1 pl-5 text-xs text-muted-foreground">
+                {!online
+                  ? 'Offline'
+                  : checking
+                    ? 'Checking agent and discovering models…'
+                    : result
+                      ? <HarnessProbeInfo result={result}/>
+                      : onPath === false
+                        ? 'Launcher not found on PATH.'
+                        : 'Installed locally. Click Check or pick it in the composer to load models.'}
+              </p>
+              {((onPath === false && hint.install) || (result?.auth_required && hint.login)) && (
+                <p className="mt-1.5 pl-5">
+                  <code className="model-setup-code">
+                    {result?.auth_required ? hint.login : hint.install}
+                  </code>
+                </p>
+              )}
+            </div>
+          )
+        })}
+      </div>
     </div>
   )
 }
@@ -175,6 +239,7 @@ export function SettingsDialog({
               default_runtime_mode: runtimeMode as RuntimeMode,
               worktree_root: worktreeRoot.trim(),
               branch_prefix: branchPrefix.trim() || 'agenthub/',
+              enabled_harnesses: envDefaults.enabled_harnesses,
             })
           }
           onSaved()

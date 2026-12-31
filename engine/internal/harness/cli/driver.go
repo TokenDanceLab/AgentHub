@@ -29,7 +29,7 @@ func (d *Driver) Cancel(ctx context.Context, owner domain.RunIdentity) error {
 
 // Probe is discovery only. A custom CLI need not implement --version.
 func (d *Driver) Probe(ctx context.Context, p domain.HarnessProfile) (domain.ProbeResult, error) {
-	result := domain.ProbeResult{HarnessID: p.ID, Protocol: d.Protocol()}
+	result := domain.ProbeResult{HarnessID: p.ID, Protocol: d.Protocol(), ProbedAt: domain.NowMillis()}
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
@@ -37,6 +37,16 @@ func (d *Driver) Probe(ctx context.Context, p domain.HarnessProfile) (domain.Pro
 	result.Available = err == nil
 	if err != nil {
 		result.Reason = err.Error()
+	} else if p.ID == "pi" {
+		result.ThoughtLevelConfigID = "thinking"
+		result.ThoughtLevels = []domain.HarnessOptionChoice{
+			{ID: "off", Name: "Off"},
+			{ID: "minimal", Name: "Minimal"},
+			{ID: "low", Name: "Low"},
+			{ID: "medium", Name: "Medium"},
+			{ID: "high", Name: "High"},
+			{ID: "xhigh", Name: "Extra high"},
+		}
 	}
 	return result, err
 }
@@ -50,17 +60,32 @@ func (d *Driver) RunTurn(ctx context.Context, p domain.HarnessProfile, req domai
 	switch p.PromptMode {
 	case "arg":
 		p.Args = slices.Clone(p.Args)
+		extra := cliSelectionArgs(p, req)
 		found := false
+		promptIdx := -1
 		for i, arg := range p.Args {
 			if strings.Contains(arg, "{{prompt}}") {
+				if promptIdx < 0 {
+					promptIdx = i
+				}
 				found = true
 				p.Args[i] = strings.ReplaceAll(arg, "{{prompt}}", req.Instruction)
+			}
+		}
+		if len(extra) > 0 {
+			if promptIdx >= 0 {
+				p.Args = slices.Insert(p.Args, promptIdx, extra...)
+			} else {
+				p.Args = append(p.Args, extra...)
 			}
 		}
 		if !found {
 			p.Args = append(p.Args, req.Instruction)
 		}
 	case "stdin":
+		if extra := cliSelectionArgs(p, req); len(extra) > 0 {
+			p.Args = append(slices.Clone(p.Args), extra...)
+		}
 	default:
 		return domain.TurnResult{Quiescent: true}, domain.NewError(domain.ErrCodeInvalidRequest, "unsupported CLI prompt mode")
 	}
@@ -112,6 +137,20 @@ func (d *Driver) RunTurn(ctx context.Context, p domain.HarnessProfile, req domai
 		}
 	}
 	return result, err
+}
+
+func cliSelectionArgs(p domain.HarnessProfile, req domain.TurnRequest) []string {
+	if p.ID != "pi" {
+		return nil
+	}
+	var extra []string
+	if m := strings.TrimSpace(req.Model); m != "" {
+		extra = append(extra, "--model", m)
+	}
+	if e := strings.TrimSpace(req.ReasoningEffort); e != "" {
+		extra = append(extra, "--thinking", e)
+	}
+	return extra
 }
 
 // Keep the original delimiters when concatenating streamed text.

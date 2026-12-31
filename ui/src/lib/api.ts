@@ -9,6 +9,7 @@ export type EnvironmentSettings = {
   worktree_root: string
   branch_prefix: string
   default_runtime_mode: RuntimeMode
+  enabled_harnesses?: string[]
 }
 
 export type EnvironmentMeta = {
@@ -86,14 +87,37 @@ export type Harness = {
   }
 }
 
+export type HarnessOptionChoice = {
+  id: string
+  name: string
+  description?: string
+  group?: string
+}
+
+export type HarnessAuthMethod = {
+  id: string
+  name: string
+  description?: string
+  kind?: 'agent' | 'env_var' | 'terminal'
+}
+
 export type HarnessProbeResult = {
   harness_id: string
   protocol: string
   available: boolean
+  auth_required?: boolean
   session_resume?: boolean
   session_resume_method?: 'resume' | 'load'
   version?: string
   reason?: string
+  auth_methods?: HarnessAuthMethod[]
+  models?: HarnessOptionChoice[]
+  current_model?: string
+  model_config_id?: string
+  thought_levels?: HarnessOptionChoice[]
+  current_thought_level?: string
+  thought_level_config_id?: string
+  probed_at?: number
 }
 
 export type Thread = {
@@ -103,6 +127,8 @@ export type Thread = {
   goal?: string
   env_mode: EnvMode
   runtime_mode: RuntimeMode
+  model?: string
+  reasoning_effort?: string
   workspace_path: string
   branch_name?: string
   base_commit?: string
@@ -121,6 +147,8 @@ export type Run = {
   finished_at?: number
   kind: 'agent' | 'check'
   harness_id: string
+  model?: string
+  reasoning_effort?: string
   harness_session_ref?: string
   instruction: string
   state: string
@@ -256,6 +284,8 @@ export type EngineSnapshot = {
   threads: Thread[] | null
   thread_summaries?: Record<string, ThreadSummary>
   harnesses: Harness[] | null
+  harness_installed?: Record<string, boolean>
+  harness_status?: Record<string, HarnessProbeResult>
   check_templates: string[] | null
   selected?: ThreadDetail
 }
@@ -333,6 +363,8 @@ export type CreateThreadInput = {
   goal?: string
   env_mode?: EnvMode
   runtime_mode?: RuntimeMode
+  model?: string
+  reasoning_effort?: string
   target_branch?: string
   start_run?: boolean
   harness_id?: string
@@ -350,6 +382,8 @@ export type UpdateThreadInput = {
   title?: string
   state?: ThreadState
   runtime_mode?: RuntimeMode
+  model?: string
+  reasoning_effort?: string
 }
 
 export type InteractionDecision = 'approved_once' | 'approved_for_run' | 'rejected' | 'answered'
@@ -384,9 +418,17 @@ export const api = {
     instruction: string,
     resume_session: boolean,
     runtime_mode?: RuntimeMode,
+    options?: { model?: string; reasoning_effort?: string },
   ) =>
     request<Run>('threads/' + id(threadId) + '/runs', {
-      body: { harness_id, instruction, resume_session, ...(runtime_mode ? { runtime_mode } : {}) },
+      body: {
+        harness_id,
+        instruction,
+        resume_session,
+        ...(runtime_mode ? { runtime_mode } : {}),
+        ...(options?.model ? { model: options.model } : {}),
+        ...(options?.reasoning_effort ? { reasoning_effort: options.reasoning_effort } : {}),
+      },
     }),
   cancelRun: (runId: string) => request<{ ok: boolean }>('runs/' + id(runId) + '/cancel', { body: {} }),
   captureRevision: (threadId: string) =>

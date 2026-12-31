@@ -37,6 +37,8 @@ CREATE TABLE threads (
   goal TEXT NOT NULL DEFAULT '',
   env_mode TEXT NOT NULL CHECK(env_mode IN ('local','worktree')),
   runtime_mode TEXT NOT NULL DEFAULT 'auto_edit' CHECK(runtime_mode IN ('supervised','auto_edit','full_access')),
+  model TEXT NOT NULL DEFAULT '',
+  reasoning_effort TEXT NOT NULL DEFAULT '',
   workspace_path TEXT NOT NULL CHECK(length(workspace_path)>0),
   branch_name TEXT NOT NULL DEFAULT '',
   base_commit TEXT NOT NULL DEFAULT '',
@@ -57,6 +59,8 @@ CREATE TABLE runs (
   attempt INTEGER NOT NULL CHECK(attempt>0),
   kind TEXT NOT NULL CHECK(kind IN ('agent','check')),
   harness_id TEXT NOT NULL CHECK(length(harness_id)>0),
+  model TEXT NOT NULL DEFAULT '',
+  reasoning_effort TEXT NOT NULL DEFAULT '',
   instruction TEXT NOT NULL DEFAULT '',
   harness_session_ref TEXT,
   session_resumable INTEGER NOT NULL DEFAULT 0

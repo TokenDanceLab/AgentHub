@@ -155,6 +155,9 @@ func (s *Store) openDB(dir string) error {
 		if n != 12 {
 			return domain.NewError(domain.ErrCodeStoreCorrupt, "tables do not match schema version 3")
 		}
+		if err := ensureV3Columns(db); err != nil {
+			return err
+		}
 	default:
 		return domain.NewError(domain.ErrCodeSchemaUnsupported, fmt.Sprintf("unsupported schema version %d", version))
 	}
@@ -204,6 +207,30 @@ PRAGMA foreign_keys=ON;`
 		return err
 	}
 	return initV3(db)
+}
+
+func ensureV3Columns(db *sql.DB) error {
+	for _, spec := range []struct {
+		table  string
+		column string
+	}{
+		{"threads", "model"},
+		{"threads", "reasoning_effort"},
+		{"runs", "model"},
+		{"runs", "reasoning_effort"},
+	} {
+		var exists bool
+		if err := db.QueryRow(`SELECT EXISTS(SELECT 1 FROM pragma_table_info(?) WHERE name=?)`, spec.table, spec.column).Scan(&exists); err != nil {
+			return err
+		}
+		if exists {
+			continue
+		}
+		if _, err := db.Exec(`ALTER TABLE ` + spec.table + ` ADD COLUMN ` + spec.column + ` TEXT NOT NULL DEFAULT ''`); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func ensureEnvironmentMeta(db *sql.DB) error {
