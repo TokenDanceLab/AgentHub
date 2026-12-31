@@ -12,3 +12,4 @@
 | WD-004 | 浏览器与纯 Go MyGo 桌面壳 `shell/` 共用 `ui/`，经 `go:embed` 打进单二进制并同进程嵌入 `engine/embedded`，零外部 sidecar 进程（[RFC-004](rfcs/004-workbench-ui-and-desktop-shell.md)）。 |
 | WD-005 | 按六阶段复杂度演进（单机 ADE → 多设备 → 多环境 → 中心化 Relay → 多用户 IM → 多用户 Agent IM）；Engine 永远保有私有会话、审批与执行主权，Relay 严格无状态且不执行任务（[RFC-005](rfcs/005-remote-access-and-evolution.md)）。 |
 | WD-006 | Secret 门禁由 `gitleaks` 默认规则集承担（`.gitleaks.toml`）；CI 不变量与文档 SSOT 由仓库内验证脚本和编译级 `engine/internal/architecture/architecture_test.go` 守卫。 |
+| WD-007 | 0.x 阶段放弃旧的 Git 强绑定 `Repo / Work` 审稿机模型，零垫片重构为通用 `Environment → Project → Thread → Turn` ADE 模型：支持任意本地目录与多仓发现、可自定义 Worktree 策略、无弹窗直聊、`RuntimeMode` 自主度与实时 Diff（[RFC-007](rfcs/007-project-thread-ade-model.md)）。 |

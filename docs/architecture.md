@@ -1,6 +1,6 @@
 # AgentHub 运行架构
 
-> 何时读：了解一次任务经过哪些模块、核对模块所有权与编译级依赖边界时读。
+> 何时读：了解当前主干已实现代码的模块所有权与编译级依赖边界时读；已拍板的下一阶段 `Project / Thread` 通用 ADE 重构设计见 [RFC-007](rfcs/007-project-thread-ade-model.md)。
 
 <a id="local-workbench"></a>
 ## 本地工作台

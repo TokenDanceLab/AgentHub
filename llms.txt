@@ -26,5 +26,6 @@
 
 - [Roadmap](ROADMAP.md)
 - [RFC lifecycle](docs/rfcs/README.md)
+- [Universal Project/Thread ADE model (accepted)](docs/rfcs/007-project-thread-ade-model.md)
 - [Remote access and collaboration](docs/rfcs/005-remote-access-and-evolution.md)
 - [Harness ecosystem and built-in agent](docs/rfcs/006-harness-ecosystem-and-builtin-agent.md)
