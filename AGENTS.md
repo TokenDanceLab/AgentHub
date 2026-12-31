@@ -1,31 +1,40 @@
 # AgentHub 项目规则
 
-先按维护者当前指令确定变更范围。仓库规则只维护在本文件。设计上下文见 [docs/rfcs/README.md](docs/rfcs/README.md)，长期方向见 [ROADMAP.md](ROADMAP.md)。分支、检查和合入状态以 GitHub 及本地 Git 回读为准。
+本文件是面向所有人类贡献者与 Coding Agent 的唯一仓库规则入口（不维护重复的 `CLAUDE.md`、`GEMINI.md` 或 `.cursorrules`）。设计背景见 [docs/rfcs/README.md](docs/rfcs/README.md)，产品演进见 [ROADMAP.md](ROADMAP.md)，持久任务统一用 GitHub Issues 跟踪（不在仓内另建待办清单）。
 
-## 目录与验证入口
+## 技术栈与验证入口
 
-| 目录 | 职责 | 本地验证入口 |
+工具链基线：**Go 1.27.3+**（`CGO_ENABLED=0`）、**Node.js 24+**、**pnpm 10.32.1**、**Git 2.40+**、**Python 3.10+ / PyYAML**。
+
+| 目录 | 职责 | 本地验证命令 |
 |---|---|---|
-| `engine/` | 本地引擎与 CLI（SQLite WAL、进程树监督、ACP / CLI Harness 驱动、内容指纹与受控 Git 交付） | `make test-engine` |
+| `engine/` | 本地引擎与 CLI（SQLite WAL、进程树监督、ACP / CLI 驱动、内容指纹与受控 Git 交付） | `make test-engine`（无缓存：`make test-ci`） |
 | `ui/` | 桌面端与浏览器共用的 React 19 + TypeScript 工作台 | `make ui-check`、`make build-engine-ui` |
-| `shell/` | 纯 Go MyGo 桌面宿主，同进程内嵌 `engine/embedded` | `make build-shell`（Windows 原生窗口须在 Windows 验收） |
-| `pkg/` | 跨模块共享的基础包（`pathguard`、`worktree`、`winjob`） | `make test-engine` |
+| `shell/` | 纯 Go MyGo 原生桌面宿主，同进程内嵌 `engine/embedded` | `make build-shell`（Windows 原生窗口须在 Windows 验收） |
+| `pkg/` | 跨模块共享基础包（`pathguard`、`worktree`、`winjob`） | `make test-engine` |
 
-本地运行、配置和打包步骤见 [开发指南](docs/developer-quickstart.md)。检查项及 CI 接线见 [docs/governance/verifier-map.md](docs/governance/verifier-map.md)。单独编译 Go 程序只证明入口可构建，验证工作台须使用本次生成的前端资源（`make build-engine-ui` 或 `make build-shell`）。
+详细运行、热更新与打包见 [docs/developer-quickstart.md](docs/developer-quickstart.md)，门禁映射见 [docs/governance/verifier-map.md](docs/governance/verifier-map.md)。单独编译 Go 入口不等于验证界面，涉及 `ui/` 须用本次生成的内嵌资源（`make build-engine-ui` 或 `make build-shell`）。
 
-## 不变量
+## 行为边界（Always / Ask First / Never）
 
-- 本地工作台独立运行，零外部数据库依赖。`ui/` 通过 `ui/src/lib/host.ts` 取得宿主能力，界面不直接访问进程或任意文件。新增运行器通过 `engine/internal/harness` 的协议驱动与 Profile 接入。保留同源资源策略、回环鉴权、进程树监督和每项操作的最小授权。
-- 同一 Work 的写进程静默后才可捕获和交付。检查、审批与交付绑定修订与目标指纹。界面以引擎快照为准，写请求由引擎重新校验。结果未确认时先只读探测回执，禁止重复交付。
-- 架构边界由 `engine/internal/architecture/architecture_test.go` 在编译级守卫：`engine/internal/domain` 纯标准库无外部依赖，`sqlite` 仅限 `engine/internal/store`，`acp-go-sdk` 仅限 `engine/internal/harness/acp`，`engine/internal/server` 与 `engine/internal/mcp` 不直连底层适配器。
-- 出站 HTTP 设置超时、TLS 校验、拒绝重定向及正文上限。凭据不得进入模型上下文、工作树、审批展示或日志。禁止提交密钥、真实用户数据、私有主机和内部路径。示例使用占位符。
+- **Always（默认遵守）**
+  - 先读代码与真实日志再下判断，不靠猜测归因；每项改动按影响面跑真实命令验证并在 PR 中附上命令、结果与未测项。
+  - 从最新 origin/master 在 `.worktrees/<topic>` 开短分支；每个工作树仅允许一个写入者；一个主题一个 PR，提交与标题遵循 Conventional Commits（推送前运行 `bash scripts/verify/verify-commit-messages.sh origin/master HEAD` 与 `git diff --check`）。
+  - 优先用清晰的命名、类型、窄接口和行为测试表达意图，**不写复述代码的解释性注释**；仅允许保留许可头、平台/协议/上游怪癖说明、linter 指令、公开 API 契约及非显然并发/安全原因（Why）。
+- **Ask First（先确认再做）**
+  - 破坏性协议或存储 schema 变更、新增外部重量级依赖、修改发版规则或分支保护、删除模块或大规模删文件、对外发布版本。
+- **Never（硬红线）**
+  - 禁止直推主干、强推共享分支、跳过或弱化 CI/安全门禁；个人分支确需改写历史仅用 `--force-with-lease`。
+  - 禁止提交密钥、真实用户数据、内部主机名或本机绝对路径；凭据不得进入模型上下文、工作树、审批展示或日志。
+  - 禁止写断言源码字样或仅靠 mock 被测函数报绿的弱测试；禁止把未实跑的推论写成已验证。
 
-## 验证与交付
+## 架构不变量
 
-- 每个改动验证调用方可观察的行为和失败路径。异步测试等待实际状态，禁用裸延时。避免模拟被测函数、复述实现或断言源码措辞。性能结论附实测命令。
-- 可见改动保留真实界面截图，验证相关主题、窄屏、键盘与焦点。分开记录脚本演示、协议握手、模型调用、原生窗口和发行包，明确列出跳过及未测项。
-- 从最新 origin/master 开短分支，仓内工作树放在 `.worktrees/`。每个工作树只允许一个写入者，依赖独立安装。
-- 一个主题一个 PR。提交与 PR 标题采用仓库支持的 Conventional Commits。首次推送前运行 `bash scripts/verify/verify-commit-messages.sh origin/master HEAD` 检查整个提交范围。
-- 禁止直推主干、强推共享分支或绕过检查。个人分支确需更新已推送历史时仅用 `--force-with-lease`。仅以 squash 合入，按 [贡献署名规范](CONTRIBUTING.md#crediting-contributors) 保留作者。核对合入结果后清理本次工作树与分支。
-- 架构代际为 v2。发布遵循 [CI 与发布规则](docs/architecture/deployment-and-ci.md)，从主干历史创建 SemVer 注解标签。依赖更新配置归 `.github/renovate.json`。
-- 规则、协议或目录职责变化时同步相应文档。新增机器门禁须有 CI 执行点。文档与 CI 契约检查使用 `python scripts/verify/verify-doc-ssot.py` 和 `python scripts/verify/verify-ci-invariants.py`。提交前运行 `git diff --check`。
+- **单机独立与最小授权**：工作台零外部数据库依赖；`ui/` 仅经 `ui/src/lib/host.ts` 调用宿主能力，不直接访问进程或任意文件；新增运行器走 `engine/internal/harness` 驱动与 Profile；保持同源策略、回环鉴权、进程树监督与出站 HTTP 护栏（显式超时、TLS 校验、拒重定向、正文上限）。
+- **审阅与交付一致性**：同一 Work 的写进程确认静默后才允许捕获和交付；检查、审批与交付绑定精确内容与目标指纹；界面以引擎快照为准，写请求由引擎二次校验；结果未确认时先只读探测回执，禁止重复交付。
+- **编译级依赖守卫**：`engine/internal/architecture/architecture_test.go` 强制 `engine/internal/domain` 纯标准库零外部依赖、`sqlite` 仅限 `engine/internal/store`、`acp-go-sdk` 仅限 `engine/internal/harness/acp`、`engine/internal/server` 与 `engine/internal/mcp` 不直连底层适配器。
+
+## 文档与发布纪律
+
+- 规则、协议或目录职责变化时同步文档；提交前运行 `python scripts/verify/verify-doc-ssot.py` 与 `python scripts/verify/verify-ci-invariants.py`。新增机器门禁须有 CI 执行点。
+- 架构代际为 v2，发布遵循 [docs/architecture/deployment-and-ci.md](docs/architecture/deployment-and-ci.md)（主干注解标签 + 受保护 `release` 环境审批）。PR 仅以 squash 合入，按 [CONTRIBUTING.md](CONTRIBUTING.md#crediting-contributors) 保留多作者 `Co-authored-by`，合入后清理工作树与分支。依赖更新由 `.github/renovate.json` 管理。
