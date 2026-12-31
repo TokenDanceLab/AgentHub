@@ -1,6 +1,6 @@
 // Adapted from Vercel AI Elements prompt-input. Local changes and Apache-2.0 terms in LICENSE.
-import { useId, type ComponentProps, type HTMLAttributes, type ReactNode, type Ref } from 'react'
-import { ArrowUp, Shield, Square } from 'lucide-react'
+import { useEffect, useId, type ComponentProps, type HTMLAttributes, type ReactNode, type Ref } from 'react'
+import { ArrowUp, RotateCcw, Shield, Square } from 'lucide-react'
 import { ModelPicker, type FavoriteModel } from '@/components/ai-elements/ModelPicker'
 import { Button, Textarea, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui'
 import { cn } from '@/lib/utils'
@@ -126,6 +126,24 @@ export function PromptInput({
 
   const ready = canStart && !!harness && !draft.sending && !!draft.text.trim()
 
+  useEffect(() => {
+    if (!canStart || !favorites.length) return
+    function onKeyDown(e: KeyboardEvent) {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return
+      const digit = Number(e.key)
+      if (!Number.isInteger(digit) || digit < 1 || digit > 9) return
+      const fav = favorites[digit - 1]
+      if (!fav || !harnesses.some(h => h.id === fav.harnessId)) return
+      e.preventDefault()
+      const probe = harnessStatus?.[fav.harnessId]
+      const nextEffort = fav.harnessId === harness?.id ? selectedEffort : (probe?.current_thought_level ?? '')
+      edit({ selection: fav.harnessId, model: fav.modelId, reasoningEffort: nextEffort })
+      onModelChange?.({ harnessId: fav.harnessId, model: fav.modelId, reasoningEffort: nextEffort })
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [canStart, favorites, harnesses, harnessStatus, harness?.id, selectedEffort, edit, onModelChange])
+
   return (
     <form
       className="composer"
@@ -213,16 +231,19 @@ export function PromptInput({
           )}
 
           {resumable && !active && (
-            <label className="resume-option">
-              <input
-                type="checkbox"
-                checked={resume}
-                disabled={!canStart}
-                aria-describedby={hint ? hintId : undefined}
-                onChange={e => edit({ resume: new Map(draft.resume).set(harness.id, e.target.checked) })}
-              />
-              Resume
-            </label>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={resume}
+              aria-describedby={hint ? hintId : undefined}
+              disabled={!canStart}
+              title={resume ? 'Continuing previous agent session (click to start fresh)' : 'Starting fresh session (click to resume)'}
+              className="resume-pill"
+              onClick={() => edit({ resume: new Map(draft.resume).set(harness.id, !resume) })}
+            >
+              <RotateCcw size={12}/>
+              <span>{resume ? 'Resume' : 'Fresh'}</span>
+            </button>
           )}
         </PromptInputTools>
 

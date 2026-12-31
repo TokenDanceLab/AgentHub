@@ -365,3 +365,19 @@ func TestInAppDemoStartAndExit(t *testing.T) {
 		t.Fatal("primary engine unavailable after exiting demo")
 	}
 }
+
+func TestDevURLValidation(t *testing.T) {
+	for _, bad := range []string{"https://127.0.0.1:5173", "http://example.com:5173", "http://127.0.0.1", "http://user@127.0.0.1:5173"} {
+		if _, _, err := parseLoopbackDevURL(bad); err == nil {
+			t.Fatalf("expected %q to be rejected", bad)
+		}
+	}
+	target, origin, err := parseLoopbackDevURL("http://127.0.0.1:5173")
+	if err != nil || target != "http://127.0.0.1:5173/" || origin != "http://127.0.0.1:5173" {
+		t.Fatalf("unexpected dev url parse: target=%q origin=%q err=%v", target, origin, err)
+	}
+	h := HostService{devOrigin: origin}
+	if !h.isTrustedCaller("http://127.0.0.1:5173/index.html") || h.isTrustedCaller("http://127.0.0.1:9999/") {
+		t.Fatal("dev origin trust check mismatch")
+	}
+}

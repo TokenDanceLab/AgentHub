@@ -349,12 +349,14 @@ export function ModelPicker({
                       : 'Star any model to pin it here for quick switching.'}
                   </p>
                 ) : (
-                  filteredFavorites.map(fav => {
+                  filteredFavorites.map((fav, idx) => {
                     const h = harnesses.find(item => item.id === fav.harnessId)
                     if (!h) return null
                     const active =
                       selectedHarness?.id === fav.harnessId &&
                       effectiveSelectedModel === fav.modelId
+                    const globalIdx = favorites.findIndex(f => f.harnessId === fav.harnessId && f.modelId === fav.modelId)
+                    const shortcutIdx = globalIdx >= 0 ? globalIdx : idx
                     return (
                       <div key={`${fav.harnessId}:${fav.modelId}`} className="model-row-wrap" data-active={active}>
                         <button
@@ -365,6 +367,7 @@ export function ModelPicker({
                           <HarnessIcon id={fav.harnessId} size={15}/>
                           <span className="truncate">{fav.label || fav.modelId}</span>
                           {active && <Check size={13} className="shrink-0 text-primary"/>}
+                          {shortcutIdx < 9 && <kbd className="model-kbd ml-auto">Ctrl+{shortcutIdx + 1}</kbd>}
                         </button>
                         <Button
                           type="button"

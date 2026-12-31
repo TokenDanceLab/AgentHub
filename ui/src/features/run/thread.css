@@ -244,8 +244,29 @@
 .composer-footer, .composer-meta { display: flex; align-items: center; gap: 6px; }
 .composer-footer { margin-top: 8px; }
 .composer-footer [data-slot=select-trigger] { max-width: 100%; }
-.resume-option { display: inline-flex; align-items: center; gap: 5px; color: var(--muted-foreground); font-size: 12px; cursor: pointer; padding-inline: 4px; }
-.resume-option input { accent-color: var(--primary); }
+.resume-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+.resume-pill:hover:not(:disabled) { background: var(--surface-hover); color: var(--foreground); }
+.resume-pill[aria-checked="true"] {
+  background: var(--primary-soft);
+  border-color: transparent;
+  color: var(--primary);
+}
+.resume-pill:disabled { opacity: 0.45; cursor: default; }
 .composer .send-button, .composer .stop-button { color: var(--surface); background: var(--foreground); border: 0; }
 .composer .send-button { width: 30px; height: 30px; border-radius: 50%; }
 .composer .send-button:disabled { opacity: 0.28; }
@@ -420,6 +441,16 @@
 }
 .model-group-tag {
   font-size: 10.5px;
+  color: var(--subtle-foreground);
+  flex-shrink: 0;
+}
+.model-kbd {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
   color: var(--subtle-foreground);
   flex-shrink: 0;
 }

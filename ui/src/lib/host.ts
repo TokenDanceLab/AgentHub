@@ -27,6 +27,8 @@ export type HostBootstrap = {
   demoMode: boolean
   demoThreadID?: string
   canExitDemo?: boolean
+  appVersion?: string
+  dataDir?: string
   recovery?: { state: WorkbenchState; save: (state: WorkbenchState) => void }
 }
 
@@ -36,6 +38,8 @@ type DesktopBootstrapResponse = {
   demo_mode?: boolean
   demo_thread_id?: string
   can_exit_demo?: boolean
+  app_version?: string
+  data_dir?: string
 }
 
 function getMyGoRuntime(): MyGoRuntime | null {
@@ -60,6 +64,8 @@ async function connectDesktop(rt: MyGoRuntime, info: DesktopBootstrapResponse): 
     demoMode: Boolean(info.demo_mode),
     demoThreadID: info.demo_thread_id || undefined,
     canExitDemo: info.can_exit_demo || undefined,
+    appVersion: info.app_version || undefined,
+    dataDir: info.data_dir || undefined,
     recovery: restored?.page ? {
       state: restored.state,
       save(state) {

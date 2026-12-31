@@ -17,6 +17,10 @@ type HostService struct {
 	engine         *embedded.Instance
 	demoEngine     *embedded.DemoInstance
 	allowedOrigins []string
+	devOrigin      string
+	launchURL      string
+	appVersion     string
+	dataDir        string
 	demo           bool
 	threadID       string
 	caller         func(context.Context) string
@@ -33,6 +37,8 @@ type BootstrapInfo struct {
 	DemoMode     bool   `json:"demo_mode"`
 	DemoThreadID string `json:"demo_thread_id,omitempty"`
 	CanExitDemo  bool   `json:"can_exit_demo,omitempty"`
+	AppVersion   string `json:"app_version,omitempty"`
+	DataDir      string `json:"data_dir,omitempty"`
 }
 
 var errCaller = errors.New("untrusted desktop caller")
@@ -47,6 +53,17 @@ func callerURL(ctx context.Context) string {
 func trusted(raw string) bool {
 	u, err := url.Parse(raw)
 	return err == nil && u.User == nil && u.Scheme == "mygo" && u.Host == "localhost"
+}
+
+func (h *HostService) isTrustedCaller(raw string) bool {
+	if trusted(raw) {
+		return true
+	}
+	if h.devOrigin == "" {
+		return false
+	}
+	u, err := url.Parse(raw)
+	return err == nil && u.User == nil && u.Scheme == "http" && ("http://"+u.Host) == h.devOrigin
 }
 
 func (h *HostService) activeEngine() *embedded.Instance {
@@ -66,6 +83,8 @@ func (h *HostService) bootstrapLocked() BootstrapInfo {
 			DemoMode:     true,
 			DemoThreadID: h.demoEngine.ThreadID,
 			CanExitDemo:  h.engine != nil,
+			AppVersion:   h.appVersion,
+			DataDir:      h.dataDir,
 		}
 	}
 	if h.engine == nil {
@@ -76,6 +95,8 @@ func (h *HostService) bootstrapLocked() BootstrapInfo {
 		BearerToken:  h.engine.BearerToken(),
 		DemoMode:     h.demo,
 		DemoThreadID: h.threadID,
+		AppVersion:   h.appVersion,
+		DataDir:      h.dataDir,
 	}
 }
 
@@ -97,7 +118,7 @@ func (h *HostService) Shutdown(ctx context.Context) error {
 }
 
 func (h *HostService) Bootstrap(ctx context.Context) (BootstrapInfo, error) {
-	if !trusted(h.caller(ctx)) {
+	if !h.isTrustedCaller(h.caller(ctx)) {
 		return BootstrapInfo{}, errCaller
 	}
 	h.mu.Lock()
@@ -106,7 +127,7 @@ func (h *HostService) Bootstrap(ctx context.Context) (BootstrapInfo, error) {
 }
 
 func (h *HostService) StartDemo(ctx context.Context) (BootstrapInfo, error) {
-	if !trusted(h.caller(ctx)) {
+	if !h.isTrustedCaller(h.caller(ctx)) {
 		return BootstrapInfo{}, errCaller
 	}
 	h.mu.Lock()
@@ -146,7 +167,7 @@ func (h *HostService) StartDemo(ctx context.Context) (BootstrapInfo, error) {
 }
 
 func (h *HostService) ExitDemo(ctx context.Context) (BootstrapInfo, error) {
-	if !trusted(h.caller(ctx)) {
+	if !h.isTrustedCaller(h.caller(ctx)) {
 		return BootstrapInfo{}, errCaller
 	}
 	h.mu.Lock()
@@ -171,7 +192,7 @@ func pickDirectory(title string) ([]string, error) {
 }
 
 func (h *HostService) PickProjectDirectory(ctx context.Context) (*embedded.ProjectInfo, error) {
-	if !trusted(h.caller(ctx)) {
+	if !h.isTrustedCaller(h.caller(ctx)) {
 		return nil, errCaller
 	}
 	h.mu.Lock()
@@ -195,7 +216,7 @@ func (h *HostService) PickProjectDirectory(ctx context.Context) (*embedded.Proje
 }
 
 func (h *HostService) PickDirectory(ctx context.Context, title string) (string, error) {
-	if !trusted(h.caller(ctx)) {
+	if !h.isTrustedCaller(h.caller(ctx)) {
 		return "", errCaller
 	}
 	paths, err := h.pick(title)
@@ -206,7 +227,7 @@ func (h *HostService) PickDirectory(ctx context.Context, title string) (string, 
 }
 
 func (h *HostService) OpenDirectory(ctx context.Context, targetPath string) error {
-	if !trusted(h.caller(ctx)) {
+	if !h.isTrustedCaller(h.caller(ctx)) {
 		return errCaller
 	}
 	eng := h.activeEngine()
@@ -217,7 +238,7 @@ func (h *HostService) OpenDirectory(ctx context.Context, targetPath string) erro
 }
 
 func (h *HostService) OpenTerminal(ctx context.Context, targetPath string) error {
-	if !trusted(h.caller(ctx)) {
+	if !h.isTrustedCaller(h.caller(ctx)) {
 		return errCaller
 	}
 	eng := h.activeEngine()
@@ -233,7 +254,7 @@ func external(raw string) bool {
 }
 
 func (h *HostService) OpenExternal(ctx context.Context, raw string) error {
-	if !trusted(h.caller(ctx)) {
+	if !h.isTrustedCaller(h.caller(ctx)) {
 		return errCaller
 	}
 	if !external(raw) {

@@ -82,6 +82,7 @@ export function ProjectsRail({
   openProjectSettings,
   onOpenDirectory,
   onOpenTerminal,
+  unreadThreadIds,
   desktop,
   demo,
 }: {
@@ -92,6 +93,7 @@ export function ProjectsRail({
   openProjectSettings: (project: Project) => void
   onOpenDirectory: (path: string) => void
   onOpenTerminal: (path: string) => void
+  unreadThreadIds?: ReadonlySet<string>
   desktop: boolean
   demo: boolean
 }) {
@@ -263,18 +265,20 @@ export function ProjectsRail({
                     const state = summary?.badge || thread.state
                     const statusText = statusLabels[state] ?? state.replaceAll('_', ' ')
                     const selected = !draftProjectID && snapshot?.selected?.thread.thread_id === thread.thread_id
+                    const unread = !selected && !!unreadThreadIds?.has(thread.thread_id)
                     return (
                       <div key={thread.thread_id} className="thread-row-wrap" data-selected={selected}>
                         <button
                           type="button"
                           className="thread-row"
                           onClick={() => choose(thread.thread_id)}
-                          aria-label={[thread.title, statusText, thread.env_mode === 'worktree' ? thread.target_branch : ''].filter(Boolean).join(', ')}
+                          aria-label={[thread.title, statusText, unread ? 'New activity' : '', thread.env_mode === 'worktree' ? thread.target_branch : ''].filter(Boolean).join(', ')}
                           title={[thread.title, statusText, thread.env_mode === 'worktree' && thread.branch_name ? thread.branch_name : ''].filter(Boolean).join(' · ')}
                           aria-current={selected ? 'true' : undefined}
                         >
                           <ThreadStatus state={state}/>
                           <span className="truncate flex-1">{thread.title}</span>
+                          {unread && <span className="thread-unread-dot" aria-hidden="true"/>}
                           <span className="thread-meta">
                             {thread.env_mode === 'worktree' ? (
                               <span className="thread-branch-dot" title={'Worktree · ' + (thread.target_branch || '')}>

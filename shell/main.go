@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"log"
+	"net/url"
 	"os"
 	"runtime"
 	"strings"
@@ -16,6 +17,8 @@ import (
 
 //go:embed icon.png
 var icon []byte
+
+var version = "dev"
 
 const (
 	frontend     = "mygo://localhost"
@@ -29,8 +32,26 @@ func webOrigin() string {
 	return frontend
 }
 
+func parseLoopbackDevURL(raw string) (string, string, error) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Scheme != "http" || u.User != nil || u.Port() == "" {
+		return "", "", errors.New("--dev-url must be a loopback http://127.0.0.1:<port> or http://localhost:<port> URL")
+	}
+	host := strings.ToLower(u.Hostname())
+	if host != "127.0.0.1" && host != "localhost" {
+		return "", "", errors.New("--dev-url only permits loopback hosts (127.0.0.1 or localhost)")
+	}
+	origin := "http://" + u.Host
+	target := origin + "/"
+	if u.Path != "" && u.Path != "/" {
+		target = origin + u.Path
+	}
+	return target, origin, nil
+}
+
 func start(ctx context.Context, fs *flag.FlagSet, args []string) (*HostService, error) {
 	demo := fs.Bool("demo", false, "Run an isolated local demo")
+	devURL := fs.String("dev-url", "", "Load UI from a loopback Vite dev server (e.g. http://127.0.0.1:5173)")
 	opts := embedded.Options{AllowedOrigins: []string{webOrigin()}}
 	opts.BindHostFlags(fs)
 	if err := fs.Parse(args); err != nil {
@@ -42,8 +63,25 @@ func start(ctx context.Context, fs *flag.FlagSet, args []string) (*HostService, 
 	if *demo && (opts.DataDir != "" || opts.HarnessConfig != "") {
 		return nil, errors.New("--demo cannot be combined with --data-dir or --harnesses")
 	}
+	var launchURL, devOrigin string
+	if strings.TrimSpace(*devURL) != "" {
+		var err error
+		launchURL, devOrigin, err = parseLoopbackDevURL(*devURL)
+		if err != nil {
+			return nil, err
+		}
+		opts.AllowedOrigins = append(opts.AllowedOrigins, devOrigin)
+	}
+	dataDir := strings.TrimSpace(opts.DataDir)
+	if dataDir == "" && !*demo {
+		dataDir = embedded.DefaultDataDir()
+	}
 	h := &HostService{
 		allowedOrigins: opts.AllowedOrigins,
+		devOrigin:      devOrigin,
+		launchURL:      launchURL,
+		appVersion:     version,
+		dataDir:        dataDir,
 		caller:         callerURL,
 		pick:           pickDirectory,
 		open:           mygo.Shell.OpenExternal,
@@ -89,12 +127,16 @@ func run() (err error) {
 	mygo.SetFrontend(embedded.UIFS())
 	mygo.BindAs("HostService", h)
 	mygo.App.WhenReady(func() {
+		startURL := workbenchURL
+		if h.launchURL != "" {
+			startURL = h.launchURL
+		}
 		w := mygo.NewWindow(mygo.WindowOptions{
-			Title: "AgentHub", URL: workbenchURL, Width: 1360, Height: 880, MinWidth: 800, MinHeight: 580,
+			Title: "AgentHub", URL: startURL, Width: 1360, Height: 880, MinWidth: 800, MinHeight: 580,
 			Frameless: true, BackgroundColor: "#1a1a20", StateKey: "main",
 		})
 		w.Page().OnWillNavigate(func(e *mygo.NavigateEvent) {
-			if !trusted(e.URL) {
+			if !h.isTrustedCaller(e.URL) {
 				e.PreventDefault()
 			}
 		})

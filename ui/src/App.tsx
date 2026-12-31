@@ -18,7 +18,8 @@ import { useReviewPanel } from '@/features/review/useReviewPanel'
 import { DraftThreadCanvas } from '@/features/run/DraftThreadCanvas'
 import { ExecutionPane } from '@/features/run/ExecutionPane'
 import { Engine, useEngine } from '@/features/shell/controls'
-import { Harnesses, Palette, SettingsDialog, type Command } from '@/features/shell/Dialogs'
+import { Palette, type Command } from '@/features/shell/Dialogs'
+import { SettingsView, type SettingsSection } from '@/features/settings/SettingsView'
 import logo from '@/assets/agenthub-icon.svg'
 import '@/styles/theme.css'
 import '@/features/shell/workbench.css'
@@ -67,6 +68,7 @@ export function App() {
         onHostChange={host => setConnection({ status: 'ready', host })}
         unauthorized={unauthorized}
         dark={dark}
+        onSetDark={setDark}
         toggle={() => setDark(!dark)}
       />
     )
@@ -123,16 +125,17 @@ export function App() {
 type ModalState =
   | { kind: 'folder' }
   | { kind: 'commands' }
-  | { kind: 'harness' }
-  | { kind: 'settings'; project?: Project }
   | { kind: 'rail' }
+
+type SettingsState = {
+  section: SettingsSection
+  projectId?: string
+}
 
 function modalTitle(modal: ModalState): string {
   switch (modal.kind) {
     case 'folder': return 'Open folder'
     case 'commands': return 'Command palette'
-    case 'harness': return 'Agents'
-    case 'settings': return modal.project ? `${projectName(modal.project)} settings` : 'Workspace settings'
     case 'rail': return 'Projects'
   }
 }
@@ -142,18 +145,23 @@ function Workbench({
   onHostChange,
   unauthorized,
   dark,
+  onSetDark,
   toggle,
 }: {
   host: HostBootstrap
   onHostChange: (next: HostBootstrap) => void
   unauthorized: () => void
   dark: boolean
+  onSetDark: (dark: boolean) => void
   toggle: () => void
 }) {
   const engine = useEngine(host.demoThreadID || '', unauthorized, host.recovery?.state.thread_id)
   const { snapshot, online, locked, submit, select, startDraft, draftProjectID, refresh, report, liveDelta, notice, dismiss } = engine
   const [modal, setModal] = useState<ModalState>()
+  const [settingsView, setSettingsView] = useState<SettingsState | null>(null)
   const [collapsed, setCollapsed] = useState(false)
+  const [unreadThreads, setUnreadThreads] = useState<Set<string>>(() => new Set())
+  const prevBadgesRef = useRef<Record<string, string>>({})
   const [probingHarnessId, setProbingHarnessId] = useState('')
   const [localProbeStatus, setLocalProbeStatus] = useState<Record<string, HarnessProbeResult>>({})
   const [favorites, setFavorites] = useState<FavoriteModel[]>(() => {
@@ -241,31 +249,95 @@ function Workbench({
     return () => motion.cancel()
   }, [review.visible])
 
+  // Mark background threads unread when a running/checking turn finishes while viewing another thread.
+  useEffect(() => {
+    const summaries = snapshot?.thread_summaries
+    if (!summaries) return
+    const prev = prevBadgesRef.current
+    const activeId = !draftProjectID && !settingsView ? snapshot?.selected?.thread.thread_id : ''
+    const newlyFinished: string[] = []
+    for (const [id, summary] of Object.entries(summaries)) {
+      const wasActive = prev[id] === 'running' || prev[id] === 'checking'
+      const nowIdle = summary.badge !== 'running' && summary.badge !== 'checking'
+      if (wasActive && nowIdle && id !== activeId) {
+        newlyFinished.push(id)
+      }
+    }
+    const nextBadges: Record<string, string> = {}
+    for (const [id, summary] of Object.entries(summaries)) {
+      nextBadges[id] = summary.badge
+    }
+    prevBadgesRef.current = nextBadges
+    if (newlyFinished.length > 0) {
+      setUnreadThreads(current => {
+        const next = new Set(current)
+        for (const id of newlyFinished) next.add(id)
+        return next
+      })
+    }
+  }, [snapshot?.thread_summaries, snapshot?.selected?.thread.thread_id, draftProjectID, settingsView])
+
   useEffect(() => {
     function shortcut(e: KeyboardEvent) {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      const mod = e.ctrlKey || e.metaKey
+      if (e.key === 'Escape' && settingsView && !modal) {
+        e.preventDefault()
+        setSettingsView(null)
+        return
+      }
+      if (!mod) return
+      const key = e.key.toLowerCase()
+      if (key === 'k') {
         e.preventDefault()
         setModal(prev => prev?.kind === 'commands' ? undefined : prev ?? { kind: 'commands' })
+      } else if (key === ',') {
+        e.preventDefault()
+        setModal(undefined)
+        setSettingsView(prev => prev ? null : { section: 'general' })
+      } else if (key === 'b' && !e.shiftKey) {
+        e.preventDefault()
+        if (window.innerWidth < 1120) setModal(prev => prev?.kind === 'rail' ? undefined : { kind: 'rail' })
+        else setCollapsed(prev => !prev)
+      } else if (key === 'n' && !e.shiftKey && activeProject && !locked) {
+        e.preventDefault()
+        newThread(activeProject.project_id)
+      } else if (key === 'd' && e.shiftKey && detail && review.supportsDiff && !settingsView) {
+        e.preventDefault()
+        review.toggle()
       }
     }
     window.addEventListener('keydown', shortcut)
     return () => window.removeEventListener('keydown', shortcut)
-  }, [])
+  }, [settingsView, modal, activeProject, locked, detail, review])
+
+  function openSettings(section: SettingsSection, project?: Project) {
+    setModal(undefined)
+    setSettingsView({ section, projectId: project?.project_id })
+  }
 
   function choose(threadId: string, message = '') {
     setModal(undefined)
+    setSettingsView(null)
+    setUnreadThreads(prev => {
+      if (!prev.has(threadId)) return prev
+      const next = new Set(prev)
+      next.delete(threadId)
+      return next
+    })
     review.show()
     select(threadId, message)
   }
 
   function newThread(projectId: string) {
     setModal(undefined)
+    setSettingsView(null)
     review.show('conversation')
     startDraft(projectId)
   }
 
   function registered(project: Project) {
     setModal(undefined)
+    setSettingsView(null)
     startDraft(project.project_id)
   }
 
@@ -324,8 +396,10 @@ function Workbench({
     ...(review.supportsDiff && detail
       ? [{ label: review.visible ? 'Hide changes' : 'Show changes', run: () => { setModal(undefined); review.toggle() } }]
       : []),
-    { label: 'Workspace settings', run: () => setModal({ kind: 'settings' }) },
-    { label: 'Agents', run: () => setModal({ kind: 'harness' }) },
+    { label: 'Settings', run: () => openSettings('general') },
+    { label: 'Agents & Models', run: () => openSettings('agents') },
+    { label: 'Keyboard shortcuts', run: () => openSettings('shortcuts') },
+    { label: 'About AgentHub', run: () => openSettings('about') },
     { label: 'Toggle theme', run: () => { toggle(); setModal(undefined) } },
     ...(snapshot?.threads ?? []).filter(t => t.state !== 'archived').map(t => ({
       label: 'Switch to ' + t.title,
@@ -339,9 +413,10 @@ function Workbench({
       newThread={newThread}
       addFolder={addFolder}
       search={() => setModal({ kind: 'commands' })}
-      openProjectSettings={project => setModal({ kind: 'settings', project })}
+      openProjectSettings={project => openSettings('project', project)}
       onOpenDirectory={safeOpenDirectory}
       onOpenTerminal={safeOpenTerminal}
+      unreadThreadIds={unreadThreads}
       desktop={desktop}
       demo={demo}
     />
@@ -350,11 +425,11 @@ function Workbench({
   const themeLabel = dark ? 'Switch to light theme' : 'Switch to dark theme'
   const tray = (
     <div className="sidebar-footer">
-      <button type="button" className="agents-button" aria-label="Agents" onClick={() => setModal({ kind: 'harness' })}>
+      <button type="button" className="agents-button" aria-label="Agents" onClick={() => openSettings('agents')}>
         <Cpu size={14}/> Agents <span>{harnesses.length}</span>
       </button>
-      <Button size="icon-xs" variant="ghost" title="Workspace settings" aria-label="Workspace settings"
-        onClick={() => setModal({ kind: 'settings' })}>
+      <Button size="icon-xs" variant="ghost" title="Settings (Ctrl+,)" aria-label="Workspace settings"
+        onClick={() => openSettings('general')}>
         <Settings size={14}/>
       </Button>
       <span
@@ -417,7 +492,7 @@ function Workbench({
               </Button>
             </div>
 
-            {activeProject && (
+            {!settingsView && activeProject && (
               <div className="work-crumb" title={activeProject.workspace_root}>
                 <CrumbIcon size={14}/>
                 <span className="truncate">{projectName(activeProject)}</span>
@@ -426,10 +501,10 @@ function Workbench({
             )}
 
             <h1 className="truncate">
-              {detail ? detail.thread.title : activeProject ? 'New thread' : 'AgentHub'}
+              {settingsView ? 'Settings' : detail ? detail.thread.title : activeProject ? 'New thread' : 'AgentHub'}
             </h1>
 
-            {detail?.thread.env_mode === 'worktree' && detail.thread.target_branch && (
+            {!settingsView && detail?.thread.env_mode === 'worktree' && detail.thread.target_branch && (
               <span className="branch-pill" title={detail.thread.branch_name || detail.thread.target_branch}>
                 <GitBranch size={11}/>
                 <span>{detail.thread.target_branch}</span>
@@ -445,7 +520,7 @@ function Workbench({
 
             <div className="flex-1"/>
 
-            {desktop && workspacePath && (
+            {!settingsView && desktop && workspacePath && (
               <div className="toolbar-actions app-no-drag">
                 <Button size="icon-xs" variant="ghost" title="Open folder" aria-label="Open folder"
                   onClick={() => safeOpenDirectory(workspacePath)}>
@@ -458,7 +533,7 @@ function Workbench({
               </div>
             )}
 
-            {detail && review.supportsDiff && (
+            {!settingsView && detail && review.supportsDiff && (
               <button
                 type="button"
                 aria-pressed={review.visible}
@@ -502,7 +577,7 @@ function Workbench({
             </div>
           )}
 
-          {detail && review.supportsDiff && (
+          {!settingsView && detail && review.supportsDiff && (
             <nav className="ah-mobile" aria-label="View switch">
               <Button variant={review.pane === 'run' ? 'secondary' : 'ghost'} size="sm" aria-pressed={review.pane === 'run'}
                 onClick={() => review.show('conversation')}>Conversation</Button>
@@ -511,6 +586,26 @@ function Workbench({
             </nav>
           )}
 
+          {settingsView ? (
+            <SettingsView
+              section={settingsView.section}
+              onSectionChange={section => setSettingsView(prev => ({ ...prev, section }))}
+              project={settingsView.projectId ? projects.find(p => p.project_id === settingsView.projectId) : undefined}
+              host={host}
+              dark={dark}
+              onSetDark={onSetDark}
+              harnessStatus={harnessStatus}
+              probingHarnessId={probingHarnessId}
+              favorites={favorites}
+              onProbeHarness={probeHarness}
+              onToggleFavorite={toggleFavorite}
+              onOpenDirectory={safeOpenDirectory}
+              onOpenTerminal={safeOpenTerminal}
+              onLaunchDemo={desktop && !demo ? launchDemo : undefined}
+              onExitDemo={desktop && host.canExitDemo ? leaveDemo : undefined}
+              onClose={() => setSettingsView(null)}
+            />
+          ) : (
           <div className="ah-grid">
             <div className="ah-run">
               <PromptDrafts snapshot={snapshot} recovery={host.recovery}>
@@ -533,7 +628,7 @@ function Workbench({
                     onError={report}
                     onToggleFavorite={toggleFavorite}
                     onProbeHarness={probeHarness}
-                    onManageAgents={() => setModal({ kind: 'harness' })}
+                    onManageAgents={() => openSettings('agents')}
                     changes={review.changes}
                     onReview={review.supportsDiff ? () => review.show('diff') : undefined}
                     onOpenDirectory={desktop ? safeOpenDirectory : undefined}
@@ -557,7 +652,7 @@ function Workbench({
                     onError={report}
                     onToggleFavorite={toggleFavorite}
                     onProbeHarness={probeHarness}
-                    onManageAgents={() => setModal({ kind: 'harness' })}
+                    onManageAgents={() => openSettings('agents')}
                   />
                 ) : (
                   <div className="welcome">
@@ -597,6 +692,7 @@ function Workbench({
               )}
             </aside>
           </div>
+          )}
         </div>
       </main>
 
@@ -608,14 +704,6 @@ function Workbench({
             {modal.kind === 'rail' && <>{rail}{tray}</>}
             {modal.kind === 'folder' && <AddFolderForm registered={registered}/>}
             {modal.kind === 'commands' && <Palette commands={commands}/>}
-            {modal.kind === 'harness' && <Harnesses/>}
-            {modal.kind === 'settings' && (
-              <SettingsDialog
-                desktop={desktop}
-                project={modal.project}
-                onSaved={() => setModal(undefined)}
-              />
-            )}
           </DialogContent>
         )}
       </Dialog>
