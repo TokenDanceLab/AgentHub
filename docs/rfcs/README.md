@@ -8,8 +8,9 @@
 
 | 文档 | 状态 | 讨论范围 |
 |---|---|---|
-| [RFC-005](005-remote-access-and-evolution.md) | Active Direction | 多设备、多环境、Connect、Relay 与团队协作的边界 |
-| [RFC-006](006-harness-ecosystem-and-builtin-agent.md) | Draft | 内置运行器及各 Harness 的后续适配选择 |
+| [RFC-007](007-project-thread-ade-model.md) | Accepted | 通用 `Project / Thread` 模型、自定义 Worktree、`RuntimeMode` 与 ADE 第一阶段重塑 |
+| [RFC-005](005-remote-access-and-evolution.md) | Active Direction | 多设备、多环境、Connect、无状态 E2EE Relay 与团队协作的边界 |
+| [RFC-006](006-harness-ecosystem-and-builtin-agent.md) | Draft | 内置运行器、ACP 严格规范与多 Harness 适配判据 |
 
 ## 已落地的历史快照
 
