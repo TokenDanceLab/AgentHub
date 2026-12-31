@@ -18,7 +18,7 @@ export function DialogContent({
   return (
     <DialogPrimitive.Portal>
       {/* The viewport is already scroll-locked. Radix Overlay injects a stylesheet blocked by CSP. */}
-      <div aria-hidden="true" className="pointer-events-auto fixed inset-0 z-50 bg-black/55" />
+      <div aria-hidden="true" className="pointer-events-auto fixed inset-0 z-50 bg-scrim" />
       <DialogPrimitive.Content
         onOpenAutoFocus={event => {
           opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null

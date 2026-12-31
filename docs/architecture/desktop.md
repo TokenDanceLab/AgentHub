@@ -1,5 +1,7 @@
 # 浏览器与桌面宿主
 
+> 何时读：改动 `ui/` 页面结构、设计变量、组件边界、草稿恢复或 `shell/` 桌面宿主 IPC 时读。
+
 两个宿主使用同一份 `ui/` 构建产物。[host.ts](../../ui/src/lib/host.ts) 隔离宿主差异，[api.ts](../../ui/src/lib/api.ts) 发送业务请求。两端的仓库、任务、检查和交付都由[本机 API](../reference/local-api.md)处理。
 
 | 边界 | 浏览器 | MyGo 桌面 |
@@ -30,3 +32,11 @@ Windows 的[渲染恢复](../../shell/recovery.go)在 WebView2 浏览器或渲�
 将 Agent 输出视为不可信文本。Markdown 可复制代码，禁止执行原始 HTML、加载外部图片或直接跳转链接。字体、样式及已知运行器的 [LobeHub Icons](https://github.com/lobehub/lobe-icons) 图标随包分发，自定义名称不决定资源路径。许可随 `licenses.txt` 提供。
 
 `ui/src/components/ui/` 保存按主题调整的 shadcn/ui 控件，`ui/src/components/ai-elements/` 保存会话、消息和输入控件。升级 Radix Select 时核对 `ui/src/components/ui/radix-select.patch`，在两个宿主检查菜单、焦点恢复和样式限制。
+
+## UI 设计约束与静态门禁
+
+- **单一语义色板**：所有颜色集中定义在 [theme.css](../../ui/src/styles/theme.css) 的 `:root`、`[data-theme="dark"]` 与 `@theme inline`。除 `theme.css` 与图标资源外，禁止裸 hex、`rgb()/rgba()/hsl()` 或原始 Tailwind 调色板类（如 `bg-black/55`、`text-slate-500`）。
+- **有底色不叠框（区分语义容器）**：带填充底色的徽标（`Badge` 实色变体）和已激活胶囊（如 `.changes-toggle[aria-pressed=true]`、`.demo-tag`）不叠加多余边框；输入框、下拉触发器、浮层卡片（`Dialog`/`Popover`/`Select`）及高风险审批卡为保证暗色模式与可访问对比度，刻意保留结构边框。
+- **清晰图标与无障碍**：图标一眼可辨时不再堆叠冗余文字说明；所有纯图标按钮（`<Button size="icon*">`）必须声明 `aria-label`。
+- **展示层零 I/O 与显式状态**：`ui/src/components/` 仅做展示与回调分发，不得在运行时引入 `ui/src/lib/api.ts`、`ui/src/lib/host.ts`、`ui/src/lib/events.ts` 或 `ui/src/features/`（允许 `import type`），也不得直接调用 `fetch`/`EventSource`/`WebSocket`。宿主桥接统一收口于 `ui/src/lib/host.ts`。多阶段 UI 状态（如宿主连接与配对、剪贴板操作）优先使用显式判别联合类型替代散落布尔开关。
+- **机器门禁**：[boundaries.test.ts](../../ui/test/boundaries.test.ts) 随 `make ui-check` 与 CI `frontend-required` 自动校验上述色板、纯展示边界、宿主桥接与纯图标无障碍规则，违规时直接给出修改建议。

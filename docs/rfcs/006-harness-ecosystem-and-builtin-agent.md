@@ -1,5 +1,7 @@
 # RFC-006 · Harness 生态深化与内置 Agent 提案
 
+> 何时读：评估内置 `tdagent` 运行器方案或主流 Harness 深度适配判据时读；当前接入规范见 [harnesses.md](../reference/harnesses.md)。
+
 - **状态**：Draft（讨论稿，未排期）
 - **关联文档**：[运行器接入参考](../reference/harnesses.md) · [RFC-002 历史背景](002-harness-drivers-and-process-tree.md)
 

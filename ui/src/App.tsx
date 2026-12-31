@@ -15,13 +15,22 @@ import logo from '@/assets/agenthub-icon.svg'
 import '@/styles/theme.css'
 import '@/features/shell/workbench.css'
 
+type ConnectionState =
+  | { status: 'connecting' }
+  | { status: 'ready'; host: HostBootstrap }
+  | { status: 'pairing'; host: HostBootstrap; submitting: boolean; error: string }
+  | { status: 'disconnected'; reason: 'error' | 'expired'; error: string }
+
 export function App() {
-  const [host, setHost] = useState<HostBootstrap>()
-  const [error, setError] = useState('')
+  const [connection, setConnection] = useState<ConnectionState>({ status: 'connecting' })
   const [attempt, setAttempt] = useState(0)
-  const [expired, setExpired] = useState(false)
-  const [pending, setPending] = useState(false)
-  const unauthorized = useCallback(() => setExpired(true), [])
+  const unauthorized = useCallback(() => {
+    setConnection(prev =>
+      prev.status === 'ready' && prev.host.mode === 'web'
+        ? { status: 'pairing', host: prev.host, submitting: false, error: '' }
+        : { status: 'disconnected', reason: 'expired', error: '' },
+    )
+  }, [])
   const [dark, setDark] = useState(() => localStorage.getItem('agenthub.theme') !== 'light')
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light'
@@ -29,37 +38,46 @@ export function App() {
   }, [dark])
   useEffect(() => {
     let active = true
-    bootstrapHost().then(value => { if (active) setHost(value) })
-      .catch(() => { if (active) setError('Could not connect to the desktop host.') })
+    bootstrapHost()
+      .then(host => { if (active) setConnection({ status: 'ready', host }) })
+      .catch(() => {
+        if (active) setConnection({ status: 'disconnected', reason: 'error', error: 'Could not connect to the desktop host.' })
+      })
     return () => { active = false }
   }, [attempt])
 
-  if (host && !expired) return <Workbench key={host.baseURL} host={host} onHostChange={setHost} unauthorized={unauthorized} dark={dark} toggle={() => setDark(!dark)}/>
+  if (connection.status === 'ready') {
+    return <Workbench key={connection.host.baseURL} host={connection.host}
+      onHostChange={host => setConnection({ status: 'ready', host })}
+      unauthorized={unauthorized} dark={dark} toggle={() => setDark(!dark)}/>
+  }
+  const heading = connection.status === 'pairing' || (connection.status === 'disconnected' && connection.reason === 'expired')
+    ? 'Reconnect to AgentHub' : 'Connecting to AgentHub…'
+  const alert = connection.status === 'pairing' || connection.status === 'disconnected' ? connection.error : ''
   return <main className="grid place-items-center h-full p-5">
     <div className="max-w-sm">
       <img src={logo} alt="" width="38"/>
-      <h1 className="my-4 font-semibold text-lg">{expired ? 'Reconnect to AgentHub' : 'Connecting to AgentHub…'}</h1>
-      {error && <p role="alert">{error}</p>}
-      {expired && host?.mode === 'web' ? <form className="ah-form" onSubmit={async e => {
+      <h1 className="my-4 font-semibold text-lg">{heading}</h1>
+      {alert && <p role="alert">{alert}</p>}
+      {connection.status === 'pairing' ? <form className="ah-form" onSubmit={async e => {
         e.preventDefault()
         const code = String(new FormData(e.currentTarget).get('code')).trim()
         e.currentTarget.reset()
-        setPending(true)
+        setConnection(prev => prev.status === 'pairing' ? { ...prev, submitting: true } : prev)
         try {
           await api.pair(code)
-          setExpired(false)
-          setError('')
-        } catch { setError('Pairing failed. Try a fresh code.') }
-        finally { setPending(false) }
+          setConnection({ status: 'ready', host: connection.host })
+        } catch {
+          setConnection(prev => prev.status === 'pairing'
+            ? { ...prev, submitting: false, error: 'Pairing failed. Try a fresh code.' } : prev)
+        }
       }}>
         <p>Run <code>agenthub open</code> or enter a new one-time code.</p>
         <label>Pairing code<Input name="code" type="password" autoComplete="off" required/></label>
-        <Button variant="default" disabled={pending} type="submit">Pair</Button>
-      </form> : (error || expired) && <Button onClick={() => {
-        setHost(undefined)
-        setExpired(false)
-        setError('')
-        setAttempt(attempt + 1)
+        <Button variant="default" disabled={connection.submitting} type="submit">Pair</Button>
+      </form> : connection.status === 'disconnected' && <Button onClick={() => {
+        setConnection({ status: 'connecting' })
+        setAttempt(n => n + 1)
       }}>Reconnect</Button>}
     </div>
   </main>

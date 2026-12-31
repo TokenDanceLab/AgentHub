@@ -41,18 +41,19 @@ export const MessageContent = ({
   </div>
 )
 
+type CopyState = { kind: 'idle' } | { kind: 'copied'; value: string } | { kind: 'failed' }
+
 export function CopyButton({ value, label }: { value: string; label: string }) {
-  const [copied, setCopied] = useState('')
-  const [failed, setFailed] = useState(false)
-  const done = copied === value && !failed
+  const [state, setState] = useState<CopyState>({ kind: 'idle' })
+  const done = state.kind === 'copied' && state.value === value
+  const failed = state.kind === 'failed'
   return <Button size="icon" variant="ghost" aria-label={done ? 'Copied' : label}
     title={failed ? 'Clipboard unavailable. Select the text to copy.' : label}
     onClick={async () => {
       try {
         await navigator.clipboard.writeText(value)
-        setCopied(value)
-        setFailed(false)
-      } catch { setFailed(true) }
+        setState({ kind: 'copied', value })
+      } catch { setState({ kind: 'failed' }) }
     }}>
     {done ? <Check size={14} className="text-success"/> : <Copy size={14}/>}
     {failed && <span role="alert" className="sr-only">Clipboard unavailable</span>}

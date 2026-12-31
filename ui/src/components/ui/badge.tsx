@@ -7,13 +7,13 @@ export const badgeVariants = cva(
   {
     variants: {
       variant: {
-        default: 'bg-primary-soft text-primary border-primary/25',
-        secondary: 'bg-muted text-muted-foreground border-border',
+        default: 'bg-primary-soft text-primary border-transparent',
+        secondary: 'bg-muted text-muted-foreground border-transparent',
         outline: 'bg-transparent text-foreground border-border-strong',
-        success: 'bg-success-bg text-success border-success-border',
-        warning: 'bg-warning-bg text-warning border-warning-border',
-        destructive: 'bg-destructive-bg text-destructive border-destructive-border',
-        info: 'bg-info-bg text-info border-info/30',
+        success: 'bg-success-bg text-success border-transparent',
+        warning: 'bg-warning-bg text-warning border-transparent',
+        destructive: 'bg-destructive-bg text-destructive border-transparent',
+        info: 'bg-info-bg text-info border-transparent',
       },
     },
     defaultVariants: {
