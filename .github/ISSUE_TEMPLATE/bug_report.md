@@ -9,7 +9,7 @@ assignees: ""
 ## 环境
 
 - 版本 / commit：
-- 组件：Desktop / Web / Daemon / Server（勾选或说明）
+- 入口：Desktop（`shell/`）/ Browser（`ui/`）/ CLI（`engine/`）
 - 操作系统：
 
 ## 复现步骤
