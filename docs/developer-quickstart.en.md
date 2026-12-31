@@ -1,39 +1,36 @@
 # Developer Quickstart
 
-> 中文版本: [developer-quickstart.md](developer-quickstart.md) · Rules & boundaries: [../AGENTS.md](../AGENTS.md) · Architecture: [architecture.md](architecture.md) · RFCs: [rfcs/README.md](rfcs/README.md)
+> [中文](developer-quickstart.md) · [Repository rules](../AGENTS.md) · [Architecture](architecture.md) · [Runner profiles](reference/harnesses.md)
 
 <a id="workbench-rc"></a>
 ## Download and Run a Release Archive
 
-Download the archive for your platform along with `SHA256SUMS` from [GitHub Releases](https://github.com/TokenDanceLab/agenthub/releases). Archives bundle the embedded web UI and licenses, requiring no Node.js, pnpm, or external database.
+Download the unsigned archive for your platform and `SHA256SUMS` from [v0.1.0-rc.1](https://github.com/TokenDanceLab/agenthub/releases/tag/v0.1.0-rc.1). Both archives include the web UI and licenses. You need Git on `PATH` and Go 1.22+ for the demo check. The packaged workbench runs without Node.js, pnpm or a separate database.
 
-| Platform | Archive | Extracted Binaries |
-|---|---|---|
-| Windows x64 | `agenthub-<version>-windows-amd64.zip` | `agenthub-desktop.exe` (desktop), `agenthub.exe` (CLI) |
-| Linux x64 | `agenthub-<version>-linux-amd64.tar.gz` | `agenthub` (CLI) |
-
-Verify the SHA-256 hash against the matching entry in `SHA256SUMS` before extracting:
+Before extracting, compare the SHA-256 value with the matching line in `SHA256SUMS`. Run the command for your platform in the download directory.
 
 ```powershell
-(Get-FileHash .\agenthub-<version>-windows-amd64.zip -Algorithm SHA256).Hash
+(Get-FileHash ./agenthub-0.1.0-rc.1-windows-amd64.zip -Algorithm SHA256).Hash
 ```
 
 ```sh
-sha256sum agenthub-<version>-linux-amd64.tar.gz
+sha256sum agenthub-0.1.0-rc.1-linux-amd64.tar.gz
 ```
 
-Git (2.40+ recommended) must be on your `PATH`. The built-in `go-test` and `go-vet` sample checks invoke your local Go installation (1.22+).
+| Platform | Offline demo in RC.1 | Your repository |
+|---|---|---|
+| Windows x64 | Double-click `Desktop Demo.cmd` (WebView2) or `Browser Demo.cmd` | Open `agenthub-desktop.exe` or use `agenthub.exe serve` as shown below |
+| Linux x64 | Run `./agenthub demo` in the extracted directory | Use `./agenthub serve` as shown below |
 
-- **Windows desktop**: Open `agenthub-desktop.exe` directly (requires the WebView2 Runtime) to pick a Git repository, or click **Try offline demo** inside the app.
-- **Linux browser**: Run `./agenthub demo` or `./agenthub serve --allow "<repository-root>"` in the extracted folder and open the one-time URL printed in your terminal.
+**Try offline demo** and **Exit demo** are available in the [desktop build from master](#workbench-demo). RC.1 uses the two Windows launchers above. For other versions, follow the instructions on the [release page](https://github.com/TokenDanceLab/agenthub/releases).
 
 ### Offline Demo and Your First Delivery
 
 1. In the temporary `welcome` repository, review the file creation and deletion requests and choose **Approve once** for each.
-2. Inspect the **Diff**, then open **Checks & Delivery** and select **Run go-test** until it passes.
+2. Inspect the **Diff**, then open **Checks & Delivery** and select **Run go-test**. Wait for a passing result.
 3. Select **Branch**, then **Approve** and **Deliver**. Look for **Delivered · Branch** — the reviewed revision lands on a new branch while `main` stays untouched.
 
-Stop the browser demo with `Ctrl+C`. A normal exit cleans up the temporary repository; pass `--keep-temp` if you want to inspect Git state afterward.
+Stop the browser demo with `Ctrl+C`. A normal exit cleans up the temporary repository. Pass `--keep-temp` if you want to inspect Git state afterward.
 
 ## Prerequisites for Source Development
 
@@ -49,20 +46,20 @@ Stop the browser demo with `Ctrl+C`. A normal exit cleans up the temporary repos
 
 ```bash
 git clone https://github.com/TokenDanceLab/agenthub.git && cd agenthub
-git checkout master && git pull --ff-only
 ```
 
-For feature or fix branches, use a dedicated worktree under `.worktrees/`:
+For feature or fix branches, use a dedicated worktree under `.worktrees/`.
 
 ```bash
-git worktree add .worktrees/my-topic -b feat/my-topic origin/master
-cd .worktrees/my-topic
+git fetch origin
+git worktree add --no-track -b feat/my-topic .worktrees/feat/my-topic origin/master
+cd .worktrees/feat/my-topic
 ```
 
 <a id="workbench-demo"></a>
 ## Run the Workbench from Source
 
-Build and embed the shared UI from the repository root, then launch either host:
+Build and embed the shared UI from the worktree root, then launch either host.
 
 ```sh
 pnpm --dir ui install --frozen-lockfile
@@ -72,15 +69,17 @@ pnpm --dir ui run bundle
 # Browser host (offline demo)
 go run ./engine/cmd/agenthub demo
 
-# Windows MyGo desktop host (offline demo)
-go run ./shell --demo
+# Windows desktop (choose this instead of the browser command)
+go run ./shell
 ```
 
-Pass `demo --print-only` to copy the one-time login URL manually. Re-run `pnpm --dir ui build && pnpm --dir ui run bundle` after modifying `ui/`.
+On `master`, select **Try offline demo** on the welcome screen or from the `Ctrl+K` palette. Choose **Exit demo** to return to your workspace. `go run ./shell --demo` launches a separate demo-only session.
+
+Use `demo --print-only` to copy the browser login URL manually. After UI edits, repeat the build and bundle steps to refresh the embedded assets.
 
 ### Work with a Local Repository
 
-Start with a clean clone of a trusted repository. Worktrees isolate changes while runners and checks still execute with your local permissions. Choose **Branch** for your first delivery; **Local Apply** updates the target branch directly after confirmation.
+Start with a clean clone of a trusted repository. Worktrees isolate changes while runners and checks still execute with your local permissions. Choose **Branch** for your first delivery. **Local Apply** updates the target branch directly after confirmation.
 
 | Entry point | Windows desktop | Browser |
 |---|---|---|
@@ -89,9 +88,9 @@ Start with a clean clone of a trusted repository. Worktrees isolate changes whil
 
 On desktop, pick your repository with the native folder dialog. In the browser, open the printed one-time URL, click **Add repository**, and enter the authorized path (keep the login URL private).
 
-- The repository needs at least one commit; leaving the branch blank targets the currently checked-out local branch.
+- The repository needs at least one commit. Registration defaults to the checked-out local branch. A new task without an explicit target uses the registered default branch.
 - Both desktop and `serve` accept `--harnesses <profile-file>` for custom runner profiles and `--data-dir <dir>` for workbench storage (single-host exclusive lock per directory).
-- For manual edits, clear **Start run immediately**, edit files in the isolated worktree, and click **Capture** (or run `agenthub submit` from any terminal).
+- For manual edits, clear **Start run immediately**, edit files in the isolated worktree and click **Capture**. With `serve` running, you can also use `agenthub submit --work <work-id>` in a second terminal. Pass the same `--data-dir` if you selected a custom directory.
 - The desktop host preserves per-work drafts and runner selections in memory across unexpected view reloads and clears them on normal quit.
 
 ### Try TokenDance Agent

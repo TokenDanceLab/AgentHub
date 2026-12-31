@@ -4,7 +4,7 @@
 Enforces the documentation invariants stated in AGENTS.md:
 
 - AGENTS.md is the only root rule surface;
-- README.md links the developer entry points and they exist;
+- README.md links the developer entry points and llms.txt indexes tracked contracts;
 - paths named in AGENTS.md exist;
 - backticked repo paths in tracked docs exist on disk;
 - docs/governance/verifier-map.md is owned by AGENTS.md and points at real scripts;
@@ -29,6 +29,10 @@ MAX_AGENTS_LINES = 300
 MAX_DOC_LINES = 1500
 ROOT_RULE_FILES = ("CLAUDE.md", "CODEX.md", "GEMINI.md", "CURSOR.md", "PROGRESS.md", "STATE.md")
 README_ENTRYPOINTS = ("docs/developer-quickstart.md", "docs/architecture.md", "AGENTS.md")
+LLMS_ENTRYPOINTS = {
+    *README_ENTRYPOINTS, "README.md", "README_EN.md", "CONTRIBUTING.md",
+    "docs/developer-quickstart.en.md", "docs/rfcs/README.md",
+}
 VERIFIER_MAP = "docs/governance/verifier-map.md"
 LINK = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
 SECTION_REFERENCE = re.compile(r"AGENTS\.md[^\n]{0,80}§\s*\d", re.IGNORECASE)
@@ -65,9 +69,9 @@ def line_count(relative: str) -> int:
     return sum(1 for _ in open(repo_path(relative), encoding="utf-8", errors="replace"))
 
 
-def tracked_markdown() -> list:
+def tracked_docs() -> list[str]:
     result = subprocess.run(
-        ["git", "-C", ROOT, "ls-files", "*.md"],
+        ["git", "-C", ROOT, "ls-files", "*.md", "llms.txt"],
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -106,6 +110,20 @@ def check_readme_entrypoints() -> None:
             fail(f"README.md entry point does not exist: {target}")
 
 
+def check_llms_index() -> None:
+    docs = set(tracked_docs())
+    if "llms.txt" not in docs:
+        fail("llms.txt must exist and be tracked")
+    targets = {link.partition("#")[0] for link in LINK.findall(read("llms.txt"))}
+    unknown = targets - docs
+    if unknown:
+        fail(f"llms.txt must link to tracked documents by relative path: {sorted(unknown)}")
+    contracts = {p for p in docs if p.startswith(("docs/architecture/", "docs/reference/"))}
+    missing = (LLMS_ENTRYPOINTS | contracts) - targets
+    if missing:
+        fail(f"llms.txt is missing entry points: {sorted(missing)}")
+
+
 def check_agents_paths() -> None:
     content = re.sub(r"```[\s\S]*?```", "", read("AGENTS.md"))
     checked = 0
@@ -129,7 +147,7 @@ def check_doc_path_tokens() -> None:
     source paths after they were deleted or renamed in a parallel refactor.
     """
     checked = 0
-    for document in tracked_markdown():
+    for document in tracked_docs():
         content = re.sub(r"```[\s\S]*?```", "", read(document))
         document_dir = os.path.dirname(document)
         for match in re.finditer(r"`([^`\n]+)`", content):
@@ -169,7 +187,7 @@ def check_verifier_map() -> None:
 
 def check_links() -> None:
     root_prefix = ROOT.rstrip("/\\") + os.sep
-    for document in tracked_markdown():
+    for document in tracked_docs():
         document_dir = os.path.dirname(document)
         for target in LINK.findall(read(document)):
             target = target.strip()
@@ -186,7 +204,7 @@ def check_links() -> None:
 
 
 def check_agents_references() -> None:
-    for document in tracked_markdown():
+    for document in tracked_docs():
         if document == "AGENTS.md":
             continue
         content = re.sub(r"```[\s\S]*?```", "", read(document))
@@ -196,7 +214,7 @@ def check_agents_references() -> None:
 
 
 def check_size_budget() -> None:
-    for document in tracked_markdown():
+    for document in tracked_docs():
         limit = MAX_AGENTS_LINES if document == "AGENTS.md" else MAX_DOC_LINES
         count = line_count(document)
         if count > limit:
@@ -206,6 +224,7 @@ def check_size_budget() -> None:
 CHECKS = (
     check_root_rule_surface,
     check_readme_entrypoints,
+    check_llms_index,
     check_agents_paths,
     check_doc_path_tokens,
     check_verifier_map,
@@ -220,7 +239,12 @@ def run_self_test() -> None:
     import tempfile
 
     original = ROOT
+    index = {path: "# Guide\n" for path in LLMS_ENTRYPOINTS}
+    index["llms.txt"] = "".join(f"- [Guide]({path})\n" for path in LLMS_ENTRYPOINTS)
     cases = (
+        ("missing-index", {}, check_llms_index, "must exist and be tracked"),
+        ("missing-contract", {**index, "docs/reference/api.md": "# API\n"}, check_llms_index, "docs/reference/api.md"),
+        ("broken-index-link", {"llms.txt": "[API](docs/gone.md)\n"}, check_llms_index, "tracked documents"),
         ("root-rule-file", {"CLAUDE.md": "# duplicate rules\n"}, check_root_rule_surface, "must not exist"),
         ("readme-entrypoint", {"README.md": "# no entry points\n"}, check_readme_entrypoints, "entry point"),
         ("broken-link", {"README.md": "[missing](docs/gone.md)\n"}, check_links, "missing target"),

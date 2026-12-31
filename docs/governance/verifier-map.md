@@ -13,7 +13,7 @@
 | 仓库不得提交 secret | `scripts/verify/check-secrets.sh` | checks.yml → validate |
 | 依赖安全扫描（`ui/` 与 `engine/`） | `scripts/verify/verify-vulnerability-gates.sh` | checks.yml → vuln-scan-js / engine-check |
 | Go 安全扫描 fail-closed | `scripts/verify/verify-gosec-gates.sh` | checks.yml → engine-check |
-| 文档入口、链接、反引号路径存在性、行数预算 | `scripts/verify/verify-doc-ssot.py` | checks.yml → validate |
+| README 与 `llms.txt` 入口、文档链接、反引号路径存在性、行数预算 | `scripts/verify/verify-doc-ssot.py` | checks.yml → validate |
 | Engine 依赖方向与零 CGO 守卫 | `engine/internal/architecture/architecture_test.go` | checks.yml → engine-check → backend-required |
 | 前后端聚合检查的实际通过、失败和跳过条件 | `scripts/verify/tests/test_engine_aggregation.py` | checks.yml → validate |
 | 本地工作台 UI 依赖方向、渲染限制和业务行为 | `ui/test/boundaries.test.ts`、`ui/test/run-stream.test.tsx`、`ui/test/review-workbench.test.tsx` | checks.yml → ui-check → frontend-required |

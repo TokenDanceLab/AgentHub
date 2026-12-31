@@ -1,6 +1,7 @@
 # RFC-004 · 共用工作台 UI 与 MyGo 桌面宿主
 
-- **状态**：Implemented
+> **Implemented · 历史定稿快照**　本文已冻结，不再随代码更新。现行契约见[浏览器与桌面宿主](../architecture/desktop.md)。
+
 - **核心模块**：`ui/`、`shell/`、`engine/embedded`
 
 浏览器模式与桌面端共用同一套独立前端 `ui/` 与同一个本地引擎核心 `engine/embedded`，避免维护两套业务界面或外部 sidecar 进程。

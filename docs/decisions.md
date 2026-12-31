@@ -1,8 +1,8 @@
 # AgentHub Decisions
 
-本表记录当前约束 `engine/`、`ui/`、`shell/` 与共享 `pkg/` 的核心架构决策，完整背景与契约见 [RFC 索引](rfcs/README.md) 与 [architecture.md](architecture.md)。
+本表保留作出决定时的背景与取舍。后续调整追加新记录并引用被替代的决定，保留原条目。现行契约见[运行架构](architecture.md)，设计过程见 [RFC 索引](rfcs/README.md)。
 
-| ID | 当前结论 |
+| ID | 决策记录 |
 |---|---|
 | WD-001 | 单文件 SQLite WAL + 非阻塞数据目录独占锁；实体变更与事件同事务提交，启动时执行只读核验与 fail-closed 崩溃对账（[RFC-001](rfcs/001-storage-and-reconciliation.md)）。 |
 | WD-002 | 执行层正交拆分为 `proc` 进程树监督、`acp`/`cli` 协议驱动、声明式 `HarnessProfile` 与三档持久化审批闸门，内核零硬编码具体 Agent（[RFC-002](rfcs/002-harness-drivers-and-process-tree.md)）。 |
