@@ -55,6 +55,7 @@ POLICY = {
                     "bump-version.py",
                     "test_verify_release_gate.py",
                     "test_package_workbench.py",
+                    "test_publish_workbench.py",
                 ),
             },
         },

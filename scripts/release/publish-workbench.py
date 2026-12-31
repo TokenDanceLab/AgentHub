@@ -9,22 +9,36 @@ import subprocess
 import sys
 from pathlib import Path
 from urllib.error import HTTPError
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from workbench_version import workbench_manifest
 
+API_ROOT = "https://api.github.com"
+MAX_RESPONSE_BYTES = 1 << 20
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
 
 def github(path: str, changes: dict | None = None) -> dict:
-    url = f"https://api.github.com/repos/{os.environ['GITHUB_REPOSITORY']}/releases/{path}"
+    url = f"{API_ROOT}/repos/{os.environ['GITHUB_REPOSITORY']}/releases/{path}"
     headers = {
-        "Authorization": "Bearer " + os.environ["GITHUB_TOKEN"],
         "Accept": "application/vnd.github+json",
         "Content-Type": "application/json",
     }
     request = Request(url, headers=headers, method="PATCH" if changes else "GET",
                       data=json.dumps(changes).encode() if changes else None)
-    with urlopen(request, timeout=30) as response:
-        return json.load(response)
+    request.add_unredirected_header("Authorization", "Bearer " + os.environ["GITHUB_TOKEN"])
+    with build_opener(NoRedirect()).open(request, timeout=30) as response:
+        body = response.read(MAX_RESPONSE_BYTES + 1)
+    if len(body) > MAX_RESPONSE_BYTES:
+        raise ValueError("GitHub release response exceeds 1 MiB")
+    result = json.loads(body)
+    if not isinstance(result, dict):
+        raise ValueError("expected a GitHub release object")
+    return result
 
 
 def ensure_unpublished(tag: str) -> None:
@@ -63,12 +77,14 @@ def main():
     tag = os.environ["GITHUB_REF_NAME"]
     if tag != "v" + workbench_manifest(Path.cwd())["version"]:
         raise ValueError("unexpected workbench tag")
+    ref = "refs/tags/" + tag
+    if subprocess.check_output(["git", "cat-file", "-t", ref], text=True).strip() != "tag":
+        raise ValueError("expected an annotated workbench tag")
     ensure_unpublished(tag)
     if args.check:
         return
     draft_id = str(args.draft_id)
     verify_draft(github(draft_id), args.draft_id, tag, Path("dist"))
-    ref = "refs/tags/" + tag
     local = subprocess.check_output(["git", "rev-parse", ref], text=True).strip()
     remote = subprocess.check_output(["git", "ls-remote", "--refs", "origin", ref], text=True).split()
     if remote != [local, ref]:

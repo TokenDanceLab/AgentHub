@@ -149,6 +149,7 @@ jobs:
           python scripts/release/bump-version.py --check
           python scripts/verify/tests/test_verify_release_gate.py
           python scripts/verify/tests/test_package_workbench.py
+          python scripts/verify/tests/test_publish_workbench.py
           python scripts/verify/tests/test_verify_openapi_contract.py
           python scripts/verify/tests/test_verify_shared_rest_contract.py
           python scripts/verify/tests/test_verify_oidc_code_ssot.py

@@ -9,8 +9,10 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from contextlib import ExitStack, redirect_stdout
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest.mock import call, patch
 from urllib.error import HTTPError, URLError
@@ -97,6 +99,17 @@ class PublishTests(unittest.TestCase):
                     self.invoke(error, check=True)
                 self.github.assert_called_once_with("tags/" + RC)
 
+    def test_lightweight_tag_is_refused_even_if_origin_matches(self):
+        draft = self.release(RC)
+        git("tag", "-f", RC, "HEAD")
+        git("-C", "../origin.git", "tag", "-f", RC, "HEAD")
+        self.assertEqual(git("rev-parse", RC), git("-C", "../origin.git", "rev-parse", RC))
+        for check in (True, False):
+            with self.subTest(check=check):
+                with self.assertRaises(ValueError):
+                    self.invoke(draft, draft, check=check)
+                self.github.assert_not_called()
+
     def test_replaced_annotated_tag_on_the_same_commit_blocks_patch(self):
         draft = self.release(RC)
         git("-C", "../origin.git", "tag", "-fa", RC, "-m", "Replacement", "HEAD")
@@ -128,6 +141,54 @@ class PublishTests(unittest.TestCase):
 
     def test_publish_stable(self):
         self.assert_published("v0.1.0", prerelease=False, latest="true")
+
+
+class TransportTests(unittest.TestCase):
+    def setUp(self):
+        calls = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                calls.append((self.command, self.path))
+                self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                if self.path.endswith("/redirect"):
+                    self.send_response(302)
+                    self.send_header("Location", "/followed")
+                    self.end_headers()
+                    return
+                self.send_response(200)
+                self.end_headers()
+                size = (1 << 20) + int(self.path.endswith("/oversized"))
+                self.wfile.write(b'{"ok": true}'.ljust(size))
+
+            do_PATCH = do_GET
+
+            def log_message(self, *args):
+                pass
+
+        self.calls = calls
+        server = self.enterContext(HTTPServer(("127.0.0.1", 0), Handler))
+        worker = threading.Thread(target=server.serve_forever, args=(0.01,))
+        worker.start()
+        self.addCleanup(worker.join)
+        self.addCleanup(server.shutdown)
+        self.enterContext(patch.object(PUBLISH, "API_ROOT", f"http://127.0.0.1:{server.server_port}"))
+        self.enterContext(patch.dict(os.environ, GITHUB_REPOSITORY="owner/repo", GITHUB_TOKEN="test", NO_PROXY="127.0.0.1"))
+
+    def test_never_follows_a_redirect(self):
+        for method, changes in (("GET", None), ("PATCH", {"draft": False})):
+            self.calls.clear()
+            with self.subTest(method=method):
+                with self.assertRaises(HTTPError) as caught:
+                    PUBLISH.github("redirect", changes)
+                self.assertEqual(caught.exception.code, 302)
+                caught.exception.close()
+                self.assertEqual(self.calls, [(method, "/repos/owner/repo/releases/redirect")])
+
+    def test_size_limit_includes_responses_without_content_length(self):
+        self.assertEqual(PUBLISH.github("exact"), {"ok": True})
+        with self.assertRaises(ValueError):
+            PUBLISH.github("oversized", {"draft": False})
 
 
 if __name__ == "__main__":
