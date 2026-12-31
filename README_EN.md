@@ -3,11 +3,11 @@
 
   # AgentHub
 
-  **A local-first workbench for coding agents.**
+  **A local-first, harness-agnostic open-source Agentic Development Environment (ADE).**
 
-  Give each task its own Git worktree. Run agents in parallel, review the exact changes they made, and choose what lands on your branch.
+  Plug in any coding agent harness and swap freely. Let parallel autonomous agents build, self-verify, and ship clean branches in isolated Git worktrees while you steer direction.
 
-  [Download](https://github.com/TokenDanceLab/agenthub/releases) · [Quickstart](docs/developer-quickstart.en.md) · [Website](https://hub.tokendancelab.com/) · [Docs](docs/README.md) · [Contribute](CONTRIBUTING.md) · [中文](README.md)
+  [Live Workbench](https://hub.tokendancelab.com/#preview) · [Download Desktop](https://github.com/TokenDanceLab/agenthub/releases) · [Quickstart](docs/developer-quickstart.en.md) · [Docs](docs/README.md) · [Contribute](CONTRIBUTING.md) · [中文](README.md)
 
   [![CI](https://img.shields.io/github/actions/workflow/status/TokenDanceLab/agenthub/checks.yml?branch=master&style=flat-square&label=CI)](https://github.com/TokenDanceLab/agenthub/actions/workflows/checks.yml)
   [![Stars](https://img.shields.io/github/stars/TokenDanceLab/agenthub?style=flat-square)](https://github.com/TokenDanceLab/agenthub/stargazers)
@@ -18,23 +18,25 @@
 
 ![AgentHub workbench](docs/releases/workbench.png)
 
-## One worktree per task
+## Bring any harness, run in parallel worktrees
 
-Open a repository in the desktop app or browser. Give one agent a failing test and another a refactor. Each works on its own branch. You can open either worktree in your editor, make a change yourself, and bring it back into the same review.
+Open a local repository in the desktop app or browser and hand multiple goals to autonomous agents at once. Every task runs in its own isolated Git worktree and branch so work never collides. Swap freely across Claude Code, Codex, DeepSeek, Antigravity, Pi, TokenDance Agent, or any custom [ACP or CLI harness](docs/reference/harnesses.md) inside the same workbench.
 
-Choose the runner that fits the task. Connect tools such as Codex, Claude Code, OpenCode or TokenDance Agent through [ACP or CLI profiles](docs/reference/harnesses.md). The workbench keeps the task, its conversation and its diff together as you switch between them.
+Each agent gets full workspace context and freedom to explore, edit, and iterate. Jump into any worktree with your own editor whenever you want—your edits flow straight back into the same revision.
 
-## Review what lands
+## Autonomous verification, one-click branch delivery
 
-Run checks against the revision you reviewed. If the files change, AgentHub asks you to review the new revision. Keep the result on a fresh local branch for a pull request, or apply it directly to a clean target branch. If a write is interrupted, the Engine can check Git for the outcome before you proceed.
+Let agents run tests and checks on their own until the revision goes green, with every verification bound to the exact content digest so stale runs never sneak into delivery.
 
-[Try an offline task](docs/developer-quickstart.en.md#workbench-rc) in a temporary repository or [build from source](docs/developer-quickstart.en.md#workbench-demo).
+Steer without micromanaging: open unified or split diffs whenever you want to inspect key changes, and rely on optional guardrails to step in only for high-risk or out-of-scope writes. When a task converges, deliver it to a fresh local branch for a pull request or apply it to a clean target branch in one click. If a write is interrupted, the Engine inspects Git before proceeding.
 
-## From a local workspace to a team
+[Try the live workbench](https://hub.tokendancelab.com/#preview) · [Run an offline local demo](docs/developer-quickstart.en.md#workbench-rc) · [Build from source](docs/developer-quickstart.en.md#workbench-demo)
 
-Our goal is to let you leave a task running on your computer, review it from your phone, and share an approved result with your team. Each machine’s Engine owns its worktrees, private sessions and approvals. Local work needs no central service.
+## From local ADE to cross-device & team workflows
 
-The [roadmap](ROADMAP.md) extends that model to multiple devices and development environments. Connect would pair devices and Relay would route traffic to the selected Engine, with hosted and self-hosted options. Team conversations would let people mention `@Agent` and share selected results. The target Engine would still decide which actions are allowed.
+Our goal is to let agents keep moving on your machines while you track progress from your phone, step in when needed, and share finished results with your team. Each machine’s Engine owns its local worktrees, private sessions, and delivery receipts, with zero cloud dependency for local work.
+
+The [roadmap](ROADMAP.md) and [RFC-005](docs/rfcs/005-remote-access-and-evolution.md) extend this model across multiple devices, remote devboxes, and teams: Connect handles device pairing, a stateless Relay forwards end-to-end encrypted channels (hosted or self-hosted), and team channels can invoke `@Agent` while the target Engine stays in charge of execution boundaries and shared output.
 
 ## Contribute
 
