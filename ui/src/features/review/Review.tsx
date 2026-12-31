@@ -1,13 +1,13 @@
-import { useId, useState } from 'react'
+import { useState } from 'react'
 import {
-  Check, CheckCircle2, ChevronDown, ChevronRight, Circle, Copy, FileDiff, Fingerprint, GitBranch,
-  History, ListChecks, Play, RefreshCw, Square, TriangleAlert,
+  CheckCircle2, ChevronRight, FileDiff, GitBranch, ListChecks, Play,
+  RefreshCw, ShieldCheck, Square, TriangleAlert,
 } from 'lucide-react'
 import {
   Button, Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger,
-  Input, Tabs, TabsContent, TabsList, TabsTrigger,
+  Tabs, TabsContent, TabsList, TabsTrigger,
 } from '@/components/ui'
-import { api, type Check as CheckResult, type Detail, type Mode, type Revision, type Run } from '@/lib/api'
+import { api, type Check as CheckResult, type Project, type Run, type ThreadDetail } from '@/lib/api'
 import { useControls } from '../shell/controls'
 import { Diff } from './Diff'
 import './review.css'
@@ -16,21 +16,9 @@ function evidence(raw: string) {
   try {
     const value = JSON.parse(raw)
     return typeof value?.summary === 'string' ? value.summary || 'No output.' : JSON.stringify(value, null, 2)
-  } catch { return raw }
-}
-
-function Gate({ ok, label }: { ok: boolean; label: string }) {
-  return <li className="flex items-center gap-2">
-    {ok ? <CheckCircle2 size={15} className="text-success" aria-label="Passed"/> :
-      <Circle size={15} className="text-subtle-foreground" aria-label="Pending"/>}
-    {label}
-  </li>
-}
-
-export function canRun(detail: Detail, revision: Revision, name: string) {
-  return revision.work_id === detail.work.work_id && detail.allowed_actions?.includes('start_check') &&
-    !detail.checks?.some(c => c.revision_id === revision.revision_id && !c.stale &&
-      c.check_name === name && ['queued', 'running'].includes(c.status))
+  } catch {
+    return raw
+  }
 }
 
 function CheckRow({ check, stale, active }: { check: CheckResult; stale: boolean; active?: Run }) {
@@ -43,251 +31,250 @@ function CheckRow({ check, stale, active }: { check: CheckResult; stale: boolean
   async function stop() {
     if (!runId || locked || stopping) return
     setRequested(true)
-    // Cancellation is asynchronous. Keep Stop disabled until the engine updates this run.
-    const accepted = await submit(() => api.cancel(runId))
+    const accepted = await submit(() => api.cancelRun(runId))
     if (!accepted) setRequested(false)
   }
 
-  return <div className="review-check flex flex-wrap items-start gap-1.5">
-    <details className="min-w-0 flex-1">
-      <summary><ChevronRight size={14}/><code className="mr-auto">{check.check_name}</code>
-        <span className={check.status === 'passed' ? 'text-diff-add-text' : check.status === 'failed' ? 'text-diff-del-text' : 'text-warning'}>{check.status}</span>
-        {stale && <span className="text-warning">· stale</span>}
-      </summary>
-      <pre className="ah-log">{evidence(check.evidence_json)}</pre>
-    </details>
-    {runId && <Button size="sm" variant="outline" aria-label={'Stop ' + check.check_name}
-      disabled={locked || stopping} onClick={stop}>
-      <Square size={11} fill="currentColor"/>{stopping ? 'Stopping…' : 'Stop'}
-    </Button>}
-    {storageError && <p className="basis-full text-warning" role="alert">{active.error_message}</p>}
-    <span role="status" className="sr-only">{check.check_name} {stopping ? 'stopping' : check.status}</span>
-  </div>
+  return (
+    <div className="review-check flex flex-wrap items-start gap-1.5">
+      <details className="min-w-0 flex-1">
+        <summary>
+          <ChevronRight size={13}/>
+          <code className="mr-auto">{check.check_name}</code>
+          <span className={
+            check.status === 'passed'
+              ? 'text-diff-add-text'
+              : check.status === 'failed'
+                ? 'text-diff-del-text'
+                : 'text-warning'
+          }>
+            {check.status}
+          </span>
+          {stale && <span className="text-muted-foreground">· older</span>}
+        </summary>
+        <pre className="ah-log">{evidence(check.evidence_json)}</pre>
+      </details>
+      {runId && (
+        <Button size="xs" variant="outline" aria-label={'Stop ' + check.check_name} disabled={locked || stopping} onClick={stop}>
+          <Square size={10} fill="currentColor"/>{stopping ? 'Stopping…' : 'Stop'}
+        </Button>
+      )}
+      {storageError && <p className="basis-full text-warning" role="alert">{active.error_message}</p>}
+    </div>
+  )
 }
 
-function Deliver({ revision, target, approval }: {
-  revision: Revision; target: string; approval?: { mode: Mode; decisionId: string }
-}) {
-  const { submit, notice } = useControls()
-  if (!approval) return <Button variant="default" disabled>Deliver</Button>
-  const { mode, decisionId } = approval
-  const deliver = () => submit(() => api.deliver(revision, mode, decisionId))
-  if (mode === 'branch') return <Button variant="default" onClick={deliver}>Deliver</Button>
-  return <Dialog key={decisionId}>
-    <DialogTrigger asChild><Button variant="default">Deliver</Button></DialogTrigger>
-    <DialogContent className="w-[94vw] max-h-[90dvh] overflow-auto">
-      <DialogTitle className="pr-6 break-all">Apply to {target}?</DialogTitle>
-      <DialogDescription className="my-4">Local Apply updates the target branch directly with V{revision.seq}. Review your local changes first.</DialogDescription>
-      <dl className="grid gap-1 mb-4 text-xs">
-        <dt className="text-muted-foreground">Target base commit</dt>
-        <dd className="mb-2 break-all"><code>{revision.base_commit}</code></dd>
-        <dt className="text-muted-foreground">Revision fingerprint (AHG1)</dt>
-        <dd className="break-all"><code>{revision.content_digest}</code></dd>
-      </dl>
-      {notice && <p role="alert">{notice}</p>}
-      <div className="flex flex-wrap justify-end gap-2"><DialogClose asChild><Button>Cancel</Button></DialogClose>
-        <Button variant="destructive" onClick={deliver}>Confirm Local Apply</Button></div>
-    </DialogContent>
-  </Dialog>
-}
+function ChecksAndShip({ detail, project }: { detail: ThreadDetail; project?: Project }) {
+  const { snapshot, submit, locked, moved, sync } = useControls()
+  const { thread, allowed_actions: actions, deliveries } = detail
+  const isWorktree = thread.env_mode === 'worktree'
+  const latestRevision = detail.revisions?.at(-1)
+  const checks = detail.checks ?? []
+  const projectChecks = project?.config?.checks ?? []
+  const builtinTemplates = snapshot?.check_templates ?? []
+  const pendingDelivery = deliveries?.find(d => d.state === 'uncertain' || d.state === 'planned' || d.state === 'committing')
+  const latestCommitted = deliveries?.toReversed().find(d => d.state === 'committed')
+  const canCheck = !locked && !!actions?.includes('start_check')
+  const canDeliver = isWorktree && !locked && !pendingDelivery && !moved && !detail.blockers?.length && !!actions?.includes('deliver')
+  const branchPrefix = project?.settings?.branch_prefix || snapshot?.environment?.settings.branch_prefix || 'agenthub/'
+  const branchName = branchPrefix + thread.thread_id
+  const targetBranch = thread.target_branch || project?.vcs.default_branch || 'main'
 
-function Checks({ detail, revision, current }: { detail: Detail; revision: Revision; current: boolean }) {
-  const { snapshot, submit, locked, moved, stale, sync } = useControls()
-  const { work, allowed_actions: actions, deliveries } = detail
-  const [draftMode, setDraftMode] = useState<Mode>('branch')
-  const [comment, setComment] = useState('')
-  const pending = deliveries?.find(d => d.state === 'uncertain' || d.state === 'planned' || d.state === 'committing')
-  const here = deliveries?.filter(d => d.revision_id === revision.revision_id)
-  const ready = current && !stale && !pending && !here?.some(d => d.state === 'committed')
-  const checks = detail.checks?.filter(c => c.revision_id === revision.revision_id) ?? []
-  const templates = snapshot?.check_templates ?? []
-  const review = ready && detail.review?.revision_id === revision.revision_id ? detail.review : undefined
-  const reruns = review?.rerun_checks ?? []
-  const otherChecks = templates.filter(name => !reruns.includes(name))
-  const passed = review?.checks_passed === true && !reruns.length
-  const decision = detail.decisions?.find(d => d.stale === false && d.verdict === 'accept' &&
-    d.revision_id === revision.revision_id && d.content_digest === revision.content_digest)
-  const approval = decision?.decision_id && decision.target_digest &&
-    (review?.approved_mode === 'branch' || review?.approved_mode === 'local_apply')
-    ? { mode: review.approved_mode, decisionId: decision.decision_id } : undefined
-  const modeLocked = !!decision || review?.approved_mode !== undefined || revision.state === 'approved'
-  const mode = modeLocked ? approval?.mode : draftMode
-  const targetKnown = revision.work_id === work.work_id && !!work.target_branch?.trim() &&
-    !!work.base_commit && revision.base_commit === work.base_commit && !!revision.content_digest
-  const target = mode === 'branch' ? 'agenthub/' + work.work_id : work.target_branch
-  const clear = targetKnown && !moved && !detail.blockers?.length
-  const enabled = !locked && passed && clear
-
-  function checkButton(name: string) {
-    const retry = checks.some(c => c.check_name === name && !c.stale && c.content_digest === revision.content_digest &&
-      (c.status === 'cancelled' || c.status === 'failed'))
-    return <Button key={name} size="sm" variant="outline" className="h-auto min-h-7 whitespace-normal"
-      disabled={locked || !ready || !canRun(detail, revision, name)}
-      onClick={() => submit(() => api.check(revision, name))}>
-      <Play size={13}/>{reruns.includes(name) ? 'Rerun' : retry ? 'Retry' : 'Run'} {name}
-    </Button>
+  function isCheckRunning(name: string) {
+    return checks.some(c => !c.stale && c.check_name === name && ['queued', 'running'].includes(c.status))
   }
 
-  function checkRow(check: CheckResult) {
-    const outdated = check.stale || check.content_digest !== revision.content_digest || revision.state === 'stale' || (current && stale)
-    // The engine reserves cancel_run for agent writers. Each check links to its own run.
-    const active = review && !outdated && revision.state !== 'delivered' && revision.work_id === work.work_id &&
-      check.status === 'running' && check.run_id ? detail.runs?.find(run =>
-        run.run_id === check.run_id && run.work_id === work.work_id && run.kind === 'check' &&
-        run.harness_id === 'check:' + check.check_name && run.state === 'running' && run.resource_state === 'active') : undefined
-    return <CheckRow key={check.check_id} check={check} stale={outdated} active={active}/>
-  }
-
-  return <div className="review-checks">
-    <section>
-      <div className="review-section-title">
-        <h3><ListChecks size={16}/>Checks</h3>
-        {current && otherChecks.map(checkButton)}
-      </div>
-      {reruns.length > 0 && <div className="ah-warning">
-        <p>These checks were interrupted. Rerun each one before approval or delivery.</p>
-        <ul aria-label="Interrupted checks" className="flex gap-2 flex-wrap mt-2">
-          {reruns.map(name => <li key={name}>{templates.includes(name) ? checkButton(name) :
-            <span><code>{name}</code> · Template unavailable</span>}</li>)}
-        </ul>
-      </div>}
-      {!checks.length && <p className="text-muted-foreground">{current ? 'No checks recorded.' : 'No historical checks in this snapshot.'}</p>}
-      {checks.slice().reverse().map(checkRow)}
-    </section>
-    <section>
-      <div className="review-section-title">
-        <h3><GitBranch size={16}/>Delivery</h3>
-        {ready && !moved && <Button size="sm" variant="ghost" disabled={locked || !actions?.includes('sync_base')} onClick={sync}
-          title="Rebase onto the target branch. Commit pending edits first."><RefreshCw size={14}/>Sync Base</Button>}
-      </div>
-      {here?.map(d => <div key={d.delivery_id}>
-        <strong className={d.state === 'committed' ? 'text-success' : ''}>{d.state === 'committed' ? 'Delivered' : d.state} · {d.mode === 'branch' ? 'Branch' : 'Local Apply'}</strong>
-        {d.error_code && <p>{d.error_code}</p>}
-        <pre className="ah-log">{evidence(d.receipt_json || d.target_spec_json)}</pre>
-      </div>)}
-      {current && pending && pending.state !== 'planned' && <div className="ah-warning">
-        <p>{pending.state === 'committing' ? 'Awaiting delivery confirmation.' : 'Delivery uncertain.'} Verify the target before continuing.</p>
-        <code>{pending.delivery_id}</code>
-        <pre className="ah-log">{evidence(pending.target_spec_json)}</pre>
-        <Button disabled={locked || !actions?.includes('probe_delivery')}
-          onClick={() => submit(() => api.probe(pending.delivery_id))}>Verify delivery status</Button>
-      </div>}
-      {current && pending?.state === 'planned' && <p>Delivery in progress…</p>}
-      {ready && <>
-        <ul className="grid gap-1.5" aria-label="Delivery requirements">
-          <Gate ok={clear} label="No known worktree or target blockers"/>
-          <Gate ok={passed} label="Current checks passed"/>
-          <Gate ok={!!approval} label="Revision approved"/>
-        </ul>
-        {detail.blockers?.map(reason => <p className="text-warning" key={reason}>{reason}</p>)}
-        {!review ? <p className="ah-warning">Review unavailable for this revision. Refresh to check again.</p> :
-          (!targetKnown || (modeLocked && !approval)) && <p className="ah-warning">Cannot verify the delivery target for this revision.</p>}
-        <div className="review-target">
-          <label>Delivery mode
-            <select className="ah-field disabled:appearance-none" value={mode ?? ''} disabled={locked || modeLocked}
-              onChange={e => setDraftMode(e.target.value as Mode)}>
-              {!mode && <option value="">Unavailable</option>}
-              <option value="branch">Branch</option><option value="local_apply">Local Apply</option>
-            </select>
-          </label>
-          {mode && targetKnown && <p>Target <code>{target}</code></p>}
+  return (
+    <div className="review-checks">
+      <section>
+        <div className="review-section-title">
+          <h3><ListChecks size={15}/> Checks</h3>
+          {builtinTemplates.map(name => (
+            <Button
+              key={name}
+              size="xs"
+              variant="outline"
+              disabled={!canCheck || isCheckRunning(name)}
+              onClick={() => submit(() => api.startCheck(thread.thread_id, name, latestRevision))}
+            >
+              <Play size={11}/> {name}
+            </Button>
+          ))}
         </div>
-        <div className="flex items-center justify-end gap-2">
-          {modeLocked ? <Deliver revision={revision} target={target}
-            approval={enabled && actions?.includes('deliver') ? approval : undefined}/> : <>
-            <Input className="min-w-0 flex-1 bg-transparent" aria-label="Approval comment" placeholder="Optional approval comment"
-              value={comment} onChange={e => setComment(e.target.value)}/>
-            <Button variant="default" disabled={!enabled || !actions?.includes('record_decision')}
-              onClick={() => submit(() => api.approve(revision, draftMode, comment.trim()))}>Approve</Button>
-          </>}
-        </div>
-      </>}
-    </section>
-  </div>
-}
 
-function RevisionFingerprint({ digest, id }: { digest: string; id: string }) {
-  const { report } = useControls()
-  const [copied, setCopied] = useState(false)
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(digest)
-      setCopied(true)
-    } catch {
-      setCopied(false)
-      report(new Error('Clipboard unavailable. Copy failed. Check clipboard permissions.'))
-    }
-  }
-  return <div id={id} className="review-fingerprint">
-    <span>AHG1</span>
-    <code>{digest}</code>
-    <Button size="sm" variant="ghost" onClick={copy} title="Copy fingerprint" aria-live="polite">
-      {copied ? <><Check size={14}/>Copied</> : <><Copy size={14}/>Copy</>}
-    </Button>
-  </div>
-}
-
-export function Review({ detail, tab, onTab }: { detail: Detail; tab: string; onTab: (value: string) => void }) {
-  const { stale, moved, submit, locked, sync } = useControls()
-  const [selection, setSelection] = useState('')
-  const [showFingerprint, setShowFingerprint] = useState(false)
-  const fingerprintId = useId()
-  const versions = detail.revisions ?? []
-  const latest = versions.at(-1)
-  const revision = versions.find(r => r.revision_id === selection) ?? latest
-  const current = revision === latest
-  const versionKey = revision && revision.revision_id + '/' + revision.content_digest
-  const waiting = detail.interactions?.some(item => item.state === 'pending')
-  return <section aria-label="Review" className="review-pane">
-    <Tabs value={tab} onValueChange={onTab} className="flex flex-col min-h-0 h-full">
-      <header className="review-header">
-        <TabsList aria-label="Review tools" className="review-tabs">
-          <TabsTrigger value="diff"><FileDiff size={15}/>Diff</TabsTrigger>
-          <TabsTrigger value="checks"><ListChecks size={15}/>Checks &amp; Delivery</TabsTrigger>
-        </TabsList>
-        {revision && <div className="review-version">
-          <div className="relative min-w-0">
-            <select aria-label="Revision" title={revision.content_digest}
-              value={revision.revision_id} onChange={e => setSelection(e.target.value === latest?.revision_id ? '' : e.target.value)}>
-              {versions.slice().reverse().map(r => <option key={r.revision_id} value={r.revision_id}>
-                V{r.seq} · {r.state.replaceAll('_', ' ')}
-              </option>)}
-            </select>
-            <ChevronDown size={13} className="pointer-events-none absolute right-1 top-1/2 -translate-y-1/2"/>
+        {projectChecks.length > 0 && (
+          <div className="grid gap-2">
+            {projectChecks.map(chk => {
+              const commandText = chk.command.join(' ')
+              return (
+                <div key={chk.name} className="flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2">
+                  <div className="min-w-0">
+                    <div className="text-xs font-medium">{chk.name}</div>
+                    <code className="block truncate text-xs text-muted-foreground">{commandText}</code>
+                  </div>
+                  {chk.approved ? (
+                    <Button
+                      size="xs"
+                      variant="secondary"
+                      disabled={!canCheck || isCheckRunning(chk.name)}
+                      onClick={() => submit(() => api.startCheck(thread.thread_id, chk.name, latestRevision))}
+                    >
+                      <Play size={11}/> Run
+                    </Button>
+                  ) : (
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      disabled={locked || !project}
+                      onClick={() => submit(async () => {
+                        await api.approveProjectCommand(project!.project_id, commandText)
+                        await api.startCheck(thread.thread_id, chk.name, latestRevision)
+                      })}
+                    >
+                      <ShieldCheck size={12}/> Approve &amp; run
+                    </Button>
+                  )}
+                </div>
+              )
+            })}
           </div>
-          <Button size="icon" variant="ghost" title="Revision fingerprint (AHG1)" aria-label="Revision fingerprint"
-            aria-controls={showFingerprint ? fingerprintId : undefined} aria-expanded={showFingerprint}
-            onClick={() => setShowFingerprint(!showFingerprint)}><Fingerprint size={16}/></Button>
-        </div>}
-      </header>
-      {!revision ? <>
-        <TabsContent value="diff" forceMount hidden={tab !== 'diff'} className="review-empty">
-          <FileDiff/>
-          <h3>{waiting ? 'Waiting for your decision' : 'No revision yet'}</h3>
-          {waiting ? 'Review the request in Run. Changes will appear here when the agent finishes.' : 'Capture a revision to review changes and run checks.'}
+        )}
+
+        {!checks.length ? (
+          <p className="text-xs text-muted-foreground">
+            Run checks on demand to verify changes before shipping.
+          </p>
+        ) : (
+          checks.toReversed().map(check => {
+            const active = check.status === 'running' && check.run_id
+              ? detail.runs?.find(r => r.run_id === check.run_id && r.kind === 'check' && r.resource_state === 'active')
+              : undefined
+            return <CheckRow key={check.check_id} check={check} stale={check.stale} active={active}/>
+          })
+        )}
+      </section>
+
+      {isWorktree && (
+        <section>
+          <div className="review-section-title">
+            <h3><GitBranch size={15}/> Ship</h3>
+            {!moved && (
+              <Button
+                size="xs"
+                variant="ghost"
+                disabled={locked || !actions?.includes('sync_base')}
+                onClick={sync}
+                title={'Rebase worktree onto ' + targetBranch}
+              >
+                <RefreshCw size={12}/> Sync base
+              </Button>
+            )}
+          </div>
+
+          {moved && (
+            <div className="ah-warning rounded-lg flex items-center gap-2 text-xs">
+              <TriangleAlert size={14} className="shrink-0"/>
+              <span className="flex-1">{targetBranch} has moved. Sync base before applying.</span>
+              <Button size="xs" disabled={locked || !actions?.includes('sync_base')} onClick={sync}>Sync</Button>
+            </div>
+          )}
+
+          {pendingDelivery && pendingDelivery.state !== 'planned' && (
+            <div className="ah-warning rounded-lg grid gap-2 text-xs">
+              <p>Delivery state is unconfirmed. Verify status before retrying.</p>
+              <Button size="xs" disabled={locked || !actions?.includes('probe_delivery')}
+                onClick={() => submit(() => api.probeDelivery(pendingDelivery.delivery_id))}>
+                Verify status
+              </Button>
+            </div>
+          )}
+
+          {latestCommitted && (
+            <div className="flex items-center gap-2 rounded-lg border px-3 py-2 text-xs">
+              <CheckCircle2 size={14} className="text-success shrink-0"/>
+              <span className="truncate">
+                Last shipped via <strong>{latestCommitted.mode === 'branch' ? 'branch' : targetBranch}</strong>
+              </span>
+            </div>
+          )}
+
+          {detail.blockers?.map(reason => (
+            <p className="text-xs text-warning" key={reason}>{reason}</p>
+          ))}
+
+          <div className="grid gap-2">
+            <Button
+              variant="default"
+              size="sm"
+              className="w-full justify-center"
+              disabled={!canDeliver}
+              onClick={() => submit(() => api.deliver(thread.thread_id, 'branch'))}
+            >
+              <GitBranch size={13}/> Create branch
+            </Button>
+
+            <Dialog>
+              <DialogTrigger asChild>
+                <Button variant="secondary" size="sm" className="w-full justify-center" disabled={!canDeliver}>
+                  Apply to {targetBranch}
+                </Button>
+              </DialogTrigger>
+              <DialogContent className="ah-dialog">
+                <DialogTitle>Apply changes to {targetBranch}?</DialogTitle>
+                <DialogDescription className="mt-2 text-sm text-muted-foreground">
+                  This updates <code>{targetBranch}</code> directly with the current worktree state. Your repository must be clean on that branch.
+                </DialogDescription>
+                <div className="mt-5 flex justify-end gap-2">
+                  <DialogClose asChild><Button variant="ghost">Cancel</Button></DialogClose>
+                  <DialogClose asChild>
+                    <Button variant="default" onClick={() => void submit(() => api.deliver(thread.thread_id, 'local_apply'))}>
+                      Apply to {targetBranch}
+                    </Button>
+                  </DialogClose>
+                </div>
+              </DialogContent>
+            </Dialog>
+          </div>
+
+          <p className="text-xs text-subtle-foreground">
+            Branch target: <code>{branchName}</code>
+          </p>
+        </section>
+      )}
+    </div>
+  )
+}
+
+export function Review({
+  detail,
+  project,
+  seq,
+  tab,
+  onTab,
+}: {
+  detail: ThreadDetail
+  project?: Project
+  seq?: number
+  tab: string
+  onTab: (value: string) => void
+}) {
+  const isWorktree = detail.thread.env_mode === 'worktree'
+  return (
+    <section aria-label="Changes inspector" className="review-pane">
+      <Tabs value={tab} onValueChange={onTab} className="flex flex-col min-h-0 h-full">
+        <header className="review-header">
+          <TabsList aria-label="Inspector tabs" className="review-tabs">
+            <TabsTrigger value="diff"><FileDiff size={14}/> Changes</TabsTrigger>
+            <TabsTrigger value="checks"><ListChecks size={14}/> {isWorktree ? 'Checks & Ship' : 'Checks'}</TabsTrigger>
+          </TabsList>
+        </header>
+        <TabsContent value="diff" forceMount hidden={tab !== 'diff'} className="review-panel">
+          <Diff thread={detail.thread} project={project} seq={seq}/>
         </TabsContent>
-        <TabsContent value="checks" forceMount hidden={tab !== 'checks'} className="review-empty">
-          <ListChecks/>
-          <h3>No checks yet</h3>
-          Checks and delivery become available after the first revision.
+        <TabsContent value="checks" forceMount hidden={tab !== 'checks'} className="review-panel">
+          <ChecksAndShip detail={detail} project={project}/>
         </TabsContent>
-      </> : <>
-        {showFingerprint && <RevisionFingerprint key={revision.content_digest} id={fingerprintId} digest={revision.content_digest}/>}
-        {!current ? <p className="ah-warning review-notice"><History size={15}/>Historical revision · read only</p> : moved ?
-          <div className="ah-warning review-notice"><TriangleAlert size={15}/>
-            <p>Target moved. Commit pending edits before rebasing onto {detail.work.target_branch}.</p>
-            <Button size="sm" disabled={locked || !detail.allowed_actions?.includes('sync_base')} onClick={sync}>Sync Base</Button></div>
-          : stale && <div className="ah-warning review-notice"><TriangleAlert size={15}/>
-            <p>Stale revision. Capture changes and run checks again.</p>
-            <Button size="sm" disabled={locked || !detail.allowed_actions?.includes('capture_revision')}
-              onClick={() => submit(() => api.capture(detail.work.work_id))}>Capture again</Button></div>}
-        <TabsContent key={'diff/' + versionKey} value="diff" forceMount hidden={tab !== 'diff'} className="review-panel">
-          <Diff revision={revision}/>
-        </TabsContent>
-        <TabsContent key={'checks/' + versionKey} value="checks" forceMount hidden={tab !== 'checks'} className="review-panel">
-          <Checks detail={detail} revision={revision} current={current}/>
-        </TabsContent>
-      </>}
-    </Tabs>
-  </section>
+      </Tabs>
+    </section>
+  )
 }

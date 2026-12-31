@@ -1,0 +1,189 @@
+import { useEffect, useRef, useState } from 'react'
+import { Folder, FolderGit2, Folders, GitBranch, Laptop, Sparkles } from 'lucide-react'
+import { usePromptDraft } from '@/components/ai-elements/PromptDrafts'
+import { PromptInput, PromptInputSelectTrigger } from '@/components/ai-elements/PromptInput'
+import { Button, Select, SelectContent, SelectItem, SelectValue } from '@/components/ui'
+import { api, ApiError, type EnvMode, type EnvironmentSettings, type Harness, type Project, type RuntimeMode } from '@/lib/api'
+import { projectName } from '@/features/projects/ProjectsRail'
+
+function defaultEnvModeFor(project: Project, env?: EnvironmentSettings): EnvMode {
+  const canWorktree = project.vcs.kind === 'git' && !!project.vcs.has_commits
+  const preferred =
+    project.settings?.default_env_mode ||
+    project.config?.default_env_mode ||
+    env?.default_env_mode ||
+    'local'
+  return preferred === 'worktree' && canWorktree ? 'worktree' : 'local'
+}
+
+function defaultRuntimeFor(project: Project, env?: EnvironmentSettings): RuntimeMode {
+  return (
+    (project.settings?.default_runtime_mode || undefined) ??
+    env?.default_runtime_mode ??
+    'auto_edit'
+  )
+}
+
+export function DraftThreadCanvas({
+  project,
+  environment,
+  harnesses,
+  defaultHarnessId,
+  online,
+  locked,
+  onCreated,
+  onInitGit,
+  onError,
+}: {
+  project: Project
+  environment?: EnvironmentSettings
+  harnesses: Harness[]
+  defaultHarnessId: string
+  online: boolean
+  locked: boolean
+  onCreated: (threadId: string, notice?: string) => void
+  onInitGit: () => void
+  onError: (error: unknown) => void
+}) {
+  const canWorktree = project.vcs.kind === 'git' && !!project.vcs.has_commits
+  const branches = project.vcs.branches ?? []
+  const defaultBranch = project.settings?.default_branch || project.vcs.default_branch || branches[0] || ''
+
+  const [envMode, setEnvMode] = useState<EnvMode>(() => defaultEnvModeFor(project, environment))
+  const [targetBranch, setTargetBranch] = useState(defaultBranch)
+  const [runtimeMode, setRuntimeMode] = useState<RuntimeMode>(() => defaultRuntimeFor(project, environment))
+  const [submitting, setSubmitting] = useState(false)
+  const inputRef = useRef<HTMLTextAreaElement>(null)
+  const prompt = usePromptDraft('draft:' + project.project_id)
+
+  useEffect(() => {
+    setEnvMode(defaultEnvModeFor(project, environment))
+    setTargetBranch(project.settings?.default_branch || project.vcs.default_branch || project.vcs.branches?.[0] || '')
+    setRuntimeMode(defaultRuntimeFor(project, environment))
+  }, [project.project_id, project.vcs.kind, project.vcs.has_commits, project.vcs.default_branch])
+
+  useEffect(() => {
+    inputRef.current?.focus()
+  }, [project.project_id])
+
+  const effectiveEnvMode: EnvMode = envMode === 'worktree' && canWorktree ? 'worktree' : 'local'
+
+  async function start(harnessId: string, instruction: string, _resume: boolean, mode: RuntimeMode) {
+    if (!online || locked || submitting) return false
+    setSubmitting(true)
+    try {
+      const { thread } = await api.createThread({
+        project_id: project.project_id,
+        env_mode: effectiveEnvMode,
+        runtime_mode: mode,
+        target_branch: effectiveEnvMode === 'worktree' && targetBranch ? targetBranch : undefined,
+        harness_id: harnessId,
+        instruction,
+        start_run: true,
+      })
+      onCreated(thread.thread_id)
+      return true
+    } catch (error) {
+      if (error instanceof ApiError && typeof error.details?.created_thread_id === 'string') {
+        onCreated(error.details.created_thread_id, error.message)
+        return true
+      }
+      onError(error)
+      return false
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const ProjectGlyph = project.is_scratch
+    ? Sparkles
+    : project.vcs.kind === 'git'
+      ? FolderGit2
+      : project.vcs.kind === 'multi_repo'
+        ? Folders
+        : Folder
+
+  return (
+    <section aria-label="New thread" className="draft-canvas">
+      <div className="draft-inner">
+        <div className="draft-header">
+          <span className="draft-project-chip" title={project.workspace_root}>
+            <ProjectGlyph size={14}/>
+            <span>{projectName(project)}</span>
+            {project.vcs.kind === 'multi_repo' && project.vcs.repositories?.length ? (
+              <span className="text-subtle-foreground">· {project.vcs.repositories.length} repos</span>
+            ) : null}
+          </span>
+          <h1>Start a thread</h1>
+          <p className="draft-subtitle">
+            {project.vcs.kind === 'none' ? (
+              <>
+                Plain folder workspace · runs directly in place.{' '}
+                <Button variant="link" size="xs" className="px-0 h-auto" disabled={locked} onClick={onInitGit}>
+                  Initialize Git
+                </Button>
+              </>
+            ) : project.vcs.kind === 'git' && !project.vcs.has_commits ? (
+              'Empty Git repository · runs in place until the first commit.'
+            ) : effectiveEnvMode === 'worktree' ? (
+              'Runs in an isolated Git worktree branched from ' + (targetBranch || 'HEAD') + '.'
+            ) : (
+              'Runs directly in this workspace directory.'
+            )}
+          </p>
+        </div>
+
+        <PromptInput
+          prompt={prompt}
+          inputRef={inputRef}
+          harnesses={harnesses}
+          defaultHarnessId={defaultHarnessId}
+          runtimeMode={runtimeMode}
+          onRuntimeModeChange={setRuntimeMode}
+          history={[]}
+          canStart={online && !locked && !submitting}
+          canCancel={false}
+          start={start}
+          cancel={() => {}}
+          extraTools={
+            canWorktree ? (
+              <>
+                <div className="mode-toggle" role="group" aria-label="Workspace mode">
+                  <button
+                    type="button"
+                    className="mode-pill"
+                    aria-pressed={effectiveEnvMode === 'local'}
+                    onClick={() => setEnvMode('local')}
+                  >
+                    <Laptop size={12}/> Local
+                  </button>
+                  <button
+                    type="button"
+                    className="mode-pill"
+                    aria-pressed={effectiveEnvMode === 'worktree'}
+                    onClick={() => setEnvMode('worktree')}
+                  >
+                    <GitBranch size={12}/> Worktree
+                  </button>
+                </div>
+                {effectiveEnvMode === 'worktree' && branches.length > 0 && (
+                  <Select value={targetBranch} onValueChange={setTargetBranch}>
+                    <PromptInputSelectTrigger aria-label="Base branch" className="gap-1 px-2 text-xs" size="sm">
+                      <GitBranch size={12} className="shrink-0 text-subtle-foreground"/>
+                      <SelectValue placeholder="Base branch"/>
+                    </PromptInputSelectTrigger>
+                    <SelectContent side="top">
+                      {branches.map(branch => (
+                        <SelectItem key={branch} value={branch}>{branch}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              </>
+            ) : null
+          }
+        />
+      </div>
+    </section>
+  )
+}

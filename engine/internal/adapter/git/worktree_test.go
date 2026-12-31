@@ -18,7 +18,7 @@ func TestWorktreesKeepMainCheckoutClean(t *testing.T) {
 	repo := newRepo(t)
 	a := New(AdapterConfig{Allowlist: []string{repo}})
 	for range 2 {
-		ref, err := a.PrepareWorktree(t.Context(), domain.WorktreeSpec{RepoRoot: repo, WorkID: domain.NewUUIDv7()})
+		ref, err := a.PrepareWorktree(t.Context(), domain.WorktreeSpec{RepoRoot: repo, ThreadID: domain.NewUUIDv7()})
 		must(t, err)
 		if got := run(t, repo, "status", "--porcelain"); got != "" {
 			t.Fatalf("main checkout after creating %s: %q", ref.BranchName, got)
@@ -27,7 +27,7 @@ func TestWorktreesKeepMainCheckoutClean(t *testing.T) {
 		if got := run(t, ref.WorktreePath, "status", "--porcelain"); got != "?? pending" {
 			t.Fatalf("worktree status: %q", got)
 		}
-		if err := a.CleanupWorktree(t.Context(), ref); err == nil || read(t, ref.WorktreePath, "pending") != "local edits" {
+		if err := a.CleanupWorktree(t.Context(), ref, false); err == nil || read(t, ref.WorktreePath, "pending") != "local edits" {
 			t.Fatal("cleanup discarded pending edits")
 		}
 	}
@@ -85,7 +85,7 @@ func createConcurrentWorktrees(t *testing.T, repo string) {
 		go func() {
 			a := New(AdapterConfig{Allowlist: []string{repo}})
 			<-start
-			_, err := a.PrepareWorktree(t.Context(), domain.WorktreeSpec{RepoRoot: repo, WorkID: domain.NewUUIDv7()})
+			_, err := a.PrepareWorktree(t.Context(), domain.WorktreeSpec{RepoRoot: repo, ThreadID: domain.NewUUIDv7()})
 			results <- err
 		}()
 	}
@@ -173,7 +173,7 @@ func TestLegacyWorktreeOwnership(t *testing.T) {
 				}
 			}
 			a := New(AdapterConfig{Allowlist: []string{repo}})
-			_, err := a.PrepareWorktree(t.Context(), domain.WorktreeSpec{RepoRoot: repo, WorkID: domain.NewUUIDv7()})
+			_, err := a.PrepareWorktree(t.Context(), domain.WorktreeSpec{RepoRoot: repo, ThreadID: domain.NewUUIDv7()})
 			must(t, err)
 			if kind == "user-rules" {
 				if read(t, parent, ".gitignore") != "my-rules\n" {
@@ -198,7 +198,7 @@ func TestWorktreePreservesExistingDirectory(t *testing.T) {
 			put(t, parent, ".gitignore", "/private\n")
 		}
 		a := New(AdapterConfig{Allowlist: []string{repo}})
-		_, err := a.PrepareWorktree(t.Context(), domain.WorktreeSpec{RepoRoot: repo, WorkID: domain.NewUUIDv7()})
+		_, err := a.PrepareWorktree(t.Context(), domain.WorktreeSpec{RepoRoot: repo, ThreadID: domain.NewUUIDv7()})
 		must(t, err)
 		if read(t, repo, ".gitignore") != "/mine\n" || read(t, parent, "notes") != "mine" {
 			t.Fatal("changed user files")
@@ -216,12 +216,12 @@ func TestWorktreeRejectsUnsafeIgnore(t *testing.T) {
 	parent := filepath.Join(repo, worktree.WorktreesDirName)
 	ignore := filepath.Join(parent, ".gitignore")
 	a := New(AdapterConfig{Allowlist: []string{repo}})
-	spec := domain.WorktreeSpec{RepoRoot: repo, WorkID: domain.NewUUIDv7()}
+	spec := domain.WorktreeSpec{RepoRoot: repo, ThreadID: domain.NewUUIDv7()}
 	checkDenied := func() {
 		t.Helper()
 		_, err := a.PrepareWorktree(t.Context(), spec)
 		checkCode(t, err, domain.ErrCodePathDenied)
-		if run(t, repo, "show-ref") != before || !absent(filepath.Join(parent, spec.WorkID)) {
+		if run(t, repo, "show-ref") != before || !absent(filepath.Join(parent, spec.ThreadID)) {
 			t.Fatal("created a worktree or branch despite unsafe path")
 		}
 	}
@@ -279,7 +279,7 @@ func TestMissingParentPreservesStagedRuleDeletion(t *testing.T) {
 		must(t, os.Remove(parent))
 	}
 	a := New(AdapterConfig{Allowlist: []string{repo}})
-	_, err := a.PrepareWorktree(t.Context(), domain.WorktreeSpec{RepoRoot: repo, WorkID: domain.NewUUIDv7()})
+	_, err := a.PrepareWorktree(t.Context(), domain.WorktreeSpec{RepoRoot: repo, ThreadID: domain.NewUUIDv7()})
 	checkCode(t, err, domain.ErrCodePathDenied)
 	if !absent(parent) {
 		t.Fatal("recreated a staged user directory")

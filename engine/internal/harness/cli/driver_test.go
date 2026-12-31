@@ -119,7 +119,7 @@ func fixture(t *testing.T, mode string) (*Driver, domain.HarnessProfile, domain.
 		return []string{"TEST_CLI_CHILD=1"}, nil
 	})
 	p := domain.HarnessProfile{ID: "fixture", Protocol: "cli", Executable: exe, Args: []string{mode}, PromptMode: "arg", OutputFormat: "text", AuthEnvKeys: []string{"CLI_KEY"}}
-	req := domain.TurnRequest{Owner: domain.RunIdentity{RunID: "run"}, Instruction: "hello & echo \"a b\"; $(exit 1)\nline 2", WorktreeRoot: t.TempDir()}
+	req := domain.TurnRequest{Owner: domain.RunIdentity{RunID: "run"}, Instruction: "hello & echo \"a b\"; $(exit 1)\nline 2", WorkspacePath: t.TempDir()}
 	return d, p, req, supervisor
 }
 

@@ -37,7 +37,7 @@ func TestWorktreeIgnoreRetryAfterShortWrite(t *testing.T) {
 			legacyWorktree(t, repo)
 		}
 		a := New(AdapterConfig{Allowlist: []string{repo}})
-		spec := domain.WorktreeSpec{RepoRoot: repo, WorkID: domain.NewUUIDv7()}
+		spec := domain.WorktreeSpec{RepoRoot: repo, ThreadID: domain.NewUUIDv7()}
 		dir := filepath.Join(repo, worktree.WorktreesDirName)
 		must(t, syscall.Setrlimit(syscall.RLIMIT_FSIZE, &limited))
 		_, err := a.PrepareWorktree(t.Context(), spec)

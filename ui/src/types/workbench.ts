@@ -1,4 +1,4 @@
-import type { Detail, Harness } from '@/lib/api'
+import type { Harness, Project, ThreadDetail } from '@/lib/api'
 
 export type DeltaEnvelope = {
   run: string
@@ -8,14 +8,24 @@ export type DeltaEnvelope = {
   id: number
 }
 
+export type LiveDiffSummary = {
+  files: number
+  additions: number
+  deletions: number
+}
+
 export type ExecutionPaneProps = {
-  detail: Detail
+  detail: ThreadDetail
+  project?: Project
   harnesses: Harness[]
   defaultHarnessId: string
   online: boolean
+  desktop: boolean
   liveDelta: DeltaEnvelope | null
   onChanged: () => void
   onError: (error: unknown) => void
-  changes?: { files: number; additions: number; deletions: number }
+  changes?: LiveDiffSummary
   onReview?: () => void
+  onOpenDirectory?: (path: string) => void
+  onOpenTerminal?: (path: string) => void
 }

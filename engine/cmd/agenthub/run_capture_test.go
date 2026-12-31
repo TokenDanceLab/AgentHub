@@ -25,7 +25,7 @@ func (editDriver) Cancel(context.Context, domain.RunIdentity) error { return nil
 func (editDriver) RunTurn(ctx context.Context, _ domain.HarnessProfile, req domain.TurnRequest, sink domain.TurnSink) (domain.TurnResult, error) {
 	result := domain.TurnResult{Quiescent: true, SessionResume: true, SessionID: req.Owner.RunID}
 	if req.Instruction != "" {
-		if err := os.WriteFile(filepath.Join(req.WorktreeRoot, "result.txt"), []byte(req.Instruction), 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(req.WorkspacePath, "result.txt"), []byte(req.Instruction), 0600); err != nil {
 			return result, err
 		}
 	}
@@ -35,7 +35,7 @@ func (editDriver) RunTurn(ctx context.Context, _ domain.HarnessProfile, req doma
 type runFixture struct {
 	svc             *engineService
 	st              *store.Store
-	work            domain.Work
+	work            domain.Thread
 	data, snapshots string
 	events          <-chan domain.LiveEvent
 }
@@ -61,9 +61,9 @@ func newRunFixture(t *testing.T, pauseCapture chan struct{}) runFixture {
 	})
 	requireOK(t, err)
 	t.Cleanup(svc.Shutdown)
-	repo, err := svc.RegisterRepo(ctx, domain.RegisterRepoInput{RootPath: root})
+	repo, err := svc.RegisterProject(ctx, domain.RegisterProjectInput{WorkspaceRoot: root})
 	requireOK(t, err)
-	work, _, err := svc.CreateWork(ctx, domain.CreateWorkInput{RepoID: repo.RepoID, Title: "Edit"})
+	work, _, err := svc.CreateThread(ctx, domain.CreateThreadInput{ProjectID: repo.ProjectID, Title: "Edit", EnvMode: domain.EnvModeWorktree})
 	requireOK(t, err)
 	events, err := svc.SubscribeEvents(ctx)
 	requireOK(t, err)
@@ -83,7 +83,7 @@ func (f runFixture) turn(t *testing.T, workID, instruction string, want domain.R
 	t.Helper()
 	ctx, stop := context.WithTimeout(t.Context(), 20*time.Second)
 	defer stop()
-	run, err := f.svc.StartRun(ctx, domain.StartRunInput{WorkID: workID, HarnessID: "test", Instruction: instruction})
+	run, err := f.svc.StartRun(ctx, domain.StartRunInput{ThreadID: workID, HarnessID: "test", Instruction: instruction})
 	requireOK(t, err)
 	for {
 		select {
@@ -113,7 +113,7 @@ func TestCaptureFailureKeepsOutputAndAllowsManualRetry(t *testing.T) {
 			} else {
 				f.execSQL(t, "CREATE TRIGGER reject_capture BEFORE INSERT ON revisions BEGIN SELECT RAISE(ABORT,'private-database-error'); END")
 			}
-			r := f.turn(t, f.work.WorkID, "saved edit", domain.RunStateFailed)
+			r := f.turn(t, f.work.ThreadID, "saved edit", domain.RunStateFailed)
 			if r.ErrorCode == nil || *r.ErrorCode != "REVISION_CAPTURE_FAILED" || r.ErrorMessage == nil || *r.ErrorMessage == "" ||
 				strings.Contains(*r.ErrorMessage, "private-") || r.HarnessSessionRef == nil || *r.HarnessSessionRef != r.RunID {
 				t.Fatalf("missing capture failure, safe explanation or resumable session: %+v", r)
@@ -123,14 +123,14 @@ func TestCaptureFailureKeepsOutputAndAllowsManualRetry(t *testing.T) {
 			if output.Content != "turn finished" || output.NextCursor != "1" {
 				t.Fatalf("lost output: %+v", output)
 			}
-			events, err := f.st.ListEventsSince(ctx, f.work.WorkID, 0, 0)
+			events, err := f.st.ListEventsSince(ctx, f.work.ThreadID, 0, 0)
 			requireOK(t, err)
 			for _, ev := range events {
 				if ev.EventType == "run.completed" || ev.EventType == "revision.captured" {
 					t.Fatalf("false success: %s", ev.EventType)
 				}
 			}
-			snap, err := f.svc.GetSnapshot(ctx, f.work.WorkID)
+			snap, err := f.svc.GetSnapshot(ctx, f.work.ThreadID)
 			requireOK(t, err)
 			if snap.Selected.Review != nil || !slices.Contains(snap.Selected.AllowedActions, "capture_revision") {
 				t.Fatalf("cannot recover: %+v", snap.Selected)
@@ -140,7 +140,7 @@ func TestCaptureFailureKeepsOutputAndAllowsManualRetry(t *testing.T) {
 			} else {
 				f.execSQL(t, "DROP TRIGGER reject_capture")
 			}
-			rev, err := f.svc.CaptureRevision(ctx, f.work.WorkID)
+			rev, err := f.svc.CaptureRevision(ctx, f.work.ThreadID)
 			requireOK(t, err)
 			diff, err := f.svc.GetRevisionDiff(ctx, domain.DiffRequest{RevisionID: rev.RevisionID})
 			requireOK(t, err)
@@ -153,16 +153,16 @@ func TestCaptureFailureKeepsOutputAndAllowsManualRetry(t *testing.T) {
 
 func TestAutoCaptureSkipsUnchangedWork(t *testing.T) {
 	f := newRunFixture(t, nil)
-	id := f.work.WorkID
+	id := f.work.ThreadID
 	f.turn(t, id, "", domain.RunStateCompleted)
-	revs, err := f.st.ListRevisionsByWork(t.Context(), id)
+	revs, err := f.st.ListRevisionsByThread(t.Context(), id)
 	requireOK(t, err)
 	if len(revs) != 0 {
 		t.Fatal("empty run created a review candidate")
 	}
 	first := f.turn(t, id, "edit", domain.RunStateCompleted)
 	f.turn(t, id, "", domain.RunStateCompleted)
-	revs, err = f.st.ListRevisionsByWork(t.Context(), id)
+	revs, err = f.st.ListRevisionsByThread(t.Context(), id)
 	requireOK(t, err)
 	if len(revs) != 1 || revs[0].SourceRunID == nil || *revs[0].SourceRunID != first.RunID {
 		t.Fatalf("unchanged digest replaced the previous revision: %+v", revs)
@@ -172,8 +172,8 @@ func TestAutoCaptureSkipsUnchangedWork(t *testing.T) {
 func TestOutputFailureDoesNotPublishChangedRevision(t *testing.T) {
 	f := newRunFixture(t, nil)
 	f.execSQL(t, "CREATE TRIGGER reject_output BEFORE INSERT ON run_outputs BEGIN SELECT RAISE(ABORT,'no space'); END")
-	run := f.turn(t, f.work.WorkID, "edited", domain.RunStateFailed)
-	revs, err := f.st.ListRevisionsByWork(t.Context(), f.work.WorkID)
+	run := f.turn(t, f.work.ThreadID, "edited", domain.RunStateFailed)
+	revs, err := f.st.ListRevisionsByThread(t.Context(), f.work.ThreadID)
 	requireOK(t, err)
 	if run.ErrorCode == nil || *run.ErrorCode != "RUN_OUTPUT_UNAVAILABLE" || len(revs) != 0 {
 		t.Fatalf("output failure left a published revision: %+v, %+v", run, revs)
@@ -198,7 +198,7 @@ func TestStopDuringCapturePreservesTerminalState(t *testing.T) {
 			defer cancel()
 			started := make(chan struct{})
 			f := newRunFixture(t, started)
-			run, err := f.svc.StartRun(ctx, domain.StartRunInput{WorkID: f.work.WorkID, HarnessID: "test", Instruction: "edit"})
+			run, err := f.svc.StartRun(ctx, domain.StartRunInput{ThreadID: f.work.ThreadID, HarnessID: "test", Instruction: "edit"})
 			requireOK(t, err)
 			select {
 			case <-started:
@@ -244,25 +244,25 @@ func TestCheckExcludesWritersUntilQuiescent(t *testing.T) {
 	f := newRunFixture(t, nil)
 	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
 	defer cancel()
-	id := f.work.WorkID
+	id := f.work.ThreadID
 	f.turn(t, id, "edit", domain.RunStateCompleted)
 	rev, err := f.st.GetActiveRevision(ctx, id)
 	requireOK(t, err)
 	// Keep a persisted check active even without an in-memory supervisor.
 	check, err := f.st.CreateRun(ctx, domain.Run{
-		RunID: domain.NewUUIDv7(), WorkID: id, Kind: domain.RunKindCheck, HarnessID: "check:compile",
+		RunID: domain.NewUUIDv7(), ThreadID: id, WorkspacePath: f.work.WorkspacePath, Kind: domain.RunKindCheck, HarnessID: "check:compile",
 		State: domain.RunStateRunning, ResourceState: domain.ResourceStateActive, CreatedAt: domain.NowMillis(), StartedAt: new(domain.NowMillis()),
 	})
 	requireOK(t, err)
 	blocked := func(allowCheck bool) {
 		t.Helper()
-		if _, err := f.svc.StartRun(ctx, domain.StartRunInput{WorkID: id, HarnessID: "test"}); !domain.HasCode(err, domain.ErrCodeWorkBusy) {
+		if _, err := f.svc.StartRun(ctx, domain.StartRunInput{ThreadID: id, HarnessID: "test"}); !domain.HasCode(err, domain.ErrCodeThreadBusy) {
 			t.Fatalf("agent admitted during check: %v", err)
 		}
-		if _, err := f.svc.SyncBase(ctx, id); !domain.HasCode(err, domain.ErrCodeWorkBusy) {
+		if _, err := f.svc.SyncBase(ctx, id); !domain.HasCode(err, domain.ErrCodeThreadBusy) {
 			t.Fatalf("sync admitted during check: %v", err)
 		}
-		if _, err := f.svc.CaptureRevision(ctx, id); !domain.HasCode(err, domain.ErrCodeWorkBusy) {
+		if _, err := f.svc.CaptureRevision(ctx, id); !domain.HasCode(err, domain.ErrCodeThreadBusy) {
 			t.Fatalf("capture admitted during check: %v", err)
 		}
 		snap, err := f.svc.GetSnapshot(ctx, id)
@@ -277,11 +277,11 @@ func TestCheckExcludesWritersUntilQuiescent(t *testing.T) {
 		}
 	}
 	blocked(true)
-	other, _, err := f.svc.CreateWork(ctx, domain.CreateWorkInput{RepoID: f.work.RepoID, Title: "Other"})
+	other, _, err := f.svc.CreateThread(ctx, domain.CreateThreadInput{ProjectID: f.work.ProjectID, Title: "Other", EnvMode: domain.EnvModeWorktree})
 	requireOK(t, err)
-	f.turn(t, other.WorkID, "independent edit", domain.RunStateCompleted)
+	f.turn(t, other.ThreadID, "independent edit", domain.RunStateCompleted)
 	parallel, err := f.svc.StartCheck(ctx, domain.StartCheckInput{
-		WorkID: id, RevisionID: rev.RevisionID, ExpectedRevisionDigest: rev.ContentDigest, CheckName: "status",
+		ThreadID: id, RevisionID: rev.RevisionID, ExpectedRevisionDigest: rev.ContentDigest, CheckName: "status",
 	})
 	requireOK(t, err)
 	for {
@@ -327,7 +327,7 @@ func TestCancelledCheckRegistrationReleasesWork(t *testing.T) {
 	requireOK(t, err)
 	defer svc.Shutdown()
 	_, err = svc.StartCheck(ctx, domain.StartCheckInput{
-		WorkID: f.work.WorkID, RevisionID: f.rev.RevisionID, ExpectedRevisionDigest: f.rev.ContentDigest, CheckName: "go-test",
+		ThreadID: f.work.ThreadID, RevisionID: f.rev.RevisionID, ExpectedRevisionDigest: f.rev.ContentDigest, CheckName: "go-test",
 	})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled registration: %v", err)
@@ -335,7 +335,7 @@ func TestCancelledCheckRegistrationReleasesWork(t *testing.T) {
 	if d := f.selected(t); len(d.Runs) != 0 || len(d.Checks) != 0 {
 		t.Fatalf("cancelled registration left %d runs and %d checks", len(d.Runs), len(d.Checks))
 	}
-	if _, err := svc.CaptureRevision(t.Context(), f.work.WorkID); err != nil {
+	if _, err := svc.CaptureRevision(t.Context(), f.work.ThreadID); err != nil {
 		t.Fatalf("abandoned check still owns worktree: %v", err)
 	}
 }
@@ -343,7 +343,7 @@ func TestCancelledCheckRegistrationReleasesWork(t *testing.T) {
 func TestManualRetryReturningToReviewedContent(t *testing.T) {
 	f := newRunFixture(t, nil)
 	ctx := t.Context()
-	id := f.work.WorkID
+	id := f.work.ThreadID
 	f.turn(t, id, "original", domain.RunStateCompleted)
 	original, err := f.st.GetActiveRevision(ctx, id)
 	requireOK(t, err)
@@ -351,16 +351,16 @@ func TestManualRetryReturningToReviewedContent(t *testing.T) {
 	f.turn(t, id, "temporary", domain.RunStateFailed)
 	snap, err := f.svc.GetSnapshot(ctx, "")
 	requireOK(t, err)
-	if snap.WorkSummaries[id].Badge != "capture_failed" {
+	if snap.ThreadSummaries[id].Badge != "capture_failed" {
 		t.Fatal("missing failure")
 	}
 	f.execSQL(t, "DROP TRIGGER reject_capture")
-	requireOK(t, os.WriteFile(filepath.Join(f.work.WorktreePath, "result.txt"), []byte("original"), 0600))
+	requireOK(t, os.WriteFile(filepath.Join(f.work.WorkspacePath, "result.txt"), []byte("original"), 0600))
 	rev, err := f.svc.CaptureRevision(ctx, id)
 	requireOK(t, err)
 	after, err := f.svc.GetSnapshot(ctx, id)
 	requireOK(t, err)
-	if rev.RevisionID != original.RevisionID || len(after.Selected.Revisions) != 1 || after.Selected.Runs[1].State != domain.RunStateFailed || after.WorkSummaries[id].Badge != "draft" || after.Seq <= snap.Seq {
-		t.Fatalf("retry result: %v, revisions=%d", after.WorkSummaries[id], len(after.Selected.Revisions))
+	if rev.RevisionID != original.RevisionID || len(after.Selected.Revisions) != 1 || after.Selected.Runs[1].State != domain.RunStateFailed || after.ThreadSummaries[id].Badge != "draft" || after.Seq <= snap.Seq {
+		t.Fatalf("retry result: %v, revisions=%d", after.ThreadSummaries[id], len(after.Selected.Revisions))
 	}
 }

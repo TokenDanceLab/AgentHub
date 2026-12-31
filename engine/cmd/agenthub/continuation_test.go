@@ -76,11 +76,11 @@ func TestContinuationAndReplayAfterRestart(t *testing.T) {
 		return svc, st
 	}
 	svc, st := open()
-	repo, err := svc.RegisterRepo(ctx, domain.RegisterRepoInput{RootPath: root})
+	repo, err := svc.RegisterProject(ctx, domain.RegisterProjectInput{WorkspaceRoot: root})
 	requireOK(t, err)
-	w, _, err := svc.CreateWork(ctx, domain.CreateWorkInput{RepoID: repo.RepoID, Title: "First"})
+	w, _, err := svc.CreateThread(ctx, domain.CreateThreadInput{ProjectID: repo.ProjectID, Title: "First", EnvMode: domain.EnvModeWorktree})
 	requireOK(t, err)
-	other, _, err := svc.CreateWork(ctx, domain.CreateWorkInput{RepoID: repo.RepoID, Title: "Second"})
+	other, _, err := svc.CreateThread(ctx, domain.CreateThreadInput{ProjectID: repo.ProjectID, Title: "Second", EnvMode: domain.EnvModeWorktree})
 	requireOK(t, err)
 	turn := func(id, instruction string, resume bool, want domain.RunState) string {
 		t.Helper()
@@ -88,7 +88,7 @@ func TestContinuationAndReplayAfterRestart(t *testing.T) {
 		defer stop()
 		events, err := svc.SubscribeEvents(sub)
 		requireOK(t, err)
-		run, err := svc.StartRun(ctx, domain.StartRunInput{WorkID: w.WorkID, HarnessID: id, Instruction: instruction, ResumeSession: resume})
+		run, err := svc.StartRun(ctx, domain.StartRunInput{ThreadID: w.ThreadID, HarnessID: id, Instruction: instruction, ResumeSession: resume})
 		requireOK(t, err)
 		for ev := range events {
 			if ev.RunID != run.RunID {
@@ -136,11 +136,11 @@ func TestContinuationAndReplayAfterRestart(t *testing.T) {
 	if _, err := svc.GetRunOutput(ctx, "unknown", ""); !domain.HasCode(err, domain.ErrCodeNotFound) {
 		t.Fatalf("unknown run: %v", err)
 	}
-	if _, err := svc.StartRun(ctx, domain.StartRunInput{WorkID: other.WorkID, HarnessID: "one", ResumeSession: true}); !domain.HasCode(err, domain.ErrCodeInvalidRequest) {
+	if _, err := svc.StartRun(ctx, domain.StartRunInput{ThreadID: other.ThreadID, HarnessID: "one", ResumeSession: true}); !domain.HasCode(err, domain.ErrCodeInvalidRequest) {
 		t.Fatalf("cross-work resume: %v", err)
 	}
 	turn("one", "launcher unavailable", true, domain.RunStateFailed)
-	snapshot, err := svc.GetSnapshot(ctx, w.WorkID)
+	snapshot, err := svc.GetSnapshot(ctx, w.ThreadID)
 	requireOK(t, err)
 	newest := snapshot.Selected.Runs[len(snapshot.Selected.Runs)-1]
 	if newest.HarnessSessionRef == nil || *newest.HarnessSessionRef != first {
@@ -161,7 +161,7 @@ func TestContinuationAndReplayAfterRestart(t *testing.T) {
 	if last.HarnessSessionRef != nil {
 		t.Fatal("session ID alone does not imply resumability")
 	}
-	if _, err := svc.StartRun(ctx, domain.StartRunInput{WorkID: w.WorkID, HarnessID: "one", ResumeSession: true}); !domain.HasCode(err, domain.ErrCodeInvalidRequest) {
+	if _, err := svc.StartRun(ctx, domain.StartRunInput{ThreadID: w.ThreadID, HarnessID: "one", ResumeSession: true}); !domain.HasCode(err, domain.ErrCodeInvalidRequest) {
 		t.Fatalf("unexpected fallback to older session: %v", err)
 	}
 }
@@ -180,9 +180,9 @@ func TestRunOutputWriteFailureReleasesWork(t *testing.T) {
 	})
 	requireOK(t, err)
 	defer svc.Shutdown()
-	repo, err := svc.RegisterRepo(ctx, domain.RegisterRepoInput{RootPath: root})
+	repo, err := svc.RegisterProject(ctx, domain.RegisterProjectInput{WorkspaceRoot: root})
 	requireOK(t, err)
-	work, _, err := svc.CreateWork(ctx, domain.CreateWorkInput{RepoID: repo.RepoID, Title: "Recover after storage failure"})
+	work, _, err := svc.CreateThread(ctx, domain.CreateThreadInput{ProjectID: repo.ProjectID, Title: "Recover after storage failure", EnvMode: domain.EnvModeWorktree})
 	requireOK(t, err)
 	peer, err := sql.Open("sqlite", filepath.Join(data, "engine.db"))
 	requireOK(t, err)
@@ -196,7 +196,7 @@ func TestRunOutputWriteFailureReleasesWork(t *testing.T) {
 	requireOK(t, err)
 	start := func(want string) string {
 		t.Helper()
-		r, err := svc.StartRun(ctx, domain.StartRunInput{WorkID: work.WorkID, HarnessID: "test"})
+		r, err := svc.StartRun(ctx, domain.StartRunInput{ThreadID: work.ThreadID, HarnessID: "test"})
 		requireOK(t, err)
 		for event := range events {
 			if event.RunID == r.RunID && event.EventType == want {
@@ -223,7 +223,7 @@ func TestRunOutputWriteFailureReleasesWork(t *testing.T) {
 	checkFailed(start("run.failed"))
 	exec("CREATE TRIGGER no_receipt BEFORE UPDATE OF state ON runs WHEN NEW.state='failed' BEGIN SELECT RAISE(ABORT,'no space'); END")
 	id := start("run.storage_blocked")
-	snap, err := svc.GetSnapshot(ctx, work.WorkID)
+	snap, err := svc.GetSnapshot(ctx, work.ThreadID)
 	requireOK(t, err)
 	if snap.Selected.Runs[1].ErrorMessage == nil || len(snap.Selected.Revisions) != 0 {
 		t.Fatal("missing retry notice or unexpected automatic capture")

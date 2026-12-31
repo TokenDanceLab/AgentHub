@@ -150,7 +150,7 @@ jobs:
           if [[ "$RUNNER_OS" == "Windows" ]]; then
             go -C shell vet ./...
             go -C shell test ./... -count=1 -timeout=5m
-            go -C shell build -trimpath -o "$RUNNER_TEMP/agenthub-desktop.exe" .
+            go -C shell build -trimpath -ldflags "-H=windowsgui" -o "$RUNNER_TEMP/agenthub-desktop.exe" .
             go -C pkg test ./winjob -count=1 -timeout=5m
           fi
           GOWORK=off go -C engine build -trimpath -o "$RUNNER_TEMP/agenthub$(go env GOEXE)" ./cmd/agenthub
@@ -222,7 +222,7 @@ jobs:
           CGO_ENABLED: '0'
         run: |
           make build-engine-ui
-          GOOS=windows GOARCH=amd64 go -C shell build -trimpath -o "$RUNNER_TEMP/agenthub-desktop.exe" .
+          GOOS=windows GOARCH=amd64 go -C shell build -trimpath -ldflags "-H=windowsgui" -o "$RUNNER_TEMP/agenthub-desktop.exe" .
 
   # ── Dependency vulnerability scan for ui/ (path filtered, fail-closed) ──
   vuln-scan-js:

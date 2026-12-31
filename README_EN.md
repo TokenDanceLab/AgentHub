@@ -3,9 +3,9 @@
 
   # AgentHub
 
-  **A local-first, harness-agnostic open-source Agentic Development Environment (ADE).**
+  **A local-first, multi-harness open-source Agentic Development Environment (ADE).**
 
-  Plug in any coding agent harness and swap freely. Let parallel autonomous agents build, self-verify, and ship clean branches in isolated Git worktrees while you steer direction.
+  Plug in any coding agent harness and swap freely. Open any local folder or Git repository, run autonomous agents in place or in isolated Git worktrees, inspect live diffs, and ship clean branches in one click.
 
   [Live Workbench](https://hub.tokendancelab.com/#preview) · [Download Desktop](https://github.com/TokenDanceLab/agenthub/releases) · [Quickstart](docs/developer-quickstart.en.md) · [Docs](docs/README.md) · [Contribute](CONTRIBUTING.md) · [中文](README.md)
 
@@ -18,17 +18,17 @@
 
 ![AgentHub workbench](docs/releases/workbench.png)
 
-## Bring any harness, run in parallel worktrees
+## Bring any harness, work in place or in isolated worktrees
 
-Open a local repository in the desktop app or browser and hand multiple goals to autonomous agents at once. Every task runs in its own isolated Git worktree and branch so work never collides. Swap freely across Claude Code, Codex, DeepSeek, Antigravity, Pi, TokenDance Agent, or any custom [ACP or CLI harness](docs/reference/harnesses.md) inside the same workbench.
+Open any local directory in the desktop app or browser — a single Git repository, a multi-repo parent folder, a plain non-Git directory, or a managed Scratch workspace. Swap freely across Claude Code, Codex, DeepSeek, Antigravity, Pi, TokenDance Agent, or any custom [ACP or CLI harness](docs/reference/harnesses.md) inside the same workbench.
 
-Each agent gets full workspace context and freedom to explore, edit, and iterate. Jump into any worktree with your own editor whenever you want, then capture the edits as a new revision and re-run checks before delivery.
+Run quick edits directly in place (`Local`, with automatic per-directory write serialization) or isolate parallel tasks in customizable Git `Worktree` checkouts (configurable external worktree root, base branch, and branch prefix).
 
-## Autonomous iteration, verified branch delivery
+## Autonomous iteration, live diffs and one-click delivery
 
-Agents iterate and test autonomously inside the worktree; before landing, run workbench checks bound to the exact content digest so stale runs never sneak into delivery.
+Choose autonomy per thread (`Supervised`, `Auto-edit`, or `Full access`): `Auto-edit` lets agents read and edit inside the workspace smoothly while guardrails gate high-risk or out-of-scope actions.
 
-Steer without micromanaging: read-only calls run automatically, in-worktree writes and tests can be allowed for the whole run, and guardrails still gate high-risk or out-of-scope actions per call. Open unified or split diffs whenever you want, then confirm and deliver to a fresh local branch for a pull request or apply to a clean target branch in one click. If a write is interrupted, the Engine inspects Git before proceeding.
+Inspect live unified or split working-tree diffs without manual capture (with per-repo switching in multi-repo workspaces), and run optional `agenthub.json` project checks or built-in templates on demand. When ready, ship worktree changes to a fresh local branch for a pull request or apply to a clean target branch in one click; if a write is interrupted, the Engine inspects Git before proceeding.
 
 [Try the live workbench](https://hub.tokendancelab.com/#preview) · [Run an offline local demo](docs/developer-quickstart.en.md#workbench-rc) · [Build from source](docs/developer-quickstart.en.md#workbench-demo)
 

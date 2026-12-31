@@ -21,16 +21,32 @@ class Stream extends EventTarget {
   }
 }
 
-test('POSTs use same-origin CSRF and typed errors preserve engine details', async () => {
-  const fetch = vi.fn().mockResolvedValue(Response.json({
-    code: 'WORK_BUSY', message: 'Conflict', details: { work_id: 'w' },
-  }, { status: 409 }))
+test('mutating requests use same-origin CSRF and typed errors preserve engine details', async () => {
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(Response.json({ code: 'THREAD_BUSY', message: 'Conflict', details: { thread_id: 't1' } }, { status: 409 }))
+    .mockResolvedValueOnce(Response.json({ ok: true }))
+    .mockResolvedValueOnce(Response.json({ thread_id: 't1', title: 'Renamed' }))
   vi.stubGlobal('fetch', fetch)
-  await expect(api.capture('w')).rejects.toMatchObject({ status: 409, code: 'WORK_BUSY',
-    message: 'Conflict', details: { work_id: 'w' } })
-  expect(fetch.mock.calls[0]).toEqual(['/v2/works/w/revisions', expect.objectContaining({
-    mode: 'same-origin', redirect: 'error', headers: { 'Content-Type': 'application/json', 'X-AgentHub-CSRF': '1' },
+
+  await expect(api.captureRevision('t1')).rejects.toMatchObject({
+    status: 409, code: 'THREAD_BUSY', message: 'Conflict', details: { thread_id: 't1' },
+  })
+  expect(fetch.mock.calls[0]).toEqual(['/v2/threads/t1/revisions', expect.objectContaining({
+    mode: 'same-origin', redirect: 'error', method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-AgentHub-CSRF': '1' },
     body: '{}',
+  })])
+
+  await api.deleteThread('t1', true)
+  expect(fetch.mock.calls[1]).toEqual(['/v2/threads/t1?force=true', expect.objectContaining({
+    method: 'DELETE',
+    headers: { 'X-AgentHub-CSRF': '1' },
+  })])
+
+  await api.updateThread('t1', { title: 'Renamed' })
+  expect(fetch.mock.calls[2]).toEqual(['/v2/threads/t1', expect.objectContaining({
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', 'X-AgentHub-CSRF': '1' },
   })])
 })
 

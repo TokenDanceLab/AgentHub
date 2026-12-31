@@ -38,7 +38,7 @@ func TestFirstWorkFailureRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer svc.Shutdown()
-	repo, err := svc.RegisterRepo(t.Context(), domain.RegisterRepoInput{RootPath: root})
+	repo, err := svc.RegisterProject(t.Context(), domain.RegisterProjectInput{WorkspaceRoot: root})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,17 +48,17 @@ func TestFirstWorkFailureRecovery(t *testing.T) {
 	}
 	go func() { _ = srv.Serve() }()
 	defer func() { _ = srv.Shutdown(context.Background()) }()
-	in := domain.CreateWorkInput{RepoID: repo.RepoID, Title: "First work", StartRun: true}
+	in := domain.CreateThreadInput{ProjectID: repo.ProjectID, Title: "First work", EnvMode: domain.EnvModeWorktree, StartRun: true}
 	for _, id := range []string{"", "unknown"} {
 		in.HarnessID = id
-		status, _ := apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/v2/works", in)
-		works, err := st.ListWorks(t.Context(), repo.RepoID)
+		status, _ := apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/v2/threads", in)
+		works, err := st.ListThreads(t.Context(), repo.ProjectID)
 		if status < 400 || err != nil || len(works) != 0 {
 			t.Fatalf("invalid harness %q left %d works, HTTP %d, err %v", id, len(works), status, err)
 		}
 	}
 	in.HarnessID = "local"
-	status, body := apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/v2/works", in)
+	status, body := apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/v2/threads", in)
 	var problem struct {
 		Code    string
 		Details map[string]string
@@ -66,11 +66,11 @@ func TestFirstWorkFailureRecovery(t *testing.T) {
 	if status != 503 || json.Unmarshal(body, &problem) != nil || problem.Code != "STORE_BUSY" {
 		t.Fatalf("HTTP %d: %s", status, body)
 	}
-	works, err := st.ListWorks(t.Context(), repo.RepoID)
-	if err != nil || len(works) != 1 || problem.Details["created_work_id"] != works[0].WorkID {
+	works, err := st.ListThreads(t.Context(), repo.ProjectID)
+	if err != nil || len(works) != 1 || problem.Details["created_thread_id"] != works[0].ThreadID {
 		t.Fatalf("cannot recover work: %s, works=%d err=%v", body, len(works), err)
 	}
-	if _, err := os.Stat(filepath.Join(works[0].WorktreePath, "hello.txt")); err != nil {
+	if _, err := os.Stat(filepath.Join(works[0].WorkspacePath, "hello.txt")); err != nil {
 		t.Fatal(err)
 	}
 }

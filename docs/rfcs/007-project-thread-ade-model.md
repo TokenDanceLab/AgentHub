@@ -1,8 +1,8 @@
 # RFC-007 · 通用 Project / Thread 模型与 ADE 第一阶段重塑
 
-> 何时读：推进 AgentHub v2 从旧 `Repo / Work` 审稿模型向通用自主 ADE（`Environment → Project → Thread → Turn`）重构，或评审对应代码、UI 与真机验收标准时读；当前主干已实现契约见 [architecture.md](../architecture.md)。
+> 何时读：查阅 `Project / Thread` 通用 ADE 重塑的历史设计背景时读；本 RFC 正文已冻结，现行契约见 [architecture.md](../architecture.md)、[storage.md](../architecture/storage.md)、[delivery.md](../architecture/delivery.md)、[desktop.md](../architecture/desktop.md) 与 [local-api.md](../reference/local-api.md)。
 
-- **状态**：Accepted（已拍板设计，作为下一阶段 0.x 零垫片重构基线）
+- **状态**：Implemented（历史定稿快照，已冻结；不再随代码更新）
 - **关联文档**：[architecture.md](../architecture.md) · [decisions.md](../decisions.md) · [ROADMAP.md](../../ROADMAP.md) · [RFC-005](005-remote-access-and-evolution.md) · [RFC-006](006-harness-ecosystem-and-builtin-agent.md)
 
 ## 1. 背景与重构原则

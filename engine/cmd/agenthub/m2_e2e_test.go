@@ -112,13 +112,15 @@ func TestM2E2E_MCP_And_OpenCookieSession(t *testing.T) {
 	}
 
 	// 2. Create repo + work + edit file in worktree, then drive live engine through `agenthub mcp --work <id>` over stdio!
-	_, raw := apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/v2/repos", domain.RegisterRepoInput{RootPath: repoDir, DefaultBranch: "main"})
-	var repo domain.Repo
+	_, raw := apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/v2/projects", domain.RegisterProjectInput{WorkspaceRoot: repoDir})
+	var repo domain.Project
 	_ = json.Unmarshal(raw, &repo)
-	_, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/v2/works", domain.CreateWorkInput{RepoID: repo.RepoID, Title: "MCP E2E", Goal: "test mcp"})
-	var created struct{ Work domain.Work }
+	_, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/v2/threads", domain.CreateThreadInput{ProjectID: repo.ProjectID, Title: "MCP E2E", Goal: "test mcp", EnvMode: domain.EnvModeWorktree})
+	var created struct {
+		Work domain.Thread `json:"thread"`
+	}
 	_ = json.Unmarshal(raw, &created)
-	if err := os.WriteFile(filepath.Join(created.Work.WorktreePath, "hello.txt"), []byte("mcp-staged-content\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(created.Work.WorkspacePath, "hello.txt"), []byte("mcp-staged-content\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -129,7 +131,7 @@ func TestM2E2E_MCP_And_OpenCookieSession(t *testing.T) {
 	defer cancel()
 	done := make(chan int, 1)
 	go func() {
-		done <- runMCPCLI(ctx, []string{"--data-dir", dataDir, "--work", created.Work.WorkID}, inR, outW, &mcpErr)
+		done <- runMCPCLI(ctx, []string{"--data-dir", dataDir, "--thread", created.Work.ThreadID}, inR, outW, &mcpErr)
 		_ = outW.Close()
 	}()
 	scanner := bufio.NewScanner(outR)

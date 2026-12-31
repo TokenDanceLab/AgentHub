@@ -44,7 +44,7 @@ func (d *Driver) Probe(ctx context.Context, p domain.HarnessProfile) (domain.Pro
 func (d *Driver) RunTurn(ctx context.Context, p domain.HarnessProfile, req domain.TurnRequest, sink domain.TurnSink) (domain.TurnResult, error) {
 	p.PromptMode = cmp.Or(p.PromptMode, "arg")
 	p.OutputFormat = cmp.Or(p.OutputFormat, "text")
-	if sink == nil || req.WorktreeRoot == "" || req.ResumeSessionID != "" || (p.OutputFormat != "text" && p.OutputFormat != "stream-json") {
+	if sink == nil || req.WorkspacePath == "" || req.ResumeSessionID != "" || (p.OutputFormat != "text" && p.OutputFormat != "stream-json") {
 		return domain.TurnResult{Quiescent: true}, domain.NewError(domain.ErrCodeInvalidRequest, "invalid CLI turn or output format")
 	}
 	switch p.PromptMode {

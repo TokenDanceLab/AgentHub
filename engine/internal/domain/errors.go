@@ -29,13 +29,16 @@ const (
 	ErrCodeSnapshotTooLarge ErrorCode = "SNAPSHOT_TOO_LARGE"
 
 	// Snapshot, target & env validation errors (HTTP 422)
-	ErrCodeUnsupportedSnapshot ErrorCode = "UNSUPPORTED_SNAPSHOT"
-	ErrCodeEmptyDelivery       ErrorCode = "EMPTY_DELIVERY"
-	ErrCodeInvalidTarget       ErrorCode = "INVALID_TARGET"
-	ErrCodeEnvDenied           ErrorCode = "ENV_DENIED"
+	ErrCodeUnsupportedSnapshot     ErrorCode = "UNSUPPORTED_SNAPSHOT"
+	ErrCodeEmptyDelivery           ErrorCode = "EMPTY_DELIVERY"
+	ErrCodeInvalidTarget           ErrorCode = "INVALID_TARGET"
+	ErrCodeEnvDenied               ErrorCode = "ENV_DENIED"
+	ErrCodeGitRequired             ErrorCode = "GIT_REQUIRED"
+	ErrCodeCommandApprovalRequired ErrorCode = "COMMAND_APPROVAL_REQUIRED"
 
 	// Concurrency, staleness & delivery gate errors (HTTP 409)
-	ErrCodeWorkBusy            ErrorCode = "WORK_BUSY"
+	ErrCodeThreadBusy          ErrorCode = "THREAD_BUSY"
+	ErrCodeWorkspaceDirty      ErrorCode = "WORKSPACE_DIRTY"
 	ErrCodeInteractionClosed   ErrorCode = "INTERACTION_CLOSED"
 	ErrCodeStaleRevision       ErrorCode = "STALE_REVISION"
 	ErrCodeChecksRequired      ErrorCode = "CHECKS_REQUIRED"
@@ -59,7 +62,6 @@ const (
 	ErrCodeHarnessAuthUnavailable ErrorCode = "HARNESS_AUTH_UNAVAILABLE"
 )
 
-// Error is a structured domain error carrying a stable machine ErrorCode.
 type Error struct {
 	Code    ErrorCode
 	Message string
@@ -90,17 +92,14 @@ func (e *Error) Unwrap() error {
 	return e.Err
 }
 
-// NewError constructs a structured domain Error.
 func NewError(code ErrorCode, message string) *Error {
 	return &Error{Code: code, Message: message}
 }
 
-// WrapError constructs a structured domain Error wrapping an underlying cause.
 func WrapError(code ErrorCode, message string, err error) *Error {
 	return &Error{Code: code, Message: message, Err: err}
 }
 
-// CodeOf extracts the domain ErrorCode if err wraps a *domain.Error.
 func CodeOf(err error) ErrorCode {
 	var de *Error
 	if errors.As(err, &de) && de != nil {
@@ -109,7 +108,6 @@ func CodeOf(err error) ErrorCode {
 	return ""
 }
 
-// HasCode reports whether err carries the given domain ErrorCode.
 func HasCode(err error, code ErrorCode) bool {
 	return CodeOf(err) == code
 }

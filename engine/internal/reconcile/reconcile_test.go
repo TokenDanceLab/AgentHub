@@ -214,7 +214,7 @@ func TestBlockedDrainsRetainLock(t *testing.T) {
 		evidence string
 	}{
 		{"unavailable", domain.DrainProof{}, nil, unconfirmed, `{"reason":"inspector_unavailable"}`},
-		{"alive", domain.DrainProof{ReasonCode: domain.ErrCodeWorkBusy, EvidenceJSON: `{"remaining":2}`}, nil, domain.ErrCodeWorkBusy, `{"remaining":2}`},
+		{"alive", domain.DrainProof{ReasonCode: domain.ErrCodeThreadBusy, EvidenceJSON: `{"remaining":2}`}, nil, domain.ErrCodeThreadBusy, `{"remaining":2}`},
 		{"malformed", domain.DrainProof{EvidenceJSON: "secret"}, nil, unconfirmed, ""},
 		{"error", domain.DrainProof{Empty: true}, errors.New("secret"), unconfirmed, ""},
 		{"timeout", domain.DrainProof{Empty: true}, nil, unconfirmed, `{"reason":"inspect_timeout"}`},

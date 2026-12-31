@@ -54,7 +54,7 @@ func (r *Runtime) Run(ctx context.Context, p domain.HarnessProfile, req domain.T
 	defer cancel()
 	if _, busy := r.active.LoadOrStore(req.Owner, cancel); busy {
 		// Another turn owns this identity; do not claim the owner is quiescent.
-		return domain.TurnResult{Quiescent: false}, domain.NewError(domain.ErrCodeWorkBusy, "turn already active")
+		return domain.TurnResult{Quiescent: false}, domain.NewError(domain.ErrCodeThreadBusy, "turn already active")
 	}
 	defer r.active.Delete(req.Owner)
 	supervisor := r.Factory()
@@ -64,10 +64,10 @@ func (r *Runtime) Run(ctx context.Context, p domain.HarnessProfile, req domain.T
 	defer func() { _ = supervisor.Close() }()
 	// ACP discovery owns a supervisor but has no persisted work/run to attach to.
 	scopeID := req.Owner.RunID
-	if req.Owner.WorkID == "" {
+	if req.Owner.ThreadID == "" {
 		scopeID = ""
 	}
-	streams, err := supervisor.Start(ctx, domain.ProcSpec{ScopeID: scopeID, Dir: req.WorktreeRoot, Executable: exe, Args: args, Env: env, Grace: 2 * time.Second})
+	streams, err := supervisor.Start(ctx, domain.ProcSpec{ScopeID: scopeID, Dir: req.WorkspacePath, Executable: exe, Args: args, Env: env, Grace: 2 * time.Second})
 	if err != nil {
 		if domain.HasCode(err, domain.ErrCodeProcessTreeUnconfirmed) {
 			return domain.TurnResult{Quiescent: false}, err

@@ -42,7 +42,7 @@ func TestGoChecksStayInsideTheSelectedWorktree(t *testing.T) {
 	ctx := t.Context()
 	events, err := f.svc.SubscribeEvents(ctx)
 	requireOK(t, err)
-	root := f.work.WorktreePath
+	root := f.work.WorkspacePath
 	write := func(dir, name, body string) {
 		t.Helper()
 		requireOK(t, os.WriteFile(filepath.Join(dir, name), []byte(body), 0600))
@@ -54,9 +54,9 @@ func TestGoChecksStayInsideTheSelectedWorktree(t *testing.T) {
 	write(root, "standalone.go", "package standalone\n")
 	check := func(name, want string) {
 		t.Helper()
-		rev, err := f.svc.CaptureRevision(ctx, f.work.WorkID)
+		rev, err := f.svc.CaptureRevision(ctx, f.work.ThreadID)
 		requireOK(t, err)
-		c, err := f.svc.StartCheck(ctx, domain.StartCheckInput{WorkID: f.work.WorkID, RevisionID: rev.RevisionID, ExpectedRevisionDigest: rev.ContentDigest, CheckName: name})
+		c, err := f.svc.StartCheck(ctx, domain.StartCheckInput{ThreadID: f.work.ThreadID, RevisionID: rev.RevisionID, ExpectedRevisionDigest: rev.ContentDigest, CheckName: name})
 		requireOK(t, err)
 		if got := checkEvent(t, events, *c.RunID); got != want {
 			t.Fatalf("%s: got %s, want %s, checks=%+v", name, got, want, f.selected(t).Checks)
@@ -72,11 +72,11 @@ func TestGoChecksStayInsideTheSelectedWorktree(t *testing.T) {
 func TestCheckRegistrationRollsBackWithRun(t *testing.T) {
 	f := newRunFixture(t, nil)
 	ctx := t.Context()
-	id := f.work.WorkID
-	requireOK(t, os.WriteFile(filepath.Join(f.work.WorktreePath, "hello.txt"), []byte("edit"), 0600))
+	id := f.work.ThreadID
+	requireOK(t, os.WriteFile(filepath.Join(f.work.WorkspacePath, "hello.txt"), []byte("edit"), 0600))
 	rev, err := f.svc.CaptureRevision(ctx, id)
 	requireOK(t, err)
-	input := domain.StartCheckInput{WorkID: id, RevisionID: rev.RevisionID, ExpectedRevisionDigest: rev.ContentDigest, CheckName: "status"}
+	input := domain.StartCheckInput{ThreadID: id, RevisionID: rev.RevisionID, ExpectedRevisionDigest: rev.ContentDigest, CheckName: "status"}
 	pass := func() {
 		t.Helper()
 		check, err := f.svc.StartCheck(ctx, input)
@@ -104,7 +104,7 @@ func TestCheckRegistrationRollsBackWithRun(t *testing.T) {
 		if !reflect.DeepEqual(before, after) {
 			t.Fatalf("registration changed the run, prior evidence or audit cursor: runs=%d checks=%d seq=%d", len(after.Selected.Runs), len(after.Selected.Checks), after.Seq)
 		}
-		_, err = f.st.GetIdleWork(ctx, id)
+		_, err = f.st.GetIdleThread(ctx, id)
 		requireOK(t, err)
 		f.execSQL(t, "DROP TRIGGER no_registration")
 	}
@@ -130,11 +130,11 @@ func TestCheckSettlementStorageFailure(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newRunFixture(t, nil)
 			ctx := t.Context()
-			id := f.work.WorkID
-			requireOK(t, os.WriteFile(filepath.Join(f.work.WorktreePath, "hello.txt"), []byte("edit"), 0600))
+			id := f.work.ThreadID
+			requireOK(t, os.WriteFile(filepath.Join(f.work.WorkspacePath, "hello.txt"), []byte("edit"), 0600))
 			rev, err := f.svc.CaptureRevision(ctx, id)
 			requireOK(t, err)
-			input := domain.StartCheckInput{WorkID: id, RevisionID: rev.RevisionID, ExpectedRevisionDigest: rev.ContentDigest, CheckName: "status"}
+			input := domain.StartCheckInput{ThreadID: id, RevisionID: rev.RevisionID, ExpectedRevisionDigest: rev.ContentDigest, CheckName: "status"}
 			f.execSQL(t, "CREATE TRIGGER reject_result BEFORE UPDATE OF "+tc.target+" BEGIN SELECT RAISE(ABORT,'private-error'); END")
 			check, err := f.svc.StartCheck(ctx, input)
 			requireOK(t, err)
@@ -157,7 +157,7 @@ func TestCheckSettlementStorageFailure(t *testing.T) {
 				if err := f.svc.CancelRun(ctx, runID); err == nil {
 					t.Fatal("Stop reported success with storage still blocked")
 				}
-				if _, err := f.svc.CaptureRevision(ctx, id); !domain.HasCode(err, domain.ErrCodeWorkBusy) {
+				if _, err := f.svc.CaptureRevision(ctx, id); !domain.HasCode(err, domain.ErrCodeThreadBusy) {
 					t.Fatalf("lost worktree ownership: %v", err)
 				}
 			}
@@ -173,7 +173,7 @@ func TestCheckSettlementStorageFailure(t *testing.T) {
 				st, err := store.Open(f.data)
 				requireOK(t, err)
 				defer st.Close()
-				_, err = st.GetIdleWork(ctx, id)
+				_, err = st.GetIdleThread(ctx, id)
 				requireOK(t, err)
 				checks, err := st.ListChecksByRevision(ctx, rev.RevisionID)
 				requireOK(t, err)
@@ -257,7 +257,7 @@ func TestCheckDriftKeepsParallelStopAvailable(t *testing.T) {
 	events, err := svc.SubscribeEvents(ctx)
 	requireOK(t, err)
 	start := func(name string) (domain.Check, error) {
-		return svc.StartCheck(ctx, domain.StartCheckInput{WorkID: f.work.WorkID, RevisionID: f.rev.RevisionID, ExpectedRevisionDigest: f.rev.ContentDigest, CheckName: name})
+		return svc.StartCheck(ctx, domain.StartCheckInput{ThreadID: f.work.ThreadID, RevisionID: f.rev.RevisionID, ExpectedRevisionDigest: f.rev.ContentDigest, CheckName: name})
 	}
 	hold, err := start("hold")
 	requireOK(t, err)
@@ -265,20 +265,20 @@ func TestCheckDriftKeepsParallelStopAvailable(t *testing.T) {
 	conn, err := listener.Accept()
 	requireOK(t, err)
 	defer conn.Close()
-	if _, err := start("go-vet"); !domain.HasCode(err, domain.ErrCodeWorkBusy) {
+	if _, err := start("go-vet"); !domain.HasCode(err, domain.ErrCodeThreadBusy) {
 		t.Fatalf("captured an active check's temporary edit: %v", err)
 	}
-	requireOK(t, os.Remove(filepath.Join(f.work.WorktreePath, "progress.tmp")))
+	requireOK(t, os.Remove(filepath.Join(f.work.WorkspacePath, "progress.tmp")))
 	write, err := start("write")
 	requireOK(t, err)
 	event := checkEvent(t, events, *write.RunID)
-	if _, err := os.Stat(filepath.Join(f.work.WorktreePath, "untracked.patch")); err != nil {
+	if _, err := os.Stat(filepath.Join(f.work.WorkspacePath, "untracked.patch")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := start("go-vet"); !domain.HasCode(err, domain.ErrCodeWorkBusy) {
+	if _, err := start("go-vet"); !domain.HasCode(err, domain.ErrCodeThreadBusy) {
 		t.Errorf("admitted a check on a drifting worktree: %v", err)
 	}
-	snap, err := svc.GetSnapshot(ctx, f.work.WorkID)
+	snap, err := svc.GetSnapshot(ctx, f.work.ThreadID)
 	requireOK(t, err)
 	d := snap.Selected
 	if event != "check.failed" || len(d.Revisions) != 1 || d.Review.RevisionID != f.rev.RevisionID || d.Review.ChecksPassed ||
@@ -291,7 +291,7 @@ func TestCheckDriftKeepsParallelStopAvailable(t *testing.T) {
 	if got := checkEvent(t, events, *hold.RunID); got != "check.cancelled" {
 		t.Fatalf("Stop: %s", got)
 	}
-	snap, err = svc.GetSnapshot(ctx, f.work.WorkID)
+	snap, err = svc.GetSnapshot(ctx, f.work.ThreadID)
 	requireOK(t, err)
 	if len(snap.Selected.Revisions) != 2 || snap.Selected.Revisions[0].State != domain.RevisionStateStale ||
 		snap.Selected.Revisions[1].ContentDigest == f.rev.ContentDigest {

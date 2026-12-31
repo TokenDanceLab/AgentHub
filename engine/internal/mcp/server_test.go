@@ -30,7 +30,7 @@ func (c *clientStub) GetSnapshot(_ context.Context, id string) (domain.EngineSna
 
 func (c *clientStub) CaptureRevision(_ context.Context, id string) (domain.Revision, error) {
 	c.calls = append(c.calls, "stage:"+id)
-	return domain.Revision{WorkID: id, RevisionID: "rev", ContentDigest: hash, State: domain.RevisionStateDraft}, c.err
+	return domain.Revision{ThreadID: id, RevisionID: "rev", ContentDigest: hash, State: domain.RevisionStateDraft}, c.err
 }
 
 func (c *clientStub) StartCheck(_ context.Context, in domain.StartCheckInput) (domain.Check, error) {
@@ -41,7 +41,7 @@ func (c *clientStub) StartCheck(_ context.Context, in domain.StartCheckInput) (d
 func (c *clientStub) GetRevisionDiff(_ context.Context, req domain.DiffRequest) (domain.RevisionDiff, error) {
 	c.calls = append(c.calls, req)
 	return domain.RevisionDiff{
-		WorkID: req.WorkID, RevisionID: req.RevisionID, ContentDigest: req.ContentDigest,
+		ThreadID: req.ThreadID, RevisionID: req.RevisionID, ContentDigest: req.ContentDigest,
 		Files: []domain.DiffFile{{Path: "file", Patch: "+one\n+two"}}, NextCursor: "next",
 	}, c.err
 }
@@ -169,7 +169,7 @@ func TestListTools(t *testing.T) {
 		}
 	}
 	want := map[string][]string{
-		"stage_revision": nil, "get_work_status": nil,
+		"stage_revision": nil, "get_thread_status": nil,
 		"run_check":         {"revision_id", "expected_revision_digest", "check_name"},
 		"get_revision_diff": {"revision_id", "content_digest"},
 	}

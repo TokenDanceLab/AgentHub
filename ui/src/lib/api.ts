@@ -1,8 +1,78 @@
-export type Repo = {
-  repo_id: string
-  root_path: string
-  default_branch: string
-  state: string
+export type VcsKind = 'none' | 'git' | 'multi_repo'
+export type EnvMode = 'local' | 'worktree'
+export type RuntimeMode = 'supervised' | 'auto_edit' | 'full_access'
+export type ProjectState = 'active' | 'archived'
+export type ThreadState = 'active' | 'settled' | 'archived'
+
+export type EnvironmentSettings = {
+  default_env_mode: EnvMode
+  worktree_root: string
+  branch_prefix: string
+  default_runtime_mode: RuntimeMode
+}
+
+export type EnvironmentMeta = {
+  environment_id: string
+  epoch: number
+  settings: EnvironmentSettings
+  created_at: number
+  updated_at: number
+}
+
+export type ProjectSettings = {
+  default_env_mode?: EnvMode | ''
+  worktree_root?: string
+  branch_prefix?: string
+  default_runtime_mode?: RuntimeMode | ''
+  default_branch?: string
+  ignore_repositories?: string[]
+}
+
+export type ChildRepo = {
+  rel_path: string
+  name: string
+  default_branch?: string
+  has_commits: boolean
+  branches?: string[]
+}
+
+export type ProjectVcs = {
+  kind: VcsKind
+  default_branch?: string
+  has_commits?: boolean
+  branches?: string[]
+  repositories?: ChildRepo[]
+}
+
+export type ProjectCheckConfig = {
+  name: string
+  command: string[]
+  timeout_seconds?: number
+  command_hash?: string
+  approved?: boolean
+}
+
+export type ProjectConfig = {
+  default_env_mode?: EnvMode
+  ignore_repositories?: string[]
+  checks?: ProjectCheckConfig[]
+  worktree_setup?: string
+  worktree_setup_hash?: string
+  worktree_setup_approved?: boolean
+}
+
+export type Project = {
+  project_id: string
+  name: string
+  workspace_root: string
+  is_scratch?: boolean
+  pinned?: boolean
+  state: ProjectState
+  settings?: ProjectSettings
+  vcs: ProjectVcs
+  config?: ProjectConfig
+  created_at: number
+  updated_at: number
 }
 
 export type Harness = {
@@ -26,21 +96,26 @@ export type HarnessProbeResult = {
   reason?: string
 }
 
-export type Work = {
-  work_id: string
-  repo_id: string
+export type Thread = {
+  thread_id: string
+  project_id: string
   title: string
-  goal: string
-  worktree_path: string
-  branch_name: string
-  base_commit: string
-  target_branch: string
-  state: 'open' | 'delivered' | 'archived'
+  goal?: string
+  env_mode: EnvMode
+  runtime_mode: RuntimeMode
+  workspace_path: string
+  branch_name?: string
+  base_commit?: string
+  target_branch?: string
+  state: ThreadState
+  created_at: number
+  updated_at: number
 }
 
 export type Run = {
   run_id: string
-  work_id?: string
+  thread_id?: string
+  workspace_path?: string
   attempt: number
   created_at?: number
   finished_at?: number
@@ -75,13 +150,22 @@ export type Interaction = {
 }
 
 export type Revision = {
-  work_id: string
+  thread_id: string
   revision_id: string
   seq: number
   diff_summary_json?: string
   content_digest: string
   base_commit: string
   state: 'draft' | 'verified' | 'check_failed' | 'approved' | 'rejected' | 'delivered' | 'stale'
+}
+
+export type DiffSummary = {
+  files_changed: number
+  added: number
+  modified: number
+  deleted: number
+  additions: number
+  deletions: number
 }
 
 export type DiffFile = {
@@ -95,6 +179,16 @@ export type DiffFile = {
 }
 
 export type RevisionDiff = Pick<Revision, 'revision_id' | 'content_digest'> & {
+  thread_id?: string
+  files: DiffFile[] | null
+  next_cursor?: string
+}
+
+export type LiveDiffResult = {
+  thread_id: string
+  repo_rel_path?: string
+  base_ref?: string
+  summary: DiffSummary
   files: DiffFile[] | null
   next_cursor?: string
 }
@@ -132,8 +226,8 @@ export type Delivery = {
   error_code?: string
 }
 
-export type Detail = {
-  work: Work
+export type ThreadDetail = {
+  thread: Thread
   runs: Run[] | null
   interactions: Interaction[] | null
   revisions: Revision[] | null
@@ -150,19 +244,20 @@ export type Detail = {
   blockers: string[] | null
 }
 
-export type WorkSummary = {
+export type ThreadSummary = {
   badge: string
   harness_id?: string
 }
 
 export type EngineSnapshot = {
   seq: number
-  repos: Repo[] | null
-  works: Work[] | null
-  work_summaries?: Record<string, WorkSummary>
+  environment?: EnvironmentMeta
+  projects: Project[] | null
+  threads: Thread[] | null
+  thread_summaries?: Record<string, ThreadSummary>
   harnesses: Harness[] | null
   check_templates: string[] | null
-  selected?: Detail
+  selected?: ThreadDetail
 }
 
 export class ApiError extends Error {
@@ -191,22 +286,31 @@ export function getTransport(): Readonly<TransportConfig> {
   return transport
 }
 
-async function request<T>(path: string, body?: object, signal?: AbortSignal): Promise<T> {
+type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE'
+
+async function request<T>(
+  path: string,
+  options?: { method?: Method; body?: object; signal?: AbortSignal },
+): Promise<T> {
+  const method: Method = options?.method ?? (options?.body ? 'POST' : 'GET')
   const url = `${transport.baseURL}/v2/${path}`
   const headers: Record<string, string> = {}
   if (transport.bearerToken) {
     headers['Authorization'] = `Bearer ${transport.bearerToken}`
   }
-  if (body) {
-    headers['Content-Type'] = 'application/json'
+  if (method !== 'GET') {
     headers['X-AgentHub-CSRF'] = '1'
+  }
+  if (options?.body !== undefined) {
+    headers['Content-Type'] = 'application/json'
   }
   const init: RequestInit = {
     mode: transport.baseURL ? 'cors' : 'same-origin',
     redirect: 'error',
-    signal,
+    signal: options?.signal,
     ...(Object.keys(headers).length > 0 ? { headers } : {}),
-    ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
+    ...(method !== 'GET' ? { method } : {}),
+    ...(options?.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
   }
   const response = await fetch(url, init)
   if (!response.ok) {
@@ -222,72 +326,115 @@ async function request<T>(path: string, body?: object, signal?: AbortSignal): Pr
 }
 
 const id = encodeURIComponent
-const binding = (r: Revision) => ({
-  work_id: r.work_id,
-  revision_id: r.revision_id,
-  expected_revision_digest: r.content_digest,
-})
 
-export type NewWorkInput = Pick<Work, 'repo_id' | 'title' | 'goal'> & {
+export type CreateThreadInput = {
+  project_id?: string
+  title?: string
+  goal?: string
+  env_mode?: EnvMode
+  runtime_mode?: RuntimeMode
   target_branch?: string
-  harness_id: string
-  start_run: boolean
+  start_run?: boolean
+  harness_id?: string
+  instruction?: string
+}
+
+export type UpdateProjectInput = {
+  name?: string
+  pinned?: boolean
+  state?: ProjectState
+  settings?: ProjectSettings
+}
+
+export type UpdateThreadInput = {
+  title?: string
+  state?: ThreadState
+  runtime_mode?: RuntimeMode
 }
 
 export type InteractionDecision = 'approved_once' | 'approved_for_run' | 'rejected' | 'answered'
 
 export const api = {
-  snapshot: (work = '', signal?: AbortSignal) =>
-    request<EngineSnapshot>('snapshot' + (work ? '?work_id=' + id(work) : ''), undefined, signal),
-  pair: (code: string) => request<{ ok: boolean }>('pair', { code }),
+  snapshot: (thread = '', signal?: AbortSignal) =>
+    request<EngineSnapshot>('snapshot' + (thread ? '?thread_id=' + id(thread) : ''), { signal }),
+  pair: (code: string) => request<{ ok: boolean }>('pair', { body: { code } }),
+  updateEnvironmentSettings: (settings: EnvironmentSettings) =>
+    request<EnvironmentMeta>('environment/settings', { method: 'PATCH', body: settings }),
   probeHarness: (harnessId: string) =>
-    request<HarnessProbeResult>('harnesses/' + id(harnessId) + '/probe', {}),
-  register: (root_path: string, default_branch: string) =>
-    request<Repo>('repos', { root_path, default_branch }),
-  create: (input: NewWorkInput) => request<{ work: Work; run: Run | null }>('works', input),
-  start: (work: string, harness_id: string, instruction: string, resume_session: boolean) =>
-    request<Run>('works/' + id(work) + '/runs', { harness_id, instruction, resume_session }),
-  cancel: (run: string) => request<{ ok: boolean }>('runs/' + id(run) + '/cancel', {}),
-  capture: (work: string) => request<Revision>('works/' + id(work) + '/revisions', {}),
-  sync: (work: string) => request<Revision>('works/' + id(work) + '/sync-base', {}),
-  output: (run: string, cursor = '', signal?: AbortSignal) =>
+    request<HarnessProbeResult>('harnesses/' + id(harnessId) + '/probe', { body: {} }),
+  registerProject: (workspace_root: string, name?: string) =>
+    request<Project>('projects', { body: { workspace_root, ...(name ? { name } : {}) } }),
+  updateProject: (projectId: string, input: UpdateProjectInput) =>
+    request<Project>('projects/' + id(projectId), { method: 'PATCH', body: input }),
+  deleteProject: (projectId: string) =>
+    request<{ ok: boolean }>('projects/' + id(projectId), { method: 'DELETE' }),
+  initProjectGit: (projectId: string) =>
+    request<Project>('projects/' + id(projectId) + '/git-init', { body: {} }),
+  approveProjectCommand: (projectId: string, command_text: string) =>
+    request<Project>('projects/' + id(projectId) + '/approve-command', { body: { command_text } }),
+  createThread: (input: CreateThreadInput) =>
+    request<{ thread: Thread; run: Run | null }>('threads', { body: input }),
+  updateThread: (threadId: string, input: UpdateThreadInput) =>
+    request<Thread>('threads/' + id(threadId), { method: 'PATCH', body: input }),
+  deleteThread: (threadId: string, force = false) =>
+    request<{ ok: boolean }>('threads/' + id(threadId) + (force ? '?force=true' : ''), { method: 'DELETE' }),
+  startRun: (
+    threadId: string,
+    harness_id: string,
+    instruction: string,
+    resume_session: boolean,
+    runtime_mode?: RuntimeMode,
+  ) =>
+    request<Run>('threads/' + id(threadId) + '/runs', {
+      body: { harness_id, instruction, resume_session, ...(runtime_mode ? { runtime_mode } : {}) },
+    }),
+  cancelRun: (runId: string) => request<{ ok: boolean }>('runs/' + id(runId) + '/cancel', { body: {} }),
+  captureRevision: (threadId: string) =>
+    request<Revision>('threads/' + id(threadId) + '/revisions', { body: {} }),
+  syncBase: (threadId: string) =>
+    request<Revision>('threads/' + id(threadId) + '/sync-base', { body: {} }),
+  liveDiff: (threadId: string, repo = '', cursor = '', signal?: AbortSignal) => {
+    const params = new URLSearchParams()
+    if (repo) params.set('repo', repo)
+    if (cursor) params.set('cursor', cursor)
+    const qs = params.toString()
+    return request<LiveDiffResult>('threads/' + id(threadId) + '/diff' + (qs ? '?' + qs : ''), { signal })
+  },
+  output: (runId: string, cursor = '', signal?: AbortSignal) =>
     request<RunOutputPage>(
-      'runs/' + id(run) + '/output' + (cursor ? '?cursor=' + id(cursor) : ''),
-      undefined,
-      signal,
+      'runs/' + id(runId) + '/output' + (cursor ? '?cursor=' + id(cursor) : ''),
+      { signal },
     ),
-  decide: (item: Interaction, decision: InteractionDecision, answer?: string) =>
+  decideInteraction: (item: Interaction, decision: InteractionDecision, answer?: string) =>
     request<{ ok: boolean }>('interactions/' + id(item.interaction_id) + '/decide', {
-      run_id: item.run_id,
-      decision,
-      answer,
+      body: { run_id: item.run_id, decision, answer },
     }),
-  diff: (revision: string, digest: string, cursor: string, signal?: AbortSignal) =>
+  revisionDiff: (revisionId: string, digest: string, cursor = '', signal?: AbortSignal) =>
     request<RevisionDiff>(
-      'revisions/' +
-        id(revision) +
-        '/diff?content_digest=' +
-        id(digest) +
-        (cursor ? '&cursor=' + id(cursor) : ''),
-      undefined,
-      signal,
+      'revisions/' + id(revisionId) + '/diff?content_digest=' + id(digest) + (cursor ? '&cursor=' + id(cursor) : ''),
+      { signal },
     ),
-  check: (r: Revision, check_name: string) =>
-    request<Check>('checks', { ...binding(r), check_name }),
-  approve: (r: Revision, mode: Mode, comment: string) =>
-    request<Decision>('decisions', {
-      ...binding(r),
-      mode,
-      verdict: 'accept',
-      comment: comment || undefined,
+  startCheck: (thread_id: string, check_name: string, revision?: Revision) =>
+    request<Check>('checks', {
+      body: {
+        thread_id,
+        check_name,
+        ...(revision ? { revision_id: revision.revision_id, expected_revision_digest: revision.content_digest } : {}),
+      },
     }),
-  deliver: (r: Revision, mode: Mode, decision_id: string) =>
+  deliver: (thread_id: string, mode: Mode, options?: { revision?: Revision; delivery_branch?: string }) =>
     request<Delivery>('deliveries', {
-      ...binding(r),
-      op: 'deliver',
-      mode,
-      decision_id,
-      idempotency_key: crypto.randomUUID(),
+      body: {
+        op: 'deliver',
+        thread_id,
+        mode,
+        ...(options?.revision
+          ? { revision_id: options.revision.revision_id, expected_revision_digest: options.revision.content_digest }
+          : {}),
+        ...(options?.delivery_branch ? { delivery_branch: options.delivery_branch } : {}),
+        idempotency_key: crypto.randomUUID(),
+      },
     }),
-  probe: (delivery_id: string) => request<Delivery>('deliveries', { op: 'probe', delivery_id }),
+  probeDelivery: (delivery_id: string) =>
+    request<Delivery>('deliveries', { body: { op: 'probe', delivery_id } }),
 }

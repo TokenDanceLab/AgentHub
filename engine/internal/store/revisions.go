@@ -12,7 +12,7 @@ func stale() error {
 }
 
 func current(ctx context.Context, tx *sql.Tx, id, digest string) (domain.Revision, error) {
-	r, err := scanRevision(tx.QueryRowContext(ctx, revisions+" WHERE revision_id=?", id))
+	r, err := scanRevision(tx.QueryRowContext(ctx, revisionsQuery+" WHERE revision_id=?", id))
 	if err != nil {
 		return r, err
 	}
@@ -23,15 +23,13 @@ func current(ctx context.Context, tx *sql.Tx, id, digest string) (domain.Revisio
 }
 
 func invalidate(ctx context.Context, tx *sql.Tx, prev domain.Revision, at int64) error {
-	// A live check needs its current revision for Stop. The last check can
-	// replace it after releasing its run in this same transaction.
-	if err := cas(ctx, tx, domain.ErrCodeWorkBusy, `UPDATE revisions SET state='stale' WHERE revision_id=?
+	if err := cas(ctx, tx, domain.ErrCodeThreadBusy, `UPDATE revisions SET state='stale' WHERE revision_id=?
 		AND state NOT IN ('delivered','stale') AND NOT EXISTS(
 		SELECT 1 FROM deliveries WHERE revision_id=? AND state='committing')
-		AND NOT EXISTS(SELECT 1 FROM runs WHERE work_id=? AND kind='check' AND resource_state IN ('active','draining'))`,
-		prev.RevisionID, prev.RevisionID, prev.WorkID); err != nil {
-		if domain.HasCode(err, domain.ErrCodeWorkBusy) {
-			return domain.NewError(domain.ErrCodeWorkBusy, "worktree changed, wait for checks or delivery to finish before capturing again")
+		AND NOT EXISTS(SELECT 1 FROM runs WHERE thread_id=? AND kind='check' AND resource_state IN ('active','draining'))`,
+		prev.RevisionID, prev.RevisionID, prev.ThreadID); err != nil {
+		if domain.HasCode(err, domain.ErrCodeThreadBusy) {
+			return domain.NewError(domain.ErrCodeThreadBusy, "workspace changed; wait for checks or delivery to finish before capturing again")
 		}
 		return err
 	}
@@ -41,7 +39,7 @@ func invalidate(ctx context.Context, tx *sql.Tx, prev domain.Revision, at int64)
 	if _, err := tx.ExecContext(ctx, "UPDATE decisions SET stale=1 WHERE revision_id=?", prev.RevisionID); err != nil {
 		return err
 	}
-	return audit(ctx, tx, prev.WorkID, "", "revision.stale", payload{"revision_id": prev.RevisionID}, at)
+	return audit(ctx, tx, prev.ThreadID, "", "revision.stale", payload{"revision_id": prev.RevisionID}, at)
 }
 
 func optionalID(id *string) string {
@@ -67,12 +65,12 @@ func (s *Store) ConfirmRevision(ctx context.Context, id, digest string) error {
 		if err != nil {
 			return err
 		}
-		return audit(ctx, tx, r.WorkID, "", "revision.confirmed", payload{"revision_id": id}, domain.NowMillis())
+		return audit(ctx, tx, r.ThreadID, "", "revision.confirmed", payload{"revision_id": id}, domain.NowMillis())
 	})
 }
 
 func captureRevision(ctx context.Context, tx *sql.Tx, r *domain.Revision) error {
-	prev, err := scanRevision(tx.QueryRowContext(ctx, revisions+" WHERE work_id=? ORDER BY seq DESC LIMIT 1", r.WorkID))
+	prev, err := scanRevision(tx.QueryRowContext(ctx, revisionsQuery+" WHERE thread_id=? ORDER BY seq DESC LIMIT 1", r.ThreadID))
 	if err != nil && !domain.HasCode(err, domain.ErrCodeNotFound) {
 		return err
 	}
@@ -87,19 +85,17 @@ func captureRevision(ctx context.Context, tx *sql.Tx, r *domain.Revision) error 
 			return err
 		}
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO revisions VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, r.RevisionID, r.WorkID, r.Seq, r.ParentRevisionID,
+	_, err = tx.ExecContext(ctx, `INSERT INTO revisions VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, r.RevisionID, r.ThreadID, r.Seq, r.ParentRevisionID,
 		r.Source, r.SourceRunID, r.BaseCommit, r.HeadCommit, r.ContentDigest, r.DiffSummaryJSON, r.State, r.CreatedAt)
 	if err != nil {
 		return err
 	}
-	if err := cas(ctx, tx, domain.ErrCodeNotFound, "UPDATE works SET updated_at=? WHERE work_id=?", r.CreatedAt, r.WorkID); err != nil {
+	if err := cas(ctx, tx, domain.ErrCodeNotFound, "UPDATE threads SET updated_at=? WHERE thread_id=?", r.CreatedAt, r.ThreadID); err != nil {
 		return err
 	}
-	return audit(ctx, tx, r.WorkID, optionalID(r.SourceRunID), "revision.captured", payload{"revision_id": r.RevisionID, "seq": r.Seq}, r.CreatedAt)
+	return audit(ctx, tx, r.ThreadID, optionalID(r.SourceRunID), "revision.captured", payload{"revision_id": r.RevisionID, "seq": r.Seq}, r.CreatedAt)
 }
 
-// Derive the review state from all current checks. A late result must never
-// revive a superseded revision or overwrite a human verdict.
 func refreshChecks(ctx context.Context, tx *sql.Tx, id string, state domain.RevisionState) error {
 	switch state {
 	case domain.RevisionStateDraft, domain.RevisionStateVerified, domain.RevisionStateCheckFailed:
@@ -133,10 +129,10 @@ func (s *Store) createCheck(ctx context.Context, c domain.Check, owner *domain.R
 			return err
 		}
 		if activeInflight {
-			return domain.NewError(domain.ErrCodeWorkBusy, "check already in progress")
+			return domain.NewError(domain.ErrCodeThreadBusy, "check already in progress")
 		}
 		if owner != nil {
-			if owner.RunID == "" || owner.RunID != optionalID(c.RunID) || owner.WorkID != r.WorkID ||
+			if owner.RunID == "" || owner.RunID != optionalID(c.RunID) || owner.ThreadID != r.ThreadID ||
 				owner.Kind != domain.RunKindCheck || owner.State != domain.RunStateRunning || c.Status != domain.CheckStatusRunning || c.Stale {
 				return domain.NewError(domain.ErrCodeInvalidRequest, "check requires a matching active run")
 			}
@@ -155,11 +151,10 @@ func (s *Store) createCheck(ctx context.Context, c domain.Check, owner *domain.R
 		if err := refreshChecks(ctx, tx, r.RevisionID, r.State); err != nil {
 			return err
 		}
-		return audit(ctx, tx, r.WorkID, optionalID(c.RunID), "check.created", payload{"check_id": c.CheckID, "revision_id": c.RevisionID}, domain.NowMillis())
+		return audit(ctx, tx, r.ThreadID, optionalID(c.RunID), "check.created", payload{"check_id": c.CheckID, "revision_id": c.RevisionID}, domain.NowMillis())
 	})
 }
 
-// CompleteCheck is for standalone checks without a process owner.
 func (s *Store) CompleteCheck(ctx context.Context, id string, status domain.CheckStatus, exitCode *int, evidence string, markStale bool, finishedAt int64) error {
 	return s.FinishCheck(ctx, domain.Check{
 		CheckID: id, Status: status, ExitCode: exitCode, EvidenceJSON: evidence, Stale: markStale, FinishedAt: &finishedAt,
@@ -171,10 +166,10 @@ func (s *Store) FinishCheck(ctx context.Context, c domain.Check, run domain.Run,
 		return domain.NewError(domain.ErrCodeInvalidRequest, "check has not finished")
 	}
 	return s.write(ctx, func(tx *sql.Tx) error {
-		var workID, revisionID, runID string
+		var threadID, revisionID, runID string
 		var state domain.RevisionState
-		err := tx.QueryRowContext(ctx, `SELECT work_id,revision_id,coalesce(run_id,''),state FROM checks JOIN revisions USING(revision_id)
-			WHERE check_id=?`, c.CheckID).Scan(&workID, &revisionID, &runID, &state)
+		err := tx.QueryRowContext(ctx, `SELECT thread_id,revision_id,coalesce(run_id,''),state FROM checks JOIN revisions USING(revision_id)
+			WHERE check_id=?`, c.CheckID).Scan(&threadID, &revisionID, &runID, &state)
 		if err != nil {
 			return err
 		}
@@ -189,7 +184,7 @@ func (s *Store) FinishCheck(ctx context.Context, c domain.Check, run domain.Run,
 		if err := refreshChecks(ctx, tx, revisionID, state); err != nil {
 			return err
 		}
-		if err := audit(ctx, tx, workID, runID, "check."+string(c.Status), payload{"check_id": c.CheckID, "revision_id": revisionID}, *c.FinishedAt); err != nil {
+		if err := audit(ctx, tx, threadID, runID, "check."+string(c.Status), payload{"check_id": c.CheckID, "revision_id": revisionID}, *c.FinishedAt); err != nil {
 			return err
 		}
 		if runID != "" {
@@ -200,17 +195,17 @@ func (s *Store) FinishCheck(ctx context.Context, c domain.Check, run domain.Run,
 			case domain.CheckStatusCancelled:
 				run.State = domain.RunStateCancelled
 			}
-			if err := cas(ctx, tx, domain.ErrCodeWorkBusy, `UPDATE runs SET state=?,resource_state=?,finished_at=?,error_code=?,error_message=?
-				WHERE run_id=? AND work_id=? AND kind='check' AND state='running'`,
-				run.State, run.ResourceState, *c.FinishedAt, run.ErrorCode, run.ErrorMessage, runID, workID); err != nil {
+			if err := cas(ctx, tx, domain.ErrCodeThreadBusy, `UPDATE runs SET state=?,resource_state=?,finished_at=?,error_code=?,error_message=?
+				WHERE run_id=? AND thread_id=? AND kind='check' AND state='running'`,
+				run.State, run.ResourceState, *c.FinishedAt, run.ErrorCode, run.ErrorMessage, runID, threadID); err != nil {
 				return err
 			}
-			if err := audit(ctx, tx, workID, runID, "run."+string(run.State), payload{"resource_state": run.ResourceState}, *c.FinishedAt); err != nil {
+			if err := audit(ctx, tx, threadID, runID, "run."+string(run.State), payload{"resource_state": run.ResourceState}, *c.FinishedAt); err != nil {
 				return err
 			}
 		}
 		if capture != nil {
-			if !c.Stale || runID == "" || capture.WorkID != workID || capture.Source != domain.RevisionSourceSubmit || capture.SourceRunID != nil {
+			if !c.Stale || runID == "" || capture.ThreadID != threadID || capture.Source != domain.RevisionSourceSubmit || capture.SourceRunID != nil {
 				return domain.NewError(domain.ErrCodeInvalidRequest, "invalid check revision")
 			}
 			rev := *capture
@@ -229,11 +224,6 @@ func (s *Store) RecordDecision(ctx context.Context, d domain.Decision) error {
 		if d.Stale {
 			return stale()
 		}
-		if d.Verdict == domain.DecisionVerdictAccept {
-			if err := requirePassingChecks(ctx, tx, r); err != nil {
-				return err
-			}
-		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO decisions VALUES(?,?,?,?,?,?,0,?)`, d.DecisionID, d.RevisionID, d.ContentDigest,
 			d.TargetDigest, d.Verdict, d.Comment, d.DecidedAt)
 		if err != nil {
@@ -246,6 +236,6 @@ func (s *Store) RecordDecision(ctx context.Context, d domain.Decision) error {
 		if err := cas(ctx, tx, domain.ErrCodeStaleRevision, "UPDATE revisions SET state=? WHERE revision_id=? AND state=?", state, r.RevisionID, r.State); err != nil {
 			return err
 		}
-		return audit(ctx, tx, r.WorkID, "", "decision.recorded", payload{"decision_id": d.DecisionID, "revision_id": d.RevisionID, "verdict": d.Verdict}, d.DecidedAt)
+		return audit(ctx, tx, r.ThreadID, "", "decision.recorded", payload{"decision_id": d.DecisionID, "revision_id": d.RevisionID, "verdict": d.Verdict}, d.DecidedAt)
 	})
 }

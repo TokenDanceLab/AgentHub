@@ -18,19 +18,21 @@ type HostService struct {
 	demoEngine     *embedded.DemoInstance
 	allowedOrigins []string
 	demo           bool
-	workID         string
+	threadID       string
 	caller         func(context.Context) string
-	pick           func() ([]string, error)
+	pick           func(title string) ([]string, error)
 	open           func(string) error
+	openDir        func(string) error
+	openTerm       func(string) error
 	input          workbenchMemory
 }
 
 type BootstrapInfo struct {
-	BaseURL     string `json:"base_url"`
-	BearerToken string `json:"bearer_token"`
-	DemoMode    bool   `json:"demo_mode"`
-	DemoWorkID  string `json:"demo_work_id,omitempty"`
-	CanExitDemo bool   `json:"can_exit_demo,omitempty"`
+	BaseURL      string `json:"base_url"`
+	BearerToken  string `json:"bearer_token"`
+	DemoMode     bool   `json:"demo_mode"`
+	DemoThreadID string `json:"demo_thread_id,omitempty"`
+	CanExitDemo  bool   `json:"can_exit_demo,omitempty"`
 }
 
 var errCaller = errors.New("untrusted desktop caller")
@@ -59,21 +61,21 @@ func (h *HostService) activeEngine() *embedded.Instance {
 func (h *HostService) bootstrapLocked() BootstrapInfo {
 	if h.demoEngine != nil {
 		return BootstrapInfo{
-			BaseURL:     h.demoEngine.URL(),
-			BearerToken: h.demoEngine.BearerToken(),
-			DemoMode:    true,
-			DemoWorkID:  h.demoEngine.WorkID,
-			CanExitDemo: h.engine != nil,
+			BaseURL:      h.demoEngine.URL(),
+			BearerToken:  h.demoEngine.BearerToken(),
+			DemoMode:     true,
+			DemoThreadID: h.demoEngine.ThreadID,
+			CanExitDemo:  h.engine != nil,
 		}
 	}
 	if h.engine == nil {
 		return BootstrapInfo{}
 	}
 	return BootstrapInfo{
-		BaseURL:     h.engine.URL(),
-		BearerToken: h.engine.BearerToken(),
-		DemoMode:    h.demo,
-		DemoWorkID:  h.workID,
+		BaseURL:      h.engine.URL(),
+		BearerToken:  h.engine.BearerToken(),
+		DemoMode:     h.demo,
+		DemoThreadID: h.threadID,
 	}
 }
 
@@ -161,11 +163,14 @@ func (h *HostService) ExitDemo(ctx context.Context) (BootstrapInfo, error) {
 	return info, nil
 }
 
-func pickDirectory() ([]string, error) {
-	return mygo.Dialog.Open(mygo.OpenDialogOptions{Title: "Select Git repository", Directory: true})
+func pickDirectory(title string) ([]string, error) {
+	if strings.TrimSpace(title) == "" {
+		title = "Open folder"
+	}
+	return mygo.Dialog.Open(mygo.OpenDialogOptions{Title: title, Directory: true})
 }
 
-func (h *HostService) PickRepoDirectory(ctx context.Context) (*embedded.RepoInfo, error) {
+func (h *HostService) PickProjectDirectory(ctx context.Context) (*embedded.ProjectInfo, error) {
 	if !trusted(h.caller(ctx)) {
 		return nil, errCaller
 	}
@@ -174,19 +179,52 @@ func (h *HostService) PickRepoDirectory(ctx context.Context) (*embedded.RepoInfo
 	engine := h.engine
 	h.mu.Unlock()
 	if inDemo {
-		return nil, errors.New("adding repositories is disabled in demo mode")
+		return nil, errors.New("adding folders is disabled in demo mode")
 	}
-	paths, err := h.pick()
+	paths, err := h.pick("Open folder")
 	if err != nil || len(paths) == 0 {
 		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	repo, err := engine.AllowAndRegisterRepo(ctx, paths[0], "")
+	project, err := engine.AllowAndRegisterProject(ctx, paths[0])
 	if err != nil {
 		return nil, err
 	}
-	return &repo, nil
+	return &project, nil
+}
+
+func (h *HostService) PickDirectory(ctx context.Context, title string) (string, error) {
+	if !trusted(h.caller(ctx)) {
+		return "", errCaller
+	}
+	paths, err := h.pick(title)
+	if err != nil || len(paths) == 0 {
+		return "", err
+	}
+	return paths[0], nil
+}
+
+func (h *HostService) OpenDirectory(ctx context.Context, targetPath string) error {
+	if !trusted(h.caller(ctx)) {
+		return errCaller
+	}
+	eng := h.activeEngine()
+	if eng == nil || !eng.IsAuthorizedPath(targetPath) {
+		return errors.New("path outside authorized workspace")
+	}
+	return h.openDir(targetPath)
+}
+
+func (h *HostService) OpenTerminal(ctx context.Context, targetPath string) error {
+	if !trusted(h.caller(ctx)) {
+		return errCaller
+	}
+	eng := h.activeEngine()
+	if eng == nil || !eng.IsAuthorizedPath(targetPath) {
+		return errors.New("path outside authorized workspace")
+	}
+	return h.openTerm(targetPath)
 }
 
 func external(raw string) bool {

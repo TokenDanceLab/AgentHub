@@ -19,7 +19,7 @@ import (
 
 type targetSpec struct {
 	Mode           domain.DeliveryMode `json:"mode"`
-	RepoID         string              `json:"repo_id"`
+	ProjectID      string              `json:"project_id"`
 	RepoRoot       string              `json:"repo_root"`
 	TargetRef      string              `json:"target_ref"`
 	DeliveryBranch string              `json:"delivery_branch"`
@@ -109,7 +109,7 @@ func (a *Adapter) PlanDelivery(ctx context.Context, req domain.DeliveryRequest) 
 	if err != nil {
 		return zero, err
 	}
-	if !idPattern.MatchString(req.DeliveryID) || req.RepoID == "" {
+	if !idPattern.MatchString(req.DeliveryID) || req.ProjectID == "" {
 		return zero, invalid()
 	}
 	m, err := a.load(req.ContentDigest)
@@ -123,15 +123,19 @@ func (a *Adapter) PlanDelivery(ctx context.Context, req domain.DeliveryRequest) 
 	if err != nil {
 		return zero, err
 	}
-	s := targetSpec{Mode: req.Mode, RepoID: req.RepoID, RepoRoot: repo, TargetRef: target, Base: m.Base}
+	s := targetSpec{Mode: req.Mode, ProjectID: req.ProjectID, RepoRoot: repo, TargetRef: target, Base: m.Base}
 	switch req.Mode {
 	case domain.DeliveryModeBranch:
 		branch := req.DeliveryBranch
 		if branch == "" {
-			if !idPattern.MatchString(req.WorkID) {
+			if !idPattern.MatchString(req.ThreadID) {
 				return zero, invalid()
 			}
-			branch = "agenthub/" + req.WorkID
+			prefix := strings.TrimSpace(req.BranchPrefix)
+			if prefix == "" {
+				prefix = "agenthub/"
+			}
+			branch = prefix + req.ThreadID
 		}
 		s.DeliveryBranch, err = branchRef(ctx, repo, branch)
 		if err != nil || same(s.DeliveryBranch, target) {
@@ -157,6 +161,6 @@ func (a *Adapter) PlanDelivery(ctx context.Context, req domain.DeliveryRequest) 
 	if err != nil {
 		return zero, err
 	}
-	return domain.DeliveryPlan{TargetKey: s.key(), TargetDigest: TargetDigest(s.Mode, s.RepoID, s.TargetRef, s.Base),
+	return domain.DeliveryPlan{TargetKey: s.key(), TargetDigest: TargetDigest(s.Mode, s.ProjectID, s.TargetRef, s.Base),
 		TargetSpecJSON: string(data), CommitOID: s.Commit, ExpectedTree: s.Tree, BaseCommit: s.Base}, nil
 }

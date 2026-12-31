@@ -12,17 +12,17 @@ func TestDemoHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.caller = func(context.Context) string { return frontend + "/" }
-	h.pick = func() ([]string, error) { t.Fatal("demo opened a real picker"); return nil, nil }
-	if _, err := h.PickRepoDirectory(t.Context()); err == nil {
-		t.Fatal("demo allowed repo")
+	h.pick = func(string) ([]string, error) { t.Fatal("demo opened a real picker"); return nil, nil }
+	if _, err := h.PickProjectDirectory(t.Context()); err == nil {
+		t.Fatal("demo allowed adding project")
 	}
 	b, err := h.Bootstrap(t.Context())
-	if err != nil || !b.DemoMode || b.DemoWorkID == "" {
+	if err != nil || !b.DemoMode || b.DemoThreadID == "" {
 		t.Fatalf("demo bootstrap: %v", err)
 	}
 	body := snapshot(t, b, webOrigin(), b.BearerToken, 200)
-	if !strings.Contains(body, b.DemoWorkID) {
-		t.Fatal("demo work absent")
+	if !strings.Contains(body, b.DemoThreadID) {
+		t.Fatal("demo thread absent")
 	}
 	if profiles := harnessProtocols(t, body); len(profiles) != 1 || profiles["demo"] != "demo" {
 		t.Fatal("expected only the scripted demo harness")

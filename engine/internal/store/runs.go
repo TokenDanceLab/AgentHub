@@ -12,13 +12,13 @@ import (
 
 type payload map[string]any
 
-func audit(ctx context.Context, tx *sql.Tx, workID, runID, kind string, data payload, at int64) error {
+func audit(ctx context.Context, tx *sql.Tx, threadID, runID, kind string, data payload, at int64) error {
 	raw, err := json.Marshal(data)
 	if err != nil {
 		return domain.WrapError(domain.ErrCodeInvalidRequest, "invalid event payload", err)
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO events(work_id,run_id,event_type,payload_json,created_at)
-		VALUES(NULLIF(?,''),NULLIF(?,''),?,?,?)`, workID, runID, kind, string(raw), at)
+	_, err = tx.ExecContext(ctx, `INSERT INTO events(thread_id,run_id,event_type,payload_json,created_at)
+		VALUES(NULLIF(?,''),NULLIF(?,''),?,?,?)`, threadID, runID, kind, string(raw), at)
 	return err
 }
 
@@ -37,33 +37,118 @@ func cas(ctx context.Context, tx *sql.Tx, code domain.ErrorCode, query string, a
 	return nil
 }
 
-func (s *Store) CreateRepo(ctx context.Context, r domain.Repo) error {
+func (s *Store) CreateProject(ctx context.Context, p domain.Project) error {
+	raw, err := json.Marshal(p.Settings)
+	if err != nil {
+		return domain.WrapError(domain.ErrCodeInvalidRequest, "invalid project settings", err)
+	}
 	return s.write(ctx, func(tx *sql.Tx) error {
-		err := cas(ctx, tx, domain.ErrCodeIdempotencyConflict, "INSERT INTO repos VALUES(?,?,?,?,?) ON CONFLICT(root_path) DO NOTHING", r.RepoID, r.RootPath, r.DefaultBranch, r.State, r.CreatedAt)
+		err := cas(ctx, tx, domain.ErrCodeIdempotencyConflict,
+			`INSERT INTO projects(project_id,name,workspace_root,is_scratch,pinned,state,settings_json,created_at,updated_at)
+			 VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(workspace_root) DO NOTHING`,
+			p.ProjectID, p.Name, p.WorkspaceRoot, p.IsScratch, p.Pinned, p.State, string(raw), p.CreatedAt, p.UpdatedAt)
 		if err != nil {
 			return err
 		}
-		return audit(ctx, tx, "", "", "repo.created", payload{"repo_id": r.RepoID}, r.CreatedAt)
+		return audit(ctx, tx, "", "", "project.created", payload{"project_id": p.ProjectID}, p.CreatedAt)
 	})
 }
 
-func (s *Store) CreateWork(ctx context.Context, w domain.Work) error {
+func (s *Store) UpdateProject(ctx context.Context, p domain.Project) error {
+	raw, err := json.Marshal(p.Settings)
+	if err != nil {
+		return domain.WrapError(domain.ErrCodeInvalidRequest, "invalid project settings", err)
+	}
 	return s.write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO works VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, w.WorkID, w.RepoID, w.Title, w.Goal,
-			w.AdapterKind, w.WorktreePath, w.BranchName, w.BaseCommit, w.TargetBranch, w.State, w.CreatedAt, w.UpdatedAt)
+		if err := cas(ctx, tx, domain.ErrCodeNotFound,
+			`UPDATE projects SET name=?,pinned=?,state=?,settings_json=?,updated_at=? WHERE project_id=?`,
+			p.Name, p.Pinned, p.State, string(raw), p.UpdatedAt, p.ProjectID); err != nil {
+			return err
+		}
+		return audit(ctx, tx, "", "", "project.updated", payload{"project_id": p.ProjectID}, p.UpdatedAt)
+	})
+}
+
+func (s *Store) DeleteProject(ctx context.Context, projectID string, now int64) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		var activeRuns bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(
+			SELECT 1 FROM runs r JOIN threads t USING(thread_id)
+			WHERE t.project_id=? AND r.resource_state IN ('active','draining'))`, projectID).Scan(&activeRuns); err != nil {
+			return err
+		}
+		if activeRuns {
+			return domain.NewError(domain.ErrCodeThreadBusy, "stop active runs in this project before removing it")
+		}
+		if err := cas(ctx, tx, domain.ErrCodeNotFound,
+			`UPDATE projects SET state='archived',pinned=0,updated_at=? WHERE project_id=? AND state='active'`,
+			now, projectID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE threads SET state='archived',updated_at=? WHERE project_id=? AND state<>'archived'`, now, projectID); err != nil {
+			return err
+		}
+		return audit(ctx, tx, "", "", "project.archived", payload{"project_id": projectID}, now)
+	})
+}
+
+func (s *Store) ApproveProjectCommand(ctx context.Context, projectID, commandHash, commandText string, approvedAt int64) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO project_command_approvals(project_id,command_hash,command_text,approved_at)
+			VALUES(?,?,?,?) ON CONFLICT(project_id,command_hash) DO UPDATE SET approved_at=excluded.approved_at`,
+			projectID, commandHash, commandText, approvedAt)
 		if err != nil {
 			return err
 		}
-		return audit(ctx, tx, w.WorkID, "", "work.created", payload{"repo_id": w.RepoID}, w.CreatedAt)
+		return audit(ctx, tx, "", "", "project.command_approved", payload{"project_id": projectID, "command_hash": commandHash}, approvedAt)
 	})
 }
 
-func (s *Store) UpdateWorkBaseCommit(ctx context.Context, workID, baseCommit string, updatedAt int64) error {
+func (s *Store) CreateThread(ctx context.Context, t domain.Thread) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
-		if err := cas(ctx, tx, domain.ErrCodeNotFound, `UPDATE works SET base_commit=?,updated_at=? WHERE work_id=?`, baseCommit, updatedAt, workID); err != nil {
+		_, err := tx.ExecContext(ctx, `INSERT INTO threads VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			t.ThreadID, t.ProjectID, t.Title, t.Goal, t.EnvMode, t.RuntimeMode,
+			t.WorkspacePath, t.BranchName, t.BaseCommit, t.TargetBranch, t.State, t.CreatedAt, t.UpdatedAt)
+		if err != nil {
 			return err
 		}
-		return audit(ctx, tx, workID, "", "work.base_synced", payload{"base_commit": baseCommit}, updatedAt)
+		return audit(ctx, tx, t.ThreadID, "", "thread.created", payload{"project_id": t.ProjectID, "env_mode": t.EnvMode}, t.CreatedAt)
+	})
+}
+
+func (s *Store) UpdateThread(ctx context.Context, t domain.Thread) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		if err := cas(ctx, tx, domain.ErrCodeNotFound,
+			`UPDATE threads SET title=?,state=?,runtime_mode=?,updated_at=? WHERE thread_id=?`,
+			t.Title, t.State, t.RuntimeMode, t.UpdatedAt, t.ThreadID); err != nil {
+			return err
+		}
+		return audit(ctx, tx, t.ThreadID, "", "thread.updated", payload{"state": t.State, "runtime_mode": t.RuntimeMode}, t.UpdatedAt)
+	})
+}
+
+func (s *Store) UpdateThreadBaseCommit(ctx context.Context, threadID, baseCommit string, updatedAt int64) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		if err := cas(ctx, tx, domain.ErrCodeNotFound, `UPDATE threads SET base_commit=?,updated_at=? WHERE thread_id=?`, baseCommit, updatedAt, threadID); err != nil {
+			return err
+		}
+		return audit(ctx, tx, threadID, "", "thread.base_synced", payload{"base_commit": baseCommit}, updatedAt)
+	})
+}
+
+func (s *Store) DeleteThread(ctx context.Context, threadID string, now int64) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		var busy bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM runs WHERE thread_id=? AND resource_state IN ('active','draining'))`, threadID).Scan(&busy); err != nil {
+			return err
+		}
+		if busy {
+			return domain.NewError(domain.ErrCodeThreadBusy, "stop active runs before deleting this thread")
+		}
+		if err := cas(ctx, tx, domain.ErrCodeNotFound, `UPDATE threads SET state='archived',updated_at=? WHERE thread_id=? AND state<>'archived'`, now, threadID); err != nil {
+			return err
+		}
+		return audit(ctx, tx, threadID, "", "thread.archived", payload{}, now)
 	})
 }
 
@@ -77,8 +162,6 @@ func (s *Store) CreateRun(ctx context.Context, r domain.Run) (domain.Run, error)
 	return r, nil
 }
 
-// Keep a confirmed continuation through a crash during process startup.
-// Do not scan the transcript or fall back past a newer non-resumable run.
 func (s *Store) CreateResumedRun(ctx context.Context, r domain.Run) (domain.Run, error) {
 	if r.Kind != domain.RunKindAgent || r.State != domain.RunStateRunning || r.HarnessSessionRef != nil {
 		return domain.Run{}, domain.NewError(domain.ErrCodeInvalidRequest, "invalid session continuation")
@@ -86,18 +169,18 @@ func (s *Store) CreateResumedRun(ctx context.Context, r domain.Run) (domain.Run,
 	err := s.write(ctx, func(tx *sql.Tx) error {
 		var ref sql.NullString
 		err := tx.QueryRowContext(ctx, `SELECT CASE WHEN session_resumable THEN harness_session_ref END
-   FROM runs WHERE work_id=? AND harness_id=? AND kind='agent' ORDER BY attempt DESC LIMIT 1`, r.WorkID, r.HarnessID).Scan(&ref)
+   FROM runs WHERE thread_id=? AND harness_id=? AND kind='agent' ORDER BY attempt DESC LIMIT 1`, r.ThreadID, r.HarnessID).Scan(&ref)
 		if err != nil && err != sql.ErrNoRows {
 			return err
 		}
 		if !ref.Valid || ref.String == "" {
-			return domain.NewError(domain.ErrCodeInvalidRequest, "no resumable session for this work and runner; start a new session")
+			return domain.NewError(domain.ErrCodeInvalidRequest, "no resumable session for this thread and runner; start a new session")
 		}
 		if err := insertRun(ctx, tx, &r); err != nil {
 			return err
 		}
 		r.HarnessSessionRef = &ref.String
-		return bindRunSession(ctx, tx, r.WorkID, r.RunID, ref.String)
+		return bindRunSession(ctx, tx, r.ThreadID, r.RunID, ref.String)
 	})
 	if err != nil {
 		return domain.Run{}, err
@@ -105,53 +188,59 @@ func (s *Store) CreateResumedRun(ctx context.Context, r domain.Run) (domain.Run,
 	return r, nil
 }
 
-func bindRunSession(ctx context.Context, tx *sql.Tx, workID, runID, sessionID string) error {
-	return cas(ctx, tx, domain.ErrCodeWorkBusy, `UPDATE runs SET harness_session_ref=?,session_resumable=1
-  WHERE run_id=? AND work_id=? AND kind='agent' AND state='running' AND resource_state='active'
-   AND (session_resumable=0 OR harness_session_ref=?)`, sessionID, runID, workID, sessionID)
+func bindRunSession(ctx context.Context, tx *sql.Tx, threadID, runID, sessionID string) error {
+	return cas(ctx, tx, domain.ErrCodeThreadBusy, `UPDATE runs SET harness_session_ref=?,session_resumable=1
+  WHERE run_id=? AND thread_id=? AND kind='agent' AND state='running' AND resource_state='active'
+   AND (session_resumable=0 OR harness_session_ref=?)`, sessionID, runID, threadID, sessionID)
 }
 
-// BindRunSession commits the negotiated session before the first prompt.
-// No session reference or conversational content is copied to the event log.
-func (s *Store) BindRunSession(ctx context.Context, workID, runID, sessionID string) error {
+func (s *Store) BindRunSession(ctx context.Context, threadID, runID, sessionID string) error {
 	if sessionID == "" {
 		return domain.NewError(domain.ErrCodeInvalidRequest, "missing session reference")
 	}
 	return s.write(ctx, func(tx *sql.Tx) error {
-		if err := bindRunSession(ctx, tx, workID, runID, sessionID); err != nil {
+		if err := bindRunSession(ctx, tx, threadID, runID, sessionID); err != nil {
 			return err
 		}
-		return audit(ctx, tx, workID, runID, "run.session_bound", payload{}, domain.NowMillis())
+		return audit(ctx, tx, threadID, runID, "run.session_bound", payload{}, domain.NowMillis())
 	})
 }
 
 func insertRun(ctx context.Context, tx *sql.Tx, r *domain.Run) error {
-	if r.Attempt == 0 {
-		if err := tx.QueryRowContext(ctx, "SELECT coalesce(max(attempt),0)+1 FROM runs WHERE work_id=?", r.WorkID).Scan(&r.Attempt); err != nil {
+	if r.WorkspacePath == "" {
+		if err := tx.QueryRowContext(ctx, "SELECT workspace_path FROM threads WHERE thread_id=?", r.ThreadID).Scan(&r.WorkspacePath); err != nil {
 			return err
 		}
 	}
-	if err := cas(ctx, tx, domain.ErrCodeInvalidRequest, `INSERT INTO runs(run_id,work_id,attempt,kind,harness_id,instruction,
+	if r.Attempt == 0 {
+		if err := tx.QueryRowContext(ctx, "SELECT coalesce(max(attempt),0)+1 FROM runs WHERE thread_id=?", r.ThreadID).Scan(&r.Attempt); err != nil {
+			return err
+		}
+	}
+	if err := cas(ctx, tx, domain.ErrCodeInvalidRequest, `INSERT INTO runs(run_id,thread_id,workspace_path,attempt,kind,harness_id,instruction,
 		harness_session_ref,process_scope_json,state,resource_state,created_at,started_at,finished_at,error_code,error_message)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, r.RunID, r.WorkID, r.Attempt, r.Kind,
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, r.RunID, r.ThreadID, r.WorkspacePath, r.Attempt, r.Kind,
 		r.HarnessID, r.Instruction, r.HarnessSessionRef, r.ProcessScopeJSON, r.State, r.ResourceState, r.CreatedAt,
 		r.StartedAt, r.FinishedAt, r.ErrorCode, r.ErrorMessage); err != nil {
 		return err
 	}
-	return audit(ctx, tx, r.WorkID, r.RunID, "run.created", payload{"attempt": r.Attempt, "kind": r.Kind, "state": r.State}, r.CreatedAt)
+	if _, err := tx.ExecContext(ctx, "UPDATE threads SET updated_at=? WHERE thread_id=?", r.CreatedAt, r.ThreadID); err != nil {
+		return err
+	}
+	return audit(ctx, tx, r.ThreadID, r.RunID, "run.created", payload{"attempt": r.Attempt, "kind": r.Kind, "state": r.State}, r.CreatedAt)
 }
 
 func (s *Store) UpdateRunScope(ctx context.Context, runID, scope string) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
-		r, err := scanRun(tx.QueryRowContext(ctx, runs+" WHERE run_id=?", runID))
+		r, err := scanRun(tx.QueryRowContext(ctx, runsQuery+" WHERE run_id=?", runID))
 		if err != nil {
 			return err
 		}
-		if err := cas(ctx, tx, domain.ErrCodeWorkBusy, `UPDATE runs SET process_scope_json=?
+		if err := cas(ctx, tx, domain.ErrCodeThreadBusy, `UPDATE runs SET process_scope_json=?
 			WHERE run_id=? AND resource_state='active'`, scope, runID); err != nil {
 			return err
 		}
-		return audit(ctx, tx, r.WorkID, runID, "run.scope_updated", payload{}, domain.NowMillis())
+		return audit(ctx, tx, r.ThreadID, runID, "run.scope_updated", payload{}, domain.NowMillis())
 	})
 }
 
@@ -177,18 +266,18 @@ func (s *Store) TransitionRunWithOutput(ctx context.Context, runID string, expec
 
 func (s *Store) transitionRun(ctx context.Context, runID string, expected domain.RunState, next domain.Run, output *domain.RunOutputPage, capture *domain.Revision) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
-		r, err := scanRun(tx.QueryRowContext(ctx, runs+" WHERE run_id=?", runID))
+		r, err := scanRun(tx.QueryRowContext(ctx, runsQuery+" WHERE run_id=?", runID))
 		if err != nil {
 			return err
 		}
 		if expected.IsTerminal() {
-			return domain.NewError(domain.ErrCodeWorkBusy, "run already terminated")
+			return domain.NewError(domain.ErrCodeThreadBusy, "run already terminated")
 		}
 		if capture != nil && (r.Kind != domain.RunKindAgent || next.State != domain.RunStateCompleted || next.ResourceState != domain.ResourceStateQuiescent ||
-			capture.WorkID != r.WorkID || capture.Source != domain.RevisionSourceRun || optionalID(capture.SourceRunID) != runID) {
+			capture.ThreadID != r.ThreadID || capture.Source != domain.RevisionSourceRun || optionalID(capture.SourceRunID) != runID) {
 			return domain.NewError(domain.ErrCodeInvalidRequest, "capture requires a matching completed agent run")
 		}
-		if err := cas(ctx, tx, domain.ErrCodeWorkBusy, `UPDATE runs SET state=?,resource_state=?,started_at=coalesce(?,started_at),
+		if err := cas(ctx, tx, domain.ErrCodeThreadBusy, `UPDATE runs SET state=?,resource_state=?,started_at=coalesce(?,started_at),
 			finished_at=?,error_code=?,error_message=?,harness_session_ref=coalesce(?,harness_session_ref),session_resumable=?,
 			process_scope_json=coalesce(?,process_scope_json) WHERE run_id=? AND state=?`, next.State, next.ResourceState,
 			next.StartedAt, next.FinishedAt, next.ErrorCode, next.ErrorMessage, next.HarnessSessionRef, next.HarnessSessionRef != nil, next.ProcessScopeJSON, runID, expected); err != nil {
@@ -210,7 +299,7 @@ func (s *Store) transitionRun(ctx context.Context, runID string, expected domain
 				return err
 			}
 			for _, id := range closed {
-				if err := audit(ctx, tx, r.WorkID, runID, "interaction.cancelled", payload{"interaction_id": id, "reason": "RUN_TERMINATED"}, at); err != nil {
+				if err := audit(ctx, tx, r.ThreadID, runID, "interaction.cancelled", payload{"interaction_id": id, "reason": "RUN_TERMINATED"}, at); err != nil {
 					return err
 				}
 			}
@@ -221,7 +310,10 @@ func (s *Store) transitionRun(ctx context.Context, runID string, expected domain
 				return err
 			}
 		}
-		if err := audit(ctx, tx, r.WorkID, runID, "run."+string(next.State), payload{"resource_state": next.ResourceState}, at); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE threads SET updated_at=? WHERE thread_id=?", at, r.ThreadID); err != nil {
+			return err
+		}
+		if err := audit(ctx, tx, r.ThreadID, runID, "run."+string(next.State), payload{"resource_state": next.ResourceState}, at); err != nil {
 			return err
 		}
 		if capture != nil {
@@ -237,11 +329,11 @@ func (s *Store) CreateInteraction(ctx context.Context, i domain.Interaction) err
 		return domain.NewError(domain.ErrCodeInvalidRequest, "interaction must start pending")
 	}
 	return s.write(ctx, func(tx *sql.Tx) error {
-		r, err := scanRun(tx.QueryRowContext(ctx, runs+" WHERE run_id=?", i.RunID))
+		r, err := scanRun(tx.QueryRowContext(ctx, runsQuery+" WHERE run_id=?", i.RunID))
 		if err != nil {
 			return err
 		}
-		if err := cas(ctx, tx, domain.ErrCodeWorkBusy, `UPDATE runs SET state='waiting_interaction'
+		if err := cas(ctx, tx, domain.ErrCodeThreadBusy, `UPDATE runs SET state='waiting_interaction'
 			WHERE run_id=? AND state IN ('running','waiting_interaction')`, i.RunID); err != nil {
 			return err
 		}
@@ -250,15 +342,15 @@ func (s *Store) CreateInteraction(ctx context.Context, i domain.Interaction) err
 		if err != nil {
 			return err
 		}
-		return audit(ctx, tx, r.WorkID, i.RunID, "interaction.pending", payload{"interaction_id": i.InteractionID}, i.CreatedAt)
+		return audit(ctx, tx, r.ThreadID, i.RunID, "interaction.pending", payload{"interaction_id": i.InteractionID}, i.CreatedAt)
 	})
 }
 
 func (s *Store) DecideInteraction(ctx context.Context, id, runID string, state domain.InteractionState, decision string, now int64) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
-		var workID string
-		err := tx.QueryRowContext(ctx, `SELECT work_id FROM interactions JOIN runs USING(run_id)
-			WHERE interaction_id=? AND run_id=?`, id, runID).Scan(&workID)
+		var threadID string
+		err := tx.QueryRowContext(ctx, `SELECT thread_id FROM interactions JOIN runs USING(run_id)
+			WHERE interaction_id=? AND run_id=?`, id, runID).Scan(&threadID)
 		if err != nil {
 			return err
 		}
@@ -272,6 +364,6 @@ func (s *Store) DecideInteraction(ctx context.Context, id, runID string, state d
 			WHERE run_id=? AND state='waiting_interaction'`, runID, runID); err != nil {
 			return err
 		}
-		return audit(ctx, tx, workID, runID, "interaction."+string(state), payload{"interaction_id": id}, now)
+		return audit(ctx, tx, threadID, runID, "interaction."+string(state), payload{"interaction_id": id}, now)
 	})
 }

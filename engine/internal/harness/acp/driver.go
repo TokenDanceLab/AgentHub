@@ -121,7 +121,7 @@ func (d *Driver) Probe(ctx context.Context, p domain.HarnessProfile) (domain.Pro
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	result := domain.ProbeResult{HarnessID: p.ID, Protocol: d.Protocol()}
-	req := domain.TurnRequest{Owner: domain.RunIdentity{RunID: domain.NewUUIDv7()}, WorktreeRoot: os.TempDir()}
+	req := domain.TurnRequest{Owner: domain.RunIdentity{RunID: domain.NewUUIDv7()}, WorkspacePath: os.TempDir()}
 	p.AuthEnvKeys = nil
 	var method string
 	_, err := d.runtime.Run(ctx, p, req, func(ctx context.Context, s domain.ProcStreams) (domain.TurnResult, error) {
@@ -148,8 +148,8 @@ func (d *Driver) Probe(ctx context.Context, p domain.HarnessProfile) (domain.Pro
 }
 
 func (d *Driver) RunTurn(ctx context.Context, p domain.HarnessProfile, req domain.TurnRequest, sink domain.TurnSink) (domain.TurnResult, error) {
-	if sink == nil || !filepath.IsAbs(req.WorktreeRoot) {
-		return domain.TurnResult{Quiescent: true}, domain.NewError(domain.ErrCodeInvalidRequest, "ACP requires an absolute worktree path and sink")
+	if sink == nil || !filepath.IsAbs(req.WorkspacePath) {
+		return domain.TurnResult{Quiescent: true}, domain.NewError(domain.ErrCodeInvalidRequest, "ACP requires an absolute workspace path and sink")
 	}
 	// On cooperative cancellation, close stdin and give the peer time to
 	// consume its last replies and exit within the notification budget.
@@ -173,7 +173,7 @@ func (d *Driver) RunTurn(ctx context.Context, p domain.HarnessProfile, req domai
 		switch {
 		case id == "":
 			sess, err := sdk.SendRequest[sdk.NewSessionResponse](conn, ctx, sdk.AgentMethodSessionNew, sdk.NewSessionRequest{
-				Cwd: req.WorktreeRoot, McpServers: []sdk.McpServer{},
+				Cwd: req.WorkspacePath, McpServers: []sdk.McpServer{},
 			})
 			if err != nil || sess.SessionId == "" {
 				return result, protocolError("could not start a session. Check the runner configuration. No prompt was sent.", err)
@@ -182,13 +182,13 @@ func (d *Driver) RunTurn(ctx context.Context, p domain.HarnessProfile, req domai
 		case method == methodResume:
 			var reply *sdk.ResumeSessionResponse
 			reply, err = sdk.SendRequest[*sdk.ResumeSessionResponse](conn, ctx, sdk.AgentMethodSessionResume, sdk.ResumeSessionRequest{
-				Cwd: req.WorktreeRoot, SessionId: id,
+				Cwd: req.WorkspacePath, SessionId: id,
 			})
 			confirmed = reply != nil
 		case method == methodLoad:
 			var reply *sdk.LoadSessionResponse
 			reply, err = sdk.SendRequest[*sdk.LoadSessionResponse](conn, ctx, sdk.AgentMethodSessionLoad, sdk.LoadSessionRequest{
-				Cwd: req.WorktreeRoot, SessionId: id, McpServers: []sdk.McpServer{},
+				Cwd: req.WorkspacePath, SessionId: id, McpServers: []sdk.McpServer{},
 			})
 			confirmed = reply != nil
 		case !p.Capabilities.SessionResume:

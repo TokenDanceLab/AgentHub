@@ -78,7 +78,7 @@ func (a *Adapter) validate(ctx context.Context, in domain.DeliveryIntent) (targe
 	}
 	if !same(repo, s.RepoRoot) || !oidPattern.MatchString(s.Base) || !oidPattern.MatchString(s.Tree) ||
 		!oidPattern.MatchString(s.Commit) || !idPattern.MatchString(in.DeliveryID) || s.Mode != in.Mode ||
-		s.key() != in.TargetKey || TargetDigest(s.Mode, s.RepoID, s.TargetRef, s.Base) != in.TargetDigest {
+		s.key() != in.TargetKey || TargetDigest(s.Mode, s.ProjectID, s.TargetRef, s.Base) != in.TargetDigest {
 		return s, invalid()
 	}
 	if ref, err := branchRef(ctx, repo, s.TargetRef); err != nil || ref != s.TargetRef {

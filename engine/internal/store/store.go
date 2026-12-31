@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	_ "embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -19,11 +20,8 @@ import (
 	sqlite3 "modernc.org/sqlite/lib"
 )
 
-//go:embed v0001.sql
-var migrationV1 string
-
-//go:embed v0002.sql
-var migrationV2 string
+//go:embed v0003.sql
+var schemaV3 string
 
 type Store struct {
 	db        *sql.DB
@@ -35,7 +33,6 @@ type Store struct {
 var _ domain.Store = (*Store)(nil)
 
 func init() {
-	// Configure replacement connections too, without affecting other SQLite users.
 	d := &sqlite.Driver{}
 	d.RegisterConnectionHook(configure)
 	sql.Register("agenthub-sqlite", d)
@@ -129,19 +126,34 @@ func (s *Store) openDB(dir string) error {
 		if n != 0 {
 			return domain.NewError(domain.ErrCodeSchemaUnsupported, "nonempty unversioned database")
 		}
-		if _, err := db.Exec(migrationV1); err != nil {
+		if err := initV3(db); err != nil {
 			return err
 		}
 	case 1, 2:
-		var n int
-		var hasOutputs bool
-		if err := db.QueryRow(`SELECT count(*) FILTER (WHERE name IN
-			('repos','works','runs','interactions','revisions','checks','decisions','deliveries','events')),
-			count(*) FILTER (WHERE name='run_outputs') FROM sqlite_schema WHERE type='table'`).Scan(&n, &hasOutputs); err != nil {
+		// 0.x zero-shim reset: upgrade empty pre-overhaul databases automatically;
+		// reject non-empty legacy databases with clear guidance.
+		var works, repos int
+		if err := db.QueryRow("SELECT count(*) FROM works").Scan(&works); err != nil {
+			return domain.NewError(domain.ErrCodeSchemaUnsupported, fmt.Sprintf("legacy schema v%d is retired; start with a fresh --data-dir", version))
+		}
+		if err := db.QueryRow("SELECT count(*) FROM repos").Scan(&repos); err != nil {
+			return domain.NewError(domain.ErrCodeSchemaUnsupported, fmt.Sprintf("legacy schema v%d is retired; start with a fresh --data-dir", version))
+		}
+		if works > 0 || repos > 0 {
+			return domain.NewError(domain.ErrCodeSchemaUnsupported, fmt.Sprintf("legacy schema v%d contains existing data (%d repos, %d works) and is retired; back up or start with a fresh --data-dir", version, repos, works))
+		}
+		if err := resetLegacyEmptyDB(db); err != nil {
 			return err
 		}
-		if n != 9 || hasOutputs != (version == 2) {
-			return domain.NewError(domain.ErrCodeStoreCorrupt, "tables do not match schema version")
+	case 3:
+		var n int
+		if err := db.QueryRow(`SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN
+			('environment_meta','projects','project_command_approvals','threads','runs','run_outputs',
+			 'interactions','revisions','checks','decisions','deliveries','events')`).Scan(&n); err != nil {
+			return err
+		}
+		if n != 12 {
+			return domain.NewError(domain.ErrCodeStoreCorrupt, "tables do not match schema version 3")
 		}
 	default:
 		return domain.NewError(domain.ErrCodeSchemaUnsupported, fmt.Sprintf("unsupported schema version %d", version))
@@ -162,12 +174,54 @@ func (s *Store) openDB(dir string) error {
 			return integrityError(q, err)
 		}
 	}
-	// Check existing data before advancing the schema. No historical output is backfilled.
-	if version < 2 {
-		_, err := db.Exec(migrationV2)
+	return ensureEnvironmentMeta(db)
+}
+
+func initV3(db *sql.DB) error {
+	if _, err := db.Exec(schemaV3); err != nil {
 		return err
 	}
-	return nil
+	return ensureEnvironmentMeta(db)
+}
+
+func resetLegacyEmptyDB(db *sql.DB) error {
+	drop := `PRAGMA foreign_keys=OFF;
+BEGIN IMMEDIATE;
+DROP TABLE IF EXISTS events;
+DROP TABLE IF EXISTS deliveries;
+DROP TABLE IF EXISTS decisions;
+DROP TABLE IF EXISTS checks;
+DROP TABLE IF EXISTS revisions;
+DROP TABLE IF EXISTS interactions;
+DROP TABLE IF EXISTS run_outputs;
+DROP TABLE IF EXISTS runs;
+DROP TABLE IF EXISTS works;
+DROP TABLE IF EXISTS repos;
+PRAGMA user_version=0;
+COMMIT;
+PRAGMA foreign_keys=ON;`
+	if _, err := db.Exec(drop); err != nil {
+		return err
+	}
+	return initV3(db)
+}
+
+func ensureEnvironmentMeta(db *sql.DB) error {
+	var count int
+	if err := db.QueryRow("SELECT count(*) FROM environment_meta WHERE id=1").Scan(&count); err != nil {
+		return err
+	}
+	if count == 1 {
+		return nil
+	}
+	raw, err := json.Marshal(domain.DefaultEnvironmentSettings())
+	if err != nil {
+		return err
+	}
+	now := domain.NowMillis()
+	_, err = db.Exec(`INSERT INTO environment_meta(id,environment_id,epoch,settings_json,created_at,updated_at)
+		VALUES(1,?,1,?,?,?)`, domain.NewUUIDv7(), string(raw), now, now)
+	return err
 }
 
 func integrityError(q string, err error) error {
@@ -208,12 +262,14 @@ func dbError(err error) error {
 	case sqlite3.SQLITE_CONSTRAINT:
 		code = domain.ErrCodeInvalidRequest
 		switch {
-		case strings.Contains(e.Error(), "UNIQUE constraint failed: runs.work_id ("):
-			code = domain.ErrCodeWorkBusy
+		case strings.Contains(e.Error(), "UNIQUE constraint failed: runs.workspace_path"),
+			strings.Contains(e.Error(), "UNIQUE constraint failed: runs.thread_id"):
+			code = domain.ErrCodeThreadBusy
 		case strings.Contains(e.Error(), "UNIQUE constraint failed: deliveries.target_key"),
 			strings.Contains(e.Error(), "UNIQUE constraint failed: deliveries.decision_id"):
 			code = domain.ErrCodeTargetBusy
-		case strings.Contains(e.Error(), "UNIQUE constraint failed: deliveries.idempotency_key"):
+		case strings.Contains(e.Error(), "UNIQUE constraint failed: deliveries.idempotency_key"),
+			strings.Contains(e.Error(), "UNIQUE constraint failed: projects.workspace_root"):
 			code = domain.ErrCodeIdempotencyConflict
 		case e.Code() == sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY:
 			code = domain.ErrCodeNotFound
@@ -224,8 +280,6 @@ func dbError(err error) error {
 	return domain.WrapError(code, "sqlite", err)
 }
 
-// The driver's _txlock=immediate makes BeginTx acquire the write lock before
-// reading any CAS preconditions. Callbacks do database work only.
 func (s *Store) write(ctx context.Context, fn func(*sql.Tx) error) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

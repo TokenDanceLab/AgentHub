@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import { api, configureTransport } from '../src/lib/api'
 import { subscribe } from '../src/lib/events'
-import { bootstrapHost, exitDesktopDemo, startDesktopDemo } from '../src/lib/host'
+import { bootstrapHost, exitDesktopDemo, openDirectory, openTerminal, pickProjectDirectory, startDesktopDemo } from '../src/lib/host'
 
 afterEach(() => {
   configureTransport({ baseURL: '', bearerToken: null })
@@ -14,24 +14,29 @@ test('desktop bootstrap keeps the bearer out of URLs and handles fragmented UTF-
   expect(await bootstrapHost()).toEqual({ mode: 'desktop', baseURL: 'http://127.0.0.1:4321', demoMode: true })
   expect(call).toHaveBeenCalledWith('HostService.Bootstrap')
   const bytes = new TextEncoder().encode(': heartbeat\r\n\r\nevent: delta\r\ndata: {"run_id":"r", "seq":2,\r\ndata: "delta":"变更"}\r\n\r\n')
-  const body = new ReadableStream({ start(controller) {
-    for (const byte of bytes) controller.enqueue(Uint8Array.of(byte))
-  } })
+  const body = new ReadableStream({
+    start(controller) {
+      for (const byte of bytes) controller.enqueue(Uint8Array.of(byte))
+    },
+  })
   const network = vi.fn().mockResolvedValueOnce(new Response(body)).mockResolvedValueOnce(Response.json({}))
   vi.stubGlobal('fetch', network)
   const delta = vi.fn()
   const stop = subscribe({ connection: vi.fn(), refresh: vi.fn(), delta })
   try {
     await vi.waitFor(() => expect(delta).toHaveBeenCalledWith('r', '变更', 2))
-    await api.capture('w')
+    await api.liveDiff('t1')
     expect(network.mock.calls.map(([url]) => url)).toEqual([
-      'http://127.0.0.1:4321/v2/events', 'http://127.0.0.1:4321/v2/works/w/revisions',
+      'http://127.0.0.1:4321/v2/events',
+      'http://127.0.0.1:4321/v2/threads/t1/diff',
     ])
     for (const [, init] of network.mock.calls) {
       expect(init.redirect).toBe('error')
       expect(init.headers.Authorization).toBe('Bearer local-test')
     }
-  } finally { stop() }
+  } finally {
+    stop()
+  }
   expect(network.mock.calls[0][1].signal.aborted).toBe(true)
 })
 
@@ -48,13 +53,16 @@ test('late desktop stream resolution cannot revive a closed session', async () =
   expect(connection).not.toHaveBeenCalled()
 })
 
-test('desktop in-app demo switches transport cleanly and returns to primary host', async () => {
+test('desktop host routes demo switching, folder picker and escape hatches cleanly', async () => {
   const call = vi.fn(async (method: string) => {
     if (method === 'HostService.StartDemo') {
-      return { base_url: 'http://127.0.0.1:5001/', bearer_token: 'demo-token', demo_mode: true, demo_work_id: 'w-demo', can_exit_demo: true }
+      return { base_url: 'http://127.0.0.1:5001/', bearer_token: 'demo-token', demo_mode: true, demo_thread_id: 't-demo', can_exit_demo: true }
     }
     if (method === 'HostService.ExitDemo') {
       return { base_url: 'http://127.0.0.1:5000/', bearer_token: 'main-token', demo_mode: false }
+    }
+    if (method === 'HostService.PickProjectDirectory') {
+      return { project_id: 'p1', name: 'notes', workspace_root: '/notes', state: 'active', vcs: { kind: 'none' }, created_at: 1, updated_at: 1 }
     }
     return undefined
   })
@@ -66,11 +74,11 @@ test('desktop in-app demo switches transport cleanly and returns to primary host
     mode: 'desktop',
     baseURL: 'http://127.0.0.1:5001',
     demoMode: true,
-    demoWorkID: 'w-demo',
+    demoThreadID: 't-demo',
     canExitDemo: true,
   })
-  await api.capture('w-demo')
-  expect(network).toHaveBeenLastCalledWith('http://127.0.0.1:5001/v2/works/w-demo/revisions', expect.objectContaining({
+  await api.liveDiff('t-demo')
+  expect(network).toHaveBeenLastCalledWith('http://127.0.0.1:5001/v2/threads/t-demo/diff', expect.objectContaining({
     headers: expect.objectContaining({ Authorization: 'Bearer demo-token' }),
   }))
 
@@ -79,8 +87,10 @@ test('desktop in-app demo switches transport cleanly and returns to primary host
     baseURL: 'http://127.0.0.1:5000',
     demoMode: false,
   })
-  await api.capture('w-main')
-  expect(network).toHaveBeenLastCalledWith('http://127.0.0.1:5000/v2/works/w-main/revisions', expect.objectContaining({
-    headers: expect.objectContaining({ Authorization: 'Bearer main-token' }),
-  }))
+  const picked = await pickProjectDirectory()
+  expect(picked?.workspace_root).toBe('/notes')
+  await openDirectory('/notes')
+  await openTerminal('/notes')
+  expect(call).toHaveBeenCalledWith('HostService.OpenDirectory', '/notes')
+  expect(call).toHaveBeenCalledWith('HostService.OpenTerminal', '/notes')
 })

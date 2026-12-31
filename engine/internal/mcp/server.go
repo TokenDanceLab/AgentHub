@@ -1,4 +1,4 @@
-// Package mcp serves a single work over newline-delimited JSON-RPC.
+// Package mcp serves a single thread over newline-delimited JSON-RPC.
 package mcp
 
 import (
@@ -14,29 +14,27 @@ import (
 	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
 )
 
-// Client is the complete authority needed by the stdio endpoint.
 type Client interface {
-	GetSnapshot(ctx context.Context, selectedWorkID string) (domain.EngineSnapshot, error)
-	CaptureRevision(ctx context.Context, workID string) (domain.Revision, error)
+	GetSnapshot(ctx context.Context, selectedThreadID string) (domain.EngineSnapshot, error)
+	CaptureRevision(ctx context.Context, threadID string) (domain.Revision, error)
 	StartCheck(ctx context.Context, in domain.StartCheckInput) (domain.Check, error)
 	GetRevisionDiff(ctx context.Context, req domain.DiffRequest) (domain.RevisionDiff, error)
 }
 
 type Server struct {
-	workID string
-	client Client
+	threadID string
+	client   Client
 }
 
-func NewServer(workID string, client Client) (*Server, error) {
-	if strings.TrimSpace(workID) == "" || client == nil {
-		return nil, errors.New("mcp: work ID and client are required")
+func NewServer(threadID string, client Client) (*Server, error) {
+	if strings.TrimSpace(threadID) == "" || client == nil {
+		return nil, errors.New("mcp: thread ID and client are required")
 	}
-	return &Server{workID: workID, client: client}, nil
+	return &Server{threadID: threadID, client: client}, nil
 }
 
 const maxLine = 2 << 20
 
-// readLine drains oversized frames without ever decoding a suffix as a request.
 func readLine(ctx context.Context, r *bufio.Reader) ([]byte, error) {
 	line, err := r.ReadSlice('\n')
 	if err == bufio.ErrBufferFull {
@@ -44,7 +42,7 @@ func readLine(ctx context.Context, r *bufio.Reader) ([]byte, error) {
 			_, err = r.ReadSlice('\n')
 		}
 		if err == nil || err == io.EOF {
-			return nil, nil // invalid frame
+			return nil, nil
 		}
 		return nil, err
 	}
@@ -58,8 +56,6 @@ func readLine(ctx context.Context, r *bufio.Reader) ([]byte, error) {
 	return line, err
 }
 
-// Serve processes one request at a time. Cancellation can close a blocked
-// pipe. A reader without Close must eventually unblock its own Read.
 func (s *Server) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
 	reader := bufio.NewReaderSize(in, maxLine+2)
 	type frame struct {
@@ -68,7 +64,6 @@ func (s *Server) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
 	}
 	frames := make(chan frame, 1)
 	for ctx.Err() == nil {
-		// Only the reader can outlive cancellation. It never dispatches or writes.
 		go func() {
 			line, err := readLine(ctx, reader)
 			frames <- frame{line, err}
@@ -142,7 +137,7 @@ func (s *Server) handle(ctx context.Context, line jsontext.Value) object {
 		return rpcError(nil, -32600, "Invalid Request")
 	}
 	if req.ID == nil {
-		return nil // Notifications cannot invoke tools.
+		return nil
 	}
 	if req.ID.Kind() != '"' && req.ID.Kind() != '0' {
 		return rpcError(nil, -32600, "Invalid Request")

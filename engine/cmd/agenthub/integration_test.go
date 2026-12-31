@@ -54,33 +54,33 @@ func TestEndToEndRecoverAndReentry(t *testing.T) {
 
 	now := int64(1700000000000)
 	repoID := domain.NewUUIDv7()
-	if err := st.CreateRepo(ctx, domain.Repo{
-		RepoID: repoID, RootPath: "/repo/demo", DefaultBranch: "main", State: domain.RepoStateActive, CreatedAt: now,
+	if err := st.CreateProject(ctx, domain.Project{
+		ProjectID: repoID, Name: "demo", WorkspaceRoot: "/repo/demo", State: domain.ProjectStateActive, CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
-		t.Fatalf("create repo: %v", err)
+		t.Fatalf("create project: %v", err)
 	}
 
 	work1 := domain.NewUUIDv7()
 	work2 := domain.NewUUIDv7()
-	if err := st.CreateWork(ctx, domain.Work{
-		WorkID: work1, RepoID: repoID, Title: "Work 1", Goal: "fix", AdapterKind: domain.AdapterKindGit,
-		WorktreePath: "/repo/demo/.wt/1", BranchName: "ah/1", BaseCommit: "base1", TargetBranch: "main",
-		State: domain.WorkStateOpen, CreatedAt: now, UpdatedAt: now,
+	if err := st.CreateThread(ctx, domain.Thread{
+		ThreadID: work1, ProjectID: repoID, Title: "Work 1", Goal: "fix", EnvMode: domain.EnvModeWorktree,
+		WorkspacePath: "/repo/demo/.wt/1", BranchName: "ah/1", BaseCommit: "base1", TargetBranch: "main",
+		RuntimeMode: domain.RuntimeModeAutoEdit, State: domain.ThreadStateActive, CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
-		t.Fatalf("create work1: %v", err)
+		t.Fatalf("create thread1: %v", err)
 	}
-	if err := st.CreateWork(ctx, domain.Work{
-		WorkID: work2, RepoID: repoID, Title: "Work 2", Goal: "ship", AdapterKind: domain.AdapterKindGit,
-		WorktreePath: "/repo/demo/.wt/2", BranchName: "ah/2", BaseCommit: "base1", TargetBranch: "main",
-		State: domain.WorkStateOpen, CreatedAt: now, UpdatedAt: now,
+	if err := st.CreateThread(ctx, domain.Thread{
+		ThreadID: work2, ProjectID: repoID, Title: "Work 2", Goal: "ship", EnvMode: domain.EnvModeWorktree,
+		WorkspacePath: "/repo/demo/.wt/2", BranchName: "ah/2", BaseCommit: "base1", TargetBranch: "main",
+		RuntimeMode: domain.RuntimeModeAutoEdit, State: domain.ThreadStateActive, CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
-		t.Fatalf("create work2: %v", err)
+		t.Fatalf("create thread2: %v", err)
 	}
 
 	// Active run without process scope (becomes interrupted + quiescent) and pending interaction.
 	started := now + 10
 	run1, err := st.CreateRun(ctx, domain.Run{
-		RunID: domain.NewUUIDv7(), WorkID: work1, Kind: domain.RunKindAgent, HarnessID: "codex-acp",
+		RunID: domain.NewUUIDv7(), ThreadID: work1, WorkspacePath: "/repo/demo/.wt/1", Kind: domain.RunKindAgent, HarnessID: "codex-acp",
 		Instruction: "fix bug", State: domain.RunStateRunning, ResourceState: domain.ResourceStateActive,
 		CreatedAt: now, StartedAt: &started,
 	})
@@ -99,7 +99,7 @@ func TestEndToEndRecoverAndReentry(t *testing.T) {
 	// Active run with persisted process scope that stays blocked during drain.
 	scope := `{"platform":"windows","pid":4242}`
 	run2, err := st.CreateRun(ctx, domain.Run{
-		RunID: domain.NewUUIDv7(), WorkID: work2, Kind: domain.RunKindAgent, HarnessID: "claude-acp",
+		RunID: domain.NewUUIDv7(), ThreadID: work2, WorkspacePath: "/repo/demo/.wt/2", Kind: domain.RunKindAgent, HarnessID: "claude-acp",
 		Instruction: "run tests", ProcessScopeJSON: &scope, State: domain.RunStateRunning, ResourceState: domain.ResourceStateActive,
 		CreatedAt: now, StartedAt: &started,
 	})
@@ -112,7 +112,7 @@ func TestEndToEndRecoverAndReentry(t *testing.T) {
 	cmdDigest := strings.Repeat("b", 64)
 	targetDigest := strings.Repeat("c", 64)
 	rev1, err := st.CaptureRevision(ctx, domain.Revision{
-		RevisionID: domain.NewUUIDv7(), WorkID: work1, Source: domain.RevisionSourceSubmit,
+		RevisionID: domain.NewUUIDv7(), ThreadID: work1, Source: domain.RevisionSourceSubmit,
 		BaseCommit: "base1", HeadCommit: "head1", ContentDigest: digest1,
 		DiffSummaryJSON: `{"files":1}`, State: domain.RevisionStateDraft, CreatedAt: now + 30,
 	})
@@ -140,8 +140,8 @@ func TestEndToEndRecoverAndReentry(t *testing.T) {
 	}
 	del1ID := domain.NewUUIDv7()
 	if _, _, err := st.PlanDelivery(ctx, domain.Delivery{
-		DeliveryID: del1ID, WorkID: work1, RevisionID: rev1.RevisionID, ContentDigest: digest1,
-		DecisionID: decID, Mode: domain.DeliveryModeBranch, TargetDigest: targetDigest,
+		DeliveryID: del1ID, ThreadID: work1, RevisionID: rev1.RevisionID, ContentDigest: digest1,
+		DecisionID: &decID, Mode: domain.DeliveryModeBranch, TargetDigest: targetDigest,
 		TargetKey: "git:repo1:refs/heads/agenthub/work1", TargetSpecJSON: `{"mode":"branch"}`,
 		IdempotencyKey: "idem-commit-1", State: domain.DeliveryStatePlanned, CreatedAt: now + 60, UpdatedAt: now + 60,
 	}); err != nil {
@@ -154,7 +154,7 @@ func TestEndToEndRecoverAndReentry(t *testing.T) {
 	// Capture a separate draft revision on work2 with an unfinished running check to verify Phase 1 interruption.
 	digest2 := strings.Repeat("d", 64)
 	rev2, err := st.CaptureRevision(ctx, domain.Revision{
-		RevisionID: domain.NewUUIDv7(), WorkID: work2, Source: domain.RevisionSourceSubmit,
+		RevisionID: domain.NewUUIDv7(), ThreadID: work2, Source: domain.RevisionSourceSubmit,
 		BaseCommit: "base1", HeadCommit: "head2", ContentDigest: digest2,
 		DiffSummaryJSON: `{"files":1}`, State: domain.RevisionStateDraft, CreatedAt: now + 75,
 	})

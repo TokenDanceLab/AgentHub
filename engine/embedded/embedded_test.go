@@ -72,15 +72,17 @@ func TestEmbeddedStartAllowRepoAndCORS(t *testing.T) {
 		}
 	}()
 
-	if _, err := inst.AllowAndRegisterRepo(ctx, t.TempDir(), "main"); err == nil {
-		t.Fatal("accepted a non-repository directory")
+	// Plain non-Git folders are valid universal projects when authorized by host.
+	plain, err := inst.AllowAndRegisterProject(ctx, t.TempDir())
+	if err != nil || plain.ProjectID == "" || plain.VcsKind != "none" {
+		t.Fatalf("plain folder AllowAndRegisterProject: %+v %v", plain, err)
 	}
 	// An HTTP registration cannot grant itself access, including after a restart.
-	body, err := json.Marshal(map[string]string{"root_path": repoDir})
+	body, err := json.Marshal(map[string]string{"workspace_root": repoDir})
 	if err != nil {
 		t.Fatal(err)
 	}
-	denied, err := http.NewRequestWithContext(ctx, http.MethodPost, inst.URL()+"/v2/repos", bytes.NewReader(body))
+	denied, err := http.NewRequestWithContext(ctx, http.MethodPost, inst.URL()+"/v2/projects", bytes.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,12 +99,12 @@ func TestEmbeddedStartAllowRepoAndCORS(t *testing.T) {
 		t.Fatalf("unauthorized registration: %d", res.StatusCode)
 	}
 	// Runtime host-authorized directory allow + register.
-	repo, err := inst.AllowAndRegisterRepo(ctx, repoDir, "main")
+	project, err := inst.AllowAndRegisterProject(ctx, repoDir)
 	if err != nil {
-		t.Fatalf("AllowAndRegisterRepo: %v", err)
+		t.Fatalf("AllowAndRegisterProject: %v", err)
 	}
-	if repo.RepoID == "" || repo.DefaultBranch != "main" {
-		t.Fatalf("unexpected repo: %+v", repo)
+	if project.ProjectID == "" || project.DefaultBranch != "main" || project.VcsKind != "git" {
+		t.Fatalf("unexpected project: %+v", project)
 	}
 
 	// Verify MyGo-origin Bearer snapshot works cleanly.

@@ -90,7 +90,7 @@ func TestReplayApprovalsEndBeforePrompt(t *testing.T) {
 	if err := <-done; !errors.Is(err, context.Canceled) || len(s.requests) != 0 {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(req.WorktreeRoot, "cancelled")); err != nil {
+	if _, err := os.Stat(filepath.Join(req.WorkspacePath, "cancelled")); err != nil {
 		t.Fatal("peer did not receive the pending denial")
 	}
 }

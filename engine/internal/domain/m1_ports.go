@@ -40,12 +40,15 @@ type ProcessSupervisor interface {
 
 type SupervisorFactory func() ProcessSupervisor
 
-// Domain adapter ports (implemented by internal/adapter/git; P1 extensible to artifact).
+// Domain adapter ports (implemented by internal/adapter/git).
 
 type WorktreeSpec struct {
 	RepoRoot      string
-	WorkID        string
+	ProjectID     string
+	ThreadID      string
 	BaseRef       string
+	WorktreeRoot  string
+	BranchPrefix  string
 	AllowlistRoot string
 }
 
@@ -76,9 +79,17 @@ type Snapshot struct {
 }
 
 type DiffRequest struct {
-	WorkID        string
+	ThreadID      string
 	RevisionID    string
 	ContentDigest string
+	Cursor        string
+}
+
+type LiveDiffRequest struct {
+	ThreadID      string
+	WorkspacePath string
+	RepoRelPath   string
+	BaseCommit    string
 	Cursor        string
 }
 
@@ -93,23 +104,33 @@ type DiffFile struct {
 }
 
 type RevisionDiff struct {
-	WorkID        string     `json:"work_id"`
+	ThreadID      string     `json:"thread_id"`
 	RevisionID    string     `json:"revision_id"`
 	ContentDigest string     `json:"content_digest"`
 	Files         []DiffFile `json:"files"`
 	NextCursor    string     `json:"next_cursor,omitempty"`
 }
 
+type LiveDiffResult struct {
+	ThreadID    string      `json:"thread_id"`
+	RepoRelPath string      `json:"repo_rel_path,omitempty"`
+	BaseRef     string      `json:"base_ref,omitempty"`
+	Summary     DiffSummary `json:"summary"`
+	Files       []DiffFile  `json:"files"`
+	NextCursor  string      `json:"next_cursor,omitempty"`
+}
+
 type DeliveryRequest struct {
 	DeliveryID     string
-	WorkID         string
+	ThreadID       string
 	RevisionID     string
 	ContentDigest  string
 	Mode           DeliveryMode
-	RepoID         string
+	ProjectID      string
 	RepoRoot       string
 	TargetBranch   string
 	DeliveryBranch string
+	BranchPrefix   string
 	IdempotencyKey string
 }
 
@@ -123,23 +144,28 @@ type DeliveryPlan struct {
 }
 
 type DomainAdapter interface {
+	AuthorizeDirectory(ctx context.Context, path string) (string, error)
+	InspectProject(ctx context.Context, root string, ignoreRepos []string) (ProjectVcs, error)
+	ReadProjectConfig(root string) (*ProjectConfig, error)
+	InitGit(ctx context.Context, root string) (ProjectVcs, error)
 	Repository(ctx context.Context, path string) (string, error)
 	DefaultBranch(ctx context.Context, root, requested string) (string, error)
 	PrepareWorktree(ctx context.Context, spec WorktreeSpec) (WorktreeRef, error)
 	SyncBase(ctx context.Context, ref WorktreeRef, targetBranch string) (newBaseCommit string, err error)
 	ComputeRevision(ctx context.Context, ref WorktreeRef) (Snapshot, error)
 	DiffRevision(ctx context.Context, req DiffRequest) (RevisionDiff, error)
+	LiveDiff(ctx context.Context, req LiveDiffRequest) (LiveDiffResult, error)
 	PlanDelivery(ctx context.Context, req DeliveryRequest) (DeliveryPlan, error)
 	ExecuteDelivery(ctx context.Context, intent DeliveryIntent) (DeliveryObservation, error)
 	ProbeDelivery(ctx context.Context, intent DeliveryIntent) (DeliveryObservation, error)
-	CleanupWorktree(ctx context.Context, ref WorktreeRef) error
+	CleanupWorktree(ctx context.Context, ref WorktreeRef, force bool) error
 }
 
-// Application service facade consumed by internal/server and CLI.
+// Application service facade consumed by internal/server, MCP, and CLI.
 
-type WorkDetail struct {
+type ThreadDetail struct {
 	Review         *ReviewState  `json:"review,omitempty"`
-	Work           Work          `json:"work"`
+	Thread         Thread        `json:"thread"`
 	Runs           []Run         `json:"runs"`
 	Interactions   []Interaction `json:"interactions"`
 	Revisions      []Revision    `json:"revisions"`
@@ -150,50 +176,76 @@ type WorkDetail struct {
 	Blockers       []string      `json:"blockers"`
 }
 
-type WorkSummary struct {
+type ThreadSummary struct {
 	Badge     string `json:"badge"`
 	HarnessID string `json:"harness_id,omitempty"`
 }
 
 type EngineSnapshot struct {
-	Seq            int64                  `json:"seq"`
-	Repos          []Repo                 `json:"repos"`
-	Harnesses      []HarnessProfile       `json:"harnesses"`
-	CheckTemplates []string               `json:"check_templates"`
-	Works          []Work                 `json:"works"`
-	WorkSummaries  map[string]WorkSummary `json:"work_summaries,omitempty"`
-	Selected       *WorkDetail            `json:"selected,omitempty"`
+	Seq             int64                    `json:"seq"`
+	Environment     EnvironmentMeta          `json:"environment"`
+	Projects        []Project                `json:"projects"`
+	Harnesses       []HarnessProfile         `json:"harnesses"`
+	CheckTemplates  []string                 `json:"check_templates"`
+	Threads         []Thread                 `json:"threads"`
+	ThreadSummaries map[string]ThreadSummary `json:"thread_summaries,omitempty"`
+	Selected        *ThreadDetail            `json:"selected,omitempty"`
 }
 
 type LiveEvent struct {
 	Kind      string `json:"kind"` // "change" | "delta"
 	Seq       int64  `json:"seq,omitempty"`
 	EventType string `json:"event_type"`
-	WorkID    string `json:"work_id,omitempty"`
+	ThreadID  string `json:"thread_id,omitempty"`
 	RunID     string `json:"run_id,omitempty"`
 	Delta     string `json:"delta,omitempty"`
 	Summary   string `json:"summary,omitempty"`
 }
 
-type RegisterRepoInput struct {
-	RootPath      string `json:"root_path"`
-	DefaultBranch string `json:"default_branch,omitempty"`
+type RegisterProjectInput struct {
+	WorkspaceRoot string          `json:"workspace_root"`
+	Name          string          `json:"name,omitempty"`
+	Settings      ProjectSettings `json:"settings,omitempty"`
 }
 
-type CreateWorkInput struct {
-	RepoID       string `json:"repo_id"`
-	Title        string `json:"title"`
-	Goal         string `json:"goal"`
-	TargetBranch string `json:"target_branch,omitempty"`
-	StartRun     bool   `json:"start_run,omitempty"`
-	HarnessID    string `json:"harness_id,omitempty"`
+type UpdateProjectInput struct {
+	ProjectID string           `json:"project_id,omitempty"`
+	Name      *string          `json:"name,omitempty"`
+	Pinned    *bool            `json:"pinned,omitempty"`
+	State     *ProjectState    `json:"state,omitempty"`
+	Settings  *ProjectSettings `json:"settings,omitempty"`
+}
+
+type ApproveCommandInput struct {
+	ProjectID   string `json:"project_id,omitempty"`
+	CommandText string `json:"command_text"`
+}
+
+type CreateThreadInput struct {
+	ProjectID    string      `json:"project_id,omitempty"`
+	Title        string      `json:"title,omitempty"`
+	Goal         string      `json:"goal,omitempty"`
+	EnvMode      EnvMode     `json:"env_mode,omitempty"`
+	RuntimeMode  RuntimeMode `json:"runtime_mode,omitempty"`
+	TargetBranch string      `json:"target_branch,omitempty"`
+	StartRun     bool        `json:"start_run,omitempty"`
+	HarnessID    string      `json:"harness_id,omitempty"`
+	Instruction  string      `json:"instruction,omitempty"`
+}
+
+type UpdateThreadInput struct {
+	ThreadID    string       `json:"thread_id,omitempty"`
+	Title       *string      `json:"title,omitempty"`
+	State       *ThreadState `json:"state,omitempty"`
+	RuntimeMode *RuntimeMode `json:"runtime_mode,omitempty"`
 }
 
 type StartRunInput struct {
-	WorkID        string `json:"work_id"`
-	HarnessID     string `json:"harness_id"`
-	Instruction   string `json:"instruction"`
-	ResumeSession bool   `json:"resume_session,omitempty"`
+	ThreadID      string      `json:"thread_id,omitempty"`
+	HarnessID     string      `json:"harness_id"`
+	Instruction   string      `json:"instruction"`
+	ResumeSession bool        `json:"resume_session,omitempty"`
+	RuntimeMode   RuntimeMode `json:"runtime_mode,omitempty"`
 }
 
 type DecideInteractionInput struct {
@@ -204,14 +256,14 @@ type DecideInteractionInput struct {
 }
 
 type StartCheckInput struct {
-	WorkID                 string `json:"work_id"`
-	RevisionID             string `json:"revision_id"`
-	ExpectedRevisionDigest string `json:"expected_revision_digest"`
+	ThreadID               string `json:"thread_id"`
+	RevisionID             string `json:"revision_id,omitempty"`
+	ExpectedRevisionDigest string `json:"expected_revision_digest,omitempty"`
 	CheckName              string `json:"check_name"`
 }
 
 type RecordDecisionInput struct {
-	WorkID                 string          `json:"work_id"`
+	ThreadID               string          `json:"thread_id"`
 	RevisionID             string          `json:"revision_id"`
 	ExpectedRevisionDigest string          `json:"expected_revision_digest"`
 	Mode                   DeliveryMode    `json:"mode,omitempty"`
@@ -223,7 +275,7 @@ type RecordDecisionInput struct {
 type DeliverInput struct {
 	Op                     string       `json:"op"` // "deliver" | "probe"
 	Mode                   DeliveryMode `json:"mode,omitempty"`
-	WorkID                 string       `json:"work_id"`
+	ThreadID               string       `json:"thread_id"`
 	RevisionID             string       `json:"revision_id,omitempty"`
 	ExpectedRevisionDigest string       `json:"expected_revision_digest,omitempty"`
 	DecisionID             string       `json:"decision_id,omitempty"`
@@ -242,14 +294,22 @@ type RunOutputPage struct {
 }
 
 type EngineService interface {
-	GetSnapshot(ctx context.Context, selectedWorkID string) (EngineSnapshot, error)
-	RegisterRepo(ctx context.Context, in RegisterRepoInput) (Repo, error)
-	CreateWork(ctx context.Context, in CreateWorkInput) (Work, *Run, error)
+	GetSnapshot(ctx context.Context, selectedThreadID string) (EngineSnapshot, error)
+	UpdateEnvironmentSettings(ctx context.Context, settings EnvironmentSettings) (EnvironmentMeta, error)
+	RegisterProject(ctx context.Context, in RegisterProjectInput) (Project, error)
+	UpdateProject(ctx context.Context, in UpdateProjectInput) (Project, error)
+	DeleteProject(ctx context.Context, projectID string) error
+	InitProjectGit(ctx context.Context, projectID string) (Project, error)
+	ApproveProjectCommand(ctx context.Context, in ApproveCommandInput) (Project, error)
+	CreateThread(ctx context.Context, in CreateThreadInput) (Thread, *Run, error)
+	UpdateThread(ctx context.Context, in UpdateThreadInput) (Thread, error)
+	DeleteThread(ctx context.Context, threadID string, force bool) error
 	StartRun(ctx context.Context, in StartRunInput) (Run, error)
 	CancelRun(ctx context.Context, runID string) error
 	GetRunOutput(ctx context.Context, runID, cursor string) (RunOutputPage, error)
-	CaptureRevision(ctx context.Context, workID string) (Revision, error)
-	SyncBase(ctx context.Context, workID string) (Revision, error)
+	GetLiveDiff(ctx context.Context, threadID, repoRelPath, cursor string) (LiveDiffResult, error)
+	CaptureRevision(ctx context.Context, threadID string) (Revision, error)
+	SyncBase(ctx context.Context, threadID string) (Revision, error)
 	GetRevisionDiff(ctx context.Context, req DiffRequest) (RevisionDiff, error)
 	DecideInteraction(ctx context.Context, in DecideInteractionInput) error
 	StartCheck(ctx context.Context, in StartCheckInput) (Check, error)

@@ -1,6 +1,6 @@
 # AgentHub
 
-> A local-first coding workbench for parallel agents in Git worktrees. These links describe the source tree. Use the matching release tag for an installed build.
+> A local-first, multi-harness Agentic Development Environment (ADE) for any local folder or Git repository. These links describe the source tree. Use the matching release tag for an installed build.
 
 ## Start here
 
@@ -14,11 +14,11 @@
 ## Current contracts
 
 - [Architecture and ownership](docs/architecture.md)
-- [SQLite, run state and recovery](docs/architecture/storage.md)
-- [Review and Git delivery](docs/architecture/delivery.md)
+- [SQLite v3, physical workspace lock and recovery](docs/architecture/storage.md)
+- [Workspaces, checks and Git delivery](docs/architecture/delivery.md)
 - [Browser and desktop hosts](docs/architecture/desktop.md)
 - [Local HTTP API and SSE](docs/reference/local-api.md)
-- [Harness profiles, ACP and CLI](docs/reference/harnesses.md)
+- [Harness profiles, ACP and RuntimeMode](docs/reference/harnesses.md)
 - [CI and releases](docs/architecture/deployment-and-ci.md)
 - [Verification map](docs/governance/verifier-map.md)
 
@@ -26,6 +26,5 @@
 
 - [Roadmap](ROADMAP.md)
 - [RFC lifecycle](docs/rfcs/README.md)
-- [Universal Project/Thread ADE model (accepted)](docs/rfcs/007-project-thread-ade-model.md)
 - [Remote access and collaboration](docs/rfcs/005-remote-access-and-evolution.md)
 - [Harness ecosystem and built-in agent](docs/rfcs/006-harness-ecosystem-and-builtin-agent.md)

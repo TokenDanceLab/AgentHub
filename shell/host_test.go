@@ -40,7 +40,12 @@ func startHost(t *testing.T, args ...string) (*HostService, error) {
 func TestCallerAndExternal(t *testing.T) {
 	ctx := t.Context()
 	opened := ""
-	h := HostService{caller: callerURL, open: func(s string) error { opened = s; return nil }}
+	h := HostService{
+		caller:   callerURL,
+		open:     func(s string) error { opened = s; return nil },
+		openDir:  func(string) error { return nil },
+		openTerm: func(string) error { return nil },
+	}
 	for _, raw := range []string{"", "file:///tmp/index.html", "about:blank", "mygo://localhost.evil", "mygo://user@localhost/", "mygo://localhost:80", "http://localhost:5173"} {
 		if raw != "" {
 			h.caller = func(context.Context) string { return raw }
@@ -54,8 +59,14 @@ func TestCallerAndExternal(t *testing.T) {
 		if info, err := h.ExitDemo(ctx); !errors.Is(err, errCaller) || info.BearerToken != "" {
 			t.Fatalf("exit demo allowed %q", raw)
 		}
-		if _, err := h.PickRepoDirectory(ctx); !errors.Is(err, errCaller) {
+		if _, err := h.PickProjectDirectory(ctx); !errors.Is(err, errCaller) {
 			t.Fatalf("picker allowed %q", raw)
+		}
+		if err := h.OpenDirectory(ctx, t.TempDir()); !errors.Is(err, errCaller) {
+			t.Fatalf("open directory allowed %q", raw)
+		}
+		if err := h.OpenTerminal(ctx, t.TempDir()); !errors.Is(err, errCaller) {
+			t.Fatalf("open terminal allowed %q", raw)
 		}
 		if err := h.OpenExternal(ctx, "https://example.org"); !errors.Is(err, errCaller) {
 			t.Fatalf("open allowed %q", raw)
@@ -76,8 +87,8 @@ func TestCallerAndExternal(t *testing.T) {
 func snapshot(t *testing.T, b BootstrapInfo, origin, token string, status int) string {
 	t.Helper()
 	endpoint := b.BaseURL + "/v2/snapshot"
-	if b.DemoWorkID != "" {
-		endpoint += "?work_id=" + url.QueryEscape(b.DemoWorkID)
+	if b.DemoThreadID != "" {
+		endpoint += "?thread_id=" + url.QueryEscape(b.DemoThreadID)
 	}
 	req, err := http.NewRequestWithContext(t.Context(), "GET", endpoint, nil)
 	if err != nil {
@@ -133,7 +144,7 @@ func TestCustomHarness(t *testing.T) {
 	}
 	h.caller = func(context.Context) string { return frontend + "/" }
 	b, err := h.Bootstrap(t.Context())
-	if err != nil || b.DemoMode || b.DemoWorkID != "" {
+	if err != nil || b.DemoMode || b.DemoThreadID != "" {
 		t.Fatalf("custom bootstrap: %v", err)
 	}
 	snapshot(t, b, webOrigin(), "", 401)
@@ -207,7 +218,6 @@ func TestInvalidHarnessConfig(t *testing.T) {
 	}
 }
 
-// Native launchers may have a different worktree and index in their environment.
 func repoGit(ctx context.Context, dir string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = dir
@@ -226,7 +236,11 @@ func TestNormalHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var openedDir, openedTerm string
 	h.caller = func(context.Context) string { return frontend + "/" }
+	h.openDir = func(p string) error { openedDir = p; return nil }
+	h.openTerm = func(p string) error { openedTerm = p; return nil }
+
 	b, err := h.Bootstrap(ctx)
 	if err != nil || b.DemoMode || b.BearerToken == "" || !strings.HasPrefix(b.BaseURL, "http://127.0.0.1:") {
 		t.Fatalf("invalid bootstrap: %v", err)
@@ -240,20 +254,38 @@ func TestNormalHost(t *testing.T) {
 	}
 	snapshot(t, b, webOrigin(), "", 401)
 	snapshot(t, b, "https://example.org", b.BearerToken, 403)
-	h.pick = func() ([]string, error) { return nil, nil }
-	if r, err := h.PickRepoDirectory(ctx); r != nil || err != nil {
+	h.pick = func(string) ([]string, error) { return nil, nil }
+	if r, err := h.PickProjectDirectory(ctx); r != nil || err != nil {
 		t.Fatal("cancel did not return null")
 	}
-	root := t.TempDir()
-	h.pick = func() ([]string, error) { return []string{root}, nil }
-	if _, err := h.PickRepoDirectory(ctx); err == nil {
-		t.Fatal("accepted non-repository")
+
+	// Plain non-Git folder is accepted immediately as vcs=none.
+	plain := t.TempDir()
+	h.pick = func(string) ([]string, error) { return []string{plain}, nil }
+	plainProj, err := h.PickProjectDirectory(ctx)
+	if err != nil || plainProj == nil || plainProj.ProjectID == "" || plainProj.VcsKind != "none" {
+		t.Fatalf("plain project registration: %+v %v", plainProj, err)
 	}
+
+	// Escape hatches only open authorized directories.
+	unauthorized := t.TempDir()
+	if err := h.OpenDirectory(ctx, unauthorized); err == nil {
+		t.Fatal("OpenDirectory allowed unauthorized path")
+	}
+	if err := h.OpenTerminal(ctx, unauthorized); err == nil {
+		t.Fatal("OpenTerminal allowed unauthorized path")
+	}
+	if err := h.OpenDirectory(ctx, plainProj.WorkspaceRoot); err != nil || openedDir != plainProj.WorkspaceRoot {
+		t.Fatalf("OpenDirectory: %v %q", err, openedDir)
+	}
+	if err := h.OpenTerminal(ctx, plainProj.WorkspaceRoot); err != nil || openedTerm != plainProj.WorkspaceRoot {
+		t.Fatalf("OpenTerminal: %v %q", err, openedTerm)
+	}
+
+	// Standard Git repo works cleanly even with hostile ambient GIT_DIR.
+	root := t.TempDir()
 	if out, err := repoGit(ctx, root, "init", "-b", "trunk").CombinedOutput(); err != nil {
 		t.Fatalf("git init: %v %s", err, out)
-	}
-	if _, err := h.PickRepoDirectory(ctx); err == nil {
-		t.Fatal("accepted an unborn branch")
 	}
 	if out, err := repoGit(ctx, root, "-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "core.hooksPath="+os.DevNull, "commit", "--allow-empty", "-m", "initial").CombinedOutput(); err != nil {
 		t.Fatalf("commit: %v %s", err, out)
@@ -264,12 +296,13 @@ func TestNormalHost(t *testing.T) {
 	}
 	t.Setenv("GIT_DIR", filepath.Join(foreign, ".git"))
 	t.Setenv("GIT_WORK_TREE", foreign)
-	repo, err := h.PickRepoDirectory(ctx)
-	if err != nil || repo == nil || repo.RepoID == "" || repo.DefaultBranch != "trunk" {
-		t.Fatalf("registration: %+v %v", repo, err)
+	h.pick = func(string) ([]string, error) { return []string{root}, nil }
+	project, err := h.PickProjectDirectory(ctx)
+	if err != nil || project == nil || project.ProjectID == "" || project.DefaultBranch != "trunk" || project.VcsKind != "git" {
+		t.Fatalf("git project registration: %+v %v", project, err)
 	}
-	if !strings.Contains(snapshot(t, b, webOrigin(), b.BearerToken, 200), repo.RepoID) {
-		t.Fatal("registered repository absent")
+	if !strings.Contains(snapshot(t, b, webOrigin(), b.BearerToken, 200), project.ProjectID) {
+		t.Fatal("registered project absent")
 	}
 	if err := h.Shutdown(nil); err != nil {
 		t.Fatal(err)
@@ -297,7 +330,7 @@ func TestInAppDemoStartAndExit(t *testing.T) {
 	}
 
 	demo, err := h.StartDemo(ctx)
-	if err != nil || !demo.DemoMode || !demo.CanExitDemo || demo.DemoWorkID == "" || demo.BaseURL == normal.BaseURL {
+	if err != nil || !demo.DemoMode || !demo.CanExitDemo || demo.DemoThreadID == "" || demo.BaseURL == normal.BaseURL {
 		t.Fatalf("start demo: %+v %v", demo, err)
 	}
 	demoRepo := h.demoEngine.RepoPath
@@ -309,11 +342,11 @@ func TestInAppDemoStartAndExit(t *testing.T) {
 	if err != nil || reloaded != demo {
 		t.Fatalf("bootstrap during demo: %+v want %+v (%v)", reloaded, demo, err)
 	}
-	if _, err := h.PickRepoDirectory(ctx); err == nil {
-		t.Fatal("PickRepoDirectory allowed during in-app demo")
+	if _, err := h.PickProjectDirectory(ctx); err == nil {
+		t.Fatal("PickProjectDirectory allowed during in-app demo")
 	}
-	if !strings.Contains(snapshot(t, demo, webOrigin(), demo.BearerToken, 200), demo.DemoWorkID) {
-		t.Fatal("demo work missing from demo snapshot")
+	if !strings.Contains(snapshot(t, demo, webOrigin(), demo.BearerToken, 200), demo.DemoThreadID) {
+		t.Fatal("demo thread missing from demo snapshot")
 	}
 
 	back, err := h.ExitDemo(ctx)

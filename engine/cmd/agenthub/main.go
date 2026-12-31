@@ -40,8 +40,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return runSubmit(ctx, args[1:], stdout, stderr)
 	case "harness":
 		return runHarnessCLI(ctx, args[1:], stdout, stderr)
-	case "work":
-		return runWorkCLI(ctx, args[1:], stdout, stderr)
+	case "thread":
+		return runThreadCLI(ctx, args[1:], stdout, stderr)
 	case "deliver":
 		return runDeliverCLI(ctx, args[1:], stdout, stderr)
 	case "open":
@@ -119,15 +119,15 @@ func defaultDataDir() string {
 }
 
 func printUsage(w io.Writer) {
-	_, _ = fmt.Fprintln(w, "usage: agenthub <demo|serve|open|mcp|recover|work|submit|deliver|harness|version> [flags]")
+	_, _ = fmt.Fprintln(w, "usage: agenthub <demo|serve|open|mcp|recover|thread|submit|deliver|harness|version> [flags]")
 	_, _ = fmt.Fprintln(w, "  demo     [--print-only] [--keep-temp]")
-	_, _ = fmt.Fprintln(w, "  serve    [--data-dir <dir>] [--addr 127.0.0.1:0] [--allow <repo>...] [--harnesses <file>]")
+	_, _ = fmt.Fprintln(w, "  serve    [--data-dir <dir>] [--addr 127.0.0.1:0] [--allow <folder>...] [--harnesses <file>]")
 	_, _ = fmt.Fprintln(w, "  open     --data-dir <dir> [--print-only]")
-	_, _ = fmt.Fprintln(w, "  mcp      --work <work-id> [--data-dir <dir>]")
+	_, _ = fmt.Fprintln(w, "  mcp      --thread <thread-id> [--data-dir <dir>]")
 	_, _ = fmt.Fprintln(w, "  recover  --data-dir <dir>")
-	_, _ = fmt.Fprintln(w, "  work     <create|list> [flags]")
-	_, _ = fmt.Fprintln(w, "  submit   --work <work-id>")
-	_, _ = fmt.Fprintln(w, "  deliver  --work <id> --revision <id> --digest <sha> --decision <id> [--mode branch|local_apply]")
+	_, _ = fmt.Fprintln(w, "  thread   <create|list> [flags]")
+	_, _ = fmt.Fprintln(w, "  submit   --thread <thread-id>")
+	_, _ = fmt.Fprintln(w, "  deliver  --thread <id> [--revision <id> --digest <sha>] [--mode branch|local_apply]")
 	_, _ = fmt.Fprintln(w, "  harness  <list|probe> [flags]")
 	_, _ = fmt.Fprintln(w, "  version  print engine version")
 }

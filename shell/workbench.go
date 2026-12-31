@@ -8,15 +8,15 @@ import (
 )
 
 type PromptDraft struct {
-	WorkID        string   `json:"work_id"`
+	ThreadID      string   `json:"thread_id"`
 	Text          string   `json:"text"`
 	HarnessID     string   `json:"harness_id"`
 	FreshSessions []string `json:"fresh_sessions"`
 }
 
 type WorkbenchState struct {
-	WorkID string        `json:"work_id"`
-	Drafts []PromptDraft `json:"drafts"`
+	ThreadID string        `json:"thread_id"`
+	Drafts   []PromptDraft `json:"drafts"`
 }
 
 type RestoredWorkbench struct {
@@ -24,7 +24,6 @@ type RestoredWorkbench struct {
 	State WorkbenchState `json:"state"`
 }
 
-// One window, one in-memory copy. MyGo dispatches calls on separate goroutines.
 type workbenchMemory struct {
 	mu         sync.Mutex
 	page       uint64
@@ -72,9 +71,9 @@ func (h *HostService) RestoreWorkbench(ctx context.Context) (RestoredWorkbench, 
 }
 
 const (
-	maxDrafts      = 16
-	maxDraftBytes  = 64 << 10
-	maxWorkIDBytes = 256
+	maxDrafts        = 16
+	maxDraftBytes    = 64 << 10
+	maxThreadIDBytes = 256
 )
 
 func (h *HostService) SaveWorkbench(ctx context.Context, page, sequence uint64, state WorkbenchState) error {
@@ -87,15 +86,13 @@ func (h *HostService) SaveWorkbench(ctx context.Context, page, sequence uint64, 
 	if page == 0 || page != m.page || sequence <= m.sequence || ctx.Err() != nil {
 		return nil
 	}
-	// Replace even when empty or oversized. A late call must never revive a
-	// cleared or submitted draft. Don't retain the caller's unbounded slice.
 	m.sequence = sequence
 	m.state = WorkbenchState{}
-	if len(state.WorkID) <= maxWorkIDBytes {
-		m.state.WorkID = state.WorkID
+	if len(state.ThreadID) <= maxThreadIDBytes {
+		m.state.ThreadID = state.ThreadID
 	}
 	for _, draft := range state.Drafts[:min(len(state.Drafts), maxDrafts)] {
-		if draft.WorkID == "" || len(draft.WorkID) > maxWorkIDBytes || len(draft.Text) > maxDraftBytes {
+		if draft.ThreadID == "" || len(draft.ThreadID) > maxThreadIDBytes || len(draft.Text) > maxDraftBytes {
 			continue
 		}
 		draft.HarnessID = m.harnessIDs[draft.HarnessID]

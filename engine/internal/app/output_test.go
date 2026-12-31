@@ -149,7 +149,7 @@ func TestBindingPersistsOnlyNegotiatedNonSecretReferences(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			recorder := &sessionBindingStore{}
 			sink := liveSink(nil)
-			sink.workID = "work"
+			sink.threadID = "work"
 			sink.svc.store = recorder
 			sink.canResume = tc.permitted
 			if err := sink.configure([]string{"TEST_API_KEY=" + secret}); err != nil {

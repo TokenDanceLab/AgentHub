@@ -19,7 +19,7 @@ func statusFor(code domain.ErrorCode) int {
 		return http.StatusForbidden
 	case domain.ErrCodeNotFound:
 		return http.StatusNotFound
-	case domain.ErrCodeWorkBusy, domain.ErrCodeInteractionClosed, domain.ErrCodeStaleRevision,
+	case domain.ErrCodeThreadBusy, domain.ErrCodeWorkspaceDirty, domain.ErrCodeInteractionClosed, domain.ErrCodeStaleRevision,
 		domain.ErrCodeChecksRequired, domain.ErrCodeApprovalRequired, domain.ErrCodeTargetDirty,
 		domain.ErrCodeTargetMoved, domain.ErrCodeTargetBusy, domain.ErrCodeIdempotencyConflict,
 		domain.ErrCodeDeliveryUncertain, domain.ErrCodeDeliveryNotStarted, domain.ErrCodeDeliveryNotApplied:
@@ -27,7 +27,8 @@ func statusFor(code domain.ErrorCode) int {
 	case domain.ErrCodeRequestTooLarge, domain.ErrCodeSnapshotTooLarge:
 		return http.StatusRequestEntityTooLarge
 	case domain.ErrCodeUnsupportedSnapshot, domain.ErrCodeEmptyDelivery,
-		domain.ErrCodeInvalidTarget, domain.ErrCodeEnvDenied:
+		domain.ErrCodeInvalidTarget, domain.ErrCodeEnvDenied,
+		domain.ErrCodeGitRequired, domain.ErrCodeCommandApprovalRequired:
 		return http.StatusUnprocessableEntity
 	case domain.ErrCodeStoreBusy, domain.ErrCodeHarnessUnavailable, domain.ErrCodeHarnessAuthUnavailable,
 		domain.ErrCodeEngineLocked, domain.ErrCodeStoreConfigInvalid, domain.ErrCodeSchemaUnsupported,

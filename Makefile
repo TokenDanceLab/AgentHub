@@ -51,8 +51,12 @@ build-engine build-engine-ui:
 
 build-engine-ui: ui-bundle
 
+ifeq ($(OS),Windows_NT)
+SHELL_LDFLAGS := -ldflags "-H=windowsgui"
+endif
+
 build-shell: build-engine-ui
-	go -C shell build -trimpath -o ../dist/agenthub-desktop$(shell go env GOEXE) .
+	go -C shell build -trimpath $(SHELL_LDFLAGS) -o ../dist/agenthub-desktop$(shell go env GOEXE) .
 
 demo: build-engine-ui
 	./dist/agenthub$(shell go env GOEXE) demo

@@ -44,7 +44,7 @@ def build(stage, tag, target):
         cwd=ROOT / "engine", env=env, check=True,
     )
     if system == "windows":
-        subprocess.run([*go, stage / "agenthub-desktop.exe", "."], cwd=ROOT / "shell", env=env, check=True)
+        subprocess.run([*go, stage / "agenthub-desktop.exe", "-ldflags", "-H=windowsgui", "."], cwd=ROOT / "shell", env=env, check=True)
     return cli
 
 
@@ -56,13 +56,13 @@ def write_archive(stage, archive, name, tag, target):
 Get started  /  快速开始
 {start}
 
-Extract the entire archive. Install Git 2.40+ and make sure git is on PATH.
-On Windows, open agenthub-desktop.exe directly to pick a Git repository or click Try offline demo inside the app.
-The optional go-test check needs Go 1.22+. To stop the browser CLI, press Ctrl+C in the terminal.
+Extract the entire archive. Install Git 2.40+ for worktree isolation and branch delivery.
+On Windows, open agenthub-desktop.exe directly to open any local folder or click Try offline demo inside the app.
+To stop the browser CLI, press Ctrl+C in the terminal.
 
-完整解压后直接运行上面的程序。请安装 Git 2.40+，确保终端能找到 git 命令。
-Windows 直接打开 agenthub-desktop.exe，选择本地 Git 仓库或在应用内点击 Try offline demo 体验。
-如需运行 go-test 检查，请安装 Go 1.22+。浏览器模式结束后，在终端按 Ctrl+C 退出。
+完整解压后直接运行上面的程序。如需使用 Git Worktree 隔离与分支交付，请安装 Git 2.40+ 并确保终端能找到 git 命令。
+Windows 直接打开 agenthub-desktop.exe，选择任意本地目录或在应用内点击 Try offline demo 体验。
+浏览器模式结束后，在终端按 Ctrl+C 退出。
 """
     (stage / "README.txt").write_text(readme, encoding="utf-8")
     common = ("LICENSE", "UI-LICENSES.txt", "README.txt")

@@ -107,15 +107,15 @@ func runMCPCLI(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 	fs := flag.NewFlagSet("mcp", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	dataDir := fs.String("data-dir", defaultDataDir(), "engine data directory")
-	workID := fs.String("work", "", "bound work ID")
+	threadID := fs.String("thread", "", "bound thread ID")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
 		}
 		return 2
 	}
-	if strings.TrimSpace(*workID) == "" {
-		_, _ = fmt.Fprintln(stderr, "mcp requires --work <work-id>")
+	if strings.TrimSpace(*threadID) == "" {
+		_, _ = fmt.Fprintln(stderr, "mcp requires --thread <thread-id>")
 		return 2
 	}
 	rt, err := loadRuntime(*dataDir)
@@ -123,7 +123,7 @@ func runMCPCLI(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 		_, _ = fmt.Fprintf(stderr, "%v\n", err)
 		return 1
 	}
-	srv, err := mcp.NewServer(*workID, newHTTPMCPClient(rt))
+	srv, err := mcp.NewServer(*threadID, newHTTPMCPClient(rt))
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "init mcp: %v\n", err)
 		return 1
@@ -207,11 +207,11 @@ func decodeHTTPError(status int, raw []byte) error {
 	return fmt.Errorf("engine returned HTTP %d", status)
 }
 
-func (c *httpMCPClient) GetSnapshot(ctx context.Context, selectedWorkID string) (domain.EngineSnapshot, error) {
+func (c *httpMCPClient) GetSnapshot(ctx context.Context, selectedThreadID string) (domain.EngineSnapshot, error) {
 	var out domain.EngineSnapshot
 	q := url.Values{}
-	if selectedWorkID != "" {
-		q.Set("work_id", selectedWorkID)
+	if selectedThreadID != "" {
+		q.Set("thread_id", selectedThreadID)
 	}
 	path := "/v2/snapshot"
 	if enc := q.Encode(); enc != "" {
@@ -221,9 +221,9 @@ func (c *httpMCPClient) GetSnapshot(ctx context.Context, selectedWorkID string) 
 	return out, err
 }
 
-func (c *httpMCPClient) CaptureRevision(ctx context.Context, workID string) (domain.Revision, error) {
+func (c *httpMCPClient) CaptureRevision(ctx context.Context, threadID string) (domain.Revision, error) {
 	var out domain.Revision
-	err := c.do(ctx, http.MethodPost, "/v2/works/"+url.PathEscape(workID)+"/revisions", map[string]any{}, &out)
+	err := c.do(ctx, http.MethodPost, "/v2/threads/"+url.PathEscape(threadID)+"/revisions", map[string]any{}, &out)
 	return out, err
 }
 
@@ -236,8 +236,8 @@ func (c *httpMCPClient) StartCheck(ctx context.Context, in domain.StartCheckInpu
 func (c *httpMCPClient) GetRevisionDiff(ctx context.Context, req domain.DiffRequest) (domain.RevisionDiff, error) {
 	var out domain.RevisionDiff
 	q := url.Values{}
-	if req.WorkID != "" {
-		q.Set("work_id", req.WorkID)
+	if req.ThreadID != "" {
+		q.Set("thread_id", req.ThreadID)
 	}
 	if req.ContentDigest != "" {
 		q.Set("content_digest", req.ContentDigest)

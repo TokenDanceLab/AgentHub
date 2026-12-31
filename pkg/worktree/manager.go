@@ -61,9 +61,12 @@ type CreateRequest struct {
 	// and be a git repository root).
 	RepoRoot string
 	// ThreadID identifies the thread; must match [a-zA-Z0-9_-]+. The branch
-	// is "agenthub/thread-<ThreadID>" and the default directory is
-	// "<RepoRoot>/.agenthub-worktrees/<ThreadID>".
+	// defaults to "agenthub/thread-<ThreadID>" unless BranchPrefix overrides it,
+	// and the default directory is "<RepoRoot>/.agenthub-worktrees/<ThreadID>".
 	ThreadID string
+	// BranchPrefix optionally overrides the branch prefix (for example
+	// "agenthub/" or "feat/"). Empty defaults to "agenthub/thread-".
+	BranchPrefix string
 	// BaseRef is the commit-ish the new branch starts from. Empty defaults to
 	// "HEAD".
 	BaseRef string
@@ -163,6 +166,12 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (WorktreeInfo, 
 	target := filepath.Join(baseDir, req.ThreadID)
 
 	branch := BranchName(req.ThreadID)
+	if prefix := strings.TrimSpace(req.BranchPrefix); prefix != "" {
+		if strings.HasPrefix(prefix, "-") || strings.Contains(prefix, "..") || strings.ContainsAny(prefix, " \t\r\n\\:~^?*[]") {
+			return WorktreeInfo{}, fmt.Errorf("worktree: invalid branch prefix %q", prefix)
+		}
+		branch = prefix + req.ThreadID
+	}
 	baseRef := strings.TrimSpace(req.BaseRef)
 	if baseRef == "" {
 		baseRef = "HEAD"
@@ -295,7 +304,7 @@ func (m *Manager) Remove(ctx context.Context, repoRoot, worktreePath string, for
 		return err
 	}
 
-	if branch := match.BranchShort(); branch != "" && strings.HasPrefix(branch, branchPrefix) {
+	if branch := match.BranchShort(); branch != "" && (strings.HasPrefix(branch, branchPrefix) || strings.HasPrefix(branch, "agenthub/")) {
 		// Best-effort branch cleanup: the worktree is already gone and the
 		// branch may carry commits the caller still wants. A non-force delete
 		// (-d) refuses unmerged branches, which we surface as a warning-free

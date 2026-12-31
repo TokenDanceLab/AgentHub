@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -41,69 +42,68 @@ func registrationInstance(t *testing.T, data, root string) *Instance {
 	return inst
 }
 
-func TestRegisterRepoBranch(t *testing.T) {
-	dir := t.TempDir()
-	git := func(args ...string) string { return registrationGit(t, dir, args...) }
-	git("init", "-b", "team/trunk")
-	inst := registrationInstance(t, t.TempDir(), dir)
-	reject := func(branch, hint string) {
-		t.Helper()
-		_, err := inst.AllowAndRegisterRepo(t.Context(), dir, branch)
-		if !domain.HasCode(err, domain.ErrCodeInvalidRequest) || !strings.Contains(err.Error(), hint) {
-			t.Fatalf("branch %q: want actionable error mentioning %q, got %v", branch, hint, err)
-		}
-		repos, err := inst.store.ListRepos(t.Context())
-		if err != nil || len(repos) != 0 {
-			t.Fatalf("unexpected repos %v: %v", repos, err)
-		}
+func TestRegisterUniversalProjects(t *testing.T) {
+	// 1. Plain empty non-Git folder opens cleanly with vcs=none.
+	plain := t.TempDir()
+	inst := registrationInstance(t, t.TempDir(), plain)
+	pInfo, err := inst.AllowAndRegisterProject(t.Context(), plain)
+	if err != nil || pInfo.VcsKind != string(domain.VcsKindNone) || pInfo.ProjectID == "" {
+		t.Fatalf("plain folder registration failed: %+v %v", pInfo, err)
 	}
-	reject("", "commit")
-	git("commit", "--allow-empty", "-m", "initial")
-	git("tag", "release")
-	git("tag", "refs/heads/impostor")
-	for _, name := range []string{"impostor", "missing", "release", "HEAD", "team/trunk~0", "--help", "refs/tags/release", git("rev-parse", "HEAD")} {
-		reject(name, "branch")
+
+	// 2. Multi-repo workspace discovers child repos 1-level down.
+	multi := t.TempDir()
+	childA := filepath.Join(multi, "alpha")
+	childB := filepath.Join(multi, "beta")
+	_ = os.Mkdir(childA, 0700)
+	_ = os.Mkdir(childB, 0700)
+	registrationGit(t, childA, "init", "-b", "main")
+	registrationGit(t, childA, "commit", "--allow-empty", "-m", "init")
+	registrationGit(t, childB, "init", "-b", "dev")
+	multiInfo, err := inst.AllowAndRegisterProject(t.Context(), multi)
+	if err != nil || multiInfo.VcsKind != string(domain.VcsKindMultiRepo) {
+		t.Fatalf("multi-repo registration failed: %+v %v", multiInfo, err)
 	}
-	git("switch", "--detach")
-	reject("", "detached")
-	repo, err := inst.AllowAndRegisterRepo(t.Context(), dir, "refs/heads/team/trunk")
-	if err != nil || repo.DefaultBranch != "team/trunk" {
-		t.Fatalf("explicit branch: %+v %v", repo, err)
+
+	// 3. Unborn Git repo (0 commits) opens cleanly as vcs=git without failing.
+	unborn := t.TempDir()
+	registrationGit(t, unborn, "init", "-b", "main")
+	unbornInfo, err := inst.AllowAndRegisterProject(t.Context(), unborn)
+	if err != nil || unbornInfo.VcsKind != string(domain.VcsKindGit) || unbornInfo.DefaultBranch != "main" {
+		t.Fatalf("unborn git repo registration failed: %+v %v", unbornInfo, err)
 	}
 }
 
-func TestRegisterRepoConcurrentAndAuthorized(t *testing.T) {
+func TestRegisterProjectConcurrentAndAuthorized(t *testing.T) {
 	dir, data := t.TempDir(), t.TempDir()
 	registrationGit(t, dir, "init", "-b", "dev/topic")
 	registrationGit(t, dir, "commit", "--allow-empty", "-m", "initial")
 	inst := registrationInstance(t, data, dir)
-	input := domain.RegisterRepoInput{RootPath: dir}
+	input := domain.RegisterProjectInput{WorkspaceRoot: dir}
 	type result struct {
-		repo domain.Repo
-		err  error
+		project domain.Project
+		err     error
 	}
 	results := make(chan result, 4)
 	for range cap(results) {
-		go func() { repo, err := inst.svc.RegisterRepo(t.Context(), input); results <- result{repo, err} }()
+		go func() { p, err := inst.svc.RegisterProject(t.Context(), input); results <- result{p, err} }()
 	}
-	var first domain.Repo
+	var first domain.Project
 	for i := range cap(results) {
 		r := <-results
 		if i == 0 {
-			first = r.repo
+			first = r.project
 		}
-		if r.err != nil || r.repo != first || r.repo.DefaultBranch != "dev/topic" || r.repo.RepoID == "" {
-			t.Errorf("registration: %+v %v", r.repo, r.err)
+		if r.err != nil || r.project.ProjectID != first.ProjectID || r.project.Vcs.DefaultBranch != "dev/topic" || r.project.ProjectID == "" {
+			t.Errorf("registration: %+v %v", r.project, r.err)
 		}
 	}
-	registrationGit(t, dir, "switch", "-c", "other")
-	input.DefaultBranch = "other"
-	if got, err := inst.svc.RegisterRepo(t.Context(), input); err != nil || got != first {
+	if got, err := inst.svc.RegisterProject(t.Context(), input); err != nil || got.ProjectID != first.ProjectID {
 		t.Fatalf("retry: %+v %v", got, err)
 	}
-	repos, err := inst.store.ListRepos(t.Context())
-	if err != nil || len(repos) != 1 || repos[0] != first {
-		t.Fatalf("repos: %v %v", repos, err)
+	projects, err := inst.store.ListProjects(t.Context())
+	if err != nil || len(projects) != 1 || projects[0].ProjectID != first.ProjectID {
+		t.Fatalf("projects: %v %v", projects, err)
 	}
 	events, err := inst.store.ListEventsSince(t.Context(), "", 0, 0)
 	if err != nil {
@@ -111,18 +111,18 @@ func TestRegisterRepoConcurrentAndAuthorized(t *testing.T) {
 	}
 	created := 0
 	for _, event := range events {
-		if event.EventType == "repo.created" {
+		if event.EventType == "project.created" {
 			created++
 		}
 	}
 	if created != 1 {
-		t.Fatalf("got %d repo.created events", created)
+		t.Fatalf("got %d project.created events", created)
 	}
 	if err := inst.Shutdown(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	restricted := registrationInstance(t, data, t.TempDir())
-	if _, err := restricted.svc.RegisterRepo(t.Context(), input); !domain.HasCode(err, domain.ErrCodePathDenied) {
+	if _, err := restricted.svc.RegisterProject(t.Context(), input); !domain.HasCode(err, domain.ErrCodePathDenied) {
 		t.Fatalf("denied retry: %v", err)
 	}
 }

@@ -2,12 +2,10 @@
 
 [Architecture](docs/architecture.md) · [Design proposals](docs/rfcs/README.md) · [Issues](https://github.com/TokenDanceLab/agenthub/issues)
 
-## Phase 1 · Local ADE overhaul ([RFC-007](docs/rfcs/007-project-thread-ade-model.md))
+## Phase 1 · Local ADE (`Project / Thread`) polish & real-world verification
 
-- **Zero-shim `Project / Thread` model**: Replace the legacy Git-only `Repo / Work` review-gate model with universal `Environment → Project → Thread → Turn` entities supporting plain folders, multi-repo parent folders, and standard Git repositories.
-- **Customizable worktree & execution modes**: Support `Local` vs `Worktree` per thread directly in the composer, user-configurable `worktree_root` (default outside the repo under `<data_dir>/worktrees/`), `RuntimeMode` (`supervised` / `auto_edit` / `full_access`), and optional `agenthub.json` checks/setup hooks with explicit command approval.
-- **Frictionless daily ADE loop**: Remove the modal creation wall, provide live workspace diffs without mandatory manual capture or hardcoded Go checks, add thread settlement/cleanup and "Open folder / terminal" escape hatches, and build Windows desktop with `-H=windowsgui` (no console window).
-- **Real-world verification**: Exercise long, model-backed tasks across real harnesses (`claude-acp`, `codex-acp`, `tdagent-acp`, `agy`, `pi`, `dsh`), complete the Windows cold-start acceptance checklist, and validate native desktop packaging on macOS and Linux.
+- **Real-world harness & long-task hardening**: Exercise long, model-backed tasks across real harnesses (`claude-acp`, `codex-acp`, `tdagent-acp`, `agy`, `pi`, `dsh`) on both `Local` and `Worktree` threads, tightening protocol edge cases and session resume reliability.
+- **Cross-platform native desktop packaging**: Validate native MyGo desktop builds and folder/terminal escape hatches on macOS and Linux alongside Windows.
 - **Harness ecosystem**: Evaluate optional built-in `tdagent` and deeper runner integrations against proven gaps in [RFC-006](docs/rfcs/006-harness-ecosystem-and-builtin-agent.md).
 
 ## Stages 2–6 · Across machines and teams ([RFC-005](docs/rfcs/005-remote-access-and-evolution.md))

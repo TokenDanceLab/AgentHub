@@ -10,57 +10,58 @@ import (
 	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
 )
 
-func (s *Service) acquireReview(ctx context.Context, id string) (domain.Work, func(), error) {
-	unlock := s.lockWork(id)
-	work, err := s.store.GetIdleWork(ctx, id)
+func (s *Service) acquireReview(ctx context.Context, id string) (domain.Thread, func(), error) {
+	unlock := s.lockThread(id)
+	thread, err := s.store.GetIdleThread(ctx, id)
 	if err != nil {
 		unlock()
-		return domain.Work{}, nil, err
+		return domain.Thread{}, nil, err
 	}
-	return work, unlock, nil
+	return thread, unlock, nil
 }
 
-func targetFor(w domain.Work, r domain.Revision, mode domain.DeliveryMode) string {
-	return gitadapter.TargetDigest(mode, w.RepoID, "refs/heads/"+w.TargetBranch, r.BaseCommit)
+func targetFor(t domain.Thread, r domain.Revision, mode domain.DeliveryMode) string {
+	return gitadapter.TargetDigest(mode, t.ProjectID, "refs/heads/"+t.TargetBranch, r.BaseCommit)
 }
 
-// AHT1 already binds the mode, target and base. Recover that choice without
-// trusting a browser preference or adding a second persisted source of truth.
-func modeFor(w domain.Work, r domain.Revision, digest string) domain.DeliveryMode {
-	if digest == "" || w.BaseCommit != r.BaseCommit {
+func modeFor(t domain.Thread, r domain.Revision, digest string) domain.DeliveryMode {
+	if digest == "" || t.BaseCommit != r.BaseCommit {
 		return ""
 	}
 	for _, mode := range []domain.DeliveryMode{domain.DeliveryModeBranch, domain.DeliveryModeLocalApply} {
-		if targetFor(w, r, mode) == digest {
+		if targetFor(t, r, mode) == digest {
 			return mode
 		}
 	}
 	return ""
 }
 
-func approvedMode(w domain.Work, r domain.Revision, d domain.Decision) domain.DeliveryMode {
+func approvedMode(t domain.Thread, r domain.Revision, d domain.Decision) domain.DeliveryMode {
 	if d.Stale || d.Verdict != domain.DecisionVerdictAccept || d.RevisionID != r.RevisionID || d.ContentDigest != r.ContentDigest {
 		return ""
 	}
-	return modeFor(w, r, d.TargetDigest)
+	return modeFor(t, r, d.TargetDigest)
 }
 
-func decisionTarget(w domain.Work, r domain.Revision, in domain.RecordDecisionInput) (string, error) {
+func decisionTarget(t domain.Thread, r domain.Revision, in domain.RecordDecisionInput) (string, error) {
 	digest := in.TargetDigest
 	if digest == "" {
-		digest = targetFor(w, r, cmp.Or(in.Mode, domain.DeliveryModeBranch))
+		digest = targetFor(t, r, cmp.Or(in.Mode, domain.DeliveryModeBranch))
 	}
-	mode := modeFor(w, r, digest)
+	mode := modeFor(t, r, digest)
 	if mode == "" || (in.Mode != "" && mode != in.Mode) {
 		return "", domain.NewError(domain.ErrCodeInvalidTarget, "approval must match this revision's branch, base and delivery mode")
 	}
 	return digest, nil
 }
 
-func (s *Service) GetSnapshot(ctx context.Context, selectedWorkID string) (domain.EngineSnapshot, error) {
-	snap, err := s.store.ReadSnapshot(ctx, selectedWorkID)
+func (s *Service) GetSnapshot(ctx context.Context, selectedThreadID string) (domain.EngineSnapshot, error) {
+	snap, err := s.store.ReadSnapshot(ctx, selectedThreadID)
 	if err != nil {
 		return domain.EngineSnapshot{}, err
+	}
+	for i := range snap.Projects {
+		snap.Projects[i] = s.hydrateProject(ctx, snap.Projects[i])
 	}
 	snap.Harnesses = s.harnesses.List()
 	snap.CheckTemplates = slices.Sorted(maps.Keys(s.checks))
@@ -72,7 +73,7 @@ func (s *Service) GetSnapshot(ctx context.Context, selectedWorkID string) (domai
 			}
 			if pending := s.activeRun(r.RunID).pending; pending != nil {
 				r.ErrorCode = pending.run.ErrorCode
-				r.ErrorMessage = new("The agent stopped but storage is unavailable. Restore storage and click Stop run to finish.")
+				r.ErrorMessage = new("The agent stopped but storage is unavailable. Restore storage and click Stop to finish.")
 				if pending.check != nil {
 					r.ErrorMessage = new("The check stopped but storage is unavailable. Restore storage and click Stop next to the check to finish.")
 				}
@@ -83,7 +84,7 @@ func (s *Service) GetSnapshot(ctx context.Context, selectedWorkID string) (domai
 	return snap, nil
 }
 
-func projectReview(d *domain.WorkDetail) {
+func projectReview(d *domain.ThreadDetail) {
 	var writer, checking, draining bool
 	for _, run := range d.Runs {
 		if run.ResourceState == domain.ResourceStateQuiescent {
@@ -96,6 +97,7 @@ func projectReview(d *domain.WorkDetail) {
 			draining = draining || run.ResourceState == domain.ResourceStateDraining
 		}
 	}
+	isWorktree := d.Thread.EnvMode == domain.EnvModeWorktree
 	switch {
 	case writer:
 		d.AllowedActions = append(d.AllowedActions, "cancel_run")
@@ -103,7 +105,10 @@ func projectReview(d *domain.WorkDetail) {
 	case draining:
 		d.Blockers = append(d.Blockers, "waiting for check processes to exit")
 	case !checking:
-		d.AllowedActions = append(d.AllowedActions, "start_run", "capture_revision", "sync_base")
+		d.AllowedActions = append(d.AllowedActions, "start_run")
+		if isWorktree {
+			d.AllowedActions = append(d.AllowedActions, "capture_revision", "sync_base")
+		}
 	}
 	if len(d.Interactions) > 0 {
 		d.AllowedActions = append(d.AllowedActions, "decide_interaction")
@@ -119,6 +124,15 @@ func projectReview(d *domain.WorkDetail) {
 			d.Blockers = append(d.Blockers, "delivery in progress")
 		}
 	}
+	if len(d.Blockers) == 0 && !draining {
+		d.AllowedActions = append(d.AllowedActions, "start_check")
+	}
+	if !isWorktree {
+		return
+	}
+	if len(d.Blockers) == 0 && !checking {
+		d.AllowedActions = append(d.AllowedActions, "deliver")
+	}
 	if len(d.Revisions) == 0 {
 		return
 	}
@@ -126,23 +140,12 @@ func projectReview(d *domain.WorkDetail) {
 	review := domain.ReviewChecks(r, d.Checks)
 	d.Review = &review
 	if r.State == domain.RevisionStateApproved && len(d.Decisions) == 1 {
-		review.ApprovedMode = approvedMode(d.Work, r, d.Decisions[0])
+		review.ApprovedMode = approvedMode(d.Thread, r, d.Decisions[0])
 	}
 	if r.State == domain.RevisionStateDelivered || r.State == domain.RevisionStateStale || len(d.Blockers) > 0 {
 		return
 	}
-	d.AllowedActions = append(d.AllowedActions, "start_check")
-	if checking || !review.ChecksPassed {
-		return
-	}
-	switch r.State {
-	case domain.RevisionStateVerified:
+	if !checking {
 		d.AllowedActions = append(d.AllowedActions, "record_decision")
-	case domain.RevisionStateApproved:
-		if review.ApprovedMode != "" {
-			d.AllowedActions = append(d.AllowedActions, "deliver")
-		} else {
-			d.Blockers = append(d.Blockers, "approval does not match the current target")
-		}
 	}
 }
