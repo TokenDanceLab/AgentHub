@@ -122,7 +122,7 @@ class ReleaseGatePolicyTests(unittest.TestCase):
         self.assertEqual(GATE.blockers, [])
         GATE.assert_rc_tag_policy("0.6.1")
         self.assertEqual(GATE.blockers, [])
-        for bad in ("0.6", "0.08.0", "0.8.0-rc.01"):
+        for bad in ("0.6", "0.08.0", "0.8.0-rc.01", "1.0.0", "2.0.0-rc.1"):
             GATE.blockers.clear()
             GATE.assert_rc_tag_policy(bad)
             self.assertTrue(any("semver" in blocker for blocker in GATE.blockers), f"expected blocker for {bad}")
@@ -160,84 +160,48 @@ class ReleaseGatePolicyTests(unittest.TestCase):
         self.assertEqual(GATE.blockers, [])
         self.assertTrue(GATE.warnings)
 
-    def test_workspace_version_alignment_blocks_drift_and_tag_mismatch(self):
-        aligned_files = {
-            path: '{"name": "pkg", "version": "0.7.1"}\n' for path in GATE.WORKSPACE_PACKAGE_FILES
-        }
-        GATE.REPO_ROOT = self.fixture(aligned_files)
-        GATE.assert_workspace_versions_aligned(GATE.REPO_ROOT, "0.7.1", "v0.7.1")
+    def test_independent_workbench_tag_and_collaboration_versions(self):
+        files = {path: '{"version": "0.7.1"}' for path in GATE.WORKSPACE_PACKAGE_FILES}
+        files["ui/package.json"] = '{"version": "0.8.0-rc.1"}'
+        GATE.REPO_ROOT = self.fixture(files)
+        GATE.assert_workspace_versions_aligned(GATE.REPO_ROOT, GATE.get_workbench_version(GATE.REPO_ROOT), "v0.8.0-rc.1")
         self.assertEqual(GATE.blockers, [])
+        GATE.assert_workspace_versions_aligned(GATE.REPO_ROOT, "0.8.0-rc.1", "v0.7.1")
+        self.assert_blocked(GATE.blockers, "does not match workbench version")
 
         GATE.blockers.clear()
-        GATE.assert_workspace_versions_aligned(GATE.REPO_ROOT, "0.7.1", "v0.8.0")
-        self.assert_blocked(GATE.blockers, "does not match workspace version")
-
-        drifted_files = dict(aligned_files)
-        drifted_files["app/web/package.json"] = '{"name": "@agenthub/web", "version": "0.5.0"}\n'
-        GATE.blockers.clear()
-        GATE.REPO_ROOT = self.fixture(drifted_files)
-        GATE.assert_workspace_versions_aligned(GATE.REPO_ROOT, "0.7.1", "v0.7.1")
+        files["app/web/package.json"] = '{"version": "0.5.0"}'
+        GATE.REPO_ROOT = self.fixture(files)
+        GATE.assert_workspace_versions_aligned(GATE.REPO_ROOT, "0.8.0-rc.1", "v0.8.0-rc.1")
         self.assert_blocked(GATE.blockers, "app/web/package.json")
 
-    def test_bump_version_script_syncs_and_rejects_invalid_semver(self):
-        bump_script = os.path.join(REPO_ROOT, "scripts", "release", "bump-version.py")
-        root = self.fixture(
-            {
-                "app/package.json": '{"name": "root", "version": "0.5.0"}\n',
-                "app/desktop-ui/package.json": '{"name": "desktop", "version": "0.7.1"}\n',
-                "app/shared/package.json": '{"name": "shared", "version": "0.5.0"}\n',
-                "app/web/package.json": '{"name": "web", "version": "0.5.0"}\n',
-                "app/workbench/package.json": '{"name": "workbench", "version": "0.5.0"}\n',
-            }
+    def bump(self, root, *args):
+        return subprocess.run(
+            [sys.executable, os.path.join(REPO_ROOT, "scripts", "release", "bump-version.py"), "--repo-root", root, *args],
+            capture_output=True, text=True,
         )
-        drifted = subprocess.run(
-            [sys.executable, bump_script, "--repo-root", root, "--check"],
-            capture_output=True,
-            text=True,
-        )
-        self.assertNotEqual(drifted.returncode, 0)
 
-        for bad in ("v2", "0.08.0", "0.8.0-rc.01"):
-            invalid = subprocess.run(
-                [sys.executable, bump_script, "--repo-root", root, bad],
-                capture_output=True,
-                text=True,
-            )
-            self.assertNotEqual(invalid.returncode, 0, f"expected failure for {bad}")
+    def test_bump_only_updates_workbench_and_rejects_major_versions(self):
+        files = {path: '{"version": "0.7.1"}' for path in GATE.WORKSPACE_PACKAGE_FILES}
+        files["ui/package.json"] = '{"name": "workbench", "version": "0.8.0-rc.1"}'
+        root = self.fixture(files)
+        for bad in ("v2", "0.08.0", "0.8.0-rc.01", "1.0.0", "2.0.0-rc.1"):
+            self.assertNotEqual(self.bump(root, bad).returncode, 0, bad)
+        self.assertEqual(self.bump(root, "--check", "--expected", "0.8.0-rc.1").returncode, 0)
+        next_rc = self.bump(root, "0.8.0-rc.2")
+        self.assertEqual(next_rc.returncode, 0, next_rc.stderr)
+        self.assertEqual(self.bump(root, "--check", "--expected", "0.8.0-rc.2").returncode, 0)
+        self.assertNotEqual(self.bump(root, "--check", "--expected", "0.8.0-rc.1").returncode, 0)
+        for path in GATE.WORKSPACE_PACKAGE_FILES:
+            with open(os.path.join(root, path), encoding="utf-8") as handle:
+                self.assertEqual(handle.read(), files[path])
 
-        bumped = subprocess.run(
-            [sys.executable, bump_script, "--repo-root", root, "0.8.0-rc.1"],
-            capture_output=True,
-            text=True,
-        )
-        self.assertEqual(bumped.returncode, 0, bumped.stderr)
-
-        checked = subprocess.run(
-            [sys.executable, bump_script, "--repo-root", root, "--check", "--expected", "0.8.0-rc.1"],
-            capture_output=True,
-            text=True,
-        )
-        self.assertEqual(checked.returncode, 0, checked.stderr)
-
-    def test_bump_version_preflights_all_manifests_before_writing(self):
-        bump_script = os.path.join(REPO_ROOT, "scripts", "release", "bump-version.py")
-        root = self.fixture(
-            {
-                "app/package.json": '{"name": "root", "version": "0.7.1"}\n',
-                "app/desktop-ui/package.json": '{"name": "desktop", "version": "0.7.1"}\n',
-                "app/shared/package.json": '{"name": "shared", "version": "0.7.1"}\n',
-                "app/web/package.json": '{"name": "web", "version": "0.7.1"}\n',
-                "app/workbench/package.json": "{not-valid-json\n",
-            }
-        )
-        result = subprocess.run(
-            [sys.executable, bump_script, "--repo-root", root, "0.8.0"],
-            capture_output=True,
-            text=True,
-        )
+    def test_bump_fails_before_writing_an_invalid_manifest(self):
+        root = self.fixture({"ui/package.json": "{bad json"})
+        result = self.bump(root, "0.8.0-rc.1")
         self.assertNotEqual(result.returncode, 0)
-        with open(os.path.join(root, "app", "package.json"), encoding="utf-8") as handle:
-            self.assertIn('"0.7.1"', handle.read())
+        with open(os.path.join(root, "ui/package.json"), encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "{bad json")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,6 @@
 {
   "name": "agenthub-review",
+  "version": "0.8.0-rc.1",
   "private": true,
   "packageManager": "pnpm@10.32.1",
   "engines": { "node": ">=24" },

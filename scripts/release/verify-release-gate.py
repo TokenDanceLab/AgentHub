@@ -5,9 +5,7 @@ Verifies release readiness: ref divergence, workflow policy, version alignment,
 RC tag policy, and explicit release approvals. It does not tag, push, or upload
 releases.
 
-Desktop ships as an unpackaged pure-Go binary (CGO_ENABLED=0), so there is no
-installer/signing surface; the gate requires a release-scoped security risk
-review only.
+The local workbench and the collaboration packages have independent versions.
 
 Exit 0 when the gate is ready, exit 1 when blockers remain.
 """
@@ -62,12 +60,6 @@ def read_text(relative_path: str) -> str:
         return ""
     with open(full_path, encoding="utf-8", errors="replace") as handle:
         return handle.read()
-
-
-def read_json(relative_path: str) -> object:
-    full_path = os.path.join(REPO_ROOT, relative_path.replace("/", os.sep))
-    with open(full_path, encoding="utf-8", errors="replace") as handle:
-        return json.loads(handle.read())
 
 
 def invoke_git(repo_root: str, arguments: list) -> tuple:
@@ -215,47 +207,45 @@ def assert_workflow_policy(repo_root: str) -> None:
             blocker("release workflow prerelease policy is not tied to hyphenated semver tags")
 
 
-def get_desktop_version(repo_root: str) -> str:
-    package_json = read_json("app/desktop-ui/package.json")
-    package_version = str(package_json["version"])
-    ready_check(f"desktop package version is {package_version}")
-    return package_version
+def get_workbench_version(repo_root: str) -> str:
+    path = os.path.join(repo_root, "ui", "package.json")
+    with open(path, encoding="utf-8") as handle:
+        version = str(json.load(handle).get("version", ""))
+    ready_check(f"local workbench version: {version}")
+    return version
 
 
 def assert_workspace_versions_aligned(repo_root: str, expected_version: str, release_tag: str = "") -> None:
-    step("workspace version alignment")
-    mismatches = []
-    for relative in WORKSPACE_PACKAGE_FILES:
-        full_path = os.path.join(repo_root, relative.replace("/", os.sep))
-        if not os.path.isfile(full_path):
-            blocker(f"required workspace package manifest is missing: {relative}")
-            continue
-        package_json = read_json(relative)
-        package_version = str(package_json.get("version", "")).strip()
-        if package_version != expected_version:
-            mismatches.append(f"{relative}={package_version!r}")
-    if mismatches:
-        blocker(
-            f"workspace package versions drift from desktop version {expected_version}: {', '.join(mismatches)}; "
-            f"run python scripts/release/bump-version.py {expected_version}"
-        )
-    else:
-        ready_check(f"all {len(WORKSPACE_PACKAGE_FILES)} app workspace packages are aligned at {expected_version}")
-
-    tag = (release_tag or os.environ.get("RELEASE_TAG", "")).strip()
+    step("workbench tag and collaboration package alignment")
+    tag = release_tag or os.environ.get("RELEASE_TAG", "")
     if tag and tag != f"v{expected_version}":
-        blocker(f"release tag {tag} does not match workspace version v{expected_version}")
+        blocker(f"release tag {tag} does not match workbench version v{expected_version}")
+
+    # Keep collaboration manifests consistent with each other. They are not
+    # workbench inputs and changing them would publish a separate Web image.
+    versions = {}
+    for relative in WORKSPACE_PACKAGE_FILES:
+        try:
+            with open(os.path.join(repo_root, relative), encoding="utf-8") as handle:
+                data = json.load(handle)
+            if not isinstance(data, dict) or not isinstance(data.get("version"), str) or not data["version"].strip():
+                raise ValueError("missing version")
+            versions[relative] = data["version"]
+        except (OSError, ValueError) as exc:
+            blocker(f"invalid collaboration manifest {relative}: {exc}")
+    if len(set(versions.values())) > 1:
+        blocker("collaboration versions differ: " + ", ".join(f"{k}={v}" for k, v in versions.items()))
+    elif len(versions) == len(WORKSPACE_PACKAGE_FILES):
+        ready_check(f"all {len(versions)} collaboration packages aligned at {next(iter(versions.values()))}")
 
 
 def assert_rc_tag_policy(version: str) -> None:
-    step("RC and tag policy")
-    if re.fullmatch(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-rc\.(0|[1-9]\d*)", version):
-        ready_check(f"current desktop version is an RC semver: {version}")
-        ready_check(f"next RC tag convention: v{version}")
-    elif re.fullmatch(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", version):
-        warn(f"current desktop version is stable semver: {version}; use only after release blockers are closed")
+    if not re.fullmatch(r"0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.(0|[1-9][0-9]*))?", version):
+        blocker(f"invalid workbench semver: {version}, expected 0.X.Y or 0.X.Y-rc.N")
+    elif "-rc." in version:
+        ready_check(f"release candidate: v{version}")
     else:
-        blocker(f"desktop version is not an accepted stable or rc semver: {version}")
+        warn(f"stable semver: {version}, use only after release blockers are closed")
 
 
 def main() -> int:
@@ -273,7 +263,7 @@ def main() -> int:
 
     assert_release_refs(REPO_ROOT, args.BaseRef, args.DevRef, args.SkipRefCheck)
     assert_workflow_policy(REPO_ROOT)
-    version = get_desktop_version(REPO_ROOT)
+    version = get_workbench_version(REPO_ROOT)
     assert_workspace_versions_aligned(REPO_ROOT, version, args.ReleaseTag)
     assert_rc_tag_policy(version)
 
@@ -286,7 +276,7 @@ def main() -> int:
         "mode": "agenthub-release-gate",
         "baseRef": args.BaseRef,
         "releaseRef": args.DevRef,
-        "desktopVersion": version,
+        "workbenchVersion": version,
         "ready": ready,
         "warnings": warnings,
         "blockers": blockers,
