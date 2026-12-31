@@ -22,13 +22,13 @@
 
 Open a local repository in the desktop app or browser and hand multiple goals to autonomous agents at once. Every task runs in its own isolated Git worktree and branch so work never collides. Swap freely across Claude Code, Codex, DeepSeek, Antigravity, Pi, TokenDance Agent, or any custom [ACP or CLI harness](docs/reference/harnesses.md) inside the same workbench.
 
-Each agent gets full workspace context and freedom to explore, edit, and iterate. Jump into any worktree with your own editor whenever you want—your edits flow straight back into the same revision.
+Each agent gets full workspace context and freedom to explore, edit, and iterate. Jump into any worktree with your own editor whenever you want, then capture the edits as a new revision and re-run checks before delivery.
 
-## Autonomous verification, one-click branch delivery
+## Autonomous iteration, verified branch delivery
 
-Let agents run tests and checks on their own until the revision goes green, with every verification bound to the exact content digest so stale runs never sneak into delivery.
+Agents iterate and test autonomously inside the worktree; before landing, run workbench checks bound to the exact content digest so stale runs never sneak into delivery.
 
-Steer without micromanaging: open unified or split diffs whenever you want to inspect key changes, and rely on optional guardrails to step in only for high-risk or out-of-scope writes. When a task converges, deliver it to a fresh local branch for a pull request or apply it to a clean target branch in one click. If a write is interrupted, the Engine inspects Git before proceeding.
+Steer without micromanaging: read-only calls run automatically, in-worktree writes and tests can be allowed for the whole run, and guardrails still gate high-risk or out-of-scope actions per call. Open unified or split diffs whenever you want, then confirm and deliver to a fresh local branch for a pull request or apply to a clean target branch in one click. If a write is interrupted, the Engine inspects Git before proceeding.
 
 [Try the live workbench](https://hub.tokendancelab.com/#preview) · [Run an offline local demo](docs/developer-quickstart.en.md#workbench-rc) · [Build from source](docs/developer-quickstart.en.md#workbench-demo)
 
