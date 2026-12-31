@@ -64,7 +64,7 @@ GET 不带正文。POST 使用 `application/json`，最多 1 MiB，提交单个�
 }
 ```
 
-- `deliver` 返回 202 Delivery。`mode` 默认 `branch`，可另给 `delivery_branch`。`local_apply` 需要对应模式的批准。省略幂等键时由引擎生成，响应丢失后客户端将无法用自选键匹配原请求。相同键和相同请求只读原记录，参数冲突返回 `409 IDEMPOTENCY_CONFLICT`。
+- `deliver` 返回 202 Delivery。`mode` 默认 `branch`，可另给 `delivery_branch`。`local_apply` 需要对应模式的批准。省略幂等键时由引擎生成，响应丢失后客户端将无法用自选键匹配原请求。复用已登记的键时，引擎核对工作项、修订及内容指纹、决定、模式和分支模式下的新分支名。匹配时返回原记录，包括已失败的记录。冲突时返回 `409 IDEMPOTENCY_KEY_CONFLICT`。
 - `{"op":"probe","delivery_id":"<delivery_id>"}` 返回 200 Delivery。只对 `committing`、`uncertain` 重新观察 Git，其他状态直接返回记录。
 - 依据 `state` 判断结果。`committed` 的 `receipt_json` 是 JSON 字符串，解码后含 `commit_oid`、`tree_oid`、`target_ref`、`target_head_before`，分支模式另有 `delivery_branch` 与 `push_hint`。仅凭 HTTP 202 不能确认交付成功。
 
@@ -72,10 +72,13 @@ GET 不带正文。POST 使用 `application/json`，最多 1 MiB，提交单个�
 
 [事件流](../../engine/internal/server/sse.go)先发送 `: connected`，默认每 15 秒发送 `: keepalive`。两者都是注释帧。业务帧以 `event: change` 或 `event: delta` 标识，`data` 是含 `kind`、`event_type` 和可选 `work_id`、`run_id` 的 JSON 对象。订阅队列满时可能丢帧，没有基于 `Last-Event-ID` 的历史回放。
 
-1. 建立订阅后读取快照。收到 `change` 或重连时刷新快照，并丢弃属于旧选择的迟到响应。快照 `seq` 是持久事件水位，不能充当输出游标。
-2. `delta` 带本次 Run 内递增的 `seq` 和 `delta` 文本。按 `run_id` 分别维护已显示序号，丢弃重复帧。遇到缺口时从 `output?cursor=<最后已显示序号>` 补读。游标为非负十进制整数字符串，超前或格式错误返回 400。
-3. [输出窗口](../../engine/internal/app/output.go)最多保留最近 256 KiB 有效 UTF-8 和运行中最近 1,024 帧的边界。首次不传游标时用 `content` 初始化。补读时通常追加，`reset: true` 时整窗替换。边界被淘汰或终态需补读旧帧时会触发替换。用返回的 `next_cursor` 继续，无帧时可省略。
-4. `truncated: true` 表示开头已被截去。`unavailable: true` 表示没有可用输出记录，常见于旧数据或异常中断。空输出也可以是正常结果。
+建议客户端分别同步任务状态和 Agent 输出。
+
+1. 建立订阅后读取快照，收到 `change` 或重连时刷新，丢弃属于旧选择的迟到响应。即使连接一直正常，最后一条 `change` 也可能丢失。持续展示任务状态的客户端应定期主动刷新快照。快照 `seq` 是持久事件水位，不能充当输出游标。
+2. `delta` 事件的 `delta` 字段携带增量文本，`seq` 在每个 Run 内递增。按 `run_id` 保存最后连续显示的序号，丢弃重复帧。发现缺口或重连时，用 `GET /v2/runs/{id}/output?cursor=<最后连续序号>` 补读仍在运行的任务。没有游标时省略该参数。游标为非负十进制整数字符串，超前或格式错误返回 400。
+3. 快照不含输出正文。发现 Run 进入终态时，即使序号一直连续，也应不带游标重读 `output`，以持久化窗口替换实时文本。这样能恢复丢失的最后一帧。忽略此后才到达的旧增量和补读响应。
+4. [输出窗口](../../engine/internal/app/output.go)最多保留最近 256 KiB 有效 UTF-8 和运行中最近 1,024 帧的边界。无游标或 `reset: true` 时用 `content` 替换整个窗口，否则追加。边界被淘汰或终态需补读旧帧时会触发替换。用返回的 `next_cursor` 继续，无帧时可省略。
+5. `truncated: true` 表示开头已被截去。`unavailable: true` 表示没有可用输出记录，常见于旧数据或异常中断。空输出也可以是正常结果。
 
 ## 错误处理
 

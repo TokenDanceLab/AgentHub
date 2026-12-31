@@ -37,4 +37,5 @@ Agent 成功结束、手动 **Capture** 和同步基线分别对应 `run`、`sub
 
 1. 引擎将计划保存为 `planned`，占用目标。再次确认内容并持久化 `committing` 意图后，才尝试更新目标引用。客户端断开后，引擎仍有独立的 5 秒写回已取得的结果。
 2. [观察 Git](../../engine/internal/adapter/git/delivery.go) 后，[存储层](../../engine/internal/store/delivery.go)把确认生效的结果写成 `committed` 并保存 `receipt_json`，对应修订变为 `delivered`。Work 只更新活动时间，仍可继续迭代。确认未生效则写成 `failed`，证据不足则写成 `uncertain` 并保留目标占用。
-3. 响应丢失时先从快照查找交付。处于 `committing` 或 `uncertain` 时用[交付探测](../reference/local-api.md#delivery)。它只读 Git 并更新本地记录，不重放写入。保留原幂等键，不要换键重试。若仍无法确认，保留工作树和 Git 现场供人工核对。
+3. 响应丢失时先从快照查找交付。结果未明时保留原幂等键，不要换键重试。处于 `committing` 或 `uncertain` 时用[交付探测](../reference/local-api.md#delivery)只读核对 Git 并更新本地记录。若仍无法确认，保留工作树和 Git 现场供人工核对。
+4. 确认状态为 `failed` 后，用原键重发相同请求只会读到原失败记录。排除失败原因并重新确认修订、检查和批准仍然有效后，使用新的幂等键发起新交付。
