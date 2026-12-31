@@ -35,16 +35,10 @@ SECTION_REFERENCE = re.compile(r"AGENTS\.md[^\n]{0,80}§\s*\d", re.IGNORECASE)
 PATH_TOKEN_PREFIXES = (
     "scripts/",
     "docs/",
-    "api/",
-    "app/",
-    "desktop/",
-    "server/",
-    "daemon/",
     "engine/",
     "shell/",
     "ui/",
     "pkg/",
-    "deployments/",
     ".github/",
 )
 PATH_TOKEN_SKIP = re.compile(r"[\s*?<>{}()@,:;]")

@@ -1,8 +1,7 @@
 name: checks
 
-# 7 branch-protection required jobs always report: backend-required and
-# frontend-required aggregate path-filtered lanes fail-closed; go-server, go-daemon,
-# windows-go and windows-frontend report no-op success when not path-selected.
+# 3 branch-protection required jobs always report: validate, backend-required,
+# and frontend-required. Aggregators evaluate path-filtered lanes fail-closed.
 # Architecture guard: docs/architecture/deployment-and-ci.md + docs/governance/verifier-map.md.
 on:
   pull_request:
@@ -20,7 +19,6 @@ concurrency:
 
 env:
   GO_VERSION: "1.27.5"
-  GOLANGCI_LINT_VERSION: "v2.15.0"
   NODE_VERSION: "24"
   PNPM_VERSION: "10.32.1"
 
@@ -33,11 +31,8 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
-      go: ${{ steps.filter.outputs.go }}
       engine: ${{ steps.filter.outputs.engine }}
-      frontend: ${{ steps.filter.outputs.frontend }}
       ui: ${{ steps.filter.outputs.ui }}
-      docs_or_contracts: ${{ steps.filter.outputs.docs_or_contracts }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -46,46 +41,22 @@ jobs:
         id: filter
         with:
           filters: |
-            go:
-              - 'server/**'
-              - 'daemon/**'
-              - 'pkg/**'
-              - 'desktop/**'
-              - 'engine/go.mod'
-              - 'engine/go.sum'
-              - 'go.work*'
             engine:
               - 'shell/**'
               - 'engine/**'
               - 'pkg/**'
               - 'go.work*'
-              - 'daemon/go.mod'
-              - 'desktop/go.mod'
-              - 'server/go.mod'
               - 'Makefile'
               - 'scripts/verify/**'
               - '.github/workflows/checks.yml'
-            frontend:
-              - 'app/**'
-              - '.github/actions/setup-node-pnpm/**'
             ui:
               - 'ui/**'
               - 'engine/**'
               - 'shell/**'
               - 'pkg/**'
               - 'go.work*'
-              - 'daemon/go.*'
-              - 'desktop/go.*'
-              - 'server/go.*'
               - 'Makefile'
               - '.github/workflows/checks.yml'
-            docs_or_contracts:
-              - 'docs/**'
-              - 'api/**'
-              - 'AGENTS.md'
-              - 'README*.md'
-              - 'scripts/verify/**'
-              - '.github/workflows/**'
 
   # ── Validate: always-on repo/security/contract gates ──
   validate:
@@ -128,13 +99,8 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
         run: bash scripts/verify/check-secrets.sh --ci
-      - name: Verify docs, OpenAPI, shared REST, outbound HTTP and OIDC SSOT
-        run: |
-          python scripts/verify/verify-doc-ssot.py
-          python scripts/verify/verify-openapi-contract.py
-          python scripts/verify/verify-shared-rest-contract.py
-          python scripts/verify/verify-outbound-client-hygiene.py
-          python scripts/verify/verify-oidc-code-ssot.py
+      - name: Verify docs SSOT
+        run: python scripts/verify/verify-doc-ssot.py
       - name: Self-test security and contract gates
         shell: bash
         run: |
@@ -150,134 +116,8 @@ jobs:
           python scripts/verify/tests/test_verify_release_gate.py
           python scripts/verify/tests/test_package_workbench.py
           python scripts/verify/tests/test_publish_workbench.py
-          python scripts/verify/tests/test_verify_openapi_contract.py
-          python scripts/verify/tests/test_verify_shared_rest_contract.py
-          python scripts/verify/tests/test_verify_oidc_code_ssot.py
-          python scripts/verify/tests/test_verify_outbound_client_hygiene.py
 
-  # ── Go: Server (always reports; path-filtered work) ──
-  go-server:
-    name: go-server
-    needs: changes
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: server
-    steps:
-      - name: Fail closed if path filter failed
-        if: ${{ !cancelled() && github.event_name != 'workflow_dispatch' && needs.changes.result != 'success' }}
-        working-directory: .
-        run: |
-          echo "::error::changes job result: ${{ needs.changes.result }}; cannot decide go-server gates"
-          exit 1
-      - name: Report no-Go-changes skip
-        if: ${{ !cancelled() && github.event_name != 'workflow_dispatch' && needs.changes.result == 'success' && needs.changes.outputs.go != 'true' }}
-        working-directory: .
-        run: 'echo "skipped: no Go changes; reporting success for required check go-server"'
-      - uses: actions/checkout@v7
-        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@v7
-        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache: true
-          cache-dependency-path: server/go.sum
-      - name: Lint (golangci-lint)
-        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
-        uses: golangci/golangci-lint-action@v9
-        with:
-          working-directory: server
-          version: ${{ env.GOLANGCI_LINT_VERSION }}
-          args: --timeout=5m
-      - name: Security scan (gosec) + vet
-        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
-        run: |
-          # v2.29.0 cannot read Go 1.27 export data; pin the loader fix commit
-          # until securego/gosec publishes a release (securego/gosec#1772).
-          if [ ! -x ~/go/bin/gosec ]; then
-            go install github.com/securego/gosec/v2/cmd/gosec@05b9c4c0a7f49e421d7a459922a11bc0c0dd7197
-          fi
-          set -o pipefail
-          ~/go/bin/gosec -fmt=json ./... 2>/dev/null | bash ../scripts/verify/verify-gosec-gates.sh
-          go vet ./...
-      - name: Unit tests (race, short)
-        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
-        run: go test -race -short -count=1 -timeout=15m ./...
-      - name: Govulncheck
-        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
-        shell: bash
-        run: |
-          set -o pipefail
-          bash ../scripts/verify/run-govulncheck.sh | bash ../scripts/verify/verify-vulnerability-gates.sh govulncheck
-      - name: Architecture boundary guard
-        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
-        run: go test ./internal/architecture/... -count=1
-
-  # ── Go: Daemon (+ desktop) ──
-  go-daemon:
-    name: go-daemon
-    needs: changes
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
-    steps:
-      - name: Fail closed if path filter failed
-        if: ${{ !cancelled() && github.event_name != 'workflow_dispatch' && needs.changes.result != 'success' }}
-        run: |
-          echo "::error::changes job result: ${{ needs.changes.result }}; cannot decide go-daemon gates"
-          exit 1
-      - name: Report no-Go-changes skip
-        if: ${{ !cancelled() && github.event_name != 'workflow_dispatch' && needs.changes.result == 'success' && needs.changes.outputs.go != 'true' }}
-        run: 'echo "skipped: no Go changes; reporting success for required check go-daemon"'
-      - uses: actions/checkout@v7
-        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@v7
-        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache: true
-          cache-dependency-path: |
-            daemon/go.sum
-            desktop/go.sum
-      - name: Security scan (gosec) + vet
-        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
-        working-directory: daemon
-        run: |
-          if [ ! -x ~/go/bin/gosec ]; then
-            go install github.com/securego/gosec/v2/cmd/gosec@05b9c4c0a7f49e421d7a459922a11bc0c0dd7197
-          fi
-          set -o pipefail
-          ~/go/bin/gosec -fmt=json ./... 2>/dev/null | bash ../scripts/verify/verify-gosec-gates.sh
-          go vet ./...
-      - name: Unit tests (race, short)
-        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
-        working-directory: daemon
-        run: go test -race -short -count=1 -timeout=15m ./...
-      - name: Architecture boundary guard
-        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
-        working-directory: daemon
-        run: go test ./internal/architecture/... -count=1
-      - name: Govulncheck
-        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
-        working-directory: daemon
-        shell: bash
-        run: |
-          set -o pipefail
-          bash ../scripts/verify/run-govulncheck.sh | bash ../scripts/verify/verify-vulnerability-gates.sh govulncheck
-      - name: Desktop host tests (pure Go, CGO_ENABLED=0)
-        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
-        working-directory: desktop
-        env:
-          CGO_ENABLED: "0"
-        run: |
-          go test ./... -count=1 -timeout=10m
-          go build ./cmd/agenthub-desktop
-
-  # ── Engine (path filtered, aggregated by backend-required) ──
+  # ── Engine & shell (path filtered, aggregated by backend-required) ──
   engine-check:
     needs: changes
     if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.engine == 'true'
@@ -298,6 +138,7 @@ jobs:
           cache: true
           cache-dependency-path: |
             engine/go.sum
+            shell/go.sum
             pkg/go.sum
             go.work.sum
       - name: Engine tests and build
@@ -324,74 +165,19 @@ jobs:
           bash ../scripts/verify/run-govulncheck.sh | bash ../scripts/verify/verify-vulnerability-gates.sh govulncheck
           CGO_ENABLED=1 go test -race ./... -count=1 -timeout=15m
 
-  # ── Backend L1 integration (path filtered) ───
-  backend-integration:
-    name: Backend integration (PostgreSQL + Redis + e2e-local)
-    needs: changes
-    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    services:
-      postgres:
-        image: postgres:18.6-alpine@sha256:10a5c69a83035ab5239f5620d708520e8b28f5aa1f2b20143e6024532edadfb5
-        env:
-          POSTGRES_USER: agenthub
-          POSTGRES_PASSWORD: agenthub
-          POSTGRES_DB: agenthub
-        ports: ["5432:5432"]
-        options: --health-cmd "pg_isready -U agenthub -d agenthub" --health-interval 10s --health-timeout 5s --health-retries 6
-      redis:
-        image: redis:7-alpine
-        ports: ["6379:6379"]
-        options: --health-cmd "redis-cli ping" --health-interval 10s --health-timeout 5s --health-retries 6
-    env:
-      AGENTHUB_DB_HOST: 127.0.0.1
-      AGENTHUB_DB_PORT: "5432"
-      AGENTHUB_DB_USER: agenthub
-      AGENTHUB_DB_PASSWORD: agenthub
-      AGENTHUB_DB_NAME: agenthub
-      AGENTHUB_DB_SSLMODE: disable
-      AGENTHUB_REDIS_HOST: 127.0.0.1
-      AGENTHUB_REDIS_PORT: "6379"
-      AGENTHUB_JWT_SECRET: "ci-integration-jwt-secret-min-32-chars-ok!!"
-      AGENTHUB_ENV: test
-      AGENTHUB_ACCOUNT_OIDC_ISSUER_URL: "https://account.example.invalid"
-      AGENTHUB_ACCOUNT_OIDC_CLIENT_ID: "ci-integration-client"
-      AGENTHUB_ACCOUNT_OIDC_CLIENT_SECRET: "ci-integration-secret-not-a-real-secret"
-      AGENTHUB_ACCOUNT_OIDC_REDIRECT_URI: "http://127.0.0.1:8080/client/auth/oidc/callback"
-      AGENTHUB_PG_MIGRATION_TEST_ADMIN_URL: "postgres://agenthub:agenthub@127.0.0.1:5432/agenthub?sslmode=disable"  # leak-guard-allow:LG-F4C6A155
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@v7
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache: true
-          cache-dependency-path: server/go.sum
-      - name: Integration tests (real PostgreSQL + Redis)
-        working-directory: server
-        run: go test -tags integration ./tests/integration/ ./internal/service/edgeenrollment/ ./internal/service/edgedevice/ -count=1 -timeout=20m -v
-      - name: e2e-local (daemon-e2e + teamrun + oidc)
-        run: make e2e-local
-
   # ── Backend-required: fail-closed aggregator ──
   backend-required:
     name: backend-required
-    needs: [changes, go-daemon, go-server, backend-integration, engine-check]
+    needs: [changes, engine-check]
     if: always()
     runs-on: ubuntu-latest
     env:
       EVENT_NAME: ${{ github.event_name }}
-      CHANGE_RESULT: ${{ needs.changes.outputs.go }}
       CHANGES_STATUS: ${{ needs.changes.result }}
-      DAEMON_RESULT: ${{ needs.go-daemon.result }}
-      SERVER_RESULT: ${{ needs.go-server.result }}
-      INTEGRATION_RESULT: ${{ needs.backend-integration.result }}
       ENGINE_SELECTED: ${{ needs.changes.outputs.engine }}
       ENGINE_RESULT: ${{ needs.engine-check.result }}
     steps:
-      - name: Assert backend L0/L1 matrix
+      - name: Assert backend gates
         run: |
           if [ "$EVENT_NAME" != "workflow_dispatch" ] && [ "$CHANGES_STATUS" != "success" ]; then
             echo "::error::changes job result: $CHANGES_STATUS; cannot decide backend gates"; exit 1
@@ -403,47 +189,10 @@ jobs:
           elif [ "$ENGINE_SELECTED" != "false" ] || [ "$ENGINE_RESULT" != "skipped" ]; then
             echo "::error::Unexpected engine selection '$ENGINE_SELECTED' and result '$ENGINE_RESULT'"; exit 1
           fi
-          if [ "$EVENT_NAME" != "workflow_dispatch" ]; then
-            case "$CHANGE_RESULT" in
-              true) ;;
-              false) echo "No legacy Go changes selected by path filter."; exit 0 ;;
-              *) echo "::error::Unexpected Go selection '$CHANGE_RESULT'"; exit 1 ;;
-            esac
-          fi
-          for pair in "go-daemon:$DAEMON_RESULT" "go-server:$SERVER_RESULT" "backend-integration:$INTEGRATION_RESULT"; do
-            if [ "${pair##*:}" != "success" ]; then echo "::error::${pair%%:*} result: ${pair##*:}"; exit 1; fi
-          done
 
-  # ── Frontend L0 (path filtered, single lane) ──
-  frontend-check:
-    name: Frontend lint, typecheck, test, build
-    needs: changes
-    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.frontend == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    defaults:
-      run:
-        working-directory: app
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-node-pnpm
-      - name: Lint (eslint + boundaries + CSS) and typecheck
-        run: |
-          pnpm lint
-          pnpm lint:boundaries
-          pnpm lint:css
-          pnpm --filter @agenthub/web typecheck
-          pnpm --filter @agenthub/desktop typecheck
-      - name: Unit tests and build
-        run: |
-          pnpm test
-          pnpm --filter @agenthub/web --filter @agenthub/desktop build
-
-  # ── UI cockpit and bundled MyGo shell (aggregated by frontend-required) ──
+  # ── UI workbench and bundled MyGo shell (aggregated by frontend-required) ──
   ui-check:
-    name: UI cockpit and Windows MyGo build
+    name: UI workbench and Windows MyGo build
     needs: changes
     if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.ui == 'true'
     runs-on: ubuntu-latest
@@ -475,21 +224,49 @@ jobs:
           make build-engine-ui
           GOOS=windows GOARCH=amd64 go -C shell build -trimpath -o "$RUNNER_TEMP/agenthub-desktop.exe" .
 
+  # ── Dependency vulnerability scan for ui/ (path filtered, fail-closed) ──
+  vuln-scan-js:
+    name: Vuln scan (ui pnpm audit)
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.ui == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: ui/pnpm-lock.yaml
+      - name: pnpm audit prod + full (fail-closed)
+        shell: bash
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm audit --prod --json > /tmp/pnpm-audit.json 2>&1 || true
+          bash ../scripts/verify/verify-vulnerability-gates.sh pnpm-audit prod < /tmp/pnpm-audit.json
+          pnpm audit --json > /tmp/pnpm-audit-full.json 2>&1 || true
+          bash ../scripts/verify/verify-vulnerability-gates.sh pnpm-audit full < /tmp/pnpm-audit-full.json
+
   # ── Frontend-required: fail-closed aggregator ──
   frontend-required:
     name: frontend-required
-    needs: [changes, frontend-check, ui-check]
+    needs: [changes, ui-check]
     if: always()
     runs-on: ubuntu-latest
     env:
       EVENT_NAME: ${{ github.event_name }}
-      CHANGE_RESULT: ${{ needs.changes.outputs.frontend }}
       CHANGES_STATUS: ${{ needs.changes.result }}
-      CHECK_RESULT: ${{ needs.frontend-check.result }}
       UI_SELECTED: ${{ needs.changes.outputs.ui }}
       UI_RESULT: ${{ needs.ui-check.result }}
     steps:
-      - name: Assert frontend L0 lane
+      - name: Assert frontend gates
         run: |
           if [ "$EVENT_NAME" != "workflow_dispatch" ] && [ "$CHANGES_STATUS" != "success" ]; then
             echo "::error::changes job result: $CHANGES_STATUS; cannot decide frontend gates"; exit 1
@@ -501,160 +278,3 @@ jobs:
           elif [ "$UI_SELECTED" != "false" ] || [ "$UI_RESULT" != "skipped" ]; then
             echo "::error::Unexpected ui selection '$UI_SELECTED' and result '$UI_RESULT'"; exit 1
           fi
-          if [ "$EVENT_NAME" != "workflow_dispatch" ]; then
-            case "$CHANGE_RESULT" in
-              true) ;;
-              false) echo "Frontend L0 not selected by path filter; treating as successful no-op."; exit 0 ;;
-              *) echo "::error::Unexpected frontend selection '$CHANGE_RESULT'"; exit 1 ;;
-            esac
-          fi
-          if [ "$CHECK_RESULT" != "success" ]; then echo "::error::frontend-check result: $CHECK_RESULT"; exit 1; fi
-
-  # ── Windows Go (always reports; path-filtered work) ──
-  windows-go:
-    name: windows-go
-    needs: changes
-    if: ${{ !cancelled() }}
-    runs-on: windows-latest
-    timeout-minutes: 25
-    steps:
-      - name: Fail closed if path filter failed
-        if: ${{ !cancelled() && github.event_name != 'workflow_dispatch' && needs.changes.result != 'success' }}
-        shell: bash
-        run: |
-          echo "::error::changes job result: ${{ needs.changes.result }}; cannot decide windows go contract"; exit 1
-      - name: Report no-Go-changes skip
-        if: ${{ !cancelled() && github.event_name != 'workflow_dispatch' && needs.changes.result == 'success' && needs.changes.outputs.go != 'true' }}
-        shell: bash
-        run: 'echo "Windows Go contract not selected by path filter; treating as successful no-op."'
-      - uses: actions/checkout@v7
-        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@v7
-        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache: true
-          cache-dependency-path: |
-            daemon/go.sum
-            server/go.sum
-            desktop/go.sum
-      - name: Native Windows Go tests
-        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
-        shell: pwsh
-        run: |
-          foreach ($module in @('daemon', 'server')) {
-            Push-Location $module
-            go test ./... -short -count=1 -timeout 15m
-            $code = $LASTEXITCODE
-            Pop-Location
-            if ($code -ne 0) { exit $code }
-          }
-          Push-Location 'daemon'
-          go test ./internal/architecture/... -count=1
-          $code = $LASTEXITCODE
-          Pop-Location
-          if ($code -ne 0) { exit $code }
-          Push-Location 'server'
-          go test ./internal/architecture/... -count=1
-          $code = $LASTEXITCODE
-          Pop-Location
-          if ($code -ne 0) { exit $code }
-          Push-Location 'desktop'
-          $env:CGO_ENABLED = '0'
-          go test ./... -count=1 -timeout 10m
-          $code = $LASTEXITCODE
-          if ($code -eq 0) {
-            go build ./cmd/agenthub-desktop
-            $code = $LASTEXITCODE
-          }
-          $env:CGO_ENABLED = $null
-          Pop-Location
-          if ($code -ne 0) { exit $code }
-
-  # ── Windows frontend (always reports; path-filtered work) ──
-  windows-frontend:
-    name: windows-frontend
-    needs: changes
-    if: ${{ !cancelled() }}
-    runs-on: windows-latest
-    timeout-minutes: 25
-    defaults:
-      run:
-        working-directory: app
-    steps:
-      - name: Fail closed if path filter failed
-        if: ${{ !cancelled() && github.event_name != 'workflow_dispatch' && needs.changes.result != 'success' }}
-        shell: bash
-        working-directory: .
-        run: |
-          echo "::error::changes job result: ${{ needs.changes.result }}; cannot decide windows frontend contract"; exit 1
-      - name: Report no-frontend-changes skip
-        if: ${{ !cancelled() && github.event_name != 'workflow_dispatch' && needs.changes.result == 'success' && needs.changes.outputs.frontend != 'true' }}
-        shell: bash
-        working-directory: .
-        run: 'echo "Windows frontend contract not selected by path filter; treating as successful no-op."'
-      - uses: actions/checkout@v7
-        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.frontend == 'true'
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-node-pnpm
-        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.frontend == 'true'
-      - name: Typecheck desktop
-        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.frontend == 'true'
-        run: pnpm --filter @agenthub/desktop typecheck
-      - name: Test desktop
-        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.frontend == 'true'
-        run: pnpm --filter @agenthub/desktop test
-      - name: Build desktop
-        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.frontend == 'true'
-        run: pnpm --filter @agenthub/desktop build
-
-  # ── Dependency vulnerability scans (path filtered, fail-closed) ──
-  vuln-scan-js:
-    name: Vuln scan (pnpm audit prod+full)
-    needs: changes
-    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.frontend == 'true'
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: app
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-node-pnpm
-      - name: pnpm audit prod + full (fail-closed)
-        shell: bash
-        run: |
-          pnpm audit --prod --json > /tmp/pnpm-audit.json 2>&1 || true
-          bash ../scripts/verify/verify-vulnerability-gates.sh pnpm-audit prod < /tmp/pnpm-audit.json
-          pnpm audit --json > /tmp/pnpm-audit-full.json 2>&1 || true
-          bash ../scripts/verify/verify-vulnerability-gates.sh pnpm-audit full < /tmp/pnpm-audit-full.json
-
-  vuln-scan-go:
-    name: Vuln scan (govulncheck)
-    needs: changes
-    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.go == 'true'
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        module: [server, daemon]
-    defaults:
-      run:
-        working-directory: ${{ matrix.module }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@v7
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache: true
-          cache-dependency-path: ${{ matrix.module }}/go.sum
-      - name: govulncheck (fail-closed)
-        shell: bash
-        run: |
-          set -o pipefail
-          bash ../scripts/verify/run-govulncheck.sh | bash ../scripts/verify/verify-vulnerability-gates.sh govulncheck

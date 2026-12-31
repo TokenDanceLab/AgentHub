@@ -1,233 +1,81 @@
-# AgentHub — run make help for the workbench and collaboration targets.
-.PHONY: test test-ci test-all test-daemon test-daemon-full test-server test-server-full test-daemon-e2e test-teamrun test-oidc test-server-integration e2e-local lint coverage sec bench ci release clean fmt \
-        test-engine build-engine ui-check ui-bundle build-engine-ui build-shell demo test-desktop build-desktop gc-check fe-install fe-dev fe-build fe-test fe-test-changed fe-lint fe-typecheck help
-
-# ── Help ───────────────────────────────────────────
+# AgentHub — run `make help` for local workbench development and verification targets.
+.PHONY: help test test-ci test-engine ui-check ui-bundle build-engine build-engine-ui build-shell demo fmt sec gc-check clean release
 
 help:
 	@echo "AgentHub Makefile targets:"
 	@echo ""
-	@echo "  Backend:"
-	@echo "    test          本地单元测试 (daemon + server 用 -short，engine 全量，复用 Go test cache)"
-	@echo "    test-ci       同 test，但 -count=1 绕过测试缓存（CI 语义）"
-	@echo "    test-all      引擎与协作后端完整测试 (需 Redis + PG)"
-	@echo "    test-daemon   Daemon 单元测试"
-	@echo "    test-daemon-e2e Daemon→Server 回调冒烟 (零外部依赖, 进程内 mock server)"
-	@echo "    test-server   Server 单元测试"
-	@echo "    test-engine   本地引擎及共享 Git 工具测试 (CGO_ENABLED=0)"
-	@echo "    test-teamrun  团队编排 smoke (零外部依赖, in-memory sqlite)"
-	@echo "    test-oidc     OIDC/scenarios smoke (零外部依赖)"
-	@echo "    test-server-integration  Server 集成 lane (需 PG + Redis)"
-	@echo "    e2e-local     零依赖 E2E 组合: daemon-e2e + teamrun + oidc"
-	@echo "    lint          golangci-lint (daemon + server)"
-	@echo "    coverage      覆盖率报告 (HTML + func)"
-	@echo "    sec           gosec + govulncheck"
-	@echo "    bench         Benchmark (本地手动运行，不在 CI required check 内：events+adapters / service+jwtutil)"
-	@echo "    ci            执行 test、lint、sec，范围见各目标"
-	@echo "    clean         清理测试缓存和覆盖率文件"
+	@echo "  Engine & packages:"
+	@echo "    test            Run engine and pkg tests (reuses Go test cache)"
+	@echo "    test-ci         Run engine and pkg tests with -count=1 (CI semantics)"
+	@echo "    test-engine     Run engine and pkg tests with CGO_ENABLED=0"
+	@echo "    fmt             Run gofmt across engine, shell, and pkg"
+	@echo "    sec             Run gosec and govulncheck across engine"
 	@echo ""
-	@echo "  Local workbench (ui + engine + shell):"
-	@echo "    ui-check        冻结安装、类型检查、单测、Vite 构建"
-	@echo "    ui-bundle       将 Vite 产物嵌入引擎并验证资源"
-	@echo "    build-engine    只编译本地 CLI，未生成资源时使用占位页"
-	@echo "    build-engine-ui 生成并验证真实嵌入资源，构建工作台 CLI"
-	@echo "    build-shell     构建含工作台资源的 MyGo 桌面程序"
-	@echo "    demo            构建并启动临时仓库演示"
+	@echo "  Workbench (ui + engine + shell):"
+	@echo "    ui-check        Frozen install, typecheck, tests, and Vite build for ui/"
+	@echo "    ui-bundle       Embed built UI into engine and verify release_bundle"
+	@echo "    build-engine    Build local CLI (uses placeholder page if UI not bundled)"
+	@echo "    build-engine-ui Build UI bundle and compile agenthub CLI"
+	@echo "    build-shell     Build UI bundle and compile MyGo desktop host"
+	@echo "    demo            Build workbench CLI and launch the offline demo"
 	@echo ""
-	@echo "  Collaboration desktop (desktop + app/desktop-ui):"
-	@echo "    test-desktop  桌面宿主单元测试"
-	@echo "    build-desktop 构建单二进制桌面应用（需先 make fe-build）"
-	@echo ""
-	@echo "  Collaboration frontend (app):"
-	@echo "    fe-install    pnpm install"
-	@echo "    fe-dev        pnpm dev (desktop-ui :5173)"
-	@echo "    fe-build      build web + desktop-ui"
-	@echo "    fe-test       Vitest 单进程跑 app 工作区（比 pnpm -r 更快）"
-	@echo "    fe-test-changed  只跑受 git 变更影响的 Vitest 用例"
-	@echo "    fe-lint       eslint + stylelint"
-	@echo "    fe-typecheck  tsc --noEmit (app 工作区)"
-	@echo ""
-	@echo "  Release:"
-	@echo "    release       查看发布流程"
-	@echo ""
-	@echo "  GC:"
-	@echo "    gc-check     周期性仓库 GC：doc/CI/contract 门禁 + daemon/server/desktop/engine architecture tests"
-	@echo ""
+	@echo "  Governance & maintenance:"
+	@echo "    gc-check        Run doc SSOT, CI invariants, and architecture boundary tests"
+	@echo "    clean           Clean Go test caches and local build artifacts"
+	@echo "    release         Show the release entry point (tag push -> release.yml)"
 
-# ── Unit tests (no external deps) ────────────────────
+test-engine build-engine ui-bundle build-engine-ui build-shell gc-check: export CGO_ENABLED := 0
 
-# 本地默认复用 Go test cache：未变化的包直接命中缓存。
-# 需要与 CI 一致的干净结果时用 make test-ci（-count=1）。
-test: test-daemon test-server test-engine
+test: test-engine
 
 test-ci:
-	$(MAKE) test-daemon test-server test-engine GO_TEST_FLAGS=-count=1
-
-# Use Make's environment so the same recipe works with cmd.exe and sh.
-test-engine build-engine ui-bundle build-engine-ui build-shell test-desktop build-desktop gc-check: export CGO_ENABLED := 0
+	$(MAKE) test-engine GO_TEST_FLAGS=-count=1
 
 test-engine:
 	go -C engine test ./... $(GO_TEST_FLAGS) -timeout 10m
 	go -C pkg test ./pathguard ./worktree $(GO_TEST_FLAGS) -timeout 5m
 ifeq ($(OS),Windows_NT)
 	go -C pkg test ./winjob $(GO_TEST_FLAGS) -timeout 5m
+	go -C shell test ./... $(GO_TEST_FLAGS) -timeout 5m
 endif
-
-build-engine build-engine-ui:
-	go -C engine build -trimpath -o ../dist/agenthub$(shell go env GOEXE) ./cmd/agenthub
 
 ui-check:
 	cd ui && pnpm install --frozen-lockfile && pnpm typecheck && pnpm test && pnpm build
-
-demo: build-engine-ui
-	./dist/agenthub$(shell go env GOEXE) demo
-
-build-shell: build-engine-ui
-	go -C shell build -trimpath -o ../dist/agenthub-desktop$(shell go env GOEXE) .
-
-build-engine-ui: ui-bundle
 
 ui-bundle: ui-check
 	pnpm --dir ui run bundle
 	go -C engine test -tags release_bundle ./internal/server/... -count=1
 
-test-daemon:
-	cd daemon && go test ./... -short $(GO_TEST_FLAGS) -timeout 60s
+build-engine build-engine-ui:
+	go -C engine build -trimpath -o ../dist/agenthub$(shell go env GOEXE) ./cmd/agenthub
 
-# Daemon→Server 回调冒烟：mock server + 进程内 daemon，零外部依赖（不需 PG/Redis/真实 CLI）。
-# 覆盖 ack/stream/done/fail 直连回调链；-short 下这些用例会被跳过，故单独入口。
-test-daemon-e2e:
-	cd daemon && go test ./tests/ -count=1 -timeout 120s
+build-engine-ui: ui-bundle
 
-test-server:
-	cd server && go test ./... -short $(GO_TEST_FLAGS) -timeout 60s
+build-shell: build-engine-ui
+	go -C shell build -trimpath -o ../dist/agenthub-desktop$(shell go env GOEXE) .
 
-# 零外部依赖的 E2E smoke（in-memory sqlite，无 build tag，CI 直跑）。
-test-teamrun:
-	cd server && go test ./tests/teamrun/ -count=1 -timeout 60s
-
-test-oidc:
-	cd server && go test ./tests/oidc/ ./tests/scenarios/ -count=1 -timeout 60s
-
-# Server 集成 lane（//go:build integration，需 PG + Redis service 容器）。
-test-server-integration:
-	cd server && go test -tags integration ./tests/integration/ ./internal/service/edgeenrollment/ ./internal/service/edgedevice/ -count=1 -timeout 300s
-
-# 零依赖 E2E 组合（无需 PG/Redis/真实 CLI）。
-e2e-local: test-daemon-e2e test-teamrun test-oidc
-
-# ── Full tests (requires Redis + PG) ─────────────────
-# test-all 含 integration lane（//go:build integration，需 PG + Redis service 容器）。
-
-test-all: test-daemon-full test-server-full test-server-integration test-engine
-
-test-daemon-full:
-	cd daemon && go test ./... -count=1 -timeout 120s -race
-
-test-server-full:
-	cd server && go test ./... -count=1 -timeout 120s -race
-
-# ── Benchmarks ───────────────────────────────────
-# 本地手动运行，不在 CI required check 内。
-
-bench:
-	cd daemon && go test -bench=. -benchmem ./internal/events/ ./internal/adapters/
-	cd server && go test -bench=. -benchmem ./internal/service/ ./internal/jwtutil/
-
-# ── Lint ─────────────────────────────────────────
-
-lint:
-	cd daemon && golangci-lint run ./...
-	cd server && golangci-lint run ./...
-
-# ── Format ───────────────────────────────────────
+demo: build-engine-ui
+	./dist/agenthub$(shell go env GOEXE) demo
 
 fmt:
-	cd daemon && gofmt -w .
-	cd server && gofmt -w .
-	cd desktop && gofmt -w .
-	cd pkg && gofmt -w .
-
-# ── Coverage ─────────────────────────────────────
-
-coverage:
-	cd daemon && go test ./... -short -coverprofile=coverage.out && go tool cover -html=coverage.out -o coverage.html
-	cd server && go test ./... -short -coverprofile=coverage.out && go tool cover -func=coverage.out
-
-# ── Security ─────────────────────────────────────
+	go -C engine fmt ./...
+	go -C shell fmt ./...
+	go -C pkg fmt ./...
 
 sec:
-	cd daemon && gosec ./...
-	cd server && gosec ./...
-	cd daemon && govulncheck ./...
-	cd server && govulncheck ./...
-
-# ── All checks (CI pipeline) ─────────────────────
-
-ci: test lint sec
-
-# ── Desktop host (pure Go, CGO_ENABLED=0) ───────
-
-test-desktop:
-	go -C desktop test ./...
-
-build-desktop:
-	@test -f app/desktop-ui/dist/index.html || (echo "ERROR: app/desktop-ui/dist/index.html missing; run 'make fe-build' first" >&2; exit 1)
-	rm -rf desktop/internal/frontend/dist && mkdir -p desktop/internal/frontend/dist && cp -r app/desktop-ui/dist/. desktop/internal/frontend/dist/
-	go -C desktop test -tags release_bundle ./internal/frontend/... -count=1
-	go -C desktop build -o ../bin/agenthub-desktop ./cmd/agenthub-desktop
-
-# ── GC check (periodic repository garbage collection) ──
+	cd engine && gosec ./...
+	cd engine && govulncheck ./...
 
 gc-check:
 	python scripts/verify/verify-doc-ssot.py
 	python scripts/verify/verify-ci-invariants.py
-	python scripts/verify/verify-openapi-contract.py
-	python scripts/verify/verify-shared-rest-contract.py
-	python scripts/verify/verify-oidc-code-ssot.py
-	python scripts/verify/verify-outbound-client-hygiene.py
-	cd daemon && go test ./internal/architecture/... -count=1
-	cd server && go test ./internal/architecture/... -count=1
-	go -C desktop test ./internal/architecture/... -count=1
 	go -C engine test ./internal/architecture/... -count=1
 
-# ── Release ─────────────────────────────────────
-
-# 唯一发布入口：git tag vX.Y.Z[-rc.N] → push → release.yml。
-# 本地 make release 只提示入口并以 exit 1 失败，避免被误当作发布成功。
 release:
 	@echo "release is via git push tag -> release.yml" >&2; exit 1
 
-# ── Clean ────────────────────────────────────────
-
 clean:
-	cd daemon && go clean -testcache
-	cd server && go clean -testcache
-	rm -f daemon/coverage.out daemon/coverage.html
-	rm -f server/coverage.out server/coverage.html
-
-# ── Frontend ─────────────────────────────────────
-
-fe-install:
-	cd app && pnpm install
-
-fe-dev:
-	cd app && pnpm dev
-
-fe-build:
-	cd app && pnpm --filter @agenthub/web --filter @agenthub/desktop build
-
-# 单个 Vitest 进程调度全部 project，避免 pnpm -r 为每个包各起一套 worker。
-fe-test:
-	cd app && pnpm test
-
-# 本地迭代用：只跑受工作区未提交/已提交变更影响的用例。
-fe-test-changed:
-	cd app && pnpm exec vitest run --changed
-
-fe-lint:
-	cd app && pnpm -r lint
-	cd app && pnpm lint:css
-
-fe-typecheck:
-	cd app && pnpm -r typecheck
+	go -C engine clean -testcache
+	go -C shell clean -testcache
+	go -C pkg clean -testcache
+	rm -rf dist

@@ -2,13 +2,11 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended", ":dependencyDashboard"],
   "timezone": "Asia/Shanghai",
-  "description": "TokenDance AgentHub Renovate config: npm patch + gomod managers first. Patch auto-merges only after the checks workflow is green; minor is a weekly review PR; major is a standalone review PR. Storybook majors are excluded.",
+  "description": "TokenDance AgentHub Renovate config: npm + gomod + github-actions. Patch updates auto-merge after checks are green; minor updates group weekly for review; major updates open standalone review PRs.",
   "enabledManagers": [
     "npm",
     "gomod",
-    "dockerfile",
-    "github-actions",
-    "docker-compose"
+    "github-actions"
   ],
   "labels": ["dependencies"],
   "schedule": ["after 9am on monday"],
@@ -16,7 +14,7 @@
   "prHourlyLimit": 2,
   "packageRules": [
     {
-      "description": "Patch updates: weekly, auto-merge after CI (checks workflow) is green. Patch-only is safe enough to merge unattended; minor/major are NOT in this rule.",
+      "description": "Patch updates: weekly, auto-merge after CI (checks workflow) is green.",
       "matchUpdateTypes": ["patch"],
       "groupName": "patch (auto-merge after green)",
       "schedule": ["after 9am on monday"],
@@ -40,7 +38,7 @@
       "automerge": false
     },
     {
-      "description": "vite / typescript majors are deferred (vite 6->8, TS 5->7 carry large migration surface).",
+      "description": "vite / typescript majors are deferred until reviewed.",
       "matchPackageNames": ["vite", "typescript"],
       "matchUpdateTypes": ["major"],
       "enabled": false

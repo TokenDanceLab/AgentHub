@@ -1,7 +1,7 @@
 [tool.ruff]
 line-length = 120
 target-version = "py312"
-extend-exclude = [".tmp", "app/node_modules", ".worktrees", "dist"]
+extend-exclude = [".tmp", "ui/node_modules", ".worktrees", "dist"]
 
 [tool.ruff.lint]
 # Standard correctness/modernisation set for the repo's verifier scripts.

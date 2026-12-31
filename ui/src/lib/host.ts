@@ -26,6 +26,7 @@ export type HostBootstrap = {
   baseURL: string
   demoMode: boolean
   demoWorkID?: string
+  canExitDemo?: boolean
   recovery?: { state: WorkbenchState; save: (state: WorkbenchState) => void }
 }
 
@@ -34,6 +35,7 @@ type DesktopBootstrapResponse = {
   bearer_token: string
   demo_mode?: boolean
   demo_work_id?: string
+  can_exit_demo?: boolean
 }
 
 function getMyGoRuntime(): MyGoRuntime | null {
@@ -43,15 +45,10 @@ function getMyGoRuntime(): MyGoRuntime | null {
   return rt && typeof rt.call === 'function' ? rt : null
 }
 
-export async function bootstrapHost(): Promise<HostBootstrap> {
-  const rt = getMyGoRuntime()
-  if (!rt) {
-    configureTransport({ baseURL: '', bearerToken: null })
-    return { mode: 'web', baseURL: '', demoMode: false }
-  }
-  const info = await rt.call<DesktopBootstrapResponse>('HostService.Bootstrap')
+async function connectDesktop(rt: MyGoRuntime, info: DesktopBootstrapResponse): Promise<HostBootstrap> {
+  const baseURL = info.base_url.replace(/\/$/, '')
   configureTransport({
-    baseURL: info.base_url.replace(/\/$/, ''),
+    baseURL,
     bearerToken: info.bearer_token,
   })
   const restored = await rt.call<{ page: number; state: WorkbenchState }>('HostService.RestoreWorkbench')
@@ -59,9 +56,10 @@ export async function bootstrapHost(): Promise<HostBootstrap> {
   let sequence = 0
   return {
     mode: 'desktop',
-    baseURL: info.base_url.replace(/\/$/, ''),
+    baseURL,
     demoMode: Boolean(info.demo_mode),
     demoWorkID: info.demo_work_id || undefined,
+    canExitDemo: info.can_exit_demo || undefined,
     recovery: restored?.page ? {
       state: restored.state,
       save(state) {
@@ -70,6 +68,30 @@ export async function bootstrapHost(): Promise<HostBootstrap> {
       },
     } : undefined,
   }
+}
+
+export async function bootstrapHost(): Promise<HostBootstrap> {
+  const rt = getMyGoRuntime()
+  if (!rt) {
+    configureTransport({ baseURL: '', bearerToken: null })
+    return { mode: 'web', baseURL: '', demoMode: false }
+  }
+  const info = await rt.call<DesktopBootstrapResponse>('HostService.Bootstrap')
+  return connectDesktop(rt, info)
+}
+
+export async function startDesktopDemo(): Promise<HostBootstrap> {
+  const rt = getMyGoRuntime()
+  if (!rt) throw new Error('Desktop host is unavailable.')
+  const info = await rt.call<DesktopBootstrapResponse>('HostService.StartDemo')
+  return connectDesktop(rt, info)
+}
+
+export async function exitDesktopDemo(): Promise<HostBootstrap> {
+  const rt = getMyGoRuntime()
+  if (!rt) throw new Error('Desktop host is unavailable.')
+  const info = await rt.call<DesktopBootstrapResponse>('HostService.ExitDemo')
+  return connectDesktop(rt, info)
 }
 
 export async function pickRepoDirectory(): Promise<Repo | null> {

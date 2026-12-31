@@ -1,6 +1,7 @@
 # Changelog
 
-已发布版本的 longform release notes（破坏性变更、升级注意、release gate 结论及其他重大变更）在这里；commit 级明细由 git-cliff 生成到 [GitHub Releases](https://github.com/TokenDanceLab/AgentHub/releases)。
+- **AgentHub v2（`v0.1.0-rc.1` 起）**：本地工作台发布说明直接随各版本维护在 `docs/releases/` 与 [GitHub Releases](https://github.com/TokenDanceLab/agenthub/releases)。
+- **历史归档（`v0.7.1` 及更早）**：下方记录已退役的早期协作栈原型历史，仅作追溯参考。
 
 ## v0.7.1 (2026-10-22)
 

@@ -42,7 +42,13 @@ func start(ctx context.Context, fs *flag.FlagSet, args []string) (*HostService, 
 	if *demo && (opts.DataDir != "" || opts.HarnessConfig != "") {
 		return nil, errors.New("--demo cannot be combined with --data-dir or --harnesses")
 	}
-	h := &HostService{caller: callerURL, pick: pickDirectory, open: mygo.Shell.OpenExternal, demo: *demo}
+	h := &HostService{
+		allowedOrigins: opts.AllowedOrigins,
+		caller:         callerURL,
+		pick:           pickDirectory,
+		open:           mygo.Shell.OpenExternal,
+		demo:           *demo,
+	}
 	if *demo {
 		d, err := embedded.StartDemo(ctx, embedded.DemoOptions{AllowedOrigins: opts.AllowedOrigins})
 		if err != nil {
@@ -76,7 +82,7 @@ func run() (err error) {
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, h.engine.Shutdown(nil)) }()
+	defer func() { err = errors.Join(err, h.Shutdown(nil)) }()
 	mygo.App.SetName("AgentHub")
 	mygo.SetFrontend(embedded.UIFS())
 	mygo.BindAs("HostService", h)

@@ -138,9 +138,9 @@ class ReleaseGatePolicyTests(unittest.TestCase):
         self.assert_blocked(self.check("name: release\njobs:\n  x:\n    steps:\n      - run: [\n"), "is not valid YAML")
 
     def test_rc_tag_policy(self):
-        GATE.assert_rc_tag_policy("0.6.1-rc.1")
+        GATE.assert_rc_tag_policy("0.1.0-rc.1")
         self.assertEqual(GATE.blockers, [])
-        GATE.assert_rc_tag_policy("0.6.1")
+        GATE.assert_rc_tag_policy("0.1.0")
         self.assertEqual(GATE.blockers, [])
         for bad in ("0.6", "0.01.0", "0.1.0-rc.01", "1.0.0", "2.0.0-rc.1"):
             GATE.blockers.clear()
@@ -150,16 +150,16 @@ class ReleaseGatePolicyTests(unittest.TestCase):
     def test_risk_review_gate_requires_release_scoped_approval(self):
         os.environ.pop("RELEASE_RISK_REVIEWED", None)
         self.addCleanup(os.environ.pop, "RELEASE_RISK_REVIEWED", None)
-        GATE.assert_risk_review_gate("v0.6.1")
+        GATE.assert_risk_review_gate("v0.1.0-rc.1")
         self.assertTrue(any("RELEASE_RISK_REVIEWED" in blocker for blocker in GATE.blockers))
         GATE.ready.clear()
         GATE.blockers.clear()
         os.environ["RELEASE_RISK_REVIEWED"] = "true"
-        GATE.assert_risk_review_gate("v0.6.1")
+        GATE.assert_risk_review_gate("v0.1.0-rc.1")
         self.assertTrue(any("not release-scoped" in blocker for blocker in GATE.blockers))
         GATE.blockers.clear()
-        os.environ["RELEASE_RISK_REVIEWED"] = "v0.6.1"
-        GATE.assert_risk_review_gate("v0.6.1")
+        os.environ["RELEASE_RISK_REVIEWED"] = "v0.1.0-rc.1"
+        GATE.assert_risk_review_gate("v0.1.0-rc.1")
         self.assertEqual(GATE.blockers, [])
 
     def test_ref_divergence_blocks_behind_release_ref(self):
@@ -180,42 +180,12 @@ class ReleaseGatePolicyTests(unittest.TestCase):
         self.assertEqual(GATE.blockers, [])
         self.assertTrue(GATE.warnings)
 
-    def test_independent_workbench_tag_and_collaboration_versions(self):
-        files = {path: '{"version": "0.7.1"}' for path in GATE.WORKSPACE_PACKAGE_FILES}
-        files["ui/package.json"] = '{"version": "0.1.0-rc.1"}'
-        GATE.REPO_ROOT = self.fixture(files)
-        GATE.assert_workspace_versions_aligned(GATE.REPO_ROOT, GATE.get_workbench_version(GATE.REPO_ROOT), "v0.1.0-rc.1")
+    def test_workbench_tag_must_match_manifest(self):
+        GATE.REPO_ROOT = self.fixture({"ui/package.json": '{"version": "0.1.0-rc.1"}'})
+        GATE.assert_workbench_tag_matches(GATE.get_workbench_version(GATE.REPO_ROOT), "v0.1.0-rc.1")
         self.assertEqual(GATE.blockers, [])
-        GATE.assert_workspace_versions_aligned(GATE.REPO_ROOT, "0.1.0-rc.1", "v0.7.1")
+        GATE.assert_workbench_tag_matches("0.1.0-rc.1", "v0.1.0-rc.2")
         self.assert_blocked(GATE.blockers, "does not match workbench version")
-
-        GATE.blockers.clear()
-        files["app/web/package.json"] = '{"version": "0.5.0"}'
-        GATE.REPO_ROOT = self.fixture(files)
-        GATE.assert_workspace_versions_aligned(GATE.REPO_ROOT, "0.1.0-rc.1", "v0.1.0-rc.1")
-        self.assert_blocked(GATE.blockers, "app/web/package.json")
-
-    def test_server_release_checks_its_own_stable_tag_manifests_and_approval(self):
-        def check(root, tag, approval):
-            return subprocess.run(
-                [sys.executable, VERIFIER_PATH, "--server", "-RepoRoot", root, "-SkipRefCheck"],
-                env=os.environ | {"RELEASE_TAG": tag, "RELEASE_RISK_REVIEWED": approval},
-                capture_output=True, text=True, timeout=10,
-            )
-
-        files = {path: '{"version": "0.7.2"}' for path in GATE.WORKSPACE_PACKAGE_FILES}
-        root = self.fixture(files)
-        stable = "server/v0.7.2"
-        result = check(root, stable, stable)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        for tag in ("v0.7.2", "v0.1.0-rc.1", "server/v0.7.1", "server/v0.7.2-rc.1", "server/v0.07.2", "server/v1.0.0"):
-            with self.subTest(tag=tag):
-                self.assertEqual(check(root, tag, tag).returncode, 1)
-        for approval in ("", "true", "v0.7.2", "server/v0.7.1"):
-            with self.subTest(approval=approval):
-                self.assertEqual(check(root, stable, approval).returncode, 1)
-        files["app/web/package.json"] = '{"version": "0.7.1"}'
-        self.assertEqual(check(self.fixture(files), stable, stable).returncode, 1)
 
     def bump(self, root, *args):
         return subprocess.run(
@@ -223,10 +193,8 @@ class ReleaseGatePolicyTests(unittest.TestCase):
             capture_output=True, text=True,
         )
 
-    def test_bump_only_updates_workbench_and_rejects_major_versions(self):
-        files = {path: '{"version": "0.7.1"}' for path in GATE.WORKSPACE_PACKAGE_FILES}
-        files["ui/package.json"] = '{"name": "workbench", "version": "0.1.0-rc.1"}'
-        root = self.fixture(files)
+    def test_bump_updates_workbench_and_rejects_major_versions(self):
+        root = self.fixture({"ui/package.json": '{"name": "workbench", "version": "0.1.0-rc.1"}'})
         for bad in ("v2", "0.01.0", "0.1.0-rc.01", "1.0.0", "2.0.0-rc.1"):
             self.assertNotEqual(self.bump(root, bad).returncode, 0, bad)
         self.assertEqual(self.bump(root, "--check", "--expected", "0.1.0-rc.1").returncode, 0)
@@ -234,9 +202,6 @@ class ReleaseGatePolicyTests(unittest.TestCase):
         self.assertEqual(next_rc.returncode, 0, next_rc.stderr)
         self.assertEqual(self.bump(root, "--check", "--expected", "0.1.0-rc.2").returncode, 0)
         self.assertNotEqual(self.bump(root, "--check", "--expected", "0.1.0-rc.1").returncode, 0)
-        for path in GATE.WORKSPACE_PACKAGE_FILES:
-            with open(os.path.join(root, path), encoding="utf-8") as handle:
-                self.assertEqual(handle.read(), files[path])
 
     def test_bump_fails_before_writing_an_invalid_manifest(self):
         root = self.fixture({"ui/package.json": "{bad json"})

@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"sync"
+
+	"github.com/TokenDanceLab/AgentHub/engine/embedded"
 )
 
 type PromptDraft struct {
@@ -28,26 +30,37 @@ type workbenchMemory struct {
 	page       uint64
 	sequence   uint64
 	state      WorkbenchState
+	engine     *embedded.Instance
 	harnessIDs map[string]string
+}
+
+func (m *workbenchMemory) reset() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.page++
+	m.sequence = 0
+	m.state = WorkbenchState{}
+	m.engine = nil
+	m.harnessIDs = nil
 }
 
 func (h *HostService) RestoreWorkbench(ctx context.Context) (RestoredWorkbench, error) {
 	if !trusted(h.caller(ctx)) {
 		return RestoredWorkbench{}, errCaller
 	}
+	eng := h.activeEngine()
 	m := &h.input
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return RestoredWorkbench{}, err
 	}
-	// The runner registry is fixed for the host's lifetime. Reuse its IDs
-	// so a draft can remember each configured runner at most once.
-	if m.harnessIDs == nil && h.engine != nil {
-		ids, err := h.engine.HarnessIDs(ctx)
+	if eng != nil && (m.harnessIDs == nil || m.engine != eng) {
+		ids, err := eng.HarnessIDs(ctx)
 		if err != nil {
 			return RestoredWorkbench{}, err
 		}
+		m.engine = eng
 		m.harnessIDs = make(map[string]string, len(ids))
 		for _, id := range ids {
 			m.harnessIDs[id] = id

@@ -20,11 +20,11 @@ assignees: ""
 
 ## 影响范围
 
-- [ ] 前端（`app/web` / `app/desktop-ui` / `app/workbench` / `app/shared`）
-- [ ] 桌面宿主（`desktop/`）
-- [ ] 本地执行守护进程（`daemon/`）
-- [ ] 协作服务端（`server/`）
-- [ ] API / 协议（`api/`）
+- [ ] 引擎与 CLI（`engine/`）
+- [ ] 工作台界面（`ui/`）
+- [ ] 原生桌面宿主（`shell/`）
+- [ ] 共享基础包（`pkg/`）
+- [ ] 文档与 RFC（`docs/`）
 
 ## 附加信息
 
