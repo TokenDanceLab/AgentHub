@@ -155,7 +155,7 @@ func (a *Adapter) verifyObject(s state) error {
 }
 
 func (a *Adapter) DiffRevision(ctx context.Context, req domain.DiffRequest) (domain.RevisionDiff, error) {
-	result := domain.RevisionDiff{WorkID: req.WorkID, RevisionID: req.RevisionID, ContentDigest: req.ContentDigest, Files: []domain.DiffFile{}}
+	result := domain.RevisionDiff{ThreadID: req.ThreadID, RevisionID: req.RevisionID, ContentDigest: req.ContentDigest, Files: []domain.DiffFile{}}
 	m, err := a.load(req.ContentDigest)
 	if err != nil {
 		return result, err

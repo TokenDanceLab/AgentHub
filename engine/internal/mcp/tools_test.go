@@ -13,18 +13,18 @@ import (
 
 func mixedSnapshot() domain.EngineSnapshot {
 	return domain.EngineSnapshot{
-		Works:          []domain.Work{{WorkID: "bound"}, {WorkID: "sibling"}},
-		Repos:          []domain.Repo{{RepoID: "sibling-repo", RootPath: "private-path"}},
+		Threads:        []domain.Thread{{ThreadID: "bound"}, {ThreadID: "sibling"}},
+		Projects:       []domain.Project{{ProjectID: "sibling-project", WorkspaceRoot: "private-path"}},
 		Harnesses:      []domain.HarnessProfile{{ID: "private-harness", Args: []string{"secret"}}},
 		CheckTemplates: []string{"unit"},
-		Selected: &domain.WorkDetail{
-			Work:           domain.Work{WorkID: "bound", Title: "title"},
+		Selected: &domain.ThreadDetail{
+			Thread:         domain.Thread{ThreadID: "bound", Title: "title"},
 			Runs:           []domain.Run{{Instruction: "private-instruction"}},
 			Interactions:   []domain.Interaction{{PayloadJSON: "private-payload"}},
-			Revisions:      []domain.Revision{{WorkID: "bound", RevisionID: "rev", ContentDigest: hash}, {WorkID: "sibling", RevisionID: "foreign"}},
+			Revisions:      []domain.Revision{{ThreadID: "bound", RevisionID: "rev", ContentDigest: hash}, {ThreadID: "sibling", RevisionID: "foreign"}},
 			Checks:         []domain.Check{{RevisionID: "rev", CheckID: "check"}, {RevisionID: "foreign", CheckID: "private-check"}},
 			Decisions:      []domain.Decision{{RevisionID: "rev", DecisionID: "decision"}, {RevisionID: "foreign", DecisionID: "private-decision"}},
-			Deliveries:     []domain.Delivery{{WorkID: "bound", RevisionID: "rev", DeliveryID: "receipt"}, {WorkID: "sibling", RevisionID: "rev", DeliveryID: "private-receipt"}},
+			Deliveries:     []domain.Delivery{{ThreadID: "bound", RevisionID: "rev", DeliveryID: "receipt"}, {ThreadID: "sibling", RevisionID: "rev", DeliveryID: "private-receipt"}},
 			AllowedActions: []string{"capture_revision"},
 			Blockers:       []string{"busy"},
 		},
@@ -37,11 +37,11 @@ const diffArgs = `{"revision_id":"rev","content_digest":"` + hash + `","cursor":
 func TestBoundToolsOverStdio(t *testing.T) {
 	c := &clientStub{snap: mixedSnapshot()}
 	got := exchange(t, c, call("stage_revision", "{}"), call("run_check", checkArgs),
-		call("get_work_status", "{}"), call("get_revision_diff", diffArgs))
+		call("get_thread_status", "{}"), call("get_revision_diff", diffArgs))
 	want := []any{"stage:bound",
-		domain.StartCheckInput{WorkID: "bound", RevisionID: "rev", ExpectedRevisionDigest: hash, CheckName: "unit"},
+		domain.StartCheckInput{ThreadID: "bound", RevisionID: "rev", ExpectedRevisionDigest: hash, CheckName: "unit"},
 		"snapshot:bound", "snapshot:bound",
-		domain.DiffRequest{WorkID: "bound", RevisionID: "rev", ContentDigest: hash, Cursor: "a+b"},
+		domain.DiffRequest{ThreadID: "bound", RevisionID: "rev", ContentDigest: hash, Cursor: "a+b"},
 	}
 	if len(got) != 4 || !reflect.DeepEqual(c.calls, want) {
 		t.Fatalf("replies=%d, calls=%+v", len(got), c.calls)
@@ -49,7 +49,7 @@ func TestBoundToolsOverStdio(t *testing.T) {
 	var rev domain.Revision
 	var check domain.Check
 	var diff domain.RevisionDiff
-	if json.Unmarshal([]byte(got[0].text(t, false)), &rev) != nil || rev.WorkID != "bound" || rev.RevisionID != "rev" || rev.ContentDigest != hash ||
+	if json.Unmarshal([]byte(got[0].text(t, false)), &rev) != nil || rev.ThreadID != "bound" || rev.RevisionID != "rev" || rev.ContentDigest != hash ||
 		json.Unmarshal([]byte(got[1].text(t, false)), &check) != nil || check.CheckID != "check" || check.Status != domain.CheckStatusRunning ||
 		json.Unmarshal([]byte(got[3].text(t, false)), &diff) != nil || diff.NextCursor != "next" || len(diff.Files) != 1 || diff.Files[0].Patch != "+one\n+two" {
 		t.Fatalf("rev=%+v check=%+v diff=%+v", rev, check, diff)
@@ -57,7 +57,7 @@ func TestBoundToolsOverStdio(t *testing.T) {
 	status := got[2].text(t, false)
 	var fields map[string]json.RawMessage
 	expected := map[string]string{
-		"work": `"work_id":"bound"`, "revisions": `"revision_id":"rev"`, "checks": `"check_id":"check"`,
+		"thread": `"thread_id":"bound"`, "revisions": `"revision_id":"rev"`, "checks": `"check_id":"check"`,
 		"decisions": `"decision_id":"decision"`, "deliveries": `"delivery_id":"receipt"`,
 		"allowed_actions": `"capture_revision"`, "blockers": `"busy"`, "check_templates": `"unit"`,
 	}
@@ -85,7 +85,7 @@ func TestRejectCrossWork(t *testing.T) {
 			case "foreign revision":
 				args = strings.Replace(args, `"rev"`, `"foreign"`, 1)
 			case "wrong selection":
-				c.snap.Selected.Work.WorkID = "sibling"
+				c.snap.Selected.Thread.ThreadID = "sibling"
 			case "missing selection":
 				c.snap.Selected = nil
 			}
@@ -106,17 +106,17 @@ func TestRejectToolsAndArgumentsBeforeDispatch(t *testing.T) {
 	}
 	forbidden := len(lines)
 	lines = append(lines,
-		call("stage_revision", `{"work_id":"sibling"}`),
-		call("get_work_status", `{"extra":true}`),
+		call("stage_revision", `{"thread_id":"sibling"}`),
+		call("get_thread_status", `{"extra":true}`),
 		call("run_check", strings.Replace(checkArgs, "}", `,"command":"any"}`, 1)),
-		call("get_revision_diff", strings.Replace(diffArgs, "}", `,"work_id":"sibling"}`, 1)),
+		call("get_revision_diff", strings.Replace(diffArgs, "}", `,"thread_id":"sibling"}`, 1)),
 		call("run_check", strings.Replace(checkArgs, hash, strings.ToUpper(hash), 1)),
 		call("run_check", strings.Replace(checkArgs, "unit", "  ", 1)),
 		call("run_check", strings.Replace(checkArgs, "revision_id", "Revision_ID", 1)),
 		call("run_check", `{}`),
 		call("get_revision_diff", strings.Replace(diffArgs, hash, "bad", 1)),
 		call("get_revision_diff", strings.Replace(diffArgs, `"a+b"`, "null", 1)),
-		call("stage_revision", "null"), call("get_work_status", "[]"),
+		call("stage_revision", "null"), call("get_thread_status", "[]"),
 	)
 	got := exchange(t, c, lines...)
 	if len(got) != len(lines) || len(c.calls) != 0 {

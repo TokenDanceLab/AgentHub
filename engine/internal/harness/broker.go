@@ -38,6 +38,12 @@ func (b *InteractionBroker) RequestPermission(ctx context.Context, req domain.Pe
 		}
 		return domain.InteractionOutcome{Allow: true, State: domain.InteractionStateApprovedOnce}, nil
 	case domain.PermissionTierT1:
+		if req.RuntimeMode == domain.RuntimeModeAutoEdit || req.RuntimeMode == domain.RuntimeModeFullAccess {
+			if expired(req) {
+				return domain.InteractionOutcome{State: domain.InteractionStateExpired}, nil
+			}
+			return domain.InteractionOutcome{Allow: true, State: domain.InteractionStateApprovedOnce}, nil
+		}
 		if req.ScopeKey == "" {
 			return domain.InteractionOutcome{}, domain.NewError(domain.ErrCodeInvalidRequest, "T1 requires a scope")
 		}
@@ -49,6 +55,12 @@ func (b *InteractionBroker) RequestPermission(ctx context.Context, req domain.Pe
 			return domain.InteractionOutcome{Allow: true, State: domain.InteractionStateApprovedForRun}, nil
 		}
 	case domain.PermissionTierT2:
+		if req.RuntimeMode == domain.RuntimeModeFullAccess {
+			if expired(req) {
+				return domain.InteractionOutcome{State: domain.InteractionStateExpired}, nil
+			}
+			return domain.InteractionOutcome{Allow: true, State: domain.InteractionStateApprovedOnce}, nil
+		}
 	default:
 		return domain.InteractionOutcome{}, domain.NewError(domain.ErrCodeInvalidRequest, "invalid permission tier")
 	}

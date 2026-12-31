@@ -1,10 +1,10 @@
 // Adapted from Vercel AI Elements prompt-input. Local changes and Apache-2.0 terms in LICENSE.
-import { useId, type ComponentProps, type HTMLAttributes, type Ref } from 'react'
-import { ArrowUp, Camera, Square } from 'lucide-react'
+import { useId, type ComponentProps, type HTMLAttributes, type ReactNode, type Ref } from 'react'
+import { ArrowUp, Shield, Square } from 'lucide-react'
 import { HarnessLabel } from '@/components/HarnessIcon'
 import { Button, Textarea, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui'
 import { cn } from '@/lib/utils'
-import type { Harness, Run } from '@/lib/api'
+import type { Harness, Run, RuntimeMode } from '@/lib/api'
 import type { usePromptDraft } from './PromptDrafts'
 
 export type PromptInputToolsProps = HTMLAttributes<HTMLDivElement>
@@ -19,9 +19,7 @@ export const PromptInputTools = ({
   />
 )
 
-export type PromptInputSelectTriggerProps = ComponentProps<
-  typeof SelectTrigger
->
+export type PromptInputSelectTriggerProps = ComponentProps<typeof SelectTrigger>
 
 export const PromptInputSelectTrigger = ({
   className,
@@ -31,24 +29,32 @@ export const PromptInputSelectTrigger = ({
     className={cn(
       'border-none bg-transparent font-medium text-muted-foreground shadow-none transition-colors',
       'hover:bg-surface-hover hover:text-foreground aria-expanded:bg-surface-hover aria-expanded:text-foreground',
-      className
+      className,
     )}
     {...props}
   />
 )
+
+const runtimeLabels: Record<RuntimeMode, string> = {
+  supervised: 'Supervised',
+  auto_edit: 'Auto-edit',
+  full_access: 'Full access',
+}
 
 type Props = {
   prompt: ReturnType<typeof usePromptDraft>
   inputRef: Ref<HTMLTextAreaElement>
   harnesses: Harness[]
   defaultHarnessId: string
+  runtimeMode: RuntimeMode
+  onRuntimeModeChange?: (mode: RuntimeMode) => void
   run?: Run
   history: Run[]
   canStart: boolean
-  canCapture: boolean
   canCancel: boolean
-  start: (harness: string, instruction: string, resume: boolean) => Promise<boolean>
-  capture: () => void
+  placeholder?: string
+  extraTools?: ReactNode
+  start: (harness: string, instruction: string, resume: boolean, runtimeMode: RuntimeMode) => Promise<boolean>
   cancel: () => void
 }
 
@@ -56,62 +62,137 @@ export function isStoppedTurn(run: Run) {
   return run.resource_state === 'quiescent' && ['failed', 'cancelled', 'interrupted'].includes(run.state)
 }
 
-export function PromptInput({ prompt, inputRef, harnesses, defaultHarnessId, run, history, canStart, canCapture, canCancel,
-  start, capture, cancel }: Props) {
+export function PromptInput({
+  prompt,
+  inputRef,
+  harnesses,
+  defaultHarnessId,
+  runtimeMode,
+  onRuntimeModeChange,
+  run,
+  history,
+  canStart,
+  canCancel,
+  placeholder,
+  extraTools,
+  start,
+  cancel,
+}: Props) {
   const { draft, edit, send } = prompt
   const hintId = useId()
-  const harness = [draft.selection, run?.harness_id, defaultHarnessId].map(id =>
-    harnesses.find(h => h.id === id)).find(Boolean) ?? harnesses[0]
+  const harness = [draft.selection, run?.harness_id, defaultHarnessId]
+    .map(id => harnesses.find(h => h.id === id))
+    .find(Boolean) ?? harnesses[0]
   const active = run && run.resource_state !== 'quiescent'
   const previous = harness && history.findLast(r => r.harness_id === harness.id)
   const resumable = !!harness?.capabilities.session_resume && !!previous?.harness_session_ref
   const resume = resumable && (draft.resume?.get(harness.id) ?? true)
-  let hint = ''
-  if (!harness && canCapture) hint = 'Edit the isolated worktree and select Capture.'
-  if (previous && canStart) {
-    if (!resume) hint = 'Your next message starts a new session.'
-    else if (isStoppedTurn(previous)) hint = 'Keep “Resume session” checked to try again, or uncheck it to start fresh.'
-  }
-  const ready = canStart && !draft.sending && !!draft.text.trim()
 
-  return <form className="composer" onSubmit={async event => {
-    event.preventDefault()
-    if (ready) await send(harness.id, () => start(harness.id, draft.text.trim(), resume))
-  }}>
-    <Textarea ref={inputRef} aria-label="Follow-up instruction" aria-describedby={hint ? hintId : undefined}
-      rows={2} placeholder={active ? 'Agent is working…' : !harness ? 'No agent configured' :
-      run ? 'Ask for a follow-up or describe a change…' : 'What would you like to work on?'}
-      value={draft.text} disabled={!canStart} onChange={event => edit({ text: event.target.value })}
-      onKeyDown={event => {
-        if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return
+  let hint = ''
+  if (previous && canStart) {
+    if (!resume) hint = 'Next message starts a fresh session.'
+    else if (isStoppedTurn(previous)) hint = 'Resume session to continue where it stopped, or uncheck to start fresh.'
+  }
+
+  const ready = canStart && !!harness && !draft.sending && !!draft.text.trim()
+
+  return (
+    <form
+      className="composer"
+      onSubmit={async event => {
         event.preventDefault()
-        if (!event.repeat && ready) event.currentTarget.form?.requestSubmit()
-      }}/>
-    {hint && <p id={hintId} role="status" className="mt-1 px-1 text-xs text-muted-foreground">{hint}</p>}
-    <div className="composer-footer">
-      <PromptInputTools className="flex-1 flex-wrap">
-        <Select disabled={!canStart} value={harness?.id ?? ''} onValueChange={selection => edit({ selection })}>
-          <PromptInputSelectTrigger aria-label="Harness" className="max-w-full gap-2 px-2" size="sm">
-            <SelectValue placeholder="Choose agent"/>
-          </PromptInputSelectTrigger>
-          <SelectContent side="top">
-            {harnesses.map(h => <SelectItem key={h.id} value={h.id}><HarnessLabel harness={h}/></SelectItem>)}
-          </SelectContent>
-        </Select>
-        {resumable && !active && <label className="resume-option">
-          <input type="checkbox" checked={resume} disabled={!canStart} aria-describedby={hint ? hintId : undefined}
-            onChange={e => edit({ resume: new Map(draft.resume).set(harness.id, e.target.checked) })}/> Resume session
-        </label>}
-      </PromptInputTools>
-      <Button variant="ghost" size="sm" disabled={!canCapture} onClick={capture} aria-label="Capture" title="Capture worktree changes">
-        <Camera size={15}/><span className="capture-label">Capture</span>
-      </Button>
-      {active ? <Button variant="secondary" className="stop-button" size="sm" disabled={!canCancel} onClick={cancel}>
-        <Square size={11} fill="currentColor"/> Stop run
-      </Button> : <Button type="submit" size="icon" className="send-button" disabled={!ready}
-        aria-label={run ? 'Send follow-up' : 'Start run'} title="Enter to send · Shift+Enter for a new line">
-        <ArrowUp size={18} strokeWidth={2.2}/>
-      </Button>}
-    </div>
-  </form>
+        if (ready && harness) {
+          await send(harness.id, () => start(harness.id, draft.text.trim(), resume, runtimeMode))
+        }
+      }}
+    >
+      <Textarea
+        ref={inputRef}
+        aria-label="Message"
+        aria-describedby={hint ? hintId : undefined}
+        rows={2}
+        placeholder={
+          placeholder ??
+          (active
+            ? 'Agent is working…'
+            : !harness
+              ? 'No agent configured'
+              : run
+                ? 'Ask for a follow-up or describe the next step…'
+                : 'Describe what to build, fix, or explore…')
+        }
+        value={draft.text}
+        disabled={!canStart}
+        onChange={event => edit({ text: event.target.value })}
+        onKeyDown={event => {
+          if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return
+          event.preventDefault()
+          if (!event.repeat && ready) event.currentTarget.form?.requestSubmit()
+        }}
+      />
+      {hint && <p id={hintId} role="status" className="mt-1 px-1.5 text-xs text-muted-foreground">{hint}</p>}
+      <div className="composer-footer">
+        <PromptInputTools className="flex-1 flex-wrap gap-1.5">
+          <Select disabled={!canStart || !harnesses.length} value={harness?.id ?? ''} onValueChange={selection => edit({ selection })}>
+            <PromptInputSelectTrigger aria-label="Agent" className="max-w-full gap-1.5 px-2 text-xs" size="sm">
+              <SelectValue placeholder="Choose agent"/>
+            </PromptInputSelectTrigger>
+            <SelectContent side="top">
+              {harnesses.map(h => <SelectItem key={h.id} value={h.id}><HarnessLabel harness={h}/></SelectItem>)}
+            </SelectContent>
+          </Select>
+
+          {extraTools}
+
+          {onRuntimeModeChange && (
+            <Select
+              disabled={!canStart}
+              value={runtimeMode}
+              onValueChange={value => onRuntimeModeChange(value as RuntimeMode)}
+            >
+              <PromptInputSelectTrigger aria-label="Autonomy" className="gap-1.5 px-2 text-xs" size="sm">
+                <Shield size={13} className="shrink-0 text-subtle-foreground"/>
+                <SelectValue>{runtimeLabels[runtimeMode]}</SelectValue>
+              </PromptInputSelectTrigger>
+              <SelectContent side="top">
+                <SelectItem value="supervised">Supervised · ask before writes</SelectItem>
+                <SelectItem value="auto_edit">Auto-edit · ask on high risk</SelectItem>
+                <SelectItem value="full_access">Full access · autonomous</SelectItem>
+              </SelectContent>
+            </Select>
+          )}
+
+          {resumable && !active && (
+            <label className="resume-option">
+              <input
+                type="checkbox"
+                checked={resume}
+                disabled={!canStart}
+                aria-describedby={hint ? hintId : undefined}
+                onChange={e => edit({ resume: new Map(draft.resume).set(harness.id, e.target.checked) })}
+              />
+              Resume
+            </label>
+          )}
+        </PromptInputTools>
+
+        {active ? (
+          <Button variant="secondary" className="stop-button" size="sm" disabled={!canCancel} onClick={cancel}>
+            <Square size={10} fill="currentColor"/> Stop
+          </Button>
+        ) : (
+          <Button
+            type="submit"
+            size="icon"
+            className="send-button"
+            disabled={!ready}
+            aria-label={run ? 'Send message' : 'Start thread'}
+            title="Send (Enter)"
+          >
+            <ArrowUp size={17} strokeWidth={2.3}/>
+          </Button>
+        )}
+      </div>
+    </form>
+  )
 }

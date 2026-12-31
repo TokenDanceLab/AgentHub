@@ -59,27 +59,25 @@ func seq(t *testing.T, s *Store) int64 {
 	return n
 }
 
-// Re-exec the test binary. The parent kills this process only after it has
-// received the exact boundary on stdout. An EOF on stdin means the parent died.
 func storeChild(t *testing.T, stage string) {
 	s := open(t, os.Getenv("AGENTHUB_TEST_STORE_DIR"))
 	barrier := func(at string) {
 		if stage == at {
 			fmt.Println(at)
 			var b [1]byte
-			os.Stdin.Read(b[:])
+			_, _ = os.Stdin.Read(b[:])
 			t.Fatal("parent exited before Kill")
 		}
 	}
 	barrier("locked")
 	ctx := t.Context()
 	must(t, s.write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "INSERT INTO repos VALUES('crash','path','main','active',1)")
+		_, err := tx.ExecContext(ctx, "INSERT INTO projects(project_id,name,workspace_root,is_scratch,pinned,state,settings_json,created_at,updated_at) VALUES('crash','crash','path',0,0,'active','{}',1,1)")
 		if err != nil {
 			return err
 		}
 		barrier("entity")
-		err = audit(ctx, tx, "", "", "repo.created", payload{"repo_id": "crash"}, 1)
+		err = audit(ctx, tx, "", "", "project.created", payload{"project_id": "crash"}, 1)
 		if err != nil {
 			return err
 		}
@@ -104,8 +102,8 @@ func killAt(t *testing.T, dir, stage string, whileHeld func()) {
 	must(t, cmd.Start())
 	defer func() {
 		if cmd.ProcessState == nil {
-			cmd.Process.Kill()
-			cmd.Wait()
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
 		}
 	}()
 	reader := bufio.NewReader(out)
@@ -129,17 +127,17 @@ func TestStoreOpenAndLock(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "db #1%")
 	s := open(t, dir)
 	for _, p := range []struct{ name, want string }{
-		{"busy_timeout", "5000"}, {"journal_mode", "wal"}, {"foreign_keys", "1"}, {"synchronous", "2"}, {"temp_store", "2"}, {"user_version", "2"},
+		{"busy_timeout", "5000"}, {"journal_mode", "wal"}, {"foreign_keys", "1"}, {"synchronous", "2"}, {"temp_store", "2"}, {"user_version", "3"},
 	} {
 		equal(t, scalar[string](t, s, "PRAGMA "+p.name), p.want)
 	}
-	equal(t, scalar[int](t, s, "SELECT count(*) FROM pragma_table_list WHERE schema='main' AND strict=1"), 10)
+	equal(t, scalar[int](t, s, "SELECT count(*) FROM pragma_table_list WHERE schema='main' AND strict=1"), 12)
 	equal(t, s.db.Stats().MaxOpenConnections, 1)
 	s.db.SetMaxIdleConns(0)
 	equal(t, scalar[int](t, s, "PRAGMA foreign_keys"), 1)
 	equal(t, scalar[int](t, s, "PRAGMA temp_store"), 2)
 	ctx := t.Context()
-	r := repo(t, s)
+	p := project(t, s)
 	must(t, s.Close())
 	killAt(t, dir, "locked", func() {
 		_, err := Open(dir)
@@ -157,10 +155,11 @@ func TestStoreOpenAndLock(t *testing.T) {
 	if diag.Started <= 0 {
 		t.Fatal("missing start time")
 	}
-	got, err := s.GetRepo(ctx, r.RepoID)
+	got, err := s.GetProject(ctx, p.ProjectID)
 	must(t, err)
-	equal(t, got, r)
-	_, err = s.db.Exec("PRAGMA user_version=3")
+	equal(t, got.ProjectID, p.ProjectID)
+	equal(t, got.WorkspaceRoot, p.WorkspaceRoot)
+	_, err = s.db.Exec("PRAGMA user_version=4")
 	must(t, err)
 	must(t, s.Close())
 	for range 2 {
@@ -177,8 +176,8 @@ func TestRejectBrokenDatabase(t *testing.T) {
 		{"unversioned", "PRAGMA user_version=0", domain.ErrCodeSchemaUnsupported},
 		{"missing_table", "DROP TABLE events", domain.ErrCodeStoreCorrupt},
 		{"missing_outputs", "DROP TABLE run_outputs", domain.ErrCodeStoreCorrupt},
-		{"orphan", `PRAGMA foreign_keys=OFF; INSERT INTO events(work_id,event_type,payload_json,created_at) VALUES('missing','test','{}',1)`, domain.ErrCodeStoreCorrupt},
-		{"bad_check", `PRAGMA ignore_check_constraints=ON; INSERT INTO repos VALUES('repo','dir','main','broken',1)`, domain.ErrCodeStoreCorrupt},
+		{"orphan", `PRAGMA foreign_keys=OFF; INSERT INTO events(thread_id,event_type,payload_json,created_at) VALUES('missing','test','{}',1)`, domain.ErrCodeStoreCorrupt},
+		{"bad_check", `PRAGMA ignore_check_constraints=ON; INSERT INTO projects VALUES('p','name','dir',0,0,'broken','{}',1,1)`, domain.ErrCodeStoreCorrupt},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -202,11 +201,11 @@ func TestWALCrashAtomicity(t *testing.T) {
 			dir := t.TempDir()
 			killAt(t, dir, stage, nil)
 			s := open(t, dir)
-			_, err := s.GetRepo(t.Context(), "crash")
+			_, err := s.GetProject(t.Context(), "crash")
 			if stage == "committed" {
 				must(t, err)
 				equal(t, seq(t, s), int64(1))
-				equal(t, scalar[string](t, s, "SELECT json_extract(payload_json,'$.repo_id') FROM events"), "crash")
+				equal(t, scalar[string](t, s, "SELECT json_extract(payload_json,'$.project_id') FROM events"), "crash")
 			} else {
 				code(t, err, domain.ErrCodeNotFound)
 				equal(t, seq(t, s), int64(0))
@@ -225,15 +224,15 @@ func TestBusyAndRollback(t *testing.T) {
 	must(t, err)
 	_, err = other.Exec("BEGIN IMMEDIATE")
 	must(t, err)
-	r := domain.Repo{RepoID: "r", RootPath: "repo", DefaultBranch: "main", State: domain.RepoStateActive}
-	code(t, s.CreateRepo(t.Context(), r), domain.ErrCodeStoreBusy)
+	p := domain.Project{ProjectID: "p", Name: "proj", WorkspaceRoot: "proj", State: domain.ProjectStateActive, CreatedAt: 1, UpdatedAt: 1}
+	code(t, s.CreateProject(t.Context(), p), domain.ErrCodeStoreBusy)
 	_, err = other.Exec("ROLLBACK")
 	must(t, err)
 	_, err = s.db.Exec(`CREATE TRIGGER reject_audit BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT,'no audit'); END`)
 	must(t, err)
-	if err := s.CreateRepo(t.Context(), r); err == nil {
+	if err := s.CreateProject(t.Context(), p); err == nil {
 		t.Fatal("unaudited insert accepted")
 	}
-	_, err = s.GetRepo(t.Context(), r.RepoID)
+	_, err = s.GetProject(t.Context(), p.ProjectID)
 	code(t, err, domain.ErrCodeNotFound)
 }

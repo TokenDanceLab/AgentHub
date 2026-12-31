@@ -1,43 +1,40 @@
-# 从修订到 Git 交付
+# 工作区、检查与 Git 交付
 
-> 何时读：改动修订捕获、`AHG1`/`AHT1` 指纹、检查门禁、审批决定或本地 Git 写入交付时读。
+> 何时读：改动通用 Project VCS 探测、自定义 Worktree、实时 Diff、`agenthub.json` 检查、AHG1 指纹或本地 Git 交付时读。
 
-用户看过哪份改动，检查覆盖了什么，允许把结果写到哪里？引擎把这三项绑定到修订、检查和决定，最后用 Git 回执确认写入结果。
+AgentHub 把 Git 能力做成适配器边界的可选增强：任意本地文件夹都可以直接开线程，Git 仓库自动解锁自定义 Worktree、实时工作区 Diff、项目检查和确定性本地交付。
 
-## 捕获与身份
+## 通用 Project 与动态 VCS 探测
 
-Agent 成功结束、手动 **Capture** 和同步基线分别对应 `run`、`submit`、`sync_base` 来源。没有文件变化的首次自动捕获不会创建空修订。再次捕获与活动候选相同的指纹会沿用原修订。新候选取代旧候选时，旧修订进入 `stale`，关联检查和决定失效。已交付的修订保持冻结。
+[project.go](../../engine/internal/adapter/git/project.go) 在读取快照和项目变更时动态探测目录状态，不把 VCS 静态锁死在数据库：
 
-| 标识 | 计算输入 | 用途 |
-|---|---|---|
-| `content_digest`（AHG1） | 基线、HEAD、排序后的变化路径，以及各路径在基线、HEAD、索引、工作树四处的存在性、模式、大小、内容哈希和适用的链接目标 | 绑定 Diff、检查、决定和交付。仅改暂存状态也可能改变指纹。 |
-| `target_digest`（AHT1） | 模式、仓库 ID、目标完整引用 `refs/heads/<target_branch>`、修订基线提交 | 约束批准范围。新建分支的名称另存于交付计划，参与幂等匹配。 |
+| 类型 | 探测规则与可用能力 |
+|---|---|
+| `git` | 目录根包含真实 `.git` 目录且为主 checkout。已有 commit 时解锁 `Local` 与 `Worktree` 双模式、实时 Diff、检查与分支交付；0 commit（unborn）仓库可先以 `Local` 运行并查看实时 Diff。 |
+| `multi_repo` | 目录根无 `.git`，但一级子目录中包含至少一个独立 Git 仓库（跳过 `.git` 文件形式的 linked worktree，可在配置中排除子路径）。支持单线程跨子仓编辑，并在 Diff 面板按子仓切换查看。 |
+| `none` | 普通非 Git 文件夹或空目录（不越权向上查找父仓）。直接以 `Local` 模式工作，并提供一键 `POST /v2/projects/{id}/git-init` 升级为 Git 仓库。 |
 
-[Git 适配器](../../engine/internal/adapter/git/digest.go)按字节计算 SHA-256，返回 64 位小写十六进制值。单文件上限 256 MiB，每组变化内容上限 1 GiB。扫描会核对 HEAD、索引、未跟踪路径及文件稳定性。客户端从引擎读取完整指纹，界面上的短 ID、变更计数和截断的补丁都不能替代它。
+## 自定义 Worktree 与配置继承
 
-开始检查、记录决定和发起新交付前，[应用服务](../../engine/internal/app/service.go)重新捕获并比较候选身份。工作树已变化时，服务尝试登记新修订并返回 `409 STALE_REVISION`。客户端应刷新快照、审阅新差异、重跑检查并重新决定。并行检查尚未退出时不会提前切换修订。
+创建线程时的 `env_mode`、`worktree_root`、`branch_prefix` 与 `runtime_mode` 按以下优先级继承：**线程当次选择 → 项目级覆盖 → 项目根 `agenthub.json` → 环境默认设置 → 内置默认（`local` / `<data_dir>/worktrees/` / `agenthub/` / `auto_edit`）**。
 
-## 检查与决定
+- [worktree.go](../../engine/internal/adapter/git/worktree.go) 支持将 Worktree 托管在默认外部目录 `<data_dir>/worktrees/<project_id>/<thread_id>`、用户指定的任意绝对路径或仓库内 `.worktrees`，默认不修改用户仓库的 `.gitignore`。
+- Worktree 工作分支使用 `<prefix>thread-<thread_id>`，与交付分支 `<prefix><thread_id>` 天然错开，避免引用冲突。
+- 删除/归档 `worktree` 线程时，若工作树存在未提交改动，默认返回 `409 WORKSPACE_DIRTY`；仅在用户显式确认 `force=true` 后强制移除。
 
-- `draft` 候选可运行多个不同名称的检查。同名运行未结束时拒绝重复启动，重跑已结束的检查会使上次结果失效。默认模板 `go-test` 执行 `go test ./...`（5 分钟），`go-vet` 执行 `go vet ./...`（2 分钟）。使用工作树根的 `go.work`，缺失时关闭上层工作区发现。
-- 检查状态包含 `queued`、`running`、`passed`、`failed`、`cancelled`、`interrupted`。决定前的候选随有效检查在 `draft`、`check_failed`、`verified` 间变化。批准或拒绝后分别为 `approved`、`rejected`。重跑检查可以保留批准，交付仍须重新满足条件。
-- [ReviewChecks](../../engine/internal/domain/review.go) 只采信同一修订和内容指纹。至少有一项有效检查通过，全部有效检查都通过，且每个曾中断的检查都有同名有效通过记录，才能批准或交付。中断记录即使已失效，也会触发同名重跑要求。
-- `accept` 和新交付都要求通过检查。决定绑定目标指纹。刷新时根据持久化决定反推 `approved_mode`，无法还原时须停止交付。**Local Apply** 时用户应确认目标、基线和完整修订指纹，不能沿用上次界面偏好。
+## 实时 Diff 与按需检查
 
-## 两种写入方式
+- **实时工作区 Diff**：[livediff.go](../../engine/internal/adapter/git/livediff.go) 通过 `GET /v2/threads/{id}/diff` 直接对比基线/HEAD 与当前工作区（包含暂存、未暂存和未跟踪文件；unborn 仓库对比空树），无需强制手动 Capture 即可实时审阅改动。多仓项目可通过 `?repo=<rel_path>` 切换子仓。
+- **自定义与内置检查**：项目根可选放置 `agenthub.json` 声明多语言检查命令（如 `pnpm test`、`pytest`、`cargo test`）和 `worktree_setup`。引擎通过 `os.OpenRoot` 安全读取，并在首次执行前要求用户按 `(project_id, sha256(command))` 显式批准（`POST /v2/projects/{id}/approve-command`），命令文本修改后需重新批准。内置模板仍保留 `go-test` 与 `go-vet`。
 
-[计划](../../engine/internal/adapter/git/plan.go)从冻结内容构建一条以基线为父提交的 squash commit，记录交付 ID。内容与基线相同会返回 `EMPTY_DELIVERY`。目标分支必须仍指向基线。目标前移时，先处理工作树中的未提交编辑，再对干净、空闲的工作树运行 **Sync Base**。该操作用本地目标提交执行 rebase，成功后更新基线并捕获修订。
+## 冻结指纹与轻量 Git 交付
+
+需要固化交付证据或执行确定性写入时，[Git 适配器](../../engine/internal/adapter/git/digest.go)按字节计算 SHA-256 的 AHG1 `content_digest`（单文件上限 256 MiB，总变更上限 1 GiB）。
 
 | 模式 | 条件与效果 |
 |---|---|
-| `branch`（默认） | 在本地创建尚不存在的分支，默认名为 `agenthub/<work_id>`。可用 `delivery_branch` 指定其他新分支，不能与目标分支相同。目标分支和原仓工作区保持原状。 |
+| `branch`（默认） | 在本地创建尚不存在的新分支（默认 `<branch_prefix><thread_id>`，可用 `delivery_branch` 覆盖）。目标分支和原仓工作区保持原状。 |
 | `local_apply` | 原仓必须检出目标分支，HEAD 等于基线，工作区干净且无冲突的忽略文件或在途 Git 操作。预检通过后更新索引、工作区和目标引用。 |
 
-两种方式都只操作本地 Git。推送和创建 Pull Request 由用户另行决定。
-
-## 写入中断与回执
-
-1. 引擎将计划保存为 `planned`，占用目标。再次确认内容并持久化 `committing` 意图后，才尝试更新目标引用。客户端断开后，引擎仍有独立的 5 秒写回已取得的结果。
-2. [观察 Git](../../engine/internal/adapter/git/delivery.go) 后，[存储层](../../engine/internal/store/delivery.go)把确认生效的结果写成 `committed` 并保存 `receipt_json`，对应修订变为 `delivered`。Work 只更新活动时间，仍可继续迭代。确认未生效则写成 `failed`，证据不足则写成 `uncertain` 并保留目标占用。
-3. 响应丢失时先从快照查找交付。结果未明时保留原幂等键，不要换键重试。处于 `committing` 或 `uncertain` 时用[交付探测](../reference/local-api.md#delivery)只读核对 Git 并更新本地记录。若仍无法确认，保留工作树和 Git 现场供人工核对。
-4. 确认状态为 `failed` 后，用原键重发相同请求只会读到原失败记录。排除失败原因并重新确认修订、检查和批准仍然有效后，使用新的幂等键发起新交付。
+- **轻量一键交付**：`POST /v2/deliveries` 对 `worktree` 线程省略 `revision_id` 时自动捕获当前不可变 AHG1 快照并执行计划与写入；显式传入 `revision_id` 与 `expected_revision_digest`（或 `decision_id`）时仍严格校验内容新鲜度与批准绑定，工作树漂移返回 `409 STALE_REVISION`。
+- **中断保护与幂等**：交付按 `planned → committing → committed / failed / uncertain` 推进，写入前持久化 `committing` 意图并留存 5 秒独立回写窗口。响应丢失时复用原 `idempotency_key` 或调用 `{"op":"probe","delivery_id":"…"}` 只读核实 Git 状态。确认 `failed` 后排除原因再换新幂等键重试。

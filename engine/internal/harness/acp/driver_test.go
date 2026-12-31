@@ -366,7 +366,7 @@ func fixture(t *testing.T, profile, mode string) (*Driver, domain.HarnessProfile
 		t.Fatalf("missing profile %s", profile)
 	}
 	p.Executable = exe // Use the offline stdio peer with the built-in argv.
-	req := domain.TurnRequest{Owner: domain.RunIdentity{RunID: "run"}, Instruction: mode, WorktreeRoot: t.TempDir()}
+	req := domain.TurnRequest{Owner: domain.RunIdentity{RunID: "run"}, Instruction: mode, WorkspacePath: t.TempDir()}
 	return d, p, req, &sink{requests: make(chan domain.PermissionRequest, 2), mode: mode}, supervisor
 }
 
@@ -379,7 +379,7 @@ func TestProbeAndMissingExecutable(t *testing.T) {
 	if !slices.Equal(supervisor.requests, []string{"initialize"}) || !slices.Equal(supervisor.cmd.Env, []string{"TEST_ACP_CHILD=probe"}) || supervisor.cmd.Dir != os.TempDir() {
 		t.Fatalf("probe must only initialize without profile credentials: %v %v %s", supervisor.requests, supervisor.cmd.Env, supervisor.cmd.Dir)
 	}
-	p.Executable = filepath.Join(req.WorktreeRoot, "missing")
+	p.Executable = filepath.Join(req.WorkspacePath, "missing")
 	if probe, err := d.Probe(t.Context(), p); probe.Available || probe.SessionResume || !domain.HasCode(err, domain.ErrCodeHarnessUnavailable) {
 		t.Fatal(probe, err)
 	}
@@ -413,7 +413,7 @@ func TestAbnormalExitAfterReply(t *testing.T) {
 
 func TestRejectRelativeCwd(t *testing.T) {
 	d, p, req, s, supervisor := fixture(t, "codex-acp", "hello")
-	req.WorktreeRoot = "."
+	req.WorkspacePath = "."
 	if res, err := d.RunTurn(t.Context(), p, req, s); !domain.HasCode(err, domain.ErrCodeInvalidRequest) || !res.Quiescent || supervisor.cmd != nil {
 		t.Fatal(res, err)
 	}
@@ -490,7 +490,7 @@ func TestACPTurn(t *testing.T) {
 					t.Fatalf("bad permission: %+v", r)
 				}
 			}
-			if _, err := os.Stat(filepath.Join(req.WorktreeRoot, "must-not-exist")); !errors.Is(err, os.ErrNotExist) {
+			if _, err := os.Stat(filepath.Join(req.WorkspacePath, "must-not-exist")); !errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("fs callback: %v", err)
 			}
 		})
@@ -558,7 +558,7 @@ func TestSanitizeCommandForApproval(t *testing.T) {
 
 func TestPreStartFailureReturnsQuiescent(t *testing.T) {
 	d, p, req, s, _ := fixture(t, "codex-acp", "allow")
-	p.Executable = filepath.Join(req.WorktreeRoot, "missing-bin")
+	p.Executable = filepath.Join(req.WorkspacePath, "missing-bin")
 	res, err := d.RunTurn(t.Context(), p, req, s)
 	if !domain.HasCode(err, domain.ErrCodeHarnessUnavailable) || !res.Quiescent {
 		t.Fatalf("expected quiescent=true on missing executable, got res=%+v err=%v", res, err)

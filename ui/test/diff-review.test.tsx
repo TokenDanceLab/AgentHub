@@ -1,139 +1,114 @@
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { afterEach, expect, test, vi } from 'vitest'
+import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { Review } from '@/features/review/Review'
-import { useControls } from '@/features/shell/controls'
-import { api, ApiError, type Detail, type DiffFile, type Revision } from '@/lib/api'
+import { Engine } from '@/features/shell/controls'
+import { api, type EngineSnapshot, type Project, type ThreadDetail } from '@/lib/api'
 
-vi.mock('@/features/shell/controls', () => ({ useControls: vi.fn() }))
+afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
-const revision: Revision = {
-  work_id: 'w', revision_id: 'rev', seq: 2, state: 'verified',
-  base_commit: 'b'.repeat(40), content_digest: 'a'.repeat(64),
+const gitProject: Project = {
+  project_id: 'p1',
+  name: 'demo',
+  workspace_root: '/workspace/demo',
+  state: 'active',
+  vcs: { kind: 'git', default_branch: 'main', has_commits: true, branches: ['main', 'dev'] },
+  config: {
+    checks: [{ name: 'unit', command: ['pnpm', 'test'], approved: false }],
+  },
+  created_at: 1,
+  updated_at: 1,
 }
-const detail: Detail = {
-  work: { work_id: 'w', repo_id: 'repo', title: 'Test', goal: '', state: 'open', worktree_path: '/example',
-    branch_name: 'work', base_commit: revision.base_commit, target_branch: 'main' },
-  revisions: [revision], interactions: [], runs: [], checks: [], decisions: [], deliveries: [], allowed_actions: [], blockers: [],
+
+const detail: ThreadDetail = {
+  thread: {
+    thread_id: 't1', project_id: 'p1', title: 'Live diff', env_mode: 'worktree',
+    runtime_mode: 'auto_edit', workspace_path: '/wt/t1', branch_name: 'agenthub/thread-t1',
+    base_commit: 'abc', target_branch: 'main', state: 'active', created_at: 1, updated_at: 1,
+  },
+  runs: [], interactions: [], revisions: [], checks: [], decisions: [], deliveries: [],
+  blockers: [], allowed_actions: ['start_run', 'start_check', 'deliver', 'sync_base'],
 }
-const file: DiffFile = {
-  path: 'src/price.go', change: 'modified', additions: 100, deletions: 2, binary: false, truncated: true,
-  patch: 'diff --git a/src/price.go b/src/price.go\n--- a/src/price.go\n+++ b/src/price.go\n' +
-    '@@ -9,2 +12,2 @@\n stable\n-old\n+new\n@@ -10001 +10222 @@\n-second\n+replacement\n',
+
+function renderReview(tab = 'diff', project: Project = gitProject) {
+  const snapshot: EngineSnapshot = {
+    seq: 1,
+    projects: [project],
+    threads: [detail.thread],
+    harnesses: [],
+    check_templates: ['go-test'],
+    selected: detail,
+  }
+  const submit = vi.fn(async (fn: () => Promise<unknown>) => { await fn(); return true })
+  const controls = {
+    snapshot,
+    online: true,
+    busy: false,
+    notice: '',
+    liveDelta: null,
+    draftProjectID: '',
+    select: vi.fn(),
+    startDraft: vi.fn(),
+    refresh: vi.fn(),
+    report: vi.fn(),
+    submit,
+    dismiss: vi.fn(),
+    locked: false,
+    stale: false,
+    moved: false,
+    sync: vi.fn(),
+  }
+  return {
+    submit,
+    ...render(
+      <Engine.Provider value={controls as never}>
+        <Review detail={detail} project={project} seq={1} tab={tab} onTab={vi.fn()}/>
+      </Engine.Provider>,
+    ),
+  }
 }
-const page = { revision_id: revision.revision_id, content_digest: revision.content_digest, files: [file] }
-const report = vi.fn()
-const refresh = vi.fn()
-const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>('button', { name })
-const view = (props = detail) => <Review detail={props} tab="diff" onTab={vi.fn()}/>
 
-beforeEach(() => {
-  vi.mocked(useControls, { partial: true }).mockReturnValue({ report, refresh })
-})
-afterEach(() => {
-  cleanup()
-  vi.restoreAllMocks()
-  vi.clearAllMocks()
-})
-
-test('shows loaded totals from the engine and navigates files with the list or preview folded', async () => {
+test('live working-tree diff renders files and toggles unified/split without manual capture', async () => {
   const user = userEvent.setup()
-  const second = { ...file, path: 'tests/price.go', truncated: false, additions: 3, deletions: 1, patch: '@@ -1 +1 @@\n-before\n+after\n' }
-  const diff = vi.spyOn(api, 'diff').mockResolvedValue({ ...page, files: [file, second] })
-  render(view())
-  await screen.findByRole('navigation', { name: 'Changed files' })
-  expect(screen.getByText('+103')).toBeTruthy()
-  expect(screen.getByText('−3')).toBeTruthy()
-  expect(screen.getByText(/Patch truncated/)).toBeTruthy()
-  await user.click(button('2 files'))
-  expect(screen.queryByRole('navigation')).toBeNull()
-  expect(button('Previous file').disabled).toBe(true)
-  await user.click(button(/src\/.*price\.go/))
-  expect(screen.queryByRole('region', { name: 'Unified diff' })).toBeNull()
-  expect(screen.getByText(/Patch truncated/)).toBeTruthy()
-  await user.click(button('Next file'))
-  expect(screen.getByRole('heading', { name: /tests\/.*price\.go/ })).toBeTruthy()
-  expect(screen.getByRole('region', { name: 'Unified diff' }).textContent).toContain('+after')
-  expect(screen.queryByText(/Patch truncated/)).toBeNull()
-  expect(button('Next file').disabled).toBe(true)
-  await user.click(button('2 files'))
-  const files = within(screen.getByRole('navigation', { name: 'Changed files' }))
-  expect(files.getByRole('button', { current: true }).title).toBe('tests/price.go')
-  await user.click(files.getByRole('button', { name: /src\// }))
-  expect(screen.getByText(/Patch truncated/)).toBeTruthy()
-  expect(diff).toHaveBeenCalledTimes(1)
-})
-
-test('retains Git headers, mode changes and multi-hunk offsets when hiding context in split view', async () => {
-  const user = userEvent.setup()
-  vi.spyOn(api, 'diff').mockResolvedValue({ ...page, files: [
-    { ...file, patch: file.patch!.replace('---', 'old mode 100644\nnew mode 100755\n---') },
-  ] })
-  render(view())
-  const modes = await screen.findByText('old mode 100644 · new mode 100755')
-  await user.click(modes)
-  expect(modes.closest('details')?.open).toBe(true)
-  expect(screen.getByText(/diff --git/).textContent).toContain('+++ b/src/price.go')
-  await user.click(button('Split'))
-  await user.click(button('Hide context'))
-  const diff = within(screen.getByRole('region', { name: 'Split diff' }))
-  expect(diff.queryByText('stable')).toBeNull()
-  expect(diff.getAllByTitle('Original line').map(el => el.textContent)).toEqual(['10', '10001'])
-  expect(diff.getAllByTitle('New line').map(el => el.textContent)).toEqual(['13', '10222'])
-  await user.click(button('Show context'))
-  expect(diff.getAllByText('stable')).toHaveLength(2)
-})
-
-test('keeps the loaded preview on page failure and retries the same cursor without double-counting', async () => {
-  const user = userEvent.setup()
-  const error = new ApiError(409, 'STALE_REVISION', 'Out of date')
-  const diff = vi.spyOn(api, 'diff').mockResolvedValueOnce({ ...page, next_cursor: 'page2' })
-    .mockRejectedValueOnce(error).mockResolvedValueOnce({ ...page, files: [
-      { ...file, path: 'logo.png', binary: true, additions: 0, deletions: 0, patch: undefined, truncated: false },
-    ] })
-  render(view())
-  await screen.findByRole('button', { name: '1 file loaded' })
-  await user.click(button('Load more files'))
-  expect(report).toHaveBeenCalledWith(error, revision.revision_id)
-  expect(refresh).toHaveBeenCalledTimes(1)
+  vi.spyOn(api, 'liveDiff').mockResolvedValue({
+    thread_id: 't1',
+    summary: { files_changed: 1, added: 0, modified: 1, deleted: 0, additions: 1, deletions: 1 },
+    files: [{
+      path: 'src/app.ts',
+      change: 'modified',
+      binary: false,
+      additions: 1,
+      deletions: 1,
+      patch: '@@ -1,2 +1,2 @@\n-const a = 1\n+const a = 2\n const b = 3\n',
+    }],
+  })
+  renderReview('diff')
+  await screen.findByText('app.ts')
   expect(screen.getByRole('region', { name: 'Unified diff' })).toBeTruthy()
-  await user.click(button('Retry diff'))
-  await screen.findByRole('button', { name: '2 files' })
-  expect(diff.mock.calls.map(call => call[2])).toEqual(['', 'page2', 'page2'])
-  expect(within(screen.getByRole('navigation')).getAllByRole('button')).toHaveLength(2)
-  expect(screen.queryByRole('button', { name: 'Load more files' })).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Split' }))
+  expect(screen.getByRole('region', { name: 'Split diff' })).toBeTruthy()
 })
 
-test('rejects a mismatched page and replaces a previous preview when the revision fingerprint changes', async () => {
+test('Checks & Ship approves project checks inline and ships branch in one click', async () => {
   const user = userEvent.setup()
-  const updated = { ...revision, content_digest: 'c'.repeat(64) }
-  const diff = vi.spyOn(api, 'diff').mockResolvedValueOnce(page).mockResolvedValueOnce(page)
-    .mockResolvedValueOnce({ ...page, content_digest: updated.content_digest, files: null })
-  const { rerender } = render(view())
-  await screen.findByRole('region', { name: 'Unified diff' })
-  rerender(view({ ...detail, revisions: [updated] }))
-  await screen.findByRole('button', { name: 'Retry diff' })
-  expect(report).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringMatching(/fingerprint/) }), 'rev')
-  expect(screen.queryByText('-old')).toBeNull()
-  await user.click(button('Retry diff'))
-  await screen.findByText('No file changes.')
-  expect(diff.mock.calls[2].slice(0, 3)).toEqual(['rev', updated.content_digest, ''])
-})
+  vi.spyOn(api, 'liveDiff').mockResolvedValue({
+    thread_id: 't1',
+    summary: { files_changed: 0, added: 0, modified: 0, deleted: 0, additions: 0, deletions: 0 },
+    files: [],
+  })
+  const approveCmd = vi.spyOn(api, 'approveProjectCommand').mockResolvedValue(gitProject)
+  const startCheck = vi.spyOn(api, 'startCheck').mockResolvedValue({
+    check_id: 'c1', revision_id: 'r1', content_digest: 'd', check_name: 'unit', stale: false, status: 'running', evidence_json: '{}',
+  })
+  const deliver = vi.spyOn(api, 'deliver').mockResolvedValue({
+    delivery_id: 'd1', revision_id: 'r1', content_digest: 'd', mode: 'branch', state: 'committed', target_spec_json: '{}',
+  })
 
-test('reveals and copies only the selected fingerprint and reports clipboard failure', async () => {
-  const user = userEvent.setup()
-  const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValueOnce().mockRejectedValueOnce(Error('denied'))
-  const older = { ...revision, seq: 1, revision_id: 'old', content_digest: 'd'.repeat(64) }
-  vi.spyOn(api, 'diff').mockImplementation(async (revision_id, content_digest) => ({ revision_id, content_digest, files: [] }))
-  render(view({ ...detail, revisions: [older, revision] }))
-  expect(screen.queryByText(revision.content_digest)).toBeNull()
-  await user.click(button('Revision fingerprint'))
-  expect(screen.getByText(revision.content_digest)).toBeTruthy()
-  await user.click(button('Copy'))
-  expect(write).toHaveBeenCalledWith(revision.content_digest)
-  await user.selectOptions(screen.getByLabelText('Revision'), 'old')
-  expect(screen.getByText(older.content_digest)).toBeTruthy()
-  await user.click(button('Copy'))
-  expect(write).toHaveBeenLastCalledWith(older.content_digest)
-  expect(report).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringMatching(/Clipboard unavailable/) }))
+  renderReview('checks')
+  await user.click(screen.getByRole('button', { name: /Approve & run/ }))
+  expect(approveCmd).toHaveBeenCalledWith('p1', 'pnpm test')
+  expect(startCheck).toHaveBeenCalledWith('t1', 'unit', undefined)
+
+  await user.click(screen.getByRole('button', { name: /Create branch/ }))
+  expect(deliver).toHaveBeenCalledWith('t1', 'branch')
 })

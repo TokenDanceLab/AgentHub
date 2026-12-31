@@ -36,10 +36,10 @@ func TestWorkbenchRecovery(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	before := WorkbenchState{WorkID: "a", Drafts: []PromptDraft{{WorkID: "a", Text: "old"}}}
-	after := WorkbenchState{WorkID: "b", Drafts: []PromptDraft{
-		{WorkID: "a", Text: "edited"},
-		{WorkID: "b", Text: "  继续\n第二行 ", HarnessID: "codex-acp", FreshSessions: []string{"codex-acp"}},
+	before := WorkbenchState{ThreadID: "a", Drafts: []PromptDraft{{ThreadID: "a", Text: "old"}}}
+	after := WorkbenchState{ThreadID: "b", Drafts: []PromptDraft{
+		{ThreadID: "a", Text: "edited"},
+		{ThreadID: "b", Text: "  继续\n第二行 ", HarnessID: "codex-acp", FreshSessions: []string{"codex-acp"}},
 	}}
 	p := restore().Page
 	save(p, 1, before)
@@ -63,15 +63,15 @@ func TestWorkbenchRecovery(t *testing.T) {
 	if next.Page == p || !reflect.DeepEqual(next.State, after) {
 		t.Fatal("late or duplicate save replaced the latest input")
 	}
-	save(next.Page, 1, WorkbenchState{WorkID: "b"})
+	save(next.Page, 1, WorkbenchState{ThreadID: "b"})
 	save(p, 101, before)
 	cleared := restore()
-	if cleared.State.WorkID != "b" || len(cleared.State.Drafts) != 0 {
+	if cleared.State.ThreadID != "b" || len(cleared.State.Drafts) != 0 {
 		t.Fatal("old renderer revived a cleared draft")
 	}
 	save(cleared.Page, 1, after)
 	h = &HostService{caller: h.caller}
-	if r := restore(); r.State.WorkID != "" || len(r.State.Drafts) != 0 {
+	if r := restore(); r.State.ThreadID != "" || len(r.State.Drafts) != 0 {
 		t.Fatal("new host inherited the prior host's input")
 	}
 }
@@ -86,14 +86,14 @@ func TestConcurrentWorkbenchSaves(t *testing.T) {
 	var wg sync.WaitGroup
 	for n := 1; n <= 32; n++ {
 		wg.Go(func() {
-			s := WorkbenchState{WorkID: strconv.Itoa(n)}
+			s := WorkbenchState{ThreadID: strconv.Itoa(n)}
 			if err := h.SaveWorkbench(ctx, r.Page, uint64(n), s); err != nil {
 				t.Error(err)
 			}
 		})
 	}
 	wg.Wait()
-	if latest, err := h.RestoreWorkbench(ctx); err != nil || latest.State.WorkID != "32" {
+	if latest, err := h.RestoreWorkbench(ctx); err != nil || latest.State.ThreadID != "32" {
 		t.Fatal("concurrent saves lost the newest selection")
 	}
 }
@@ -116,22 +116,22 @@ func TestWorkbenchLimits(t *testing.T) {
 		}
 		return r.State
 	}
-	state := WorkbenchState{WorkID: "0"}
+	state := WorkbenchState{ThreadID: "0"}
 	for i := range maxDrafts + 1 {
-		state.Drafts = append(state.Drafts, PromptDraft{WorkID: strconv.Itoa(i), Text: "text"})
+		state.Drafts = append(state.Drafts, PromptDraft{ThreadID: strconv.Itoa(i), Text: "text"})
 	}
-	if saved := roundTrip(state); len(saved.Drafts) != maxDrafts || saved.Drafts[0].WorkID != "0" {
+	if saved := roundTrip(state); len(saved.Drafts) != maxDrafts || saved.Drafts[0].ThreadID != "0" {
 		t.Fatal("expected only the first bounded set of drafts")
 	}
-	long := strings.Repeat("a", maxWorkIDBytes+1)
+	long := strings.Repeat("a", maxThreadIDBytes+1)
 	full := strings.Repeat("a", maxDraftBytes)
-	want := PromptDraft{WorkID: "keep", Text: full}
-	saved := roundTrip(WorkbenchState{WorkID: long, Drafts: []PromptDraft{
-		{WorkID: "0", Text: full + "界"}, {WorkID: long}, {WorkID: "1", HarnessID: long},
-		{WorkID: "2", FreshSessions: []string{long}}, {WorkID: "3", FreshSessions: []string{"unknown"}},
+	want := PromptDraft{ThreadID: "keep", Text: full}
+	saved := roundTrip(WorkbenchState{ThreadID: long, Drafts: []PromptDraft{
+		{ThreadID: "0", Text: full + "界"}, {ThreadID: long}, {ThreadID: "1", HarnessID: long},
+		{ThreadID: "2", FreshSessions: []string{long}}, {ThreadID: "3", FreshSessions: []string{"unknown"}},
 		want,
 	}})
-	if saved.WorkID != "" || !reflect.DeepEqual(saved.Drafts, []PromptDraft{want}) {
+	if saved.ThreadID != "" || !reflect.DeepEqual(saved.Drafts, []PromptDraft{want}) {
 		t.Fatal("oversized entries should be dropped without truncating or retaining stale text")
 	}
 }
@@ -165,10 +165,10 @@ func TestWorkbenchUsesConfiguredRunnerIDsWithoutLosingDrafts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	state := WorkbenchState{WorkID: "many", Drafts: []PromptDraft{
-		{WorkID: "many", Text: "  independent choices\n", HarnessID: ids[16], FreshSessions: slices.Clone(ids)},
-		{WorkID: "long", Text: "保留输入", HarnessID: longID, FreshSessions: []string{longID}},
-		{WorkID: "mixed", Text: "still here", HarnessID: "missing", FreshSessions: []string{"missing", ids[1], ids[1], ids[2]}},
+	state := WorkbenchState{ThreadID: "many", Drafts: []PromptDraft{
+		{ThreadID: "many", Text: "  independent choices\n", HarnessID: ids[16], FreshSessions: slices.Clone(ids)},
+		{ThreadID: "long", Text: "保留输入", HarnessID: longID, FreshSessions: []string{longID}},
+		{ThreadID: "mixed", Text: "still here", HarnessID: "missing", FreshSessions: []string{"missing", ids[1], ids[1], ids[2]}},
 	}}
 	if err := h.SaveWorkbench(ctx, r.Page, 1, state); err != nil {
 		t.Fatal(err)
@@ -178,13 +178,13 @@ func TestWorkbenchUsesConfiguredRunnerIDsWithoutLosingDrafts(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := restored.State
-	if got.WorkID != "many" || len(got.Drafts) != 3 {
+	if got.ThreadID != "many" || len(got.Drafts) != 3 {
 		t.Fatalf("restored %d of 3 drafts", len(got.Drafts))
 	}
 	if !reflect.DeepEqual(got.Drafts[:2], state.Drafts[:2]) {
 		t.Fatal("configured preferences or text lost")
 	}
-	if d := got.Drafts[2]; d.WorkID != "mixed" || d.Text != "still here" || d.HarnessID != "" || !slices.Equal(d.FreshSessions, ids[1:3]) {
+	if d := got.Drafts[2]; d.ThreadID != "mixed" || d.Text != "still here" || d.HarnessID != "" || !slices.Equal(d.FreshSessions, ids[1:3]) {
 		t.Fatalf("unknown or duplicate IDs affected the draft: %+v", d)
 	}
 }

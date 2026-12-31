@@ -71,7 +71,7 @@ func setup(t *testing.T) fixture {
 	t.Helper()
 	repo := newRepo(t)
 	a := New(AdapterConfig{Allowlist: []string{repo}, SnapshotRoot: t.TempDir()})
-	ref, err := a.PrepareWorktree(t.Context(), domain.WorktreeSpec{RepoRoot: repo, WorkID: "work1", BaseRef: "main", AllowlistRoot: repo})
+	ref, err := a.PrepareWorktree(t.Context(), domain.WorktreeSpec{RepoRoot: repo, ThreadID: "work1", BaseRef: "main", AllowlistRoot: repo})
 	must(t, err)
 	return fixture{a, repo, ref.WorktreePath, ref}
 }
@@ -85,7 +85,7 @@ func (f fixture) snapshot(t *testing.T) domain.Snapshot {
 	return s
 }
 func (f fixture) request(s domain.Snapshot, mode domain.DeliveryMode) domain.DeliveryRequest {
-	return domain.DeliveryRequest{DeliveryID: "delivery1", WorkID: "work1", RevisionID: "v1", RepoID: "r", RepoRoot: f.repo, Mode: mode, TargetBranch: "main", ContentDigest: s.ContentDigest}
+	return domain.DeliveryRequest{DeliveryID: "delivery1", ThreadID: "work1", RevisionID: "v1", ProjectID: "r", RepoRoot: f.repo, Mode: mode, TargetBranch: "main", ContentDigest: s.ContentDigest}
 }
 func (f fixture) plan(t *testing.T, s domain.Snapshot, mode domain.DeliveryMode) (domain.DeliveryPlan, domain.DeliveryIntent) {
 	t.Helper()
@@ -95,7 +95,7 @@ func (f fixture) plan(t *testing.T, s domain.Snapshot, mode domain.DeliveryMode)
 	if p.TargetDigest != TargetDigest(mode, "r", "refs/heads/main", s.BaseCommit) || p.BaseCommit != s.BaseCommit {
 		t.Fatalf("target binding %+v", p)
 	}
-	return p, domain.DeliveryIntent{DeliveryID: req.DeliveryID, WorkID: req.WorkID, RevisionID: req.RevisionID, ContentDigest: s.ContentDigest, Mode: mode, TargetKey: p.TargetKey, TargetDigest: p.TargetDigest, TargetSpecJSON: p.TargetSpecJSON}
+	return p, domain.DeliveryIntent{DeliveryID: req.DeliveryID, ThreadID: req.ThreadID, RevisionID: req.RevisionID, ContentDigest: s.ContentDigest, Mode: mode, TargetKey: p.TargetKey, TargetDigest: p.TargetDigest, TargetSpecJSON: p.TargetSpecJSON}
 }
 func (f fixture) observe(t *testing.T, in domain.DeliveryIntent, want domain.ObservationOutcome) {
 	t.Helper()
@@ -282,9 +282,9 @@ func TestF04LocalApplyAndSyncBase(t *testing.T) {
 	_, err = f.a.PlanDelivery(t.Context(), f.request(s, domain.DeliveryModeLocalApply))
 	checkCode(t, err, domain.ErrCodeTargetMoved)
 	_, err = f.a.SyncBase(t.Context(), f.ref, "main")
-	checkCode(t, err, domain.ErrCodeWorkBusy)
+	checkCode(t, err, domain.ErrCodeThreadBusy)
 	run(t, f.work, "add", "file", "added")
-	run(t, f.work, "commit", "-qm", "work")
+	run(t, f.work, "commit", "-qm", "thread")
 	base, err := f.a.SyncBase(t.Context(), f.ref, "main")
 	must(t, err)
 	if base != run(t, f.repo, "rev-parse", "HEAD") || read(t, f.work, "other") != "new base" {
@@ -305,7 +305,7 @@ func TestSyncBaseConflictAborts(t *testing.T) {
 	t.Parallel()
 	f := setup(t)
 	put(t, f.work, "file", "ours\n")
-	run(t, f.work, "commit", "-am", "work")
+	run(t, f.work, "commit", "-am", "thread")
 	before := run(t, f.work, "rev-parse", "HEAD")
 	put(t, f.repo, "file", "theirs\n")
 	run(t, f.repo, "commit", "-am", "target")
@@ -325,7 +325,7 @@ func TestF05AllowlistAndMainProtection(t *testing.T) {
 	a := New(AdapterConfig{Allowlist: []string{repo}, SnapshotRoot: snapshots})
 	ctx := t.Context()
 	before := run(t, repo, "show-ref")
-	spec := domain.WorktreeSpec{RepoRoot: repo, WorkID: "work1", BaseRef: "main"}
+	spec := domain.WorktreeSpec{RepoRoot: repo, ThreadID: "work1", BaseRef: "main"}
 	main := domain.WorktreeRef{RepoRoot: repo, WorktreePath: repo}
 	_, err := empty.PrepareWorktree(ctx, spec)
 	checkCode(t, err, domain.ErrCodePathDenied)
@@ -333,7 +333,7 @@ func TestF05AllowlistAndMainProtection(t *testing.T) {
 	checkCode(t, err, domain.ErrCodePathDenied)
 	_, err = empty.SyncBase(ctx, main, "main")
 	checkCode(t, err, domain.ErrCodePathDenied)
-	checkCode(t, empty.CleanupWorktree(ctx, main), domain.ErrCodePathDenied)
+	checkCode(t, empty.CleanupWorktree(ctx, main, false), domain.ErrCodePathDenied)
 	_, err = empty.DiffRevision(ctx, domain.DiffRequest{})
 	checkCode(t, err, domain.ErrCodePathDenied)
 	_, err = empty.PlanDelivery(ctx, domain.DeliveryRequest{RepoRoot: repo})
@@ -342,7 +342,7 @@ func TestF05AllowlistAndMainProtection(t *testing.T) {
 	checkCode(t, err, domain.ErrCodePathDenied)
 	_, err = empty.ProbeDelivery(ctx, domain.DeliveryIntent{})
 	checkCode(t, err, domain.ErrCodePathDenied)
-	checkCode(t, a.CleanupWorktree(ctx, main), domain.ErrCodeMainWorktreeProtected)
+	checkCode(t, a.CleanupWorktree(ctx, main, false), domain.ErrCodeMainWorktreeProtected)
 	outside := newRepo(t)
 	outsideRefs := run(t, outside, "show-ref")
 	spec.AllowlistRoot = outside
@@ -351,7 +351,7 @@ func TestF05AllowlistAndMainProtection(t *testing.T) {
 	spec.RepoRoot = outside
 	_, err = a.PrepareWorktree(ctx, spec)
 	checkCode(t, err, domain.ErrCodePathDenied)
-	spec.RepoRoot, spec.AllowlistRoot, spec.WorkID = repo, repo, "../x"
+	spec.RepoRoot, spec.AllowlistRoot, spec.ThreadID = repo, repo, "../x"
 	_, err = a.PrepareWorktree(ctx, spec)
 	checkCode(t, err, domain.ErrCodePathDenied)
 	if run(t, repo, "show-ref") != before || run(t, outside, "show-ref") != outsideRefs || !absent(snapshots) ||
@@ -369,7 +369,7 @@ func TestF05SymlinkEscape(t *testing.T) {
 	a := New(AdapterConfig{Allowlist: []string{repo}, SnapshotRoot: snapshots})
 	parent := filepath.Join(repo, ".agenthub-worktrees")
 	must(t, os.Symlink(outside, parent))
-	spec := domain.WorktreeSpec{RepoRoot: repo, WorkID: "work1"}
+	spec := domain.WorktreeSpec{RepoRoot: repo, ThreadID: "work1"}
 	_, err := a.PrepareWorktree(t.Context(), spec)
 	checkCode(t, err, domain.ErrCodePathDenied)
 	if run(t, repo, "show-ref") != before || !absent(filepath.Join(outside, "work1")) {
@@ -378,7 +378,7 @@ func TestF05SymlinkEscape(t *testing.T) {
 	must(t, os.Remove(parent))
 	alias := filepath.Join(repo, "alias")
 	must(t, os.Symlink(repo, alias))
-	checkCode(t, a.CleanupWorktree(t.Context(), domain.WorktreeRef{RepoRoot: repo, WorktreePath: alias}), domain.ErrCodeMainWorktreeProtected)
+	checkCode(t, a.CleanupWorktree(t.Context(), domain.WorktreeRef{RepoRoot: repo, WorktreePath: alias}, false), domain.ErrCodeMainWorktreeProtected)
 	must(t, os.Remove(alias))
 	ref, err := a.PrepareWorktree(t.Context(), spec)
 	must(t, err)
@@ -412,16 +412,16 @@ func TestF05CleanupOnlyManagedCleanWorktree(t *testing.T) {
 	fake.BranchName = "agenthub/thread-fake"
 	must(t, os.Mkdir(fake.WorktreePath, 0700))
 	put(t, fake.WorktreePath, "mine", "keep")
-	checkCode(t, f.a.CleanupWorktree(t.Context(), fake), domain.ErrCodePathDenied)
+	checkCode(t, f.a.CleanupWorktree(t.Context(), fake, false), domain.ErrCodePathDenied)
 	put(t, f.work, "pending", "edits")
-	if err := f.a.CleanupWorktree(t.Context(), f.ref); err == nil {
+	if err := f.a.CleanupWorktree(t.Context(), f.ref, false); err == nil {
 		t.Fatal("dirty worktree removed")
 	}
 	if read(t, fake.WorktreePath, "mine") != "keep" || read(t, f.work, "pending") != "edits" || run(t, f.repo, "show-ref") != before {
 		t.Fatal("cleanup mutated protected state")
 	}
 	must(t, os.Remove(filepath.Join(f.work, "pending")))
-	must(t, f.a.CleanupWorktree(t.Context(), f.ref))
+	must(t, f.a.CleanupWorktree(t.Context(), f.ref, false))
 	if !absent(f.work) || read(t, f.repo, "kept") != "unchanged\n" {
 		t.Fatal("incorrect worktree cleanup")
 	}
@@ -461,7 +461,7 @@ func TestF05OversizeAndRedirectedCheckout(t *testing.T) {
 	checkCode(t, err, domain.ErrCodeSnapshotTooLarge)
 	outside := t.TempDir()
 	run(t, f.repo, "config", "core.worktree", outside)
-	_, err = f.a.PrepareWorktree(t.Context(), domain.WorktreeSpec{RepoRoot: f.repo, WorkID: "other"})
+	_, err = f.a.PrepareWorktree(t.Context(), domain.WorktreeSpec{RepoRoot: f.repo, ThreadID: "other"})
 	checkCode(t, err, domain.ErrCodePathDenied)
 	if !absent(filepath.Join(f.repo, ".agenthub-worktrees", "other")) || !absent(filepath.Join(outside, ".agenthub-worktrees")) {
 		t.Fatal("created redirected checkout")
@@ -472,7 +472,7 @@ func TestAutoCRLFWorktreeCleanAndIgnoredConflictBlocked(t *testing.T) {
 	t.Parallel()
 	f := setup(t)
 	run(t, f.repo, "config", "core.autocrlf", "true")
-	ref2, err := f.a.PrepareWorktree(t.Context(), domain.WorktreeSpec{RepoRoot: f.repo, WorkID: "lf-check", BaseRef: "main"})
+	ref2, err := f.a.PrepareWorktree(t.Context(), domain.WorktreeSpec{RepoRoot: f.repo, ThreadID: "lf-check", BaseRef: "main"})
 	must(t, err)
 	if !clean(t.Context(), ref2.WorktreePath, ref2.BaseCommit) {
 		t.Fatal("new worktree dirty under core.autocrlf=true")
@@ -512,7 +512,7 @@ func TestAutoCRLFWorktreeCleanAndIgnoredConflictBlocked(t *testing.T) {
 	run(t, ref2.WorktreePath, "commit", "-m", "ignore from-main")
 	put(t, ref2.WorktreePath, "from-main", "worktree-ignored-local\n")
 	_, err = f.a.SyncBase(t.Context(), ref2, "main")
-	checkCode(t, err, domain.ErrCodeWorkBusy)
+	checkCode(t, err, domain.ErrCodeThreadBusy)
 	if read(t, ref2.WorktreePath, "from-main") != "worktree-ignored-local\n" {
 		t.Fatal("SyncBase overwrote ignored worktree file")
 	}
@@ -525,7 +525,7 @@ func TestWorktreeUsesOnlyLocalBranchCommit(t *testing.T) {
 	run(t, repo, "tag", "release")
 	run(t, repo, "tag", "refs/heads/fake")
 	run(t, repo, "commit", "--allow-empty", "-qm", "advance")
-	spec := domain.WorktreeSpec{RepoRoot: repo, WorkID: "target"}
+	spec := domain.WorktreeSpec{RepoRoot: repo, ThreadID: "target"}
 	for _, base := range []string{"fake", "release", "main~1"} {
 		spec.BaseRef = base
 		if _, err := a.PrepareWorktree(t.Context(), spec); err == nil {

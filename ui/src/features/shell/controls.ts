@@ -4,19 +4,21 @@ import { api, ApiError, type EngineSnapshot } from '@/lib/api'
 import { subscribe } from '@/lib/events'
 import type { DeltaEnvelope } from '@/types/workbench'
 
-export function useEngine(initial: string, unauthorized: () => void, restoredWork?: string) {
+export function useEngine(initial: string, unauthorized: () => void, restoredThread?: string) {
   const [snapshot, setSnapshot] = useState<EngineSnapshot>()
   const [notice, setNotice] = useState('')
-  const [conflict, setConflict] = useState<{work: string; revision?: string; code: string}>()
+  const [conflict, setConflict] = useState<{ thread: string; revision?: string; code: string }>()
   const [online, setOnline] = useState(false)
   const [busy, setBusy] = useState(false)
   const [liveDelta, setDelta] = useState<DeltaEnvelope | null>(null)
+  const [draftProjectID, setDraftProjectID] = useState('')
   const selection = useRef(initial)
-  const preferred = useRef(restoredWork)
+  const preferred = useRef(restoredThread)
   const connection = useRef(false)
   const writing = useRef(false)
   const pending = useRef<AbortController | null>(null)
   const current = useRef<EngineSnapshot['selected']>(undefined)
+  const drafting = useRef(false)
 
   const report = useCallback((error: unknown, revision = current.current?.revisions?.at(-1)?.revision_id) => {
     if (error instanceof ApiError) {
@@ -24,10 +26,12 @@ export function useEngine(initial: string, unauthorized: () => void, restoredWor
       if (['STALE_REVISION', 'TARGET_MOVED'].includes(error.code)) {
         const rejected = typeof error.details?.revision_id === 'string' ? error.details.revision_id : revision
         if (rejected !== current.current?.revisions?.at(-1)?.revision_id) return
-        setConflict({ work: selection.current, revision: rejected, code: error.code })
+        setConflict({ thread: selection.current, revision: rejected, code: error.code })
       }
-      setNotice(error.code + ' · ' + error.message)
-    } else setNotice(error instanceof Error ? error.message : 'Could not reach the local engine.')
+      setNotice(error.message || error.code)
+    } else {
+      setNotice(error instanceof Error ? error.message : 'Could not reach the local engine.')
+    }
   }, [unauthorized])
 
   const refresh = useCallback(async () => {
@@ -36,18 +40,20 @@ export function useEngine(initial: string, unauthorized: () => void, restoredWor
     pending.current = controller
     const { signal } = controller
     try {
-      const work = selection.current
-      let next = await api.snapshot(work, signal)
+      const thread = drafting.current ? '' : selection.current
+      let next = await api.snapshot(thread, signal)
       if (signal.aborted) return
-      const restored = preferred.current && next.works?.find(w => w.work_id === preferred.current)
-      const target = restored || (!work && !next.selected && next.works?.[0])
-      if (target && target.work_id !== next.selected?.work.work_id) {
-        next = await api.snapshot(target.work_id, signal)
+      if (!drafting.current) {
+        const restored = preferred.current && next.threads?.find(t => t.thread_id === preferred.current)
+        const target = restored || (!thread && !next.selected && next.threads?.[0])
+        if (target && target.thread_id !== next.selected?.thread.thread_id) {
+          next = await api.snapshot(target.thread_id, signal)
+        }
       }
       if (signal.aborted) return
       preferred.current = undefined
       current.current = next.selected
-      selection.current = next.selected?.work.work_id ?? ''
+      selection.current = next.selected?.thread.thread_id ?? ''
       setSnapshot(next)
       setOnline(connection.current)
     } catch (error) {
@@ -70,7 +76,6 @@ export function useEngine(initial: string, unauthorized: () => void, restoredWor
       refresh,
       event(ev) { eventType = ev.event_type },
       delta(run, text, seq) {
-        // The single-envelope contract must also preserve frames in one fetch chunk.
         if (current.current?.runs?.some(r => r.run_id === run)) {
           flushSync(() => setDelta({ run, text, seq, eventType, id: ++id }))
         }
@@ -82,17 +87,29 @@ export function useEngine(initial: string, unauthorized: () => void, restoredWor
     }
   }, [refresh])
 
-  function select(work: string, message = '') {
-    selection.current = work
+  function select(thread: string, message = '') {
+    drafting.current = false
+    setDraftProjectID('')
+    selection.current = thread
     setNotice(message)
     setDelta(null)
     setOnline(false)
     void refresh()
   }
 
+  function startDraft(projectID: string) {
+    drafting.current = true
+    selection.current = ''
+    current.current = undefined
+    setDraftProjectID(projectID)
+    setNotice('')
+    setDelta(null)
+    void refresh()
+  }
+
   async function submit(command: () => Promise<unknown>) {
     if (!online || writing.current || !connection.current) return false
-    const work = selection.current
+    const thread = selection.current
     const revision = snapshot?.selected?.revisions?.at(-1)?.revision_id
     writing.current = true
     setBusy(true)
@@ -101,10 +118,12 @@ export function useEngine(initial: string, unauthorized: () => void, restoredWor
       await command()
       return true
     } catch (error) {
-      if (work === selection.current || (error instanceof ApiError && error.status === 401)) report(error, revision)
+      if (thread === selection.current || (error instanceof ApiError && error.status === 401)) {
+        report(error, revision)
+      }
       return false
     } finally {
-      if (selection.current === work && !pending.current?.signal.aborted) {
+      if (selection.current === thread && !pending.current?.signal.aborted) {
         setOnline(false)
         await refresh()
       }
@@ -115,15 +134,27 @@ export function useEngine(initial: string, unauthorized: () => void, restoredWor
 
   const detail = snapshot?.selected
   const latest = detail?.revisions?.at(-1)
-  const issue = conflict && conflict.work === detail?.work.work_id &&
+  const issue = conflict && conflict.thread === detail?.thread.thread_id &&
     conflict.revision === latest?.revision_id ? conflict.code : ''
+
   return {
-    snapshot, online, busy, notice, liveDelta, select, refresh, report, submit,
-    dismiss: () => setNotice(''), locked: busy || !online,
+    snapshot,
+    online,
+    busy,
+    notice,
+    liveDelta,
+    draftProjectID,
+    select,
+    startDraft,
+    refresh,
+    report,
+    submit,
+    dismiss: () => setNotice(''),
+    locked: busy || !online,
     stale: latest?.state === 'stale' || issue === 'STALE_REVISION',
     moved: issue === 'TARGET_MOVED',
     sync: () => submit(async () => {
-      await api.sync(detail!.work.work_id)
+      await api.syncBase(detail!.thread.thread_id)
       setConflict(undefined)
     }),
   }

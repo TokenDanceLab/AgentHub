@@ -22,8 +22,6 @@ func rejectBody(w http.ResponseWriter, err error) {
 	}
 }
 
-// Read through MaxBytesReader before decoding. A large body with a malformed
-// prefix must still return 413, including when sent with chunked encoding.
 func decode(w http.ResponseWriter, r *http.Request, dst any) bool {
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
@@ -46,7 +44,6 @@ func decode(w http.ResponseWriter, r *http.Request, dst any) bool {
 	return true
 }
 
-// action accepts an empty body or {} for commands with only a path parameter.
 func action[T any](status int, call func(context.Context, string) (T, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !decode(w, r, nil) {
@@ -71,14 +68,22 @@ func command[In, Out any](status int, call func(context.Context, In) (Out, error
 func (s *Server) routes() *http.ServeMux {
 	mux := http.NewServeMux()
 	svc := s.svc
+
 	mux.HandleFunc("GET /v2/snapshot", func(w http.ResponseWriter, r *http.Request) {
-		out, err := svc.GetSnapshot(r.Context(), r.URL.Query().Get("work_id"))
+		out, err := svc.GetSnapshot(r.Context(), r.URL.Query().Get("thread_id"))
+		writeJSON(w, http.StatusOK, out, err)
+	})
+	mux.HandleFunc("PATCH /v2/environment/settings", command(http.StatusOK, svc.UpdateEnvironmentSettings))
+
+	mux.HandleFunc("GET /v2/threads/{id}/diff", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		out, err := svc.GetLiveDiff(r.Context(), r.PathValue("id"), q.Get("repo"), q.Get("cursor"))
 		writeJSON(w, http.StatusOK, out, err)
 	})
 	mux.HandleFunc("GET /v2/revisions/{id}/diff", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		out, err := svc.GetRevisionDiff(r.Context(), domain.DiffRequest{
-			WorkID: q.Get("work_id"), RevisionID: r.PathValue("id"),
+			ThreadID: q.Get("thread_id"), RevisionID: r.PathValue("id"),
 			ContentDigest: q.Get("content_digest"), Cursor: q.Get("cursor"),
 		})
 		writeJSON(w, http.StatusOK, out, err)
@@ -96,33 +101,87 @@ func (s *Server) routes() *http.ServeMux {
 		writeJSON(w, http.StatusOK, map[string]any{"harnesses": profiles}, err)
 	})
 	mux.HandleFunc("POST /v2/harnesses/{id}/probe", action(http.StatusOK, svc.ProbeHarness))
-	mux.HandleFunc("POST /v2/repos", command(http.StatusCreated, svc.RegisterRepo))
-	mux.HandleFunc("POST /v2/works", func(w http.ResponseWriter, r *http.Request) {
-		var in domain.CreateWorkInput
+
+	// Projects
+	mux.HandleFunc("POST /v2/projects", command(http.StatusCreated, svc.RegisterProject))
+	mux.HandleFunc("PATCH /v2/projects/{id}", func(w http.ResponseWriter, r *http.Request) {
+		var in domain.UpdateProjectInput
 		if !decode(w, r, &in) {
 			return
 		}
-		work, run, err := svc.CreateWork(r.Context(), in)
-		writeJSON(w, http.StatusCreated, map[string]any{"work": work, "run": run}, err)
+		if in.ProjectID != "" && in.ProjectID != r.PathValue("id") {
+			reject(w, domain.ErrCodeInvalidRequest)
+			return
+		}
+		in.ProjectID = r.PathValue("id")
+		out, err := svc.UpdateProject(r.Context(), in)
+		writeJSON(w, http.StatusOK, out, err)
 	})
-	mux.HandleFunc("POST /v2/works/{id}/runs", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("DELETE /v2/projects/{id}", action(http.StatusOK, func(ctx context.Context, id string) (any, error) {
+		return okResponse, svc.DeleteProject(ctx, id)
+	}))
+	mux.HandleFunc("POST /v2/projects/{id}/git-init", action(http.StatusOK, svc.InitProjectGit))
+	mux.HandleFunc("POST /v2/projects/{id}/approve-command", func(w http.ResponseWriter, r *http.Request) {
+		var in domain.ApproveCommandInput
+		if !decode(w, r, &in) {
+			return
+		}
+		if in.ProjectID != "" && in.ProjectID != r.PathValue("id") {
+			reject(w, domain.ErrCodeInvalidRequest)
+			return
+		}
+		in.ProjectID = r.PathValue("id")
+		out, err := svc.ApproveProjectCommand(r.Context(), in)
+		writeJSON(w, http.StatusOK, out, err)
+	})
+
+	// Threads
+	mux.HandleFunc("POST /v2/threads", func(w http.ResponseWriter, r *http.Request) {
+		var in domain.CreateThreadInput
+		if !decode(w, r, &in) {
+			return
+		}
+		thread, run, err := svc.CreateThread(r.Context(), in)
+		writeJSON(w, http.StatusCreated, map[string]any{"thread": thread, "run": run}, err)
+	})
+	mux.HandleFunc("PATCH /v2/threads/{id}", func(w http.ResponseWriter, r *http.Request) {
+		var in domain.UpdateThreadInput
+		if !decode(w, r, &in) {
+			return
+		}
+		if in.ThreadID != "" && in.ThreadID != r.PathValue("id") {
+			reject(w, domain.ErrCodeInvalidRequest)
+			return
+		}
+		in.ThreadID = r.PathValue("id")
+		out, err := svc.UpdateThread(r.Context(), in)
+		writeJSON(w, http.StatusOK, out, err)
+	})
+	mux.HandleFunc("DELETE /v2/threads/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if !decode(w, r, nil) {
+			return
+		}
+		force := r.URL.Query().Get("force") == "true" || r.URL.Query().Get("force") == "1"
+		writeJSON(w, http.StatusOK, okResponse, svc.DeleteThread(r.Context(), r.PathValue("id"), force))
+	})
+	mux.HandleFunc("POST /v2/threads/{id}/runs", func(w http.ResponseWriter, r *http.Request) {
 		var in domain.StartRunInput
 		if !decode(w, r, &in) {
 			return
 		}
-		if in.WorkID != "" && in.WorkID != r.PathValue("id") {
+		if in.ThreadID != "" && in.ThreadID != r.PathValue("id") {
 			reject(w, domain.ErrCodeInvalidRequest)
 			return
 		}
-		in.WorkID = r.PathValue("id")
+		in.ThreadID = r.PathValue("id")
 		out, err := svc.StartRun(r.Context(), in)
 		writeJSON(w, http.StatusAccepted, out, err)
 	})
 	mux.HandleFunc("POST /v2/runs/{id}/cancel", action(http.StatusAccepted, func(ctx context.Context, id string) (any, error) {
 		return okResponse, svc.CancelRun(ctx, id)
 	}))
-	mux.HandleFunc("POST /v2/works/{id}/revisions", action(http.StatusCreated, svc.CaptureRevision))
-	mux.HandleFunc("POST /v2/works/{id}/sync-base", action(http.StatusCreated, svc.SyncBase))
+	mux.HandleFunc("POST /v2/threads/{id}/revisions", action(http.StatusCreated, svc.CaptureRevision))
+	mux.HandleFunc("POST /v2/threads/{id}/sync-base", action(http.StatusCreated, svc.SyncBase))
 	mux.HandleFunc("POST /v2/interactions/{id}/decide", func(w http.ResponseWriter, r *http.Request) {
 		var in domain.DecideInteractionInput
 		if !decode(w, r, &in) {

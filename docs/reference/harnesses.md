@@ -1,8 +1,8 @@
 # Harness Profile 与 ACP 接入
 
-> 何时读：新增或修改运行器 Profile、CLI/ACP 协议握手、会话续接或 T0/T1/T2 权限分级时读。
+> 何时读：新增或修改运行器 Profile、CLI/ACP 协议握手、会话续接或 `RuntimeMode`（T0/T1/T2 权限分级）时读。
 
-AgentHub 用 Profile 描述如何启动本机运行器，用驱动处理协议。每轮在对应 Work 的工作树内执行。运行器负责模型调用和会话内容，引擎负责进程、交互决定、修订和交付。工作树隔离文件改动，运行器和检查仍使用本机用户权限。请只运行可信程序。
+AgentHub 用 Profile 描述如何启动本机运行器，用驱动处理协议。每轮在对应 Thread 的工作目录（`local` 原地目录或独立 `worktree`）内执行。运行器负责模型调用和会话内容，引擎负责进程、交互决定、Diff 与交付。运行器和检查仍使用本机用户权限，请只运行可信程序。
 
 ## 选择或覆盖配置
 
@@ -49,7 +49,7 @@ AgentHub 用 Profile 描述如何启动本机运行器，用驱动处理协议�
 
 用 [HTTP API](local-api.md) 列出配置并调用 `POST /v2/harnesses/{id}/probe`。CLI 探测只解析入口。ACP 探测在临时目录启动程序，清空 Profile 的认证键，以 5 秒为限执行 `initialize`，不创建会话或发送指令。`available` 反映本地入口或握手结果，在线模型、账户和配额需另行验证。
 
-[ACP 驱动](../../engine/internal/harness/acp/driver.go)通过标准输入输出通信，每轮通过 `initialize` 重新握手，双方协议版本必须匹配。新会话使用 `session/new`。设置 `resume_session: true` 时引擎仅查看同一 Work、同一运行器的最近一轮 Agent 记录。最近一轮没有可续接的引用时，不能回退到更早的会话。
+[ACP 驱动](../../engine/internal/harness/acp/driver.go)通过标准输入输出通信，每轮通过 `initialize` 重新握手，双方协议版本必须匹配。新会话使用 `session/new`。设置 `resume_session: true` 时引擎仅查看同一 Thread、同一运行器的最近一轮 Agent 记录。最近一轮没有可续接的引用时，不能回退到更早的会话。
 
 | 本次协商结果 | `session_resume_method` | 续接行为 |
 |---|---|---|
@@ -61,13 +61,13 @@ AgentHub 用 Profile 描述如何启动本机运行器，用驱动处理协议�
 
 ## 运行中的权限请求
 
-[分类器](../../engine/internal/harness/classify.go)核对工作树范围和动作参数，[交互处理器](../../engine/internal/harness/broker.go)先保存决定，再向运行器答复。路径校验不通过时拒绝请求。以下分级适用于运行器提交给宿主的请求。
+[分类器](../../engine/internal/harness/classify.go)核对工作区范围和动作参数，[交互处理器](../../engine/internal/harness/broker.go)结合线程的 `RuntimeMode`（`supervised` / `auto_edit` / `full_access`）与权限分级决定是否拦截：
 
-| 分级 | 行为 |
-|---|---|
-| T0 | 识别出的树内只读操作或指定的 Git 查询自动放行，不创建待决交互。 |
-| T1 | 有效范围内的写入、已识别测试或构建可单次允许、拒绝，或在同一 Run 内按 `scope_key` 复用允许决定。 |
-| T2 | 未知操作、高风险操作和请求本身未提供路径的编辑操作都只能单次允许或拒绝。 |
+| `RuntimeMode` | T0（只读） | T1（工作区内写入/测试） | T2（高风险/越界/未知） | 澄清提问 |
+|---|---|---|---|---|
+| `supervised` | 自动放行 | 询问用户（支持本轮复用） | 单次询问 | 询问用户 |
+| `auto_edit`（默认） | 自动放行 | 自动放行 | 单次询问 | 询问用户 |
+| `full_access` | 自动放行 | 自动放行 | 自动放行（路径越界仍拒绝） | 询问用户 |
 
 [ACP 客户端](../../engine/internal/harness/acp/client.go)在分级前收集本次权限请求中 `toolCall.rawInput`、`toolCall.locations` 和 `toolCall.content` 内的路径。即使原始参数中没有路径，只要请求自身的 diff 指向工作树内的文件，且符合写入规则，编辑操作就可以归为 T1。若路径仅来自同一工具调用先前的通知，经校验后可供界面展示，编辑请求仍为 T2，不能据此授予本轮权限。
 

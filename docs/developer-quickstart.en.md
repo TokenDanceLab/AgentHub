@@ -77,21 +77,21 @@ On `master`, select **Try offline demo** on the welcome screen or from the `Ctrl
 
 Use `demo --print-only` to copy the browser login URL manually. After UI edits, repeat the build and bundle steps to refresh the embedded assets.
 
-### Work with a Local Repository
+### Work with Any Local Folder or Git Repository
 
-Start with a clean clone of a trusted repository. Worktrees isolate changes while runners and checks still execute with your local permissions. Choose **Branch** for your first delivery. **Local Apply** updates the target branch directly after confirmation.
+The `master` workbench opens **any local directory** — a single Git repository, a multi-repo parent folder, or a plain non-Git directory — plus an optional managed **Scratch** workspace. Runners and checks execute with your local permissions, so use trusted projects.
 
 | Entry point | Windows desktop | Browser |
 |---|---|---|
-| Release archive | Open `agenthub-desktop.exe` directly | Windows `.\agenthub.exe serve --allow "<repository-root>"` or Linux `./agenthub serve --allow "<repository-root>"` |
-| Source build | `go run ./shell` | `go run ./engine/cmd/agenthub serve --allow "<repository-root>"` |
+| Release archive | Open `agenthub-desktop.exe` directly | Windows `.\agenthub.exe serve --allow "<folder-path>"` or Linux `./agenthub serve --allow "<folder-path>"` |
+| Source build | `go run ./shell` | `go run ./engine/cmd/agenthub serve --allow "<folder-path>"` |
 
-On desktop, pick your repository with the native folder dialog. In the browser, open the printed one-time URL, click **Add repository**, and enter the authorized path (keep the login URL private).
+On desktop, click **Open folder** to authorize and open any folder via the native picker. In the browser, open the printed one-time URL, click **Open folder**, and enter an `--allow`-authorized path (keep the login URL private).
 
-- The repository needs at least one commit. Registration defaults to the checked-out local branch. A new task without an explicit target uses the registered default branch.
-- Both desktop and `serve` accept `--harnesses <profile-file>` for custom runner profiles and `--data-dir <dir>` for workbench storage (single-host exclusive lock per directory).
-- For manual edits, clear **Start run immediately**, edit files in the isolated worktree and click **Capture**. With `serve` running, you can also use `agenthub submit --work <work-id>` in a second terminal. Pass the same `--data-dir` if you selected a custom directory.
-- The desktop host preserves per-work drafts and runner selections in memory across unexpected view reloads and clears them on normal quit.
+- **Zero-modal thread drafting**: Pick a project and type directly into the composer. For Git repositories with commits, switch inline between **Local** (in-place) and **Worktree** (isolated checkout + base branch) and choose autonomy (`Supervised` / `Auto-edit` / `Full access`).
+- **Custom worktree location & project checks**: Open workspace settings in the sidebar footer to configure the worktree root (defaults outside the repo under `<data_dir>/worktrees/`) and branch prefix. Add an optional `agenthub.json` in a project root for custom checks (approved per command before execution).
+- Both desktop and `serve` accept `--harnesses <profile-file>` and `--data-dir <dir>` (single-host exclusive lock per directory). With `serve`, you can also run `agenthub submit --thread <thread-id>` from a second terminal.
+- The desktop host preserves per-thread drafts and runner selections in memory across unexpected view reloads and clears them on normal quit.
 
 ### Try TokenDance Agent
 
@@ -107,7 +107,7 @@ For an offline smoke run, save this profile outside the repository as `harnesses
 [{"id":"tdagent-acp","args":["acp","--offline"],"auth_env_keys":[]}]
 ```
 
-Pass `--harnesses <profile-path>` when launching the desktop or browser host and choose **TokenDance Agent (ACP)** in **New Work**. To resume sessions across restarts, append `"--session-dir", "/absolute/path/to/sessions"` to `args`. To connect a live model, remove the offline override and export `AGENT_BASE_URL` (including `/v1`), `AGENT_MODEL`, and optionally `AGENT_API_KEY`.
+Pass `--harnesses <profile-path>` when launching the desktop or browser host and choose **TokenDance Agent (ACP)** in the composer agent selector. To resume sessions across restarts, append `"--session-dir", "/absolute/path/to/sessions"` to `args`. To connect a live model, remove the offline override and export `AGENT_BASE_URL` (including `/v1`), `AGENT_MODEL`, and optionally `AGENT_API_KEY`.
 
 ### UI Development with Live Reload
 

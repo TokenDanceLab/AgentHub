@@ -1,39 +1,51 @@
-import { useMemo, useState } from 'react'
-import type { Detail } from '@/lib/api'
-
-// A missing summary means an older engine. Keep its review reachable.
-function changeStats(raw?: string) {
-  if (!raw) return
-  try {
-    const { files_changed: files, additions, deletions } = JSON.parse(raw)
-    if ([files, additions, deletions].every(n => Number.isSafeInteger(n) && n >= 0)) {
-      return { files: Number(files), additions: Number(additions), deletions: Number(deletions) }
-    }
-  } catch { return }
-}
+import { useEffect, useState } from 'react'
+import { api, type Project, type ThreadDetail } from '@/lib/api'
+import type { LiveDiffSummary } from '@/types/workbench'
 
 type View = 'conversation' | 'diff' | 'checks'
 
-// The engine owns change counts. Keep only explicit navigation choices here.
-// An arriving revision may reveal the inspector, but never switch a phone
-// away from the conversation without a user action.
-export function useReviewPanel(detail?: Detail) {
-  const work = detail?.work.work_id
-  const revision = detail?.revisions?.at(-1)
-  const raw = revision?.diff_summary_json
-  const changes = useMemo(() => changeStats(raw), [raw])
-  const [choice, setChoice] = useState<{ work: string; revision?: string; view: View }>()
-  const current = choice?.work === work ? choice : undefined
-  const selected = current?.view === 'conversation' && current.revision !== revision?.revision_id
-    ? undefined : current?.view
-  const visible = selected ? selected !== 'conversation' : !!revision && changes?.files !== 0
+export function useReviewPanel(detail?: ThreadDetail, project?: Project, snapshotSeq?: number) {
+  const threadId = detail?.thread.thread_id
+  const supportsDiff = !!project && (project.vcs.kind === 'git' || project.vcs.kind === 'multi_repo')
+  const [choice, setChoice] = useState<{ thread: string; view: View }>()
+  const [changes, setChanges] = useState<LiveDiffSummary | undefined>()
+
+  useEffect(() => {
+    if (!threadId || !supportsDiff) {
+      setChanges(undefined)
+      return
+    }
+    const controller = new AbortController()
+    const repoRel = project?.vcs.kind === 'multi_repo' ? project.vcs.repositories?.[0]?.rel_path ?? '' : ''
+    api
+      .liveDiff(threadId, repoRel, '', controller.signal)
+      .then(result => {
+        if (controller.signal.aborted) return
+        setChanges({
+          files: result.summary.files_changed,
+          additions: result.summary.additions,
+          deletions: result.summary.deletions,
+        })
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setChanges(undefined)
+      })
+    return () => controller.abort()
+  }, [threadId, supportsDiff, snapshotSeq, project?.vcs.kind, project?.vcs.repositories?.[0]?.rel_path])
+
+  const current = choice?.thread === threadId ? choice : undefined
+  const selected = current?.view
+  const visible = supportsDiff && (selected ? selected !== 'conversation' : (changes?.files ?? 0) > 0)
 
   function show(view?: View) {
-    setChoice(work && view ? { work, revision: revision?.revision_id, view } : undefined)
+    setChoice(threadId && view ? { thread: threadId, view } : undefined)
   }
 
   return {
-    visible, changes, show,
+    visible,
+    supportsDiff,
+    changes,
+    show,
     pane: selected && selected !== 'conversation' ? 'review' : 'run',
     tab: selected === 'checks' ? 'checks' : 'diff',
     toggle: () => show(visible ? 'conversation' : 'diff'),

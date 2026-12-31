@@ -26,23 +26,59 @@ type fakeService struct {
 }
 
 func (f *fakeService) GetSnapshot(_ context.Context, id string) (domain.EngineSnapshot, error) {
-	return domain.EngineSnapshot{Seq: 7, Works: []domain.Work{{WorkID: id}}}, f.snapshotErr
+	return domain.EngineSnapshot{Seq: 7, Threads: []domain.Thread{{ThreadID: id}}}, f.snapshotErr
 }
 
-func (*fakeService) RegisterRepo(_ context.Context, in domain.RegisterRepoInput) (domain.Repo, error) {
-	return domain.Repo{RootPath: in.RootPath, DefaultBranch: in.DefaultBranch}, nil
+func (*fakeService) UpdateEnvironmentSettings(_ context.Context, settings domain.EnvironmentSettings) (domain.EnvironmentMeta, error) {
+	return domain.EnvironmentMeta{EnvironmentID: "local", Settings: settings}, nil
 }
 
-func (*fakeService) CreateWork(_ context.Context, in domain.CreateWorkInput) (domain.Work, *domain.Run, error) {
-	work := domain.Work{RepoID: in.RepoID, Title: in.Title, Goal: in.Goal}
-	if !in.StartRun {
-		return work, nil, nil
+func (*fakeService) RegisterProject(_ context.Context, in domain.RegisterProjectInput) (domain.Project, error) {
+	return domain.Project{WorkspaceRoot: in.WorkspaceRoot, Name: in.Name}, nil
+}
+
+func (*fakeService) UpdateProject(_ context.Context, in domain.UpdateProjectInput) (domain.Project, error) {
+	p := domain.Project{ProjectID: in.ProjectID}
+	if in.Name != nil {
+		p.Name = *in.Name
 	}
-	return work, &domain.Run{HarnessID: in.HarnessID}, nil
+	return p, nil
+}
+
+func (*fakeService) DeleteProject(_ context.Context, _ string) error { return nil }
+
+func (*fakeService) InitProjectGit(_ context.Context, id string) (domain.Project, error) {
+	return domain.Project{ProjectID: id, Vcs: domain.ProjectVcs{Kind: domain.VcsKindGit}}, nil
+}
+
+func (*fakeService) ApproveProjectCommand(_ context.Context, in domain.ApproveCommandInput) (domain.Project, error) {
+	return domain.Project{ProjectID: in.ProjectID}, nil
+}
+
+func (*fakeService) CreateThread(_ context.Context, in domain.CreateThreadInput) (domain.Thread, *domain.Run, error) {
+	thread := domain.Thread{ProjectID: in.ProjectID, Title: in.Title, Goal: in.Goal}
+	if !in.StartRun {
+		return thread, nil, nil
+	}
+	return thread, &domain.Run{HarnessID: in.HarnessID}, nil
+}
+
+func (*fakeService) UpdateThread(_ context.Context, in domain.UpdateThreadInput) (domain.Thread, error) {
+	t := domain.Thread{ThreadID: in.ThreadID}
+	if in.Title != nil {
+		t.Title = *in.Title
+	}
+	return t, nil
+}
+
+func (*fakeService) DeleteThread(_ context.Context, _ string, _ bool) error { return nil }
+
+func (*fakeService) GetLiveDiff(_ context.Context, threadID, repoRelPath, cursor string) (domain.LiveDiffResult, error) {
+	return domain.LiveDiffResult{ThreadID: threadID, RepoRelPath: repoRelPath, NextCursor: cursor, Files: []domain.DiffFile{}}, nil
 }
 
 func (*fakeService) StartRun(_ context.Context, in domain.StartRunInput) (domain.Run, error) {
-	return domain.Run{WorkID: in.WorkID, HarnessID: in.HarnessID, Instruction: in.Instruction}, nil
+	return domain.Run{ThreadID: in.ThreadID, HarnessID: in.HarnessID, Instruction: in.Instruction}, nil
 }
 
 func (*fakeService) CancelRun(_ context.Context, id string) error {
@@ -57,15 +93,15 @@ func (*fakeService) GetRunOutput(_ context.Context, id, cursor string) (domain.R
 }
 
 func (*fakeService) CaptureRevision(_ context.Context, id string) (domain.Revision, error) {
-	return domain.Revision{WorkID: id, Source: domain.RevisionSourceSubmit}, nil
+	return domain.Revision{ThreadID: id, Source: domain.RevisionSourceSubmit}, nil
 }
 
 func (*fakeService) SyncBase(_ context.Context, id string) (domain.Revision, error) {
-	return domain.Revision{WorkID: id, Source: domain.RevisionSourceSyncBase}, nil
+	return domain.Revision{ThreadID: id, Source: domain.RevisionSourceSyncBase}, nil
 }
 
 func (*fakeService) GetRevisionDiff(_ context.Context, req domain.DiffRequest) (domain.RevisionDiff, error) {
-	return domain.RevisionDiff{WorkID: req.WorkID, RevisionID: req.RevisionID, ContentDigest: req.ContentDigest, NextCursor: req.Cursor}, nil
+	return domain.RevisionDiff{ThreadID: req.ThreadID, RevisionID: req.RevisionID, ContentDigest: req.ContentDigest, NextCursor: req.Cursor}, nil
 }
 
 func (*fakeService) DecideInteraction(_ context.Context, in domain.DecideInteractionInput) error {
@@ -84,7 +120,7 @@ func (*fakeService) RecordDecision(_ context.Context, in domain.RecordDecisionIn
 }
 
 func (*fakeService) Deliver(_ context.Context, in domain.DeliverInput) (domain.Delivery, error) {
-	return domain.Delivery{DeliveryID: in.DeliveryID, WorkID: in.WorkID, Mode: in.Mode, IdempotencyKey: in.IdempotencyKey}, nil
+	return domain.Delivery{DeliveryID: in.DeliveryID, ThreadID: in.ThreadID, Mode: in.Mode, IdempotencyKey: in.IdempotencyKey}, nil
 }
 
 func (*fakeService) ListHarnesses(context.Context) ([]domain.HarnessProfile, error) {
@@ -142,7 +178,7 @@ func (l *loopback) request(t *testing.T, method, path, body string) *http.Reques
 	if err != nil {
 		t.Fatal(err)
 	}
-	if method == "POST" {
+	if method == "POST" || method == "PATCH" {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	return req
@@ -329,7 +365,7 @@ func TestManualPairAndGuards(t *testing.T) {
 		req.Header.Set("Origin", origin)
 		l.do(t, req, 403, "ORIGIN_DENIED")
 	}
-	req = l.cli(t, "POST", "/v2/repos", "{}")
+	req = l.cli(t, "POST", "/v2/projects", "{}")
 	req.Header.Add("Origin", l.url)
 	req.Header.Add("Origin", "null")
 	l.do(t, req, 403, "ORIGIN_DENIED")
@@ -341,7 +377,7 @@ func TestManualPairAndGuards(t *testing.T) {
 		{"", "1", 403, "CSRF_REQUIRED"}, {l.url, "", 403, "CSRF_REQUIRED"}, {l.url, "0", 403, "CSRF_REQUIRED"},
 		{"null", "1", 403, "ORIGIN_DENIED"}, {l.url, "1", 201, ""},
 	} {
-		req = l.request(t, "POST", "/v2/repos", `{"root_path":"repo"}`)
+		req = l.request(t, "POST", "/v2/projects", `{"workspace_root":"repo"}`)
 		req.AddCookie(cookie)
 		if tc.origin != "" {
 			req.Header.Set("Origin", tc.origin)
@@ -354,7 +390,7 @@ func TestManualPairAndGuards(t *testing.T) {
 	req = l.request(t, "GET", "/v2/snapshot", "")
 	req.Header.Set("Authorization", "Bearer "+cookie.Value)
 	l.do(t, req, 401, "UNAUTHORIZED")
-	req = l.cli(t, "POST", "/v2/repos", "{}")
+	req = l.cli(t, "POST", "/v2/projects", "{}")
 	req.Header.Set("Origin", l.url)
 	l.do(t, req, 201, "")
 }
@@ -419,20 +455,20 @@ func TestConcurrentSingleUseAndExpiry(t *testing.T) {
 
 func TestRequestBounds(t *testing.T) {
 	l := start(t, &fakeService{}, Options{})
-	for _, body := range []string{"", "null", "[]", `{"extra":true}`, "{}{}", "{}garbage", "{", " {} \n 0", `{"root_path":3}`} {
-		l.do(t, l.cli(t, "POST", "/v2/repos", body), 400, "INVALID_REQUEST")
+	for _, body := range []string{"", "null", "[]", `{"extra":true}`, "{}{}", "{}garbage", "{", " {} \n 0", `{"workspace_root":3}`} {
+		l.do(t, l.cli(t, "POST", "/v2/projects", body), 400, "INVALID_REQUEST")
 	}
 	for path, body := range map[string]string{
 		"/v2/runs/r/cancel":         `{"extra":1}`,
-		"/v2/works/w/runs":          `{"work_id":"other"}`,
+		"/v2/threads/w/runs":          `{"thread_id":"other"}`,
 		"/v2/interactions/i/decide": `{"interaction_id":"other"}`,
 		"/v2/deliveries":            `{"op":"unknown"}`,
 	} {
 		l.do(t, l.cli(t, "POST", path, body), 400, "INVALID_REQUEST")
 	}
 	full := "{}" + strings.Repeat(" ", (1<<20)-2)
-	l.do(t, l.cli(t, "POST", "/v2/repos", full), 201, "")
-	l.do(t, l.cli(t, "POST", "/v2/repos", full+" "), 413, "REQUEST_TOO_LARGE")
+	l.do(t, l.cli(t, "POST", "/v2/projects", full), 201, "")
+	l.do(t, l.cli(t, "POST", "/v2/projects", full+" "), 413, "REQUEST_TOO_LARGE")
 	req := l.cli(t, "POST", "/v2/runs/r/cancel", "!"+full)
 	req.ContentLength = -1
 	l.do(t, req, 413, "REQUEST_TOO_LARGE")
@@ -448,23 +484,31 @@ func TestBearerREST(t *testing.T) {
 		status             int
 		want               any
 	}{
-		{"GET", "/v2/snapshot?work_id=w", "", 200, domain.EngineSnapshot{Seq: 7, Works: []domain.Work{{WorkID: "w"}}}},
-		{"GET", "/v2/revisions/v/diff?work_id=w&content_digest=d&cursor=a%2Bb", "", 200, domain.RevisionDiff{RevisionID: "v", WorkID: "w", ContentDigest: "d", NextCursor: "a+b"}},
+		{"GET", "/v2/snapshot?thread_id=w", "", 200, domain.EngineSnapshot{Seq: 7, Threads: []domain.Thread{{ThreadID: "w"}}}},
+		{"PATCH", "/v2/environment/settings", `{"default_env_mode":"worktree","branch_prefix":"ah/"}`, 200, domain.EnvironmentMeta{EnvironmentID: "local", Settings: domain.EnvironmentSettings{DefaultEnvMode: domain.EnvModeWorktree, BranchPrefix: "ah/"}}},
+		{"GET", "/v2/threads/w/diff?repo=api", "", 200, domain.LiveDiffResult{ThreadID: "w", RepoRelPath: "api", Files: []domain.DiffFile{}}},
+		{"GET", "/v2/revisions/v/diff?thread_id=w&content_digest=d&cursor=a%2Bb", "", 200, domain.RevisionDiff{RevisionID: "v", ThreadID: "w", ContentDigest: "d", NextCursor: "a+b"}},
 		{"GET", "/v2/runs/r/output?cursor=2", "", 200, domain.RunOutputPage{RunID: "r", Content: "2"}},
 		{"GET", "/v2/harnesses", "", 200, map[string]any{"harnesses": []domain.HarnessProfile{{ID: "h"}}}},
 		{"POST", "/v2/harnesses/h/probe", "", 200, domain.ProbeResult{HarnessID: "h", Available: true}},
-		{"POST", "/v2/repos", `{"root_path":"repo","default_branch":"main"}`, 201, domain.Repo{RootPath: "repo", DefaultBranch: "main"}},
-		{"POST", "/v2/works", `{"repo_id":"repo","title":"title","goal":"goal","start_run":true,"harness_id":"h"}`, 201, map[string]any{"work": domain.Work{RepoID: "repo", Title: "title", Goal: "goal"}, "run": domain.Run{HarnessID: "h"}}},
-		{"POST", "/v2/works", `{"repo_id":"repo"}`, 201, map[string]any{"work": domain.Work{RepoID: "repo"}, "run": nil}},
-		{"POST", "/v2/works/w/runs", `{"instruction":"fix","harness_id":"h"}`, 202, domain.Run{WorkID: "w", Instruction: "fix", HarnessID: "h"}},
+		{"POST", "/v2/projects", `{"workspace_root":"repo","name":"demo"}`, 201, domain.Project{WorkspaceRoot: "repo", Name: "demo"}},
+		{"PATCH", "/v2/projects/p1", `{"name":"renamed"}`, 200, domain.Project{ProjectID: "p1", Name: "renamed"}},
+		{"POST", "/v2/projects/p1/git-init", "", 200, domain.Project{ProjectID: "p1", Vcs: domain.ProjectVcs{Kind: domain.VcsKindGit}}},
+		{"POST", "/v2/projects/p1/approve-command", `{"command_text":"go test ./..."}`, 200, domain.Project{ProjectID: "p1"}},
+		{"DELETE", "/v2/projects/p1", "", 200, map[string]bool{"ok": true}},
+		{"POST", "/v2/threads", `{"project_id":"repo","title":"title","goal":"goal","start_run":true,"harness_id":"h"}`, 201, map[string]any{"thread": domain.Thread{ProjectID: "repo", Title: "title", Goal: "goal"}, "run": domain.Run{HarnessID: "h"}}},
+		{"POST", "/v2/threads", `{"project_id":"repo"}`, 201, map[string]any{"thread": domain.Thread{ProjectID: "repo"}, "run": nil}},
+		{"PATCH", "/v2/threads/w", `{"title":"updated"}`, 200, domain.Thread{ThreadID: "w", Title: "updated"}},
+		{"DELETE", "/v2/threads/w", "", 200, map[string]bool{"ok": true}},
+		{"POST", "/v2/threads/w/runs", `{"instruction":"fix","harness_id":"h"}`, 202, domain.Run{ThreadID: "w", Instruction: "fix", HarnessID: "h"}},
 		{"POST", "/v2/runs/r/cancel", "", 202, map[string]bool{"ok": true}},
-		{"POST", "/v2/works/w/revisions", "{}", 201, domain.Revision{WorkID: "w", Source: domain.RevisionSourceSubmit}},
-		{"POST", "/v2/works/w/sync-base", "", 201, domain.Revision{WorkID: "w", Source: domain.RevisionSourceSyncBase}},
+		{"POST", "/v2/threads/w/revisions", "{}", 201, domain.Revision{ThreadID: "w", Source: domain.RevisionSourceSubmit}},
+		{"POST", "/v2/threads/w/sync-base", "", 201, domain.Revision{ThreadID: "w", Source: domain.RevisionSourceSyncBase}},
 		{"POST", "/v2/interactions/i/decide", `{"run_id":"r","decision":"approved_once"}`, 200, map[string]bool{"ok": true}},
-		{"POST", "/v2/checks", `{"work_id":"w","revision_id":"v","expected_revision_digest":"d","check_name":"lint"}`, 202, domain.Check{CheckName: "lint", RevisionID: "v", ContentDigest: "d"}},
+		{"POST", "/v2/checks", `{"thread_id":"w","revision_id":"v","expected_revision_digest":"d","check_name":"lint"}`, 202, domain.Check{CheckName: "lint", RevisionID: "v", ContentDigest: "d"}},
 		{"POST", "/v2/decisions", `{"verdict":"accept","target_digest":"t","expected_revision_digest":"d"}`, 201, domain.Decision{Verdict: "accept", TargetDigest: "t", ContentDigest: "d"}},
-		{"POST", "/v2/deliveries", `{"op":"deliver","mode":"branch","work_id":"w","idempotency_key":"k"}`, 202, domain.Delivery{Mode: "branch", WorkID: "w", IdempotencyKey: "k"}},
-		{"POST", "/v2/deliveries", `{"op":"probe","delivery_id":"del","work_id":"w"}`, 200, domain.Delivery{WorkID: "w", DeliveryID: "del"}},
+		{"POST", "/v2/deliveries", `{"op":"deliver","mode":"branch","thread_id":"w","idempotency_key":"k"}`, 202, domain.Delivery{Mode: "branch", ThreadID: "w", IdempotencyKey: "k"}},
+		{"POST", "/v2/deliveries", `{"op":"probe","delivery_id":"del","thread_id":"w"}`, 200, domain.Delivery{ThreadID: "w", DeliveryID: "del"}},
 	} {
 		resp, body := l.do(t, l.cli(t, tc.method, tc.path, tc.body), tc.status, "")
 		expected, err := json.Marshal(tc.want)
@@ -483,7 +527,7 @@ func TestDomainErrors(t *testing.T) {
 		code   domain.ErrorCode
 		status int
 	}{
-		{domain.ErrCodeStaleRevision, 409}, {domain.ErrCodeWorkBusy, 409},
+		{domain.ErrCodeStaleRevision, 409}, {domain.ErrCodeThreadBusy, 409},
 		{domain.ErrCodeInteractionClosed, 409}, {domain.ErrCodeTargetMoved, 409},
 		{domain.ErrCodeDeliveryUncertain, 409}, {domain.ErrCodeIdempotencyConflict, 409},
 		{domain.ErrCodeMainWorktreeProtected, 403}, {domain.ErrCodeNotFound, 404},
@@ -544,7 +588,7 @@ func TestSSE(t *testing.T) {
 			f.events <- domain.LiveEvent{Kind: "delta\nevent: injected"}
 			events := []domain.LiveEvent{
 				{Kind: "delta", RunID: "r", Delta: "text\n\ndata: still text"},
-				{Kind: "change", WorkID: "w", Seq: 4, EventType: "run.finished"},
+				{Kind: "change", ThreadID: "w", Seq: 4, EventType: "run.finished"},
 			}
 			for _, event := range events {
 				f.events <- event

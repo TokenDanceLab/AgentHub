@@ -33,7 +33,7 @@ var (
 			Properties: map[string]object{"revision_id": identifier, "expected_revision_digest": digest, "check_name": identifier},
 			Required:   []string{"revision_id", "expected_revision_digest", "check_name"},
 		}},
-		{"get_work_status", "Read the bound work, revisions, checks, decisions, delivery receipts and blockers.", inputSchema{Type: "object"}},
+		{"get_thread_status", "Read the bound thread, revisions, checks, decisions, delivery receipts and blockers.", inputSchema{Type: "object"}},
 		{"get_revision_diff", "Read a page of the bound revision's diff. Pass next_cursor as cursor to continue.", inputSchema{
 			Type:       "object",
 			Properties: map[string]object{"revision_id": identifier, "content_digest": digest, "cursor": {"type": "string"}},
@@ -42,8 +42,6 @@ var (
 	}
 )
 
-// Arguments are flat string objects. Match the advertised field names exactly,
-// including case, and distinguish omitted optional fields from explicit null.
 func (schema inputSchema) parse(raw jsontext.Value) (map[string]string, bool) {
 	var fields map[string]*string
 	if raw != nil && (raw.Kind() != '{' || json.Unmarshal(raw, &fields) != nil) {
@@ -111,14 +109,14 @@ func toolResult(value any, err error) object {
 func (s *Server) invoke(ctx context.Context, name string, args map[string]string) (any, error) {
 	switch name {
 	case "stage_revision":
-		rev, err := s.client.CaptureRevision(ctx, s.workID)
-		if err == nil && rev.WorkID != s.workID {
+		rev, err := s.client.CaptureRevision(ctx, s.threadID)
+		if err == nil && rev.ThreadID != s.threadID {
 			return nil, domain.NewError(domain.ErrCodeNotFound, "revision not found")
 		}
 		return rev, err
 	case "run_check":
 		in := domain.StartCheckInput{
-			WorkID: s.workID, RevisionID: args["revision_id"],
+			ThreadID: s.threadID, RevisionID: args["revision_id"],
 			ExpectedRevisionDigest: args["expected_revision_digest"], CheckName: args["check_name"],
 		}
 		check, err := s.client.StartCheck(ctx, in)
@@ -126,15 +124,15 @@ func (s *Server) invoke(ctx context.Context, name string, args map[string]string
 			return nil, domain.NewError(domain.ErrCodeNotFound, "check not found")
 		}
 		return check, err
-	case "get_work_status", "get_revision_diff":
-		snap, err := s.client.GetSnapshot(ctx, s.workID)
+	case "get_thread_status", "get_revision_diff":
+		snap, err := s.client.GetSnapshot(ctx, s.threadID)
 		if err != nil {
 			return nil, err
 		}
-		if snap.Selected == nil || snap.Selected.Work.WorkID != s.workID {
-			return nil, domain.NewError(domain.ErrCodeNotFound, "work not found")
+		if snap.Selected == nil || snap.Selected.Thread.ThreadID != s.threadID {
+			return nil, domain.NewError(domain.ErrCodeNotFound, "thread not found")
 		}
-		if name == "get_work_status" {
+		if name == "get_thread_status" {
 			return status(snap.Selected, snap.CheckTemplates), nil
 		}
 		return s.diff(ctx, snap.Selected.Revisions, args)
@@ -145,14 +143,13 @@ func (s *Server) invoke(ctx context.Context, name string, args map[string]string
 
 func (s *Server) diff(ctx context.Context, revisions []domain.Revision, args map[string]string) (domain.RevisionDiff, error) {
 	req := domain.DiffRequest{
-		WorkID: s.workID, RevisionID: args["revision_id"],
+		ThreadID: s.threadID, RevisionID: args["revision_id"],
 		ContentDigest: args["content_digest"], Cursor: args["cursor"],
 	}
-	// The engine may resolve the work from the revision ID alone.
 	for _, rev := range revisions {
-		if rev.WorkID == s.workID && rev.RevisionID == req.RevisionID {
+		if rev.ThreadID == s.threadID && rev.RevisionID == req.RevisionID {
 			page, err := s.client.GetRevisionDiff(ctx, req)
-			if err != nil || (page.WorkID == s.workID && page.RevisionID == req.RevisionID && page.ContentDigest == req.ContentDigest) {
+			if err != nil || (page.ThreadID == s.threadID && page.RevisionID == req.RevisionID && page.ContentDigest == req.ContentDigest) {
 				return page, err
 			}
 			break
@@ -161,13 +158,11 @@ func (s *Server) diff(ctx context.Context, revisions []domain.Revision, args map
 	return domain.RevisionDiff{}, domain.NewError(domain.ErrCodeNotFound, "revision not found")
 }
 
-// Keep unrelated collections and execution details out of the model context.
-// Checks and decisions carry only a revision ID, so scope those via owned IDs.
-func status(d *domain.WorkDetail, templates []string) object {
+func status(d *domain.ThreadDetail, templates []string) object {
 	owned := make(map[string]bool, len(d.Revisions))
 	var revisions []domain.Revision
 	for _, r := range d.Revisions {
-		if r.WorkID == d.Work.WorkID {
+		if r.ThreadID == d.Thread.ThreadID {
 			owned[r.RevisionID] = true
 			revisions = append(revisions, r)
 		}
@@ -186,12 +181,12 @@ func status(d *domain.WorkDetail, templates []string) object {
 	}
 	var deliveries []domain.Delivery
 	for _, receipt := range d.Deliveries {
-		if receipt.WorkID == d.Work.WorkID && owned[receipt.RevisionID] {
+		if receipt.ThreadID == d.Thread.ThreadID && owned[receipt.RevisionID] {
 			deliveries = append(deliveries, receipt)
 		}
 	}
 	return object{
-		"work": d.Work, "revisions": revisions, "checks": checks, "decisions": decisions,
+		"thread": d.Thread, "revisions": revisions, "checks": checks, "decisions": decisions,
 		"deliveries": deliveries, "allowed_actions": d.AllowedActions, "blockers": d.Blockers,
 		"check_templates": templates,
 	}

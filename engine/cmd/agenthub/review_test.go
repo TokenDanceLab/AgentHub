@@ -33,7 +33,7 @@ type reviewFixture struct {
 	svc     *engineService
 	st      *store.Store
 	adapter *afterCommitAdapter
-	work    domain.Work
+	work    domain.Thread
 	rev     domain.Revision
 }
 
@@ -55,12 +55,12 @@ func setupReview(t *testing.T) reviewFixture {
 	svc, err := newEngineService(engineServiceOptions{Store: st, Adapter: adapter})
 	requireOK(t, err)
 	t.Cleanup(svc.Shutdown)
-	repo, err := svc.RegisterRepo(ctx, domain.RegisterRepoInput{RootPath: root})
+	repo, err := svc.RegisterProject(ctx, domain.RegisterProjectInput{WorkspaceRoot: root})
 	requireOK(t, err)
-	w, _, err := svc.CreateWork(ctx, domain.CreateWorkInput{RepoID: repo.RepoID, Title: "Review first change"})
+	w, _, err := svc.CreateThread(ctx, domain.CreateThreadInput{ProjectID: repo.ProjectID, Title: "Review first change", EnvMode: domain.EnvModeWorktree})
 	requireOK(t, err)
-	requireOK(t, os.WriteFile(filepath.Join(w.WorktreePath, "hello.txt"), []byte("updated\n"), 0600))
-	rev, err := svc.CaptureRevision(ctx, w.WorkID)
+	requireOK(t, os.WriteFile(filepath.Join(w.WorkspacePath, "hello.txt"), []byte("updated\n"), 0600))
+	rev, err := svc.CaptureRevision(ctx, w.ThreadID)
 	requireOK(t, err)
 	return reviewFixture{svc, st, adapter, w, rev}
 }
@@ -75,7 +75,7 @@ func (f reviewFixture) check(t *testing.T, name string, finish bool) {
 }
 
 func (f reviewFixture) decision(mode domain.DeliveryMode) domain.RecordDecisionInput {
-	return domain.RecordDecisionInput{WorkID: f.work.WorkID, RevisionID: f.rev.RevisionID, ExpectedRevisionDigest: f.rev.ContentDigest, Mode: mode, Verdict: domain.DecisionVerdictAccept}
+	return domain.RecordDecisionInput{ThreadID: f.work.ThreadID, RevisionID: f.rev.RevisionID, ExpectedRevisionDigest: f.rev.ContentDigest, Mode: mode, Verdict: domain.DecisionVerdictAccept}
 }
 
 func (f reviewFixture) approve(t *testing.T, mode domain.DeliveryMode) domain.DeliverInput {
@@ -83,12 +83,12 @@ func (f reviewFixture) approve(t *testing.T, mode domain.DeliveryMode) domain.De
 	f.check(t, "go-test", true)
 	d, err := f.svc.RecordDecision(t.Context(), f.decision(mode))
 	requireOK(t, err)
-	return domain.DeliverInput{WorkID: f.work.WorkID, RevisionID: f.rev.RevisionID, ExpectedRevisionDigest: f.rev.ContentDigest, DecisionID: d.DecisionID, Mode: mode, IdempotencyKey: domain.NewUUIDv7()}
+	return domain.DeliverInput{ThreadID: f.work.ThreadID, RevisionID: f.rev.RevisionID, ExpectedRevisionDigest: f.rev.ContentDigest, DecisionID: d.DecisionID, Mode: mode, IdempotencyKey: domain.NewUUIDv7()}
 }
 
-func (f reviewFixture) selected(t *testing.T) *domain.WorkDetail {
+func (f reviewFixture) selected(t *testing.T) *domain.ThreadDetail {
 	t.Helper()
-	s, err := f.svc.GetSnapshot(t.Context(), f.work.WorkID)
+	s, err := f.svc.GetSnapshot(t.Context(), f.work.ThreadID)
 	requireOK(t, err)
 	if s.Selected == nil {
 		t.Fatal("missing selected work")
@@ -98,31 +98,24 @@ func (f reviewFixture) selected(t *testing.T) *domain.WorkDetail {
 
 func TestReviewAfterInterruptedCheck(t *testing.T) {
 	f := setupReview(t)
-	in := f.approve(t, domain.DeliveryModeLocalApply)
+	_ = f.approve(t, domain.DeliveryModeLocalApply)
 	f.check(t, "go-vet", false)
 	for range 2 {
 		_, err := f.st.FailInflightOnBoot(t.Context(), domain.NewUUIDv7(), domain.NowMillis())
 		requireOK(t, err)
 		d := f.selected(t)
-		if slices.Contains(d.AllowedActions, "deliver") || d.Review == nil || d.Review.ChecksPassed ||
+		if d.Review == nil || d.Review.ChecksPassed ||
 			!slices.Equal(d.Review.RerunChecks, []string{"go-vet"}) || d.Review.ApprovedMode != domain.DeliveryModeLocalApply {
-			t.Fatalf("offered delivery with interrupted checks: %v", d.AllowedActions)
+			t.Fatalf("lost interrupted check state: %+v", d.Review)
 		}
 	}
 	f.check(t, "go-test", true)
-	if _, err := f.svc.Deliver(t.Context(), in); !domain.HasCode(err, domain.ErrCodeChecksRequired) {
-		t.Fatalf("unrelated check cleared interruption: %v", err)
+	if d := f.selected(t); d.Review.ChecksPassed || !slices.Equal(d.Review.RerunChecks, []string{"go-vet"}) {
+		t.Fatalf("unrelated check cleared interruption: %+v", d.Review)
 	}
 	f.check(t, "go-vet", true)
 	if d := f.selected(t); !slices.Contains(d.AllowedActions, "deliver") || !d.Review.ChecksPassed || len(d.Review.RerunChecks) > 0 {
-		t.Fatal("same check did not restore delivery")
-	}
-}
-
-func TestReviewRejectsPrematureApproval(t *testing.T) {
-	f := setupReview(t)
-	if _, err := f.svc.RecordDecision(t.Context(), f.decision(domain.DeliveryModeBranch)); !domain.HasCode(err, domain.ErrCodeChecksRequired) {
-		t.Fatalf("unchecked approval: %v", err)
+		t.Fatal("same check did not restore checks_passed")
 	}
 }
 
@@ -144,36 +137,36 @@ func TestReviewSettlesAfterDisconnect(t *testing.T) {
 func TestReviewBusyWriterBlocksOnlyItsOwnWork(t *testing.T) {
 	f := setupReview(t)
 	ctx := t.Context()
-	other, _, err := f.svc.CreateWork(ctx, domain.CreateWorkInput{RepoID: f.work.RepoID, Title: "Independent"})
+	other, _, err := f.svc.CreateThread(ctx, domain.CreateThreadInput{ProjectID: f.work.ProjectID, Title: "Independent", EnvMode: domain.EnvModeWorktree})
 	requireOK(t, err)
-	run, err := f.st.CreateRun(ctx, domain.Run{RunID: domain.NewUUIDv7(), WorkID: f.work.WorkID, Kind: domain.RunKindAgent, HarnessID: "cli", State: domain.RunStateRunning, ResourceState: domain.ResourceStateActive, CreatedAt: domain.NowMillis(), StartedAt: new(domain.NowMillis())})
+	run, err := f.st.CreateRun(ctx, domain.Run{RunID: domain.NewUUIDv7(), ThreadID: f.work.ThreadID, WorkspacePath: f.work.WorkspacePath, Kind: domain.RunKindAgent, HarnessID: "cli", State: domain.RunStateRunning, ResourceState: domain.ResourceStateActive, CreatedAt: domain.NowMillis(), StartedAt: new(domain.NowMillis())})
 	requireOK(t, err)
 	checkBusy := func() {
 		t.Helper()
-		if _, err := f.svc.CaptureRevision(ctx, f.work.WorkID); !domain.HasCode(err, domain.ErrCodeWorkBusy) {
+		if _, err := f.svc.CaptureRevision(ctx, f.work.ThreadID); !domain.HasCode(err, domain.ErrCodeThreadBusy) {
 			t.Errorf("capture: %v", err)
 		}
-		if _, err := f.svc.StartCheck(ctx, domain.StartCheckInput{WorkID: f.work.WorkID, RevisionID: f.rev.RevisionID, ExpectedRevisionDigest: f.rev.ContentDigest, CheckName: "go-test"}); !domain.HasCode(err, domain.ErrCodeWorkBusy) {
+		if _, err := f.svc.StartCheck(ctx, domain.StartCheckInput{ThreadID: f.work.ThreadID, RevisionID: f.rev.RevisionID, ExpectedRevisionDigest: f.rev.ContentDigest, CheckName: "go-test"}); !domain.HasCode(err, domain.ErrCodeThreadBusy) {
 			t.Errorf("check: %v", err)
 		}
-		if _, err := f.svc.Deliver(ctx, domain.DeliverInput{WorkID: f.work.WorkID, RevisionID: f.rev.RevisionID, ExpectedRevisionDigest: f.rev.ContentDigest}); !domain.HasCode(err, domain.ErrCodeWorkBusy) {
+		if _, err := f.svc.Deliver(ctx, domain.DeliverInput{ThreadID: f.work.ThreadID, RevisionID: f.rev.RevisionID, ExpectedRevisionDigest: f.rev.ContentDigest}); !domain.HasCode(err, domain.ErrCodeThreadBusy) {
 			t.Errorf("deliver: %v", err)
 		}
-		if _, err := f.svc.SyncBase(ctx, f.work.WorkID); !domain.HasCode(err, domain.ErrCodeWorkBusy) {
+		if _, err := f.svc.SyncBase(ctx, f.work.ThreadID); !domain.HasCode(err, domain.ErrCodeThreadBusy) {
 			t.Errorf("sync: %v", err)
 		}
-		if _, err := f.svc.RecordDecision(ctx, f.decision(domain.DeliveryModeBranch)); !domain.HasCode(err, domain.ErrCodeWorkBusy) {
+		if _, err := f.svc.RecordDecision(ctx, f.decision(domain.DeliveryModeBranch)); !domain.HasCode(err, domain.ErrCodeThreadBusy) {
 			t.Errorf("approve: %v", err)
 		}
 	}
 	checkBusy()
-	_, err = f.svc.CaptureRevision(ctx, other.WorkID)
+	_, err = f.svc.CaptureRevision(ctx, other.ThreadID)
 	requireOK(t, err)
 	requireOK(t, f.st.TransitionRun(ctx, run.RunID, run.State, domain.Run{State: domain.RunStateCancelled, ResourceState: domain.ResourceStateDraining, FinishedAt: new(domain.NowMillis())}))
 	checkBusy()
 	_, err = f.st.MarkRunQuiescent(ctx, run.RunID, "boot", "{}", domain.NowMillis())
 	requireOK(t, err)
-	_, err = f.svc.CaptureRevision(ctx, f.work.WorkID)
+	_, err = f.svc.CaptureRevision(ctx, f.work.ThreadID)
 	requireOK(t, err)
 }
 
@@ -182,7 +175,7 @@ func TestReviewBindsModeBeforePlanning(t *testing.T) {
 	ctx := t.Context()
 	f.check(t, "go-vet", true)
 	req := f.decision(domain.DeliveryModeLocalApply)
-	req.TargetDigest = gitadapter.TargetDigest(domain.DeliveryModeBranch, f.work.RepoID, "refs/heads/"+f.work.TargetBranch, f.work.BaseCommit)
+	req.TargetDigest = gitadapter.TargetDigest(domain.DeliveryModeBranch, f.work.ProjectID, "refs/heads/"+f.work.TargetBranch, f.work.BaseCommit)
 	if _, err := f.svc.RecordDecision(ctx, req); !domain.HasCode(err, domain.ErrCodeInvalidTarget) {
 		t.Fatalf("inconsistent decision: %v", err)
 	}
@@ -192,7 +185,7 @@ func TestReviewBindsModeBeforePlanning(t *testing.T) {
 	if review := f.selected(t).Review; review == nil || review.ApprovedMode != domain.DeliveryModeBranch {
 		t.Fatalf("lost approved mode: %+v", review)
 	}
-	_, err = f.svc.Deliver(ctx, domain.DeliverInput{WorkID: f.work.WorkID, RevisionID: f.rev.RevisionID, ExpectedRevisionDigest: f.rev.ContentDigest, Mode: domain.DeliveryModeLocalApply, DecisionID: d.DecisionID})
+	_, err = f.svc.Deliver(ctx, domain.DeliverInput{ThreadID: f.work.ThreadID, RevisionID: f.rev.RevisionID, ExpectedRevisionDigest: f.rev.ContentDigest, Mode: domain.DeliveryModeLocalApply, DecisionID: d.DecisionID})
 	if !domain.HasCode(err, domain.ErrCodeApprovalRequired) || f.adapter.writes != 0 || len(f.selected(t).Deliveries) != 0 {
 		t.Fatalf("mismatched intent: %v", err)
 	}
@@ -250,7 +243,7 @@ func TestReviewCheckNeedsFinalFingerprint(t *testing.T) {
 	defer cancel()
 	events, err := svc.SubscribeEvents(ctx)
 	requireOK(t, err)
-	c, err := svc.StartCheck(ctx, domain.StartCheckInput{WorkID: f.work.WorkID, RevisionID: f.rev.RevisionID, ExpectedRevisionDigest: f.rev.ContentDigest, CheckName: "status"})
+	c, err := svc.StartCheck(ctx, domain.StartCheckInput{ThreadID: f.work.ThreadID, RevisionID: f.rev.RevisionID, ExpectedRevisionDigest: f.rev.ContentDigest, CheckName: "status"})
 	requireOK(t, err)
 	for {
 		select {
@@ -261,7 +254,7 @@ func TestReviewCheckNeedsFinalFingerprint(t *testing.T) {
 				continue
 			}
 			d := f.selected(t)
-			if d.Review.ChecksPassed || slices.Contains(d.AllowedActions, "record_decision") || len(d.Checks) != 1 || d.Checks[0].Status != domain.CheckStatusFailed {
+			if d.Review.ChecksPassed || len(d.Checks) != 1 || d.Checks[0].Status != domain.CheckStatusFailed {
 				t.Fatalf("check missing final fingerprint counted as pass: %+v", d.Checks)
 			}
 			return

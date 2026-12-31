@@ -8,7 +8,6 @@
 
 | 文档 | 状态 | 讨论范围 |
 |---|---|---|
-| [RFC-007](007-project-thread-ade-model.md) | Accepted | 通用 `Project / Thread` 模型、自定义 Worktree、`RuntimeMode` 与 ADE 第一阶段重塑 |
 | [RFC-005](005-remote-access-and-evolution.md) | Active Direction | 多设备、多环境、Connect、无状态 E2EE Relay 与团队协作的边界 |
 | [RFC-006](006-harness-ecosystem-and-builtin-agent.md) | Draft | 内置运行器、ACP 严格规范与多 Harness 适配判据 |
 
@@ -22,6 +21,7 @@
 | [RFC-002 · 驱动和进程树](002-harness-drivers-and-process-tree.md) | [运行器接入](../reference/harnesses.md)、[运行与资源释放](../architecture/storage.md#运行与资源释放) |
 | [RFC-003 · 指纹、交付和本地协议](003-revision-digest-and-delivery.md) | [交付](../architecture/delivery.md)、[HTTP 与 SSE](../reference/local-api.md)、[MCP 边界](../architecture.md) |
 | [RFC-004 · 工作台和桌面壳](004-workbench-ui-and-desktop-shell.md) | [宿主边界](../architecture/desktop.md) |
+| [RFC-007 · 通用 Project / Thread ADE 模型](007-project-thread-ade-model.md) | [运行架构](../architecture.md)、[存储与物理目录锁](../architecture/storage.md)、[工作区与交付](../architecture/delivery.md)、[HTTP 与 SSE](../reference/local-api.md) |
 
 ## 提案生命周期
 

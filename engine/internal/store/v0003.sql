@@ -1,37 +1,66 @@
 BEGIN IMMEDIATE;
 
-CREATE TABLE repos (
-  repo_id TEXT PRIMARY KEY,
-  root_path TEXT NOT NULL UNIQUE CHECK(length(root_path)>0),
-  default_branch TEXT NOT NULL CHECK(length(default_branch)>0),
-  state TEXT NOT NULL CHECK(state IN ('active','archived')),
-  created_at INTEGER NOT NULL
-) STRICT;
-
-CREATE TABLE works (
-  work_id TEXT PRIMARY KEY,
-  repo_id TEXT NOT NULL REFERENCES repos(repo_id),
-  title TEXT NOT NULL CHECK(length(title)>0),
-  goal TEXT NOT NULL,
-  adapter_kind TEXT NOT NULL DEFAULT 'git' CHECK(adapter_kind IN ('git','artifact')),
-  worktree_path TEXT NOT NULL UNIQUE CHECK(length(worktree_path)>0),
-  branch_name TEXT NOT NULL CHECK(length(branch_name)>0),
-  base_commit TEXT NOT NULL CHECK(length(base_commit)>0),
-  target_branch TEXT NOT NULL CHECK(length(target_branch)>0),
-  state TEXT NOT NULL CHECK(state IN ('open','delivered','archived')),
+CREATE TABLE environment_meta (
+  id INTEGER PRIMARY KEY CHECK(id=1),
+  environment_id TEXT NOT NULL CHECK(length(environment_id)>0),
+  epoch INTEGER NOT NULL DEFAULT 1 CHECK(epoch>0),
+  settings_json TEXT NOT NULL CHECK(json_valid(settings_json) AND json_type(settings_json)='object'),
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 ) STRICT;
-CREATE INDEX works_list ON works(repo_id, state, updated_at DESC, work_id);
+
+CREATE TABLE projects (
+  project_id TEXT PRIMARY KEY,
+  name TEXT NOT NULL CHECK(length(name)>0),
+  workspace_root TEXT NOT NULL UNIQUE CHECK(length(workspace_root)>0),
+  is_scratch INTEGER NOT NULL DEFAULT 0 CHECK(is_scratch IN (0,1)),
+  pinned INTEGER NOT NULL DEFAULT 0 CHECK(pinned IN (0,1)),
+  state TEXT NOT NULL CHECK(state IN ('active','archived')),
+  settings_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(settings_json) AND json_type(settings_json)='object'),
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX projects_list ON projects(state, pinned DESC, updated_at DESC, project_id);
+
+CREATE TABLE project_command_approvals (
+  project_id TEXT NOT NULL REFERENCES projects(project_id) ON DELETE CASCADE,
+  command_hash TEXT NOT NULL CHECK(length(command_hash)=64 AND command_hash NOT GLOB '*[^0-9a-f]*'),
+  command_text TEXT NOT NULL CHECK(length(command_text)>0),
+  approved_at INTEGER NOT NULL,
+  PRIMARY KEY(project_id, command_hash)
+) STRICT;
+
+CREATE TABLE threads (
+  thread_id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(project_id),
+  title TEXT NOT NULL CHECK(length(title)>0),
+  goal TEXT NOT NULL DEFAULT '',
+  env_mode TEXT NOT NULL CHECK(env_mode IN ('local','worktree')),
+  runtime_mode TEXT NOT NULL DEFAULT 'auto_edit' CHECK(runtime_mode IN ('supervised','auto_edit','full_access')),
+  workspace_path TEXT NOT NULL CHECK(length(workspace_path)>0),
+  branch_name TEXT NOT NULL DEFAULT '',
+  base_commit TEXT NOT NULL DEFAULT '',
+  target_branch TEXT NOT NULL DEFAULT '',
+  state TEXT NOT NULL CHECK(state IN ('active','settled','archived')),
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  CHECK(env_mode='local' OR (length(branch_name)>0 AND length(base_commit)>0 AND length(target_branch)>0))
+) STRICT;
+CREATE INDEX threads_list ON threads(project_id, state, updated_at DESC, thread_id);
+CREATE UNIQUE INDEX threads_worktree_path ON threads(workspace_path)
+  WHERE env_mode='worktree' AND state<>'archived';
 
 CREATE TABLE runs (
   run_id TEXT PRIMARY KEY,
-  work_id TEXT NOT NULL REFERENCES works(work_id),
+  thread_id TEXT NOT NULL REFERENCES threads(thread_id),
+  workspace_path TEXT NOT NULL CHECK(length(workspace_path)>0),
   attempt INTEGER NOT NULL CHECK(attempt>0),
   kind TEXT NOT NULL CHECK(kind IN ('agent','check')),
   harness_id TEXT NOT NULL CHECK(length(harness_id)>0),
   instruction TEXT NOT NULL DEFAULT '',
   harness_session_ref TEXT,
+  session_resumable INTEGER NOT NULL DEFAULT 0
+    CHECK(session_resumable IN (0,1) AND (session_resumable=0 OR harness_session_ref IS NOT NULL)),
   process_scope_json TEXT CHECK(process_scope_json IS NULL OR json_valid(process_scope_json)),
   state TEXT NOT NULL CHECK(state IN (
     'queued','running','waiting_interaction',
@@ -43,17 +72,24 @@ CREATE TABLE runs (
   finished_at INTEGER,
   error_code TEXT,
   error_message TEXT,
-  UNIQUE(work_id, attempt),
-  UNIQUE(run_id, work_id),
+  UNIQUE(thread_id, attempt),
+  UNIQUE(run_id, thread_id),
   CHECK((state IN ('queued','running','waiting_interaction'))=(finished_at IS NULL)),
   CHECK((resource_state='active')=(finished_at IS NULL)),
   CHECK(state NOT IN ('running','waiting_interaction') OR started_at IS NOT NULL),
   CHECK(state<>'queued' OR started_at IS NULL)
 ) STRICT;
--- 单仓多 Work 自由并行；单个 Work 同时仅允许一个未静默的 agent 写运行；多个 check 可并发执行
-CREATE UNIQUE INDEX runs_writer_lock ON runs(work_id)
+-- Separate worktrees run in parallel; local threads sharing one physical directory serialize writes atomically.
+CREATE UNIQUE INDEX runs_writer_lock ON runs(workspace_path)
   WHERE kind='agent' AND resource_state<>'quiescent';
-CREATE INDEX runs_recovery ON runs(resource_state, run_id, work_id, state);
+CREATE INDEX runs_recovery ON runs(resource_state, run_id, thread_id, state);
+
+CREATE TABLE run_outputs (
+  run_id TEXT PRIMARY KEY REFERENCES runs(run_id),
+  content TEXT NOT NULL CHECK(octet_length(content)<=262144),
+  truncated INTEGER NOT NULL CHECK(truncated IN (0,1)),
+  next_cursor INTEGER CHECK(next_cursor>0)
+) STRICT;
 
 CREATE TABLE interactions (
   interaction_id TEXT PRIMARY KEY,
@@ -83,7 +119,7 @@ CREATE INDEX interactions_run_grants ON interactions(run_id, scope_key)
 
 CREATE TABLE revisions (
   revision_id TEXT PRIMARY KEY,
-  work_id TEXT NOT NULL REFERENCES works(work_id),
+  thread_id TEXT NOT NULL REFERENCES threads(thread_id),
   seq INTEGER NOT NULL CHECK(seq>0),
   parent_revision_id TEXT,
   source TEXT NOT NULL CHECK(source IN ('run','submit','sync_base')),
@@ -96,16 +132,15 @@ CREATE TABLE revisions (
     'draft','verified','check_failed','approved','rejected','delivered','stale'
   )),
   created_at INTEGER NOT NULL,
-  UNIQUE(work_id, seq),
-  UNIQUE(work_id, revision_id),
+  UNIQUE(thread_id, seq),
+  UNIQUE(thread_id, revision_id),
   UNIQUE(revision_id, content_digest),
-  FOREIGN KEY(work_id, parent_revision_id) REFERENCES revisions(work_id, revision_id),
+  FOREIGN KEY(thread_id, parent_revision_id) REFERENCES revisions(thread_id, revision_id),
   CHECK((seq=1)=(parent_revision_id IS NULL) AND parent_revision_id IS NOT revision_id)
 ) STRICT;
--- 仅允许一个活动候选；已交付（delivered）版本永久冻结，不因新迭代被污染为 stale
-CREATE UNIQUE INDEX revisions_active ON revisions(work_id)
+CREATE UNIQUE INDEX revisions_active ON revisions(thread_id)
   WHERE state NOT IN ('stale','delivered');
-CREATE TRIGGER revisions_frozen BEFORE UPDATE OF revision_id, work_id, seq, parent_revision_id,
+CREATE TRIGGER revisions_frozen BEFORE UPDATE OF revision_id, thread_id, seq, parent_revision_id,
   source, source_run_id, base_commit, head_commit, content_digest, diff_summary_json, created_at ON revisions
 BEGIN SELECT RAISE(ABORT,'IMMUTABLE_REVISION'); END;
 CREATE TRIGGER revisions_no_delete BEFORE DELETE ON revisions
@@ -148,10 +183,10 @@ CREATE UNIQUE INDEX decisions_current ON decisions(revision_id) WHERE stale=0;
 
 CREATE TABLE deliveries (
   delivery_id TEXT PRIMARY KEY,
-  work_id TEXT NOT NULL REFERENCES works(work_id),
+  thread_id TEXT NOT NULL REFERENCES threads(thread_id),
   revision_id TEXT NOT NULL,
   content_digest TEXT NOT NULL,
-  decision_id TEXT NOT NULL,
+  decision_id TEXT CHECK(decision_id IS NULL OR length(decision_id)>0),
   mode TEXT NOT NULL CHECK(mode IN ('branch','local_apply')),
   target_digest TEXT NOT NULL CHECK(length(target_digest)=64 AND target_digest NOT GLOB '*[^0-9a-f]*'),
   target_key TEXT NOT NULL CHECK(length(target_key)>0),
@@ -170,25 +205,26 @@ CREATE TABLE deliveries (
 ) STRICT;
 CREATE UNIQUE INDEX deliveries_target ON deliveries(target_key)
   WHERE state IN ('planned','committing','uncertain');
-CREATE UNIQUE INDEX deliveries_once ON deliveries(decision_id) WHERE state<>'failed';
+CREATE UNIQUE INDEX deliveries_once ON deliveries(decision_id)
+  WHERE decision_id IS NOT NULL AND state<>'failed';
 CREATE INDEX deliveries_recovery ON deliveries(state, delivery_id, revision_id, target_key);
-CREATE TRIGGER deliveries_frozen BEFORE UPDATE OF delivery_id, work_id, revision_id, content_digest,
+CREATE TRIGGER deliveries_frozen BEFORE UPDATE OF delivery_id, thread_id, revision_id, content_digest,
   decision_id, mode, target_digest, target_key, target_spec_json, idempotency_key, created_at ON deliveries
 BEGIN SELECT RAISE(ABORT,'IMMUTABLE_DELIVERY'); END;
 
 CREATE TABLE events (
   seq INTEGER PRIMARY KEY AUTOINCREMENT,
-  work_id TEXT REFERENCES works(work_id),
+  thread_id TEXT REFERENCES threads(thread_id),
   run_id TEXT,
   event_type TEXT NOT NULL CHECK(length(event_type)>0),
   payload_json TEXT NOT NULL CHECK(json_valid(payload_json)),
   created_at INTEGER NOT NULL,
-  CHECK(run_id IS NULL OR work_id IS NOT NULL),
-  FOREIGN KEY(run_id, work_id) REFERENCES runs(run_id, work_id)
+  CHECK(run_id IS NULL OR thread_id IS NOT NULL),
+  FOREIGN KEY(run_id, thread_id) REFERENCES runs(run_id, thread_id)
 ) STRICT;
-CREATE INDEX events_work ON events(work_id, seq);
+CREATE INDEX events_thread ON events(thread_id, seq);
 CREATE TRIGGER events_no_update BEFORE UPDATE ON events BEGIN SELECT RAISE(ABORT,'APPEND_ONLY'); END;
 CREATE TRIGGER events_no_delete BEFORE DELETE ON events BEGIN SELECT RAISE(ABORT,'APPEND_ONLY'); END;
 
-PRAGMA user_version=1;
+PRAGMA user_version=3;
 COMMIT;

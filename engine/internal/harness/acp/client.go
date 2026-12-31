@@ -115,7 +115,7 @@ func (c *client) RequestPermission(ctx context.Context, p sdk.RequestPermissionR
 	paths = diffPaths(paths, call.Content)
 	var target string
 	for _, path := range paths {
-		resolved, err := pathguard.ResolveWithin(c.req.WorktreeRoot, path)
+		resolved, err := pathguard.ResolveWithin(c.req.WorkspacePath, path)
 		if path == "" || err != nil {
 			return denied, nil
 		}
@@ -137,7 +137,7 @@ func (c *client) RequestPermission(ctx context.Context, p sdk.RequestPermissionR
 		}
 		raw["paths"] = paths
 	}
-	tier, scope, allowed := harness.ClassifyAction(c.req.WorktreeRoot, kind, title, target, raw)
+	tier, scope, allowed := harness.ClassifyAction(c.req.WorkspacePath, kind, title, target, raw)
 	if !allowed {
 		return denied, nil
 	}
@@ -146,7 +146,7 @@ func (c *client) RequestPermission(ctx context.Context, p sdk.RequestPermissionR
 	// its own. A notification must never qualify a request for a run grant.
 	if tier == domain.PermissionTierT2 && kind == string(sdk.ToolKindEdit) && len(paths) == 0 && call.Content == nil && call.Locations == nil {
 		for _, path := range announced {
-			if _, err := pathguard.ResolveWithin(c.req.WorktreeRoot, path); path == "" || err != nil {
+			if _, err := pathguard.ResolveWithin(c.req.WorkspacePath, path); path == "" || err != nil {
 				return denied, nil
 			}
 			paths = append(paths, path)
@@ -186,7 +186,7 @@ func (c *client) RequestPermission(ctx context.Context, p sdk.RequestPermissionR
 	stop := context.AfterFunc(c.ctx, cancel)
 	defer stop()
 	outcome, err := c.sink.RequestPermission(wait, domain.PermissionRequest{
-		Owner: c.req.Owner, RequestID: domain.NewUUIDv7(), Tier: tier, ScopeKey: scope,
+		Owner: c.req.Owner, RuntimeMode: c.req.RuntimeMode, RequestID: domain.NewUUIDv7(), Tier: tier, ScopeKey: scope,
 		ActionSummary: summary, TargetPath: target, PayloadJSON: string(payload), ExpiresAt: time.Now().Add(5 * time.Minute),
 	})
 	if err != nil || !outcome.Allow || wait.Err() != nil || !c.bound(p.SessionId) {

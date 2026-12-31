@@ -26,7 +26,6 @@ import (
 	"github.com/TokenDanceLab/AgentHub/engine/internal/store"
 )
 
-// Options configures an in-process AgentHub engine instance.
 type Options struct {
 	DataDir          string
 	Addr             string
@@ -38,9 +37,6 @@ type Options struct {
 	WriteRuntimeFile bool
 }
 
-// BindHostFlags registers the two local paths shared by serve and the desktop.
-// Validate each occurrence while parsing: a missing path must not consume
-// a later option, even if the same flag appears again.
 func (o *Options) BindHostFlags(fs *flag.FlagSet) {
 	bind := func(name, usage string, dest *string) {
 		fs.Func(name, usage, func(value string) error {
@@ -55,15 +51,16 @@ func (o *Options) BindHostFlags(fs *flag.FlagSet) {
 	bind("harnesses", "JSON harness profiles file", &o.HarnessConfig)
 }
 
-// RepoInfo summarizes a host-registered repository without exposing internal domain types.
-type RepoInfo struct {
-	RepoID        string `json:"repo_id"`
-	RootPath      string `json:"root_path"`
-	DefaultBranch string `json:"default_branch"`
+// ProjectInfo summarizes a host-registered project without exposing internal domain types.
+type ProjectInfo struct {
+	ProjectID     string `json:"project_id"`
+	Name          string `json:"name"`
+	WorkspaceRoot string `json:"workspace_root"`
+	VcsKind       string `json:"vcs_kind"`
+	DefaultBranch string `json:"default_branch,omitempty"`
 	State         string `json:"state"`
 }
 
-// DemoOptions configures an explicit isolated local demonstration sandbox.
 type DemoOptions struct {
 	Addr             string
 	AllowedOrigins   []string
@@ -79,7 +76,6 @@ type runtimeInfo struct {
 	PID   int    `json:"pid"`
 }
 
-// Instance manages the lifecycle of a running embedded AgentHub engine.
 type Instance struct {
 	store   *store.Store
 	adapter *gitadapter.Adapter
@@ -93,7 +89,6 @@ type Instance struct {
 	closeErr  error
 }
 
-// DefaultDataDir returns the default per-user AgentHub engine data directory.
 func DefaultDataDir() string {
 	base, err := os.UserConfigDir()
 	if err != nil || base == "" {
@@ -102,13 +97,10 @@ func DefaultDataDir() string {
 	return filepath.Join(base, "agenthub")
 }
 
-// UIFS returns the embedded compiled review cockpit filesystem.
 func UIFS() fs.FS {
 	return server.EmbeddedUIFS()
 }
 
-// Start opens the SQLite store, runs crash reconciliation, starts the loopback
-// HTTP/SSE server in the background, and returns a ready Instance.
 func Start(ctx context.Context, opts Options) (*Instance, error) {
 	return startInternal(ctx, opts, nil, nil, nil)
 }
@@ -136,7 +128,6 @@ func startInternal(
 		var err error
 		profiles, err = harness.LoadProfiles(opts.HarnessConfig)
 		if err != nil {
-			// Both hosts display this error. Never include profile contents.
 			var syntax *json.SyntaxError
 			var pathErr *os.PathError
 			switch {
@@ -155,18 +146,36 @@ func startInternal(
 		return nil, fmt.Errorf("open store: %w", err)
 	}
 
+	scratchRoot := filepath.Join(dataDir, "scratch")
+	_ = os.MkdirAll(scratchRoot, 0700)
+
 	allow := append([]string(nil), opts.AllowRoots...)
 	if len(allow) == 0 {
-		if repos, err := st.ListRepos(ctx); err == nil {
-			for _, r := range repos {
-				allow = append(allow, r.RootPath)
+		if projects, err := st.ListProjects(ctx); err == nil {
+			for _, p := range projects {
+				allow = append(allow, p.WorkspaceRoot)
 			}
 		}
 	}
+	allow = append(allow, scratchRoot)
+
 	adapter := gitadapter.New(gitadapter.AdapterConfig{
-		Allowlist:    allow,
-		SnapshotRoot: filepath.Join(dataDir, "snapshots"),
+		Allowlist:           allow,
+		SnapshotRoot:        filepath.Join(dataDir, "snapshots"),
+		DefaultWorktreeRoot: filepath.Join(dataDir, "worktrees"),
 	})
+
+	// Restore any user-configured custom worktree roots from persisted settings.
+	if envMeta, err := st.GetEnvironment(ctx); err == nil && filepath.IsAbs(envMeta.Settings.WorktreeRoot) {
+		_, _ = adapter.AddManagedWorktreeRoot(envMeta.Settings.WorktreeRoot)
+	}
+	if projects, err := st.ListProjects(ctx); err == nil {
+		for _, p := range projects {
+			if filepath.IsAbs(p.Settings.WorktreeRoot) {
+				_, _ = adapter.AddManagedWorktreeRoot(p.Settings.WorktreeRoot)
+			}
+		}
+	}
 
 	rec, err := reconcile.New(st, reconcile.Options{
 		Inspector: proc.NewInspector(),
@@ -187,6 +196,7 @@ func startInternal(
 		Profiles:     profiles,
 		ExtraDrivers: extraDrivers,
 		Supervisors:  proc.NewSupervisor,
+		ScratchRoot:  scratchRoot,
 	})
 	if err != nil {
 		_ = st.Close()
@@ -249,17 +259,10 @@ func startInternal(
 	return inst, nil
 }
 
-// Addr returns the bound loopback host:port (e.g. "127.0.0.1:54321").
-func (i *Instance) Addr() string { return i.srv.Addr() }
-
-// URL returns the loopback HTTP base URL (e.g. "http://127.0.0.1:54321").
-func (i *Instance) URL() string { return "http://" + i.srv.Addr() }
-
-// BearerToken returns the per-process loopback bearer token.
+func (i *Instance) Addr() string        { return i.srv.Addr() }
+func (i *Instance) URL() string         { return "http://" + i.srv.Addr() }
 func (i *Instance) BearerToken() string { return i.srv.BearerToken() }
 
-// HarnessIDs returns the runner IDs configured for this instance, without
-// exposing commands, arguments or environment settings to the host.
 func (i *Instance) HarnessIDs(ctx context.Context) ([]string, error) {
 	profiles, err := i.svc.ListHarnesses(ctx)
 	if err != nil {
@@ -272,7 +275,6 @@ func (i *Instance) HarnessIDs(ctx context.Context) ([]string, error) {
 	return ids, nil
 }
 
-// IssuePairCode mints a single-use browser login code and callback URL.
 func (i *Instance) IssuePairCode() (code, loginURL string, expires time.Time, err error) {
 	code, expires = i.srv.IssuePairCode()
 	if code == "" {
@@ -281,34 +283,37 @@ func (i *Instance) IssuePairCode() (code, loginURL string, expires time.Time, er
 	return code, i.URL() + "/auth/callback?code=" + code, expires, nil
 }
 
-// AllowAndRegisterRepo authorizes a host-selected directory in the in-process
-// Git adapter allowlist and registers it as a managed repository. Must only be
-// invoked by trusted host actions such as a native OS folder picker.
-func (i *Instance) AllowAndRegisterRepo(ctx context.Context, rootPath, defaultBranch string) (RepoInfo, error) {
+// AllowAndRegisterProject authorizes any host-selected directory (plain folder,
+// multi-repo parent, or Git repository) and registers it as a managed project.
+func (i *Instance) AllowAndRegisterProject(ctx context.Context, rootPath string) (ProjectInfo, error) {
 	real, err := i.adapter.AddAllowRoot(ctx, rootPath)
 	if err != nil {
-		return RepoInfo{}, err
+		return ProjectInfo{}, err
 	}
-	repo, err := i.svc.RegisterRepo(ctx, domain.RegisterRepoInput{
-		RootPath:      real,
-		DefaultBranch: defaultBranch,
+	p, err := i.svc.RegisterProject(ctx, domain.RegisterProjectInput{
+		WorkspaceRoot: real,
 	})
 	if err != nil {
-		return RepoInfo{}, err
+		return ProjectInfo{}, err
 	}
-	return RepoInfo{
-		RepoID:        repo.RepoID,
-		RootPath:      repo.RootPath,
-		DefaultBranch: repo.DefaultBranch,
-		State:         string(repo.State),
+	return ProjectInfo{
+		ProjectID:     p.ProjectID,
+		Name:          p.Name,
+		WorkspaceRoot: p.WorkspaceRoot,
+		VcsKind:       string(p.Vcs.Kind),
+		DefaultBranch: p.Vcs.DefaultBranch,
+		State:         string(p.State),
 	}, nil
 }
 
-// Err returns a channel that receives the HTTP server exit error (or nil on graceful shutdown).
+// IsAuthorizedPath reports whether path lies within an authorized project or
+// managed worktree directory.
+func (i *Instance) IsAuthorizedPath(path string) bool {
+	return i.adapter.IsAuthorizedPath(path)
+}
+
 func (i *Instance) Err() <-chan error { return i.errCh }
 
-// Shutdown gracefully stops the HTTP server, cancels active runs, closes the
-// SQLite store, and releases temporary demo artifacts when present.
 func (i *Instance) Shutdown(ctx context.Context) error {
 	i.closeOnce.Do(func() {
 		if ctx == nil {

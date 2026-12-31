@@ -1,4 +1,5 @@
-// Package gitadapter implements isolated Git work and recoverable local delivery.
+// Package gitadapter implements universal directory authorization, dynamic Git
+// discovery, customizable worktree isolation, live diffing, and recoverable delivery.
 package gitadapter
 
 import (
@@ -30,15 +31,18 @@ var (
 )
 
 type AdapterConfig struct {
-	Allowlist    []string
-	SnapshotRoot string
+	Allowlist           []string
+	SnapshotRoot        string
+	DefaultWorktreeRoot string
 }
 
 type Adapter struct {
-	mu        sync.RWMutex
-	roots     []string
-	snapshots string
-	manager   *worktree.Manager
+	mu                  sync.RWMutex
+	roots               []string
+	worktreeRoots       []string
+	snapshots           string
+	defaultWorktreeRoot string
+	manager             *worktree.Manager
 }
 
 func New(cfg AdapterConfig) *Adapter {
@@ -46,6 +50,18 @@ func New(cfg AdapterConfig) *Adapter {
 	if strings.TrimSpace(cfg.SnapshotRoot) != "" {
 		if path, err := filepath.Abs(cfg.SnapshotRoot); err == nil {
 			a.snapshots = path
+		}
+	}
+	if strings.TrimSpace(cfg.DefaultWorktreeRoot) != "" {
+		if path, err := filepath.Abs(cfg.DefaultWorktreeRoot); err == nil {
+			_ = os.MkdirAll(path, 0700)
+			if real, err := pathguard.NormalizedRealPath(path); err == nil {
+				a.defaultWorktreeRoot = real
+				a.worktreeRoots = append(a.worktreeRoots, real)
+			} else {
+				a.defaultWorktreeRoot = path
+				a.worktreeRoots = append(a.worktreeRoots, path)
+			}
 		}
 	}
 	for _, root := range cfg.Allowlist {
@@ -56,8 +72,15 @@ func New(cfg AdapterConfig) *Adapter {
 			a.roots = append(a.roots, real)
 		}
 	}
-	a.manager = worktree.NewManager(a.roots)
+	a.rebuildManagerLocked()
 	return a
+}
+
+func (a *Adapter) rebuildManagerLocked() {
+	combined := make([]string, 0, len(a.roots)+len(a.worktreeRoots))
+	combined = append(combined, a.roots...)
+	combined = append(combined, a.worktreeRoots...)
+	a.manager = worktree.NewManager(combined)
 }
 
 func denied() error {
@@ -70,7 +93,7 @@ func moved() error {
 	return domain.NewError(domain.ErrCodeTargetMoved, "target changed; sync base and review again")
 }
 func busy() error {
-	return domain.NewError(domain.ErrCodeWorkBusy, "worktree changed or has pending edits")
+	return domain.NewError(domain.ErrCodeThreadBusy, "workspace changed or has pending edits")
 }
 
 func same(a, b string) bool { return a == b || runtime.GOOS == "windows" && strings.EqualFold(a, b) }
@@ -87,9 +110,9 @@ func (a *Adapter) currentManager() *worktree.Manager {
 	return a.manager
 }
 
-// AddAllowRoot authorizes a host-selected directory at runtime (e.g. from a
-// native desktop folder picker). Must only be called by trusted in-process host code.
-func (a *Adapter) AddAllowRoot(ctx context.Context, root string) (string, error) {
+// AddAllowRoot authorizes any existing host-selected directory at runtime (plain
+// folder, multi-repo parent, or Git repository). Must only be called by trusted host code.
+func (a *Adapter) AddAllowRoot(_ context.Context, root string) (string, error) {
 	if strings.TrimSpace(root) == "" {
 		return "", denied()
 	}
@@ -97,8 +120,9 @@ func (a *Adapter) AddAllowRoot(ctx context.Context, root string) (string, error)
 	if err != nil {
 		return "", denied()
 	}
-	if err := validateCheckout(ctx, real); err != nil {
-		return "", err
+	info, err := os.Stat(real)
+	if err != nil || !info.IsDir() {
+		return "", domain.NewError(domain.ErrCodeInvalidRequest, "selected path is not a directory")
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -111,8 +135,45 @@ func (a *Adapter) AddAllowRoot(ctx context.Context, root string) (string, error)
 	copy(next, a.roots)
 	next[len(a.roots)] = real
 	a.roots = next
-	a.manager = worktree.NewManager(next)
+	a.rebuildManagerLocked()
 	return real, nil
+}
+
+// AddManagedWorktreeRoot registers a configured external worktree directory so
+// worktree creation, live diffing, and cleanup remain strictly contained.
+func (a *Adapter) AddManagedWorktreeRoot(root string) (string, error) {
+	root = strings.TrimSpace(root)
+	if root == "" {
+		return "", denied()
+	}
+	abs, err := filepath.Abs(root)
+	if err != nil {
+		return "", denied()
+	}
+	if err := os.MkdirAll(abs, 0700); err != nil {
+		return "", err
+	}
+	real, err := pathguard.NormalizedRealPath(abs)
+	if err != nil {
+		return "", denied()
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, existing := range a.worktreeRoots {
+		if same(existing, real) {
+			return existing, nil
+		}
+	}
+	a.worktreeRoots = append(a.worktreeRoots, real)
+	a.rebuildManagerLocked()
+	return real, nil
+}
+
+// IsAuthorizedPath reports whether path lies inside an authorized project or
+// managed worktree directory (used by desktop host escape hatches).
+func (a *Adapter) IsAuthorizedPath(path string) bool {
+	_, err := a.allowedOrManaged(path)
+	return err == nil
 }
 
 func (a *Adapter) allowed(path string) (string, error) {
@@ -133,8 +194,31 @@ func (a *Adapter) allowed(path string) (string, error) {
 	return "", denied()
 }
 
-// Require the main checkout's own Git directory, not an arbitrary .git
-// redirect or a parent repository discovered above the requested root.
+func (a *Adapter) allowedOrManaged(path string) (string, error) {
+	a.mu.RLock()
+	roots := a.roots
+	wtRoots := a.worktreeRoots
+	a.mu.RUnlock()
+	if strings.TrimSpace(path) == "" {
+		return "", denied()
+	}
+	real, err := pathguard.NormalizedRealPath(path)
+	if err != nil {
+		return "", denied()
+	}
+	for _, root := range roots {
+		if pathguard.IsPathWithin(root, real) {
+			return real, nil
+		}
+	}
+	for _, root := range wtRoots {
+		if pathguard.IsPathWithin(root, real) {
+			return real, nil
+		}
+	}
+	return "", denied()
+}
+
 func (a *Adapter) Repository(ctx context.Context, path string) (string, error) {
 	root, err := a.allowed(path)
 	if err != nil {
@@ -146,18 +230,17 @@ func (a *Adapter) Repository(ctx context.Context, path string) (string, error) {
 	return root, nil
 }
 
-// DefaultBranch resolves a local branch in a checkout authorized by Repository.
 func (a *Adapter) DefaultBranch(ctx context.Context, root, requested string) (string, error) {
 	if requested == "" {
 		head, err := git(ctx, root, "symbolic-ref", "--quiet", "HEAD")
 		if exitOne(err) {
-			return "", domain.NewError(domain.ErrCodeInvalidRequest, "HEAD is detached; switch to a local branch or specify default_branch")
+			return "", domain.NewError(domain.ErrCodeInvalidRequest, "HEAD is detached; switch to a local branch or specify target_branch")
 		}
 		if err != nil {
 			return "", err
 		}
 		if !strings.HasPrefix(head, "refs/heads/") {
-			return "", domain.NewError(domain.ErrCodeInvalidRequest, "switch HEAD to a local branch or specify default_branch")
+			return "", domain.NewError(domain.ErrCodeInvalidRequest, "switch HEAD to a local branch or specify target_branch")
 		}
 		requested = head
 	}
@@ -170,7 +253,6 @@ func localBranch(ctx context.Context, root, requested string) (string, string, e
 	if err != nil {
 		return "", "", domain.NewError(domain.ErrCodeInvalidRequest, "specify a valid local branch name")
 	}
-	// rev-parse can fall back to a tag named refs/heads/<branch>.
 	oid, err := git(ctx, root, "show-ref", "--verify", "--hash", ref)
 	if err != nil || !oidPattern.MatchString(oid) {
 		return "", "", domain.NewError(domain.ErrCodeInvalidRequest, "create the first commit or choose an existing local branch")
@@ -184,7 +266,7 @@ func localBranch(ctx context.Context, root, requested string) (string, string, e
 func validateCheckout(ctx context.Context, root string) error {
 	dot := filepath.Join(root, ".git")
 	if info, err := os.Lstat(dot); err != nil || !info.IsDir() {
-		return denied()
+		return domain.NewError(domain.ErrCodeGitRequired, "directory is not a Git repository root")
 	}
 	dirs, err := git(ctx, root, "rev-parse", "--absolute-git-dir", "--show-toplevel")
 	dir, top, ok := strings.Cut(dirs, "\n")
@@ -232,15 +314,11 @@ func branchRef(ctx context.Context, dir, name string) (string, error) {
 	return ref, nil
 }
 
-// Checkout and rebase can invoke repository-defined external commands even
-// with global/system configuration disabled. Refuse those transformations.
 func checkoutSafe(ctx context.Context, dir string) bool {
 	_, err := git(ctx, dir, "config", "--name-only", "--get-regexp", "^(filter\\..*\\.(clean|smudge|process)|merge\\..*\\.driver)$")
 	return exitOne(err)
 }
 
-// Manager owns worktree lifecycle and inherits the process Git environment.
-// Reject overrides that would redirect its commands to another repository.
 func managerSafe() bool {
 	for _, key := range []string{"GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS"} {
 		if os.Getenv(key) != "" {
@@ -250,15 +328,11 @@ func managerSafe() bool {
 	return true
 }
 
-// CreateWork uses UUIDv7 directory names. Anchor both rules here so ordinary
-// files, other directories and the contents of each checkout stay visible.
 func worktreeIgnore() string {
 	hex := func(n int) string { return strings.Repeat("[0-9a-f]", n) }
 	return "/.gitignore\n/" + hex(8) + "-" + hex(4) + "-7" + hex(3) + "-[89ab]" + hex(3) + "-" + hex(12) + "/\n"
 }
 
-// Older releases created the worktrees without an ignore file. Only adopt
-// a nonempty directory where every entry is a verified linked checkout.
 func (a *Adapter) legacyWorktrees(ctx context.Context, root string, parent *os.Root) bool {
 	entries, err := fs.ReadDir(parent.FS(), ".")
 	if err != nil || len(entries) == 0 {
@@ -272,7 +346,6 @@ func (a *Adapter) legacyWorktrees(ctx context.Context, root string, parent *os.R
 			return false
 		}
 	}
-	// Check both the index and HEAD, including staged deletions of user rules.
 	tracked, err := git(ctx, root, "ls-files", "-z", "--with-tree=HEAD", "--", worktree.WorktreesDirName)
 	if err != nil || tracked != "" {
 		return false
@@ -289,53 +362,52 @@ func (a *Adapter) legacyWorktrees(ctx context.Context, root string, parent *os.R
 	}
 	for _, entry := range entries {
 		tree, ok := registered[entry.Name()]
-		if !ok || tree.BranchShort() != worktree.BranchName(entry.Name()) || !oidPattern.MatchString(tree.Head) || tree.Head == zeros {
+		if !ok || !oidPattern.MatchString(tree.Head) || tree.Head == zeros {
 			return false
 		}
-		ref := domain.WorktreeRef{RepoRoot: root, WorktreePath: tree.Path, BranchName: tree.BranchShort()}
+		short := tree.BranchShort()
+		if short != worktree.BranchName(entry.Name()) && short != "agenthub/thread-"+entry.Name() {
+			return false
+		}
+		ref := domain.WorktreeRef{RepoRoot: root, WorktreePath: tree.Path, BranchName: short}
 		if _, err := a.managed(ctx, ref); err != nil {
 			return false
 		}
 	}
-	// Someone may have added unrelated files while Git was checking the links.
 	now, err := fs.ReadDir(parent.FS(), ".")
 	return err == nil && slices.EqualFunc(entries, now, func(before, after fs.DirEntry) bool {
 		return before.Name() == after.Name() && after.IsDir()
 	})
 }
 
-func (a *Adapter) prepareWorktreeDir(ctx context.Context, root string, missing bool) error {
-	const dir = worktree.WorktreesDirName
+func (a *Adapter) prepareInRepoWorktreeDir(ctx context.Context, root, relDir string, missing bool) error {
 	repo, err := os.OpenRoot(root)
 	if err != nil {
 		return denied()
 	}
 	defer repo.Close()
 
-	// Don't recreate a tracked directory omitted by a sparse checkout or deleted by the user.
 	created := false
 	if missing {
-		tracked, err := git(ctx, root, "ls-files", "-z", "--with-tree=HEAD", "--", dir)
+		tracked, err := git(ctx, root, "ls-files", "-z", "--with-tree=HEAD", "--", relDir)
 		if err != nil {
 			return err
 		}
 		if tracked != "" {
 			return denied()
 		}
-		err = repo.Mkdir(dir, 0750)
+		err = repo.Mkdir(relDir, 0750)
 		if err != nil && !os.IsExist(err) {
 			return err
 		}
 		created = err == nil
 	}
-	// Pin the directory and verify it is still the named, non-link entry
-	// before opening the ignore file relative to that handle.
-	parent, err := repo.OpenRoot(dir)
+	parent, err := repo.OpenRoot(relDir)
 	if err != nil {
 		return denied()
 	}
 	defer parent.Close()
-	entry, err := repo.Lstat(dir)
+	entry, err := repo.Lstat(relDir)
 	if err != nil || !entry.IsDir() {
 		return denied()
 	}
@@ -349,16 +421,14 @@ func (a *Adapter) prepareWorktreeDir(ctx context.Context, root string, missing b
 			}
 			return nil
 		}
-		if !a.legacyWorktrees(ctx, root, parent) {
+		if relDir != worktree.WorktreesDirName || !a.legacyWorktrees(ctx, root, parent) {
 			return nil
 		}
 	}
 	if err := publishIgnore(parent); err != nil {
-		// A fresh, empty directory would look user-owned on retry. Remove
-		// only our directory, and only if it is still empty and unchanged.
 		if created {
-			if current, statErr := repo.Lstat(dir); statErr == nil && os.SameFile(entry, current) {
-				return errors.Join(err, repo.Remove(dir))
+			if current, statErr := repo.Lstat(relDir); statErr == nil && os.SameFile(entry, current) {
+				return errors.Join(err, repo.Remove(relDir))
 			}
 		}
 		return err
@@ -366,8 +436,6 @@ func (a *Adapter) prepareWorktreeDir(ctx context.Context, root string, missing b
 	return nil
 }
 
-// Publish a complete ignore file without replacing a concurrent user's file.
-// A hard link installs the finished inode or fails if the name exists.
 func publishIgnore(parent *os.Root) (err error) {
 	tmp := ".gitignore-" + domain.NewUUIDv7()
 	f, err := parent.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
@@ -389,8 +457,6 @@ func publishIgnore(parent *os.Root) (err error) {
 	return err
 }
 
-// Git enumerates other linked worktrees while adding one, and can see an
-// incomplete commondir. Adapters in this process share a gate per real root.
 var creatingWorktree sync.Map // normalized repository root -> chan struct{}
 
 func lockCreation(ctx context.Context, root string) (func(), error) {
@@ -429,7 +495,7 @@ func (a *Adapter) PrepareWorktree(ctx context.Context, spec domain.WorktreeSpec)
 			return zero, denied()
 		}
 	}
-	if !managerSafe() || !idPattern.MatchString(spec.WorkID) || !validPath(spec.WorkID) {
+	if !managerSafe() || !idPattern.MatchString(spec.ThreadID) || !validPath(spec.ThreadID) {
 		return zero, denied()
 	}
 	unlock, err := lockCreation(ctx, root)
@@ -437,18 +503,7 @@ func (a *Adapter) PrepareWorktree(ctx context.Context, spec domain.WorktreeSpec)
 		return zero, err
 	}
 	defer unlock()
-	parent := filepath.Join(root, worktree.WorktreesDirName)
-	parentInfo, err := os.Lstat(parent)
-	if !os.IsNotExist(err) && (err != nil || !parentInfo.IsDir()) {
-		return zero, denied()
-	}
-	dest := filepath.Join(parent, spec.WorkID)
-	if real, err := pathguard.ResolveWithin(root, dest); err != nil || !same(real, dest) {
-		return zero, denied()
-	}
-	if info, err := os.Lstat(dest); !os.IsNotExist(err) && (err != nil || !info.IsDir()) {
-		return zero, denied()
-	}
+
 	base := spec.BaseRef
 	if base == "" {
 		base, err = git(ctx, root, "symbolic-ref", "--quiet", "HEAD")
@@ -463,19 +518,91 @@ func (a *Adapter) PrepareWorktree(ctx context.Context, spec domain.WorktreeSpec)
 	if !checkoutSafe(ctx, root) {
 		return zero, unsupported()
 	}
-	if err := a.prepareWorktreeDir(ctx, root, parentInfo == nil); err != nil {
-		return zero, err
+
+	// Resolve worktree parent directory: explicit absolute path, in-repo relative
+	// directory (e.g. ".worktrees"), external default (<data_dir>/worktrees/<project_id>),
+	// or in-repo fallback (.agenthub-worktrees).
+	var baseDir string
+	reqRoot := strings.TrimSpace(spec.WorktreeRoot)
+	switch {
+	case reqRoot != "" && filepath.IsAbs(reqRoot):
+		managedRoot, err := a.AddManagedWorktreeRoot(reqRoot)
+		if err != nil {
+			return zero, err
+		}
+		sub := spec.ProjectID
+		if !idPattern.MatchString(sub) {
+			sub = filepath.Base(root)
+		}
+		baseDir = filepath.Join(managedRoot, sub)
+		if err := os.MkdirAll(baseDir, 0750); err != nil {
+			return zero, err
+		}
+	case reqRoot != "":
+		cleanRel := filepath.Clean(reqRoot)
+		if !filepath.IsLocal(cleanRel) || cleanRel == "." || strings.ContainsAny(cleanRel, `/\`) {
+			return zero, domain.NewError(domain.ErrCodeInvalidRequest, "relative worktree_root must be a single directory name such as .worktrees")
+		}
+		parent := filepath.Join(root, cleanRel)
+		parentInfo, err := os.Lstat(parent)
+		if !os.IsNotExist(err) && (err != nil || !parentInfo.IsDir()) {
+			return zero, denied()
+		}
+		if err := a.prepareInRepoWorktreeDir(ctx, root, cleanRel, parentInfo == nil); err != nil {
+			return zero, err
+		}
+		baseDir = parent
+	case a.defaultWorktreeRoot != "":
+		sub := spec.ProjectID
+		if !idPattern.MatchString(sub) {
+			sub = filepath.Base(root)
+		}
+		baseDir = filepath.Join(a.defaultWorktreeRoot, sub)
+		if err := os.MkdirAll(baseDir, 0750); err != nil {
+			return zero, err
+		}
+	default:
+		parent := filepath.Join(root, worktree.WorktreesDirName)
+		parentInfo, err := os.Lstat(parent)
+		if !os.IsNotExist(err) && (err != nil || !parentInfo.IsDir()) {
+			return zero, denied()
+		}
+		if err := a.prepareInRepoWorktreeDir(ctx, root, worktree.WorktreesDirName, parentInfo == nil); err != nil {
+			return zero, err
+		}
+		baseDir = parent
 	}
+
+	dest := filepath.Join(baseDir, spec.ThreadID)
+	if info, err := os.Lstat(dest); !os.IsNotExist(err) && (err != nil || !info.IsDir()) {
+		return zero, denied()
+	}
+
+	prefix := strings.TrimSpace(spec.BranchPrefix)
+	if prefix == "" {
+		prefix = "agenthub/"
+	}
+	if !strings.HasSuffix(prefix, "/") && !strings.HasSuffix(prefix, "-") {
+		prefix += "/"
+	}
+	wtPrefix := prefix + "thread-"
 	info, err := a.currentManager().Create(ctx, worktree.CreateRequest{
-		RepoRoot:  root,
-		ThreadID:  spec.WorkID,
-		BaseRef:   oid,
-		GitConfig: []string{"core.autocrlf=false", "core.hooksPath=" + os.DevNull, "core.ignoreCase=false"},
+		RepoRoot:     root,
+		ThreadID:     spec.ThreadID,
+		BranchPrefix: wtPrefix,
+		BaseRef:      oid,
+		BaseDir:      baseDir,
+		GitConfig:    []string{"core.autocrlf=false", "core.hooksPath=" + os.DevNull, "core.ignoreCase=false"},
 	})
 	if err != nil {
 		return zero, err
 	}
-	return domain.WorktreeRef{RepoRoot: root, WorktreePath: info.Path, BranchName: info.BranchShort(), BaseCommit: info.Head}, nil
+	return domain.WorktreeRef{
+		RepoRoot:     root,
+		WorktreePath: info.Path,
+		BranchName:   info.BranchShort(),
+		BaseCommit:   info.Head,
+	}, nil
 }
 
 func (a *Adapter) managed(ctx context.Context, ref domain.WorktreeRef) (string, error) {
@@ -483,7 +610,7 @@ func (a *Adapter) managed(ctx context.Context, ref domain.WorktreeRef) (string, 
 	if err != nil {
 		return "", err
 	}
-	path, err := a.allowed(ref.WorktreePath)
+	path, err := a.allowedOrManaged(ref.WorktreePath)
 	if err != nil {
 		return "", err
 	}
@@ -491,8 +618,7 @@ func (a *Adapter) managed(ctx context.Context, ref domain.WorktreeRef) (string, 
 		return "", domain.NewError(domain.ErrCodeMainWorktreeProtected, "cannot operate on main worktree")
 	}
 	id := filepath.Base(path)
-	if !same(filepath.Dir(path), filepath.Join(root, worktree.WorktreesDirName)) || !idPattern.MatchString(id) ||
-		ref.BranchName != worktree.BranchName(id) {
+	if !idPattern.MatchString(id) || strings.TrimSpace(ref.BranchName) == "" {
 		return "", denied()
 	}
 	dirs, err := git(ctx, path, "rev-parse", "--absolute-git-dir", "--show-toplevel", "--path-format=absolute", "--git-common-dir")
@@ -522,7 +648,7 @@ func (a *Adapter) managed(ctx context.Context, ref domain.WorktreeRef) (string, 
 	return path, nil
 }
 
-func (a *Adapter) CleanupWorktree(ctx context.Context, ref domain.WorktreeRef) error {
+func (a *Adapter) CleanupWorktree(ctx context.Context, ref domain.WorktreeRef, force bool) error {
 	path, err := a.managed(ctx, ref)
 	if err != nil {
 		return err
@@ -533,7 +659,13 @@ func (a *Adapter) CleanupWorktree(ctx context.Context, ref domain.WorktreeRef) e
 	if !checkoutSafe(ctx, path) {
 		return unsupported()
 	}
-	err = a.currentManager().Remove(ctx, ref.RepoRoot, path, false)
+	if !force {
+		head, err := git(ctx, path, "rev-parse", "HEAD")
+		if err != nil || !idle(ctx, path) || !clean(ctx, path, head) {
+			return domain.NewError(domain.ErrCodeWorkspaceDirty, "worktree has uncommitted or untracked changes; commit, deliver, or confirm force delete")
+		}
+	}
+	err = a.currentManager().Remove(ctx, ref.RepoRoot, path, force)
 	if errors.Is(err, worktree.ErrNotManagedWorktree) || errors.Is(err, worktree.ErrOutsideAllowlist) {
 		return denied()
 	}
@@ -571,7 +703,7 @@ func (a *Adapter) SyncBase(ctx context.Context, ref domain.WorktreeRef, targetBr
 		defer cancel()
 		if !idle(cleanup, path) {
 			if _, abortErr := git(cleanup, path, "rebase", "--abort"); abortErr != nil {
-				return "", domain.WrapError(domain.ErrCodeWorkBusy, "rebase failed; inspect worktree before retrying", abortErr)
+				return "", domain.WrapError(domain.ErrCodeThreadBusy, "rebase failed; inspect worktree before retrying", abortErr)
 			}
 		}
 		return "", domain.WrapError(domain.ErrCodeTargetMoved, "rebase failed; resolve conflicting edits before syncing again", err)

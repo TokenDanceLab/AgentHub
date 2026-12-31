@@ -2,28 +2,44 @@ package domain
 
 import "time"
 
-// Typed state enums matching RFC-001 SQLite v0001 CHECK constraints verbatim.
+// Typed state enums matching the SQLite v3 ADE schema CHECK constraints.
 
-type RepoState string
+type ProjectState string
 
 const (
-	RepoStateActive   RepoState = "active"
-	RepoStateArchived RepoState = "archived"
+	ProjectStateActive   ProjectState = "active"
+	ProjectStateArchived ProjectState = "archived"
 )
 
-type AdapterKind string
+type VcsKind string
 
 const (
-	AdapterKindGit      AdapterKind = "git"
-	AdapterKindArtifact AdapterKind = "artifact"
+	VcsKindNone      VcsKind = "none"
+	VcsKindGit       VcsKind = "git"
+	VcsKindMultiRepo VcsKind = "multi_repo"
 )
 
-type WorkState string
+type EnvMode string
 
 const (
-	WorkStateOpen      WorkState = "open"
-	WorkStateDelivered WorkState = "delivered"
-	WorkStateArchived  WorkState = "archived"
+	EnvModeLocal    EnvMode = "local"
+	EnvModeWorktree EnvMode = "worktree"
+)
+
+type RuntimeMode string
+
+const (
+	RuntimeModeSupervised RuntimeMode = "supervised"
+	RuntimeModeAutoEdit   RuntimeMode = "auto_edit"
+	RuntimeModeFullAccess RuntimeMode = "full_access"
+)
+
+type ThreadState string
+
+const (
+	ThreadStateActive   ThreadState = "active"
+	ThreadStateSettled  ThreadState = "settled"
+	ThreadStateArchived ThreadState = "archived"
 )
 
 type RunKind string
@@ -73,9 +89,9 @@ const (
 type PermissionTier string
 
 const (
-	PermissionTierT0 PermissionTier = "T0" // auto-allowed read-only inside worktree (audited via events)
-	PermissionTierT1 PermissionTier = "T1" // worktree write / standard test/build; allows approved_for_run
-	PermissionTierT2 PermissionTier = "T2" // high-risk / unknown; strictly one-shot only
+	PermissionTierT0 PermissionTier = "T0"
+	PermissionTierT1 PermissionTier = "T1"
+	PermissionTierT2 PermissionTier = "T2"
 )
 
 type InteractionState string
@@ -154,34 +170,108 @@ const (
 	ObservationOutcomeUnknown    ObservationOutcome = "unknown"
 )
 
-// Core entities persisted in SQLite v0001.
+// Core entities persisted in SQLite v3.
 
-type Repo struct {
-	RepoID        string    `json:"repo_id"`
-	RootPath      string    `json:"root_path"`
-	DefaultBranch string    `json:"default_branch"`
-	State         RepoState `json:"state"`
-	CreatedAt     int64     `json:"created_at"`
+type EnvironmentSettings struct {
+	DefaultEnvMode     EnvMode     `json:"default_env_mode"`
+	WorktreeRoot       string      `json:"worktree_root"`
+	BranchPrefix       string      `json:"branch_prefix"`
+	DefaultRuntimeMode RuntimeMode `json:"default_runtime_mode"`
 }
 
-type Work struct {
-	WorkID       string      `json:"work_id"`
-	RepoID       string      `json:"repo_id"`
-	Title        string      `json:"title"`
-	Goal         string      `json:"goal"`
-	AdapterKind  AdapterKind `json:"adapter_kind"`
-	WorktreePath string      `json:"worktree_path"`
-	BranchName   string      `json:"branch_name"`
-	BaseCommit   string      `json:"base_commit"`
-	TargetBranch string      `json:"target_branch"`
-	State        WorkState   `json:"state"`
-	CreatedAt    int64       `json:"created_at"`
-	UpdatedAt    int64       `json:"updated_at"`
+func DefaultEnvironmentSettings() EnvironmentSettings {
+	return EnvironmentSettings{
+		DefaultEnvMode:     EnvModeLocal,
+		WorktreeRoot:       "",
+		BranchPrefix:       "agenthub/",
+		DefaultRuntimeMode: RuntimeModeAutoEdit,
+	}
+}
+
+type EnvironmentMeta struct {
+	EnvironmentID string              `json:"environment_id"`
+	Epoch         int64               `json:"epoch"`
+	Settings      EnvironmentSettings `json:"settings"`
+	CreatedAt     int64               `json:"created_at"`
+	UpdatedAt     int64               `json:"updated_at"`
+}
+
+type ProjectSettings struct {
+	DefaultEnvMode     EnvMode     `json:"default_env_mode,omitempty"`
+	WorktreeRoot       string      `json:"worktree_root,omitempty"`
+	BranchPrefix       string      `json:"branch_prefix,omitempty"`
+	DefaultRuntimeMode RuntimeMode `json:"default_runtime_mode,omitempty"`
+	DefaultBranch      string      `json:"default_branch,omitempty"`
+	IgnoreRepositories []string    `json:"ignore_repositories,omitempty"`
+}
+
+type ChildRepo struct {
+	RelPath       string   `json:"rel_path"`
+	Name          string   `json:"name"`
+	DefaultBranch string   `json:"default_branch,omitempty"`
+	HasCommits    bool     `json:"has_commits"`
+	Branches      []string `json:"branches,omitempty"`
+}
+
+type ProjectVcs struct {
+	Kind          VcsKind     `json:"kind"`
+	DefaultBranch string      `json:"default_branch,omitempty"`
+	HasCommits    bool        `json:"has_commits,omitempty"`
+	Branches      []string    `json:"branches,omitempty"`
+	Repositories  []ChildRepo `json:"repositories,omitempty"`
+}
+
+type ProjectCheckConfig struct {
+	Name           string   `json:"name"`
+	Command        []string `json:"command"`
+	TimeoutSeconds int      `json:"timeout_seconds,omitempty"`
+	CommandHash    string   `json:"command_hash,omitempty"`
+	Approved       bool     `json:"approved,omitempty"`
+}
+
+type ProjectConfig struct {
+	DefaultEnvMode        EnvMode              `json:"default_env_mode,omitempty"`
+	IgnoreRepositories    []string             `json:"ignore_repositories,omitempty"`
+	Checks                []ProjectCheckConfig `json:"checks,omitempty"`
+	WorktreeSetup         string               `json:"worktree_setup,omitempty"`
+	WorktreeSetupHash     string               `json:"worktree_setup_hash,omitempty"`
+	WorktreeSetupApproved bool                 `json:"worktree_setup_approved,omitempty"`
+}
+
+type Project struct {
+	ProjectID     string          `json:"project_id"`
+	Name          string          `json:"name"`
+	WorkspaceRoot string          `json:"workspace_root"`
+	IsScratch     bool            `json:"is_scratch,omitempty"`
+	Pinned        bool            `json:"pinned,omitempty"`
+	State         ProjectState    `json:"state"`
+	Settings      ProjectSettings `json:"settings,omitempty"`
+	Vcs           ProjectVcs      `json:"vcs"`
+	Config        *ProjectConfig  `json:"config,omitempty"`
+	CreatedAt     int64           `json:"created_at"`
+	UpdatedAt     int64           `json:"updated_at"`
+}
+
+type Thread struct {
+	ThreadID      string      `json:"thread_id"`
+	ProjectID     string      `json:"project_id"`
+	Title         string      `json:"title"`
+	Goal          string      `json:"goal,omitempty"`
+	EnvMode       EnvMode     `json:"env_mode"`
+	RuntimeMode   RuntimeMode `json:"runtime_mode"`
+	WorkspacePath string      `json:"workspace_path"`
+	BranchName    string      `json:"branch_name,omitempty"`
+	BaseCommit    string      `json:"base_commit,omitempty"`
+	TargetBranch  string      `json:"target_branch,omitempty"`
+	State         ThreadState `json:"state"`
+	CreatedAt     int64       `json:"created_at"`
+	UpdatedAt     int64       `json:"updated_at"`
 }
 
 type Run struct {
 	RunID             string        `json:"run_id"`
-	WorkID            string        `json:"work_id"`
+	ThreadID          string        `json:"thread_id"`
+	WorkspacePath     string        `json:"workspace_path"`
 	Attempt           int           `json:"attempt"`
 	Kind              RunKind       `json:"kind"`
 	HarnessID         string        `json:"harness_id"`
@@ -214,7 +304,7 @@ type Interaction struct {
 
 type Revision struct {
 	RevisionID       string         `json:"revision_id"`
-	WorkID           string         `json:"work_id"`
+	ThreadID         string         `json:"thread_id"`
 	Seq              int            `json:"seq"`
 	ParentRevisionID *string        `json:"parent_revision_id,omitempty"`
 	Source           RevisionSource `json:"source"`
@@ -255,10 +345,10 @@ type Decision struct {
 
 type Delivery struct {
 	DeliveryID     string        `json:"delivery_id"`
-	WorkID         string        `json:"work_id"`
+	ThreadID       string        `json:"thread_id"`
 	RevisionID     string        `json:"revision_id"`
 	ContentDigest  string        `json:"content_digest"`
-	DecisionID     string        `json:"decision_id"`
+	DecisionID     *string       `json:"decision_id,omitempty"`
 	Mode           DeliveryMode  `json:"mode"`
 	TargetDigest   string        `json:"target_digest"`
 	TargetKey      string        `json:"target_key"`
@@ -273,7 +363,7 @@ type Delivery struct {
 
 type Event struct {
 	Seq         int64   `json:"seq"`
-	WorkID      *string `json:"work_id,omitempty"`
+	ThreadID    *string `json:"thread_id,omitempty"`
 	RunID       *string `json:"run_id,omitempty"`
 	EventType   string  `json:"event_type"`
 	PayloadJSON string  `json:"payload_json"`
@@ -297,7 +387,7 @@ type DrainProof struct {
 
 type DeliveryIntent struct {
 	DeliveryID     string
-	WorkID         string
+	ThreadID       string
 	RevisionID     string
 	ContentDigest  string
 	Mode           DeliveryMode
@@ -328,7 +418,7 @@ type ReconcileReport struct {
 	UncertainDeliveries     int    `json:"uncertain_deliveries"`
 }
 
-// Harness protocol-neutral DTOs (M1 execution seam).
+// Harness protocol-neutral DTOs.
 
 type HarnessCapabilities struct {
 	Streaming              bool `json:"streaming"`
@@ -350,9 +440,9 @@ type HarnessProfile struct {
 }
 
 type RunIdentity struct {
-	WorkID  string
-	RunID   string
-	Attempt int
+	ThreadID string
+	RunID    string
+	Attempt  int
 }
 
 type ProbeResult struct {
@@ -367,9 +457,10 @@ type ProbeResult struct {
 
 type TurnRequest struct {
 	Owner           RunIdentity
-	WorktreeRoot    string
+	WorkspacePath   string
 	Instruction     string
 	ResumeSessionID string
+	RuntimeMode     RuntimeMode
 }
 
 type TurnEvent struct {
@@ -378,12 +469,12 @@ type TurnEvent struct {
 	Summary       string
 	Delta         string
 	SessionID     string
-	SessionResume bool // Negotiated on session_bound, before the prompt is sent.
+	SessionResume bool
 }
 
 type TurnResult struct {
 	SessionID     string
-	SessionResume bool // The bound session supports loading in a later turn.
+	SessionResume bool
 	StopReason    string
 	ExitCode      int
 	Quiescent     bool
@@ -391,6 +482,7 @@ type TurnResult struct {
 
 type PermissionRequest struct {
 	Owner         RunIdentity
+	RuntimeMode   RuntimeMode
 	RequestID     string
 	Tier          PermissionTier
 	ScopeKey      string

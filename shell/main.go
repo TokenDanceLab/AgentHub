@@ -47,6 +47,8 @@ func start(ctx context.Context, fs *flag.FlagSet, args []string) (*HostService, 
 		caller:         callerURL,
 		pick:           pickDirectory,
 		open:           mygo.Shell.OpenExternal,
+		openDir:        openOSDirectory,
+		openTerm:       openOSTerminal,
 		demo:           *demo,
 	}
 	if *demo {
@@ -54,7 +56,7 @@ func start(ctx context.Context, fs *flag.FlagSet, args []string) (*HostService, 
 		if err != nil {
 			return nil, err
 		}
-		h.engine, h.workID = d.Instance, d.WorkID
+		h.engine, h.threadID = d.Instance, d.ThreadID
 		return h, nil
 	}
 

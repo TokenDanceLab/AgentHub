@@ -43,7 +43,7 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) bool {
 		reject(w, domain.ErrCodeUnauthorized)
 		return false
 	}
-	if r.Method == http.MethodPost {
+	if r.Method == http.MethodPost || r.Method == http.MethodPatch || r.Method == http.MethodDelete {
 		csrf := r.Header.Values("X-AgentHub-CSRF")
 		if r.Header.Get("Origin") == "" || len(csrf) != 1 || csrf[0] != "1" {
 			reject(w, domain.ErrCodeCSRFRequired)
@@ -148,7 +148,7 @@ func (s *Server) issuePairCodeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	code, expires := s.IssuePairCode()
 	if code == "" {
-		reject(w, domain.ErrCodeWorkBusy)
+		reject(w, domain.ErrCodeThreadBusy)
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{

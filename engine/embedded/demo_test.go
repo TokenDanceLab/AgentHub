@@ -74,7 +74,7 @@ func (c demoClient) api(t *testing.T, path string, in any, status int, out any) 
 	}
 }
 
-func (c demoClient) wait(t *testing.T, ready func(domain.WorkDetail) bool) domain.WorkDetail {
+func (c demoClient) wait(t *testing.T, ready func(domain.ThreadDetail) bool) domain.ThreadDetail {
 	t.Helper()
 	tick := time.NewTicker(50 * time.Millisecond)
 	defer tick.Stop()
@@ -82,12 +82,12 @@ func (c demoClient) wait(t *testing.T, ready func(domain.WorkDetail) bool) domai
 	defer deadline.Stop()
 	for {
 		var snap domain.EngineSnapshot
-		c.api(t, "snapshot?work_id="+c.WorkID, nil, 200, &snap)
+		c.api(t, "snapshot?thread_id="+c.ThreadID, nil, 200, &snap)
 		if len(snap.Harnesses) != 1 || snap.Harnesses[0].ID != "demo" {
 			t.Fatal("demo exposed non-scripted harnesses")
 		}
 		if snap.Selected == nil {
-			t.Fatal("missing demo work")
+			t.Fatal("missing demo thread")
 		}
 		w := *snap.Selected
 		if ready(w) {
@@ -106,16 +106,16 @@ func (c demoClient) wait(t *testing.T, ready func(domain.WorkDetail) bool) domai
 	}
 }
 
-func (c demoClient) pending(t *testing.T, tier domain.PermissionTier) domain.WorkDetail {
+func (c demoClient) pending(t *testing.T, tier domain.PermissionTier) domain.ThreadDetail {
 	t.Helper()
-	w := c.wait(t, func(w domain.WorkDetail) bool { return len(w.Interactions) == 1 })
+	w := c.wait(t, func(w domain.ThreadDetail) bool { return len(w.Interactions) == 1 })
 	if len(w.Runs) != 1 || w.Runs[0].HarnessID != "demo" || w.Interactions[0].Tier != tier || len(w.Revisions) != 0 {
 		t.Fatalf("unexpected approval: %+v", w)
 	}
 	return w
 }
 
-func (c demoClient) decide(t *testing.T, w domain.WorkDetail, state domain.InteractionState, status int) {
+func (c demoClient) decide(t *testing.T, w domain.ThreadDetail, state domain.InteractionState, status int) {
 	t.Helper()
 	i := w.Interactions[0]
 	c.api(t, "interactions/"+i.InteractionID+"/decide", domain.DecideInteractionInput{RunID: i.RunID, Decision: state}, status, nil)
@@ -126,8 +126,8 @@ func TestDemoDelivery(t *testing.T) {
 		t.Run(string(mode), func(t *testing.T) {
 			c := launchDemo(t, false)
 			w := c.pending(t, domain.PermissionTierT1)
-			work := w.Work
-			if _, err := os.Stat(filepath.Join(work.WorktreePath, "greet.go")); !os.IsNotExist(err) {
+			thread := w.Thread
+			if _, err := os.Stat(filepath.Join(thread.WorkspacePath, "greet.go")); !os.IsNotExist(err) {
 				t.Fatal("write before approval")
 			}
 			var output domain.RunOutputPage
@@ -140,26 +140,29 @@ func TestDemoDelivery(t *testing.T) {
 			c.decide(t, w, domain.InteractionStateApprovedForRun, 200)
 			w = c.pending(t, domain.PermissionTierT2)
 			c.decide(t, w, domain.InteractionStateApprovedForRun, 400)
-			if _, err := os.Stat(filepath.Join(work.WorktreePath, "legacy.go")); err != nil {
+			if _, err := os.Stat(filepath.Join(thread.WorkspacePath, "legacy.go")); err != nil {
 				t.Fatal(err)
 			}
 			c.decide(t, w, domain.InteractionStateApprovedOnce, 200)
-			w = c.wait(t, func(w domain.WorkDetail) bool { return len(w.Revisions) == 1 })
+			w = c.wait(t, func(w domain.ThreadDetail) bool { return len(w.Revisions) == 1 })
 			rev := w.Revisions[0]
+			var live domain.LiveDiffResult
+			c.api(t, "threads/"+c.ThreadID+"/diff", nil, 200, &live)
+			if live.Summary.FilesChanged != 3 || len(live.Files) != 3 {
+				t.Fatalf("unexpected live diff: %+v", live)
+			}
 			var diff domain.RevisionDiff
 			c.api(t, "revisions/"+rev.RevisionID+"/diff?content_digest="+rev.ContentDigest, nil, 200, &diff)
 			if diff.ContentDigest != rev.ContentDigest || len(diff.Files) != 3 {
 				t.Fatalf("unexpected diff: %+v", diff)
 			}
-			c.api(t, "checks", domain.StartCheckInput{WorkID: c.WorkID, RevisionID: rev.RevisionID, ExpectedRevisionDigest: rev.ContentDigest, CheckName: "go-test"}, 202, nil)
-			w = c.wait(t, func(w domain.WorkDetail) bool { return w.Revisions[0].State == domain.RevisionStateVerified })
+			c.api(t, "checks", domain.StartCheckInput{ThreadID: c.ThreadID, RevisionID: rev.RevisionID, ExpectedRevisionDigest: rev.ContentDigest, CheckName: "go-test"}, 202, nil)
+			w = c.wait(t, func(w domain.ThreadDetail) bool { return w.Revisions[0].State == domain.RevisionStateVerified })
 			if len(w.Checks) != 1 || w.Checks[0].Status != domain.CheckStatusPassed || !strings.Contains(w.Checks[0].EvidenceJSON, "example.com/welcome") {
 				t.Fatalf("missing go test evidence: %+v", w.Checks)
 			}
-			var dec domain.Decision
-			c.api(t, "decisions", domain.RecordDecisionInput{WorkID: c.WorkID, RevisionID: rev.RevisionID, ExpectedRevisionDigest: rev.ContentDigest, Mode: mode, Verdict: domain.DecisionVerdictAccept}, 201, &dec)
 			var del domain.Delivery
-			c.api(t, "deliveries", domain.DeliverInput{Op: "deliver", Mode: mode, WorkID: c.WorkID, RevisionID: rev.RevisionID, ExpectedRevisionDigest: rev.ContentDigest, DecisionID: dec.DecisionID, IdempotencyKey: "demo-" + c.WorkID}, 202, &del)
+			c.api(t, "deliveries", domain.DeliverInput{Op: "deliver", Mode: mode, ThreadID: c.ThreadID, RevisionID: rev.RevisionID, ExpectedRevisionDigest: rev.ContentDigest, IdempotencyKey: "demo-" + c.ThreadID}, 202, &del)
 			if del.State != domain.DeliveryStateCommitted {
 				t.Fatalf("delivery: %+v", del)
 			}
@@ -176,18 +179,18 @@ func TestDemoDelivery(t *testing.T) {
 			}
 			ref := "main"
 			if mode == domain.DeliveryModeBranch {
-				ref = "agenthub/" + c.WorkID
-				if git("rev-parse", "main") != work.BaseCommit {
+				ref = "agenthub/" + c.ThreadID
+				if git("rev-parse", "main") != thread.BaseCommit {
 					t.Fatal("branch delivery moved main")
 				}
 			} else if git("status", "--porcelain") != "" {
 				t.Fatal("local checkout differs from HEAD")
 			}
-			if git("rev-parse", ref+"^") != work.BaseCommit || git("ls-tree", "--name-only", ref) != ".gitignore\ngo.mod\ngreet.go\ngreet_test.go" {
-				t.Fatal("wrong delivered tree or parent")
+			if git("rev-parse", ref+"^") != thread.BaseCommit || git("ls-tree", "--name-only", ref) != "go.mod\ngreet.go\ngreet_test.go" {
+				t.Fatalf("wrong delivered tree or parent: %q", git("ls-tree", "--name-only", ref))
 			}
 			for _, name := range []string{"greet.go", "greet_test.go"} {
-				b, err := os.ReadFile(filepath.Join(work.WorktreePath, name))
+				b, err := os.ReadFile(filepath.Join(thread.WorkspacePath, name))
 				if err != nil || git("show", ref+":"+name) != strings.TrimSpace(string(b)) {
 					t.Fatalf("wrong delivered %s: %v", name, err)
 				}
@@ -206,11 +209,11 @@ func TestDemoRejectAndKeep(t *testing.T) {
 	}()
 	w := c.pending(t, domain.PermissionTierT1)
 	c.decide(t, w, domain.InteractionStateRejected, 200)
-	w = c.wait(t, func(w domain.WorkDetail) bool { return w.Runs[0].State == domain.RunStateFailed })
+	w = c.wait(t, func(w domain.ThreadDetail) bool { return w.Runs[0].State == domain.RunStateFailed })
 	if len(w.Revisions) != 0 {
 		t.Fatal("rejection produced a revision")
 	}
-	if _, err := os.Stat(filepath.Join(w.Work.WorktreePath, "greet.go")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(w.Thread.WorkspacePath, "greet.go")); !os.IsNotExist(err) {
 		t.Fatal("rejected write applied")
 	}
 	if err := c.Shutdown(nil); err != nil {

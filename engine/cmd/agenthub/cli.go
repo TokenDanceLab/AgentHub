@@ -189,15 +189,15 @@ func runSubmit(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	fs := flag.NewFlagSet("submit", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	dataDir := fs.String("data-dir", defaultDataDir(), "engine data directory")
-	workID := fs.String("work", "", "work ID")
+	threadID := fs.String("thread", "", "thread ID")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	if strings.TrimSpace(*workID) == "" {
-		_, _ = fmt.Fprintln(stderr, "submit requires --work <work-id>")
+	if strings.TrimSpace(*threadID) == "" {
+		_, _ = fmt.Fprintln(stderr, "submit requires --thread <thread-id>")
 		return 2
 	}
-	return callEngine(ctx, *dataDir, http.MethodPost, "/v2/works/"+*workID+"/revisions", map[string]any{}, stdout, stderr)
+	return callEngine(ctx, *dataDir, http.MethodPost, "/v2/threads/"+*threadID+"/revisions", map[string]any{}, stdout, stderr)
 }
 
 func runHarnessCLI(ctx context.Context, args []string, stdout, stderr io.Writer) int {
@@ -233,14 +233,14 @@ func runHarnessCLI(ctx context.Context, args []string, stdout, stderr io.Writer)
 	}
 }
 
-func runWorkCLI(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+func runThreadCLI(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		_, _ = fmt.Fprintln(stderr, "usage: agenthub work <create|list> [flags]")
+		_, _ = fmt.Fprintln(stderr, "usage: agenthub thread <create|list> [flags]")
 		return 2
 	}
 	switch args[0] {
 	case "list":
-		fs := flag.NewFlagSet("work list", flag.ContinueOnError)
+		fs := flag.NewFlagSet("thread list", flag.ContinueOnError)
 		fs.SetOutput(stderr)
 		dataDir := fs.String("data-dir", defaultDataDir(), "engine data directory")
 		if err := fs.Parse(args[1:]); err != nil {
@@ -248,28 +248,32 @@ func runWorkCLI(ctx context.Context, args []string, stdout, stderr io.Writer) in
 		}
 		return callEngine(ctx, *dataDir, http.MethodGet, "/v2/snapshot", nil, stdout, stderr)
 	case "create":
-		fs := flag.NewFlagSet("work create", flag.ContinueOnError)
+		fs := flag.NewFlagSet("thread create", flag.ContinueOnError)
 		fs.SetOutput(stderr)
 		dataDir := fs.String("data-dir", defaultDataDir(), "engine data directory")
-		repoID := fs.String("repo", "", "repo ID")
-		title := fs.String("title", "", "work title")
-		goal := fs.String("goal", "", "work goal")
+		projectID := fs.String("project", "", "project ID")
+		title := fs.String("title", "", "thread title")
+		goal := fs.String("goal", "", "thread goal")
+		envMode := fs.String("env-mode", "", "local or worktree")
+		runtimeMode := fs.String("runtime-mode", "", "supervised, auto_edit, or full_access")
 		target := fs.String("target", "", "target branch")
 		startRun := fs.Bool("start", false, "immediately start run")
 		harnessID := fs.String("harness", "", "harness ID")
 		if err := fs.Parse(args[1:]); err != nil {
 			return 2
 		}
-		return callEngine(ctx, *dataDir, http.MethodPost, "/v2/works", domain.CreateWorkInput{
-			RepoID:       *repoID,
+		return callEngine(ctx, *dataDir, http.MethodPost, "/v2/threads", domain.CreateThreadInput{
+			ProjectID:    *projectID,
 			Title:        *title,
 			Goal:         *goal,
+			EnvMode:      domain.EnvMode(*envMode),
+			RuntimeMode:  domain.RuntimeMode(*runtimeMode),
 			TargetBranch: *target,
 			StartRun:     *startRun,
 			HarnessID:    *harnessID,
 		}, stdout, stderr)
 	default:
-		_, _ = fmt.Fprintf(stderr, "unknown work subcommand %q\n", args[0])
+		_, _ = fmt.Fprintf(stderr, "unknown thread subcommand %q\n", args[0])
 		return 2
 	}
 }
@@ -278,7 +282,7 @@ func runDeliverCLI(ctx context.Context, args []string, stdout, stderr io.Writer)
 	fs := flag.NewFlagSet("deliver", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	dataDir := fs.String("data-dir", defaultDataDir(), "engine data directory")
-	workID := fs.String("work", "", "work ID")
+	threadID := fs.String("thread", "", "thread ID")
 	revID := fs.String("revision", "", "revision ID")
 	digest := fs.String("digest", "", "expected revision digest")
 	decisionID := fs.String("decision", "", "decision ID")
@@ -290,7 +294,7 @@ func runDeliverCLI(ctx context.Context, args []string, stdout, stderr io.Writer)
 	return callEngine(ctx, *dataDir, http.MethodPost, "/v2/deliveries", domain.DeliverInput{
 		Op:                     "deliver",
 		Mode:                   domain.DeliveryMode(*mode),
-		WorkID:                 *workID,
+		ThreadID:               *threadID,
 		RevisionID:             *revID,
 		ExpectedRevisionDigest: *digest,
 		DecisionID:             *decisionID,

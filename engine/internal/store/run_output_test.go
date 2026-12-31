@@ -9,90 +9,47 @@ import (
 	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
 )
 
-func TestRunOutputMigration(t *testing.T) {
-	ctx := t.Context()
-	dir := t.TempDir()
-	legacy := &Store{db: snapshotPeer(t, dir)}
-	_, err := legacy.db.Exec(migrationV1)
-	must(t, err)
-	w := work(t, legacy, repo(t, legacy))
-	done := domain.Run{State: domain.RunStateCompleted, ResourceState: domain.ResourceStateQuiescent, FinishedAt: new(int64(6))}
-	old := run(w, domain.RunKindAgent)
-	old.State, old.ResourceState, old.FinishedAt = done.State, done.ResourceState, done.FinishedAt
-	old.HarnessSessionRef = new("legacy-unconfirmed")
-	r, err := legacy.CreateRun(ctx, old)
-	must(t, err)
-	plan(t, legacy, candidate(t, legacy, w))
-	before := snapshot(t, legacy, "")
-	history, err := legacy.ListEventsSince(ctx, "", 0, 0)
-	must(t, err)
-	must(t, legacy.db.Close())
-
-	s := open(t, dir)
-	equal(t, scalar[int](t, s, "PRAGMA user_version"), 2)
-	if !reflect.DeepEqual(before, snapshot(t, s, "")) {
-		t.Fatal("migration changed the work snapshot")
-	}
-	equal(t, scalar[string](t, s, "SELECT harness_session_ref FROM runs"), "legacy-unconfirmed")
-	r.HarnessSessionRef = nil
-	detail := snapshot(t, s, w.WorkID).Selected
-	if !reflect.DeepEqual(detail.Runs, []domain.Run{r}) || len(detail.Deliveries) != 1 {
-		t.Fatal("legacy run or delivery changed, or an unconfirmed session was offered for loading")
-	}
-	events, err := s.ListEventsSince(ctx, "", 0, 0)
-	must(t, err)
-	if !reflect.DeepEqual(history, events) {
-		t.Fatal("migration changed the audit history")
-	}
-	_, err = s.GetRunOutput(ctx, r.RunID)
-	code(t, err, domain.ErrCodeNotFound)
-	_, err = s.GetRunOutput(ctx, "missing")
-	code(t, err, domain.ErrCodeNotFound)
-	code(t, s.TransitionRunWithOutput(ctx, r.RunID, done.State, done, domain.RunOutputPage{RunID: r.RunID}, nil), domain.ErrCodeWorkBusy)
-
-	// An explicitly recorded empty output is distinct from a pre-migration run.
-	current, err := s.CreateRun(ctx, run(w, domain.RunKindCheck))
-	must(t, err)
-	empty := domain.RunOutputPage{RunID: current.RunID}
-	must(t, s.TransitionRunWithOutput(ctx, current.RunID, current.State, done, empty, nil))
-	must(t, s.Close())
-	s = open(t, dir)
-	got, err := s.GetRunOutput(ctx, current.RunID)
-	must(t, err)
-	equal(t, got, empty)
-	_, err = s.GetRunOutput(ctx, r.RunID)
-	code(t, err, domain.ErrCodeNotFound)
-}
-
-func TestRunOutputMigrationRejectsBrokenV1(t *testing.T) {
-	dir := t.TempDir()
-	db := snapshotPeer(t, dir)
-	_, err := db.Exec(migrationV1)
-	must(t, err)
-	_, err = db.Exec(`PRAGMA foreign_keys=OFF;
-		INSERT INTO events(work_id,event_type,payload_json,created_at) VALUES('missing','test','{}',1)`)
+func TestLegacyV2ResetAndRejection(t *testing.T) {
+	// Empty legacy v2 database upgrades seamlessly by recreating v3 tables.
+	emptyDir := t.TempDir()
+	db := snapshotPeer(t, emptyDir)
+	_, err := db.Exec(`CREATE TABLE repos (repo_id TEXT PRIMARY KEY) STRICT;
+		CREATE TABLE works (work_id TEXT PRIMARY KEY) STRICT;
+		PRAGMA user_version=2;`)
 	must(t, err)
 	must(t, db.Close())
 
-	_, err = Open(dir)
-	code(t, err, domain.ErrCodeStoreCorrupt)
-	legacy := &Store{db: snapshotPeer(t, dir)}
-	equal(t, scalar[int](t, legacy, "PRAGMA user_version"), 1)
-	equal(t, scalar[int](t, legacy, "SELECT count(*) FROM sqlite_schema WHERE name='run_outputs'"), 0)
+	s := open(t, emptyDir)
+	equal(t, scalar[int](t, s, "PRAGMA user_version"), 3)
+	equal(t, scalar[int](t, s, "SELECT count(*) FROM pragma_table_list WHERE schema='main' AND strict=1"), 12)
+	must(t, s.Close())
+
+	// Non-empty legacy v2 database is refused with SCHEMA_UNSUPPORTED so user data is never silently lost.
+	populatedDir := t.TempDir()
+	db2 := snapshotPeer(t, populatedDir)
+	_, err = db2.Exec(`CREATE TABLE repos (repo_id TEXT PRIMARY KEY) STRICT;
+		CREATE TABLE works (work_id TEXT PRIMARY KEY) STRICT;
+		INSERT INTO repos VALUES('r1');
+		PRAGMA user_version=2;`)
+	must(t, err)
+	must(t, db2.Close())
+
+	_, err = Open(populatedDir)
+	code(t, err, domain.ErrCodeSchemaUnsupported)
 }
 
 func TestRunOutputPersistsOnlyWithTerminalTransition(t *testing.T) {
 	ctx := t.Context()
 	dir := t.TempDir()
 	s := open(t, dir)
-	w := work(t, s, repo(t, s))
+	w := thread(t, s, project(t, s))
 	r, err := s.CreateRun(ctx, run(w, domain.RunKindAgent))
 	must(t, err)
 	must(t, s.CreateInteraction(ctx, interaction(r, domain.PermissionTierT1)))
 	before := seq(t, s)
 	next := domain.Run{State: domain.RunStateCancelled, ResourceState: domain.ResourceStateDraining, FinishedAt: new(int64(6))}
 	out := domain.RunOutputPage{RunID: r.RunID, Content: "tail-only [REDACTED] 尾行\n", Truncated: true, NextCursor: "42"}
-	code(t, s.TransitionRunWithOutput(ctx, r.RunID, r.State, next, out, nil), domain.ErrCodeWorkBusy)
+	code(t, s.TransitionRunWithOutput(ctx, r.RunID, r.State, next, out, nil), domain.ErrCodeThreadBusy)
 	_, err = s.GetRunOutput(ctx, r.RunID)
 	code(t, err, domain.ErrCodeNotFound)
 	must(t, s.TransitionRunWithOutput(ctx, r.RunID, domain.RunStateWaitingInteraction, next, out, nil))
@@ -101,12 +58,12 @@ func TestRunOutputPersistsOnlyWithTerminalTransition(t *testing.T) {
 	s = open(t, dir)
 	late := domain.RunOutputPage{RunID: r.RunID, Content: "late"}
 	for _, expected := range []domain.RunState{domain.RunStateWaitingInteraction, next.State} {
-		code(t, s.TransitionRunWithOutput(ctx, r.RunID, expected, next, late, nil), domain.ErrCodeWorkBusy)
+		code(t, s.TransitionRunWithOutput(ctx, r.RunID, expected, next, late, nil), domain.ErrCodeThreadBusy)
 	}
 	got, err := s.GetRunOutput(ctx, r.RunID)
 	must(t, err)
 	equal(t, got, out)
-	snap := snapshot(t, s, w.WorkID)
+	snap := snapshot(t, s, w.ThreadID)
 	equal(t, snap.Selected.Runs[0].State, next.State)
 	equal(t, len(snap.Selected.Interactions), 0)
 	events, err := s.ListEventsSince(ctx, "", before, 0)
@@ -129,18 +86,18 @@ func TestRunOutputRollback(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
 			s := open(t, t.TempDir())
-			w := work(t, s, repo(t, s))
+			w := thread(t, s, project(t, s))
 			r, err := s.CreateRun(ctx, run(w, domain.RunKindAgent))
 			must(t, err)
 			must(t, s.CreateInteraction(ctx, interaction(r, domain.PermissionTierT1)))
-			before := snapshot(t, s, w.WorkID)
+			before := snapshot(t, s, w.ThreadID)
 			_, err = s.db.Exec(`CREATE TRIGGER reject_insert BEFORE INSERT ON ` + tc.target + ` BEGIN SELECT RAISE(ABORT,'rejected'); END`)
 			must(t, err)
 			next := domain.Run{State: domain.RunStateFailed, ResourceState: domain.ResourceStateQuiescent, FinishedAt: new(int64(6))}
 			out := domain.RunOutputPage{RunID: r.RunID, Content: "partial", NextCursor: "1"}
 			err = s.TransitionRunWithOutput(ctx, r.RunID, domain.RunStateWaitingInteraction, next, out, nil)
 			code(t, err, domain.ErrCodeInvalidRequest)
-			if !reflect.DeepEqual(before, snapshot(t, s, w.WorkID)) {
+			if !reflect.DeepEqual(before, snapshot(t, s, w.ThreadID)) {
 				t.Fatal("failed transition changed run, pending interaction or event cursor")
 			}
 			_, err = s.GetRunOutput(ctx, r.RunID)
@@ -152,8 +109,8 @@ func TestRunOutputRollback(t *testing.T) {
 func TestRunCaptureCommitsTogetherWithOutput(t *testing.T) {
 	ctx := t.Context()
 	s := open(t, t.TempDir())
-	repository := repo(t, s)
-	w, other := work(t, s, repository), work(t, s, repository)
+	p := project(t, s)
+	w, other := thread(t, s, p), thread(t, s, p)
 	approved := candidate(t, s, w)
 	r, err := s.CreateRun(ctx, run(w, domain.RunKindAgent))
 	must(t, err)
@@ -164,9 +121,9 @@ func TestRunCaptureCommitsTogetherWithOutput(t *testing.T) {
 	commit := func(revision domain.Revision) error {
 		return s.TransitionRunWithOutput(ctx, r.RunID, r.State, next, out, &revision)
 	}
-	before := snapshot(t, s, w.WorkID)
+	before := snapshot(t, s, w.ThreadID)
 	wrong := rev
-	wrong.WorkID = other.WorkID
+	wrong.ThreadID = other.ThreadID
 	code(t, commit(wrong), domain.ErrCodeInvalidRequest)
 	wrong = rev
 	wrong.SourceRunID = new(domain.NewUUIDv7())
@@ -174,7 +131,7 @@ func TestRunCaptureCommitsTogetherWithOutput(t *testing.T) {
 	_, err = s.db.Exec("CREATE TRIGGER reject_event BEFORE INSERT ON events WHEN NEW.event_type='revision.captured' BEGIN SELECT RAISE(ABORT,'rejected'); END")
 	must(t, err)
 	code(t, commit(rev), domain.ErrCodeInvalidRequest)
-	if !reflect.DeepEqual(before, snapshot(t, s, w.WorkID)) {
+	if !reflect.DeepEqual(before, snapshot(t, s, w.ThreadID)) {
 		t.Fatal("capture failure changed the run, approval or event cursor")
 	}
 	_, err = s.GetRunOutput(ctx, r.RunID)
@@ -182,7 +139,7 @@ func TestRunCaptureCommitsTogetherWithOutput(t *testing.T) {
 	_, err = s.db.Exec("DROP TRIGGER reject_event")
 	must(t, err)
 	must(t, commit(rev))
-	after := snapshot(t, s, w.WorkID).Selected
+	after := snapshot(t, s, w.ThreadID).Selected
 	equal(t, after.Runs[0].State, domain.RunStateCompleted)
 	equal(t, len(after.Revisions), 2)
 	equal(t, after.Revisions[0].State, domain.RevisionStateStale)
@@ -196,7 +153,7 @@ func TestRunCaptureCommitsTogetherWithOutput(t *testing.T) {
 func TestRunOutputBoundaries(t *testing.T) {
 	ctx := t.Context()
 	s := open(t, t.TempDir())
-	r, err := s.CreateRun(ctx, run(work(t, s, repo(t, s)), domain.RunKindAgent))
+	r, err := s.CreateRun(ctx, run(thread(t, s, project(t, s)), domain.RunKindAgent))
 	must(t, err)
 	before := seq(t, s)
 	next := r

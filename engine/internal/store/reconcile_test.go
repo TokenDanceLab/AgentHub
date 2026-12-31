@@ -11,8 +11,8 @@ func TestStoreReconcilePrimitives(t *testing.T) {
 	ctx := t.Context()
 	dir := t.TempDir()
 	s := open(t, dir)
-	repository := repo(t, s)
-	w := work(t, s, repository)
+	repository := project(t, s)
+	w := thread(t, s, repository)
 	a, err := s.CreateRun(ctx, run(w, domain.RunKindAgent))
 	must(t, err)
 	must(t, s.UpdateRunScope(ctx, a.RunID, `{"pid":10}`))
@@ -28,7 +28,7 @@ func TestStoreReconcilePrimitives(t *testing.T) {
 	c := check(rev)
 	c.RunID = &cRun.RunID
 	must(t, s.CreateCheck(ctx, c))
-	planned := candidate(t, s, work(t, s, repository))
+	planned := candidate(t, s, thread(t, s, repository))
 	plan(t, s, planned)
 	type scenario struct {
 		outcome domain.ObservationOutcome
@@ -37,9 +37,9 @@ func TestStoreReconcilePrimitives(t *testing.T) {
 		d       domain.Delivery
 	}
 	cases := []scenario{
-		{domain.ObservationOutcomeApplied, domain.DeliveryStateCommitted, "", candidate(t, s, work(t, s, repository))},
-		{domain.ObservationOutcomeNotApplied, domain.DeliveryStateFailed, domain.ErrCodeDeliveryNotApplied, candidate(t, s, work(t, s, repository))},
-		{domain.ObservationOutcomeUnknown, domain.DeliveryStateUncertain, domain.ErrCodeDeliveryUncertain, candidate(t, s, work(t, s, repository))},
+		{domain.ObservationOutcomeApplied, domain.DeliveryStateCommitted, "", candidate(t, s, thread(t, s, repository))},
+		{domain.ObservationOutcomeNotApplied, domain.DeliveryStateFailed, domain.ErrCodeDeliveryNotApplied, candidate(t, s, thread(t, s, repository))},
+		{domain.ObservationOutcomeUnknown, domain.DeliveryStateUncertain, domain.ErrCodeDeliveryUncertain, candidate(t, s, thread(t, s, repository))},
 	}
 	for _, tc := range cases {
 		begin(t, s, tc.d)
@@ -79,7 +79,7 @@ func TestStoreReconcilePrimitives(t *testing.T) {
 		equal(t, changed, idx < 2)
 	}
 	_, err = s.CreateRun(ctx, run(w, domain.RunKindAgent))
-	code(t, err, domain.ErrCodeWorkBusy)
+	code(t, err, domain.ErrCodeThreadBusy)
 	changed, err := s.MarkRunQuiescent(ctx, cRun.RunID, "boot1", "{}", 22)
 	must(t, err)
 	equal(t, changed, true)
@@ -113,7 +113,7 @@ func TestStoreReconcilePrimitives(t *testing.T) {
 		must(t, err)
 		if tc.outcome == domain.ObservationOutcomeApplied {
 			equal(t, rev.State, domain.RevisionStateDelivered)
-			w, err := s.GetWork(ctx, d.WorkID)
+			w, err := s.GetThread(ctx, d.ThreadID)
 			must(t, err)
 			equal(t, w.UpdatedAt, int64(23))
 		} else {
@@ -146,11 +146,11 @@ func TestStoreReconcilePrimitives(t *testing.T) {
 	equal(t, changed, true)
 	_, err = s.CreateRun(ctx, run(w, domain.RunKindAgent))
 	must(t, err)
-	events, err := s.ListEventsSince(ctx, w.WorkID, before, 1)
+	events, err := s.ListEventsSince(ctx, w.ThreadID, before, 1)
 	must(t, err)
 	equal(t, len(events), 1)
 	equal(t, events[0].EventType, "run.quiescent")
-	other := candidate(t, s, work(t, s, repository))
+	other := candidate(t, s, thread(t, s, repository))
 	other.TargetKey = cases[2].d.TargetKey
 	_, _, err = s.PlanDelivery(ctx, other)
 	code(t, err, domain.ErrCodeTargetBusy)
@@ -160,14 +160,14 @@ func TestInterruptedSessionRetainsBindingWithoutRestoringPermissions(t *testing.
 	ctx := t.Context()
 	dir := t.TempDir()
 	s := open(t, dir)
-	repository := repo(t, s)
-	w := work(t, s, repository)
-	other := work(t, s, repository)
+	repository := project(t, s)
+	w := thread(t, s, repository)
+	other := thread(t, s, repository)
 	a, err := s.CreateRun(ctx, run(w, domain.RunKindAgent))
 	must(t, err)
-	code(t, s.BindRunSession(ctx, other.WorkID, a.RunID, "s1"), domain.ErrCodeWorkBusy)
-	must(t, s.BindRunSession(ctx, w.WorkID, a.RunID, "s1"))
-	code(t, s.BindRunSession(ctx, w.WorkID, a.RunID, "replacement"), domain.ErrCodeWorkBusy)
+	code(t, s.BindRunSession(ctx, other.ThreadID, a.RunID, "s1"), domain.ErrCodeThreadBusy)
+	must(t, s.BindRunSession(ctx, w.ThreadID, a.RunID, "s1"))
+	code(t, s.BindRunSession(ctx, w.ThreadID, a.RunID, "replacement"), domain.ErrCodeThreadBusy)
 	grant := interaction(a, domain.PermissionTierT1)
 	must(t, s.CreateInteraction(ctx, grant))
 	must(t, s.DecideInteraction(ctx, grant.InteractionID, a.RunID, domain.InteractionStateApprovedForRun, "{}", 6))
@@ -181,7 +181,7 @@ func TestInterruptedSessionRetainsBindingWithoutRestoringPermissions(t *testing.
 	equal(t, recovered.InterruptedRuns, 1)
 	_, err = s.MarkRunQuiescent(ctx, a.RunID, "restart", "{}", 8)
 	must(t, err)
-	code(t, s.BindRunSession(ctx, w.WorkID, a.RunID, "stale"), domain.ErrCodeWorkBusy)
+	code(t, s.BindRunSession(ctx, w.ThreadID, a.RunID, "stale"), domain.ErrCodeThreadBusy)
 	for _, input := range []domain.Run{run(other, domain.RunKindAgent), run(w, domain.RunKindCheck)} {
 		_, err = s.CreateResumedRun(ctx, input)
 		code(t, err, domain.ErrCodeInvalidRequest)
@@ -199,7 +199,7 @@ func TestInterruptedSessionRetainsBindingWithoutRestoringPermissions(t *testing.
 		must(t, err)
 		equal(t, granted, false)
 	}
-	equal(t, len(snapshot(t, s, w.WorkID).Selected.Interactions), 0)
+	equal(t, len(snapshot(t, s, w.ThreadID).Selected.Interactions), 0)
 	// Another interruption even before initialize must not erase an explicit
 	// continuation. A fresh run, however, must never inherit the old session.
 	_, err = s.FailInflightOnBoot(ctx, "again", 9)
@@ -209,7 +209,7 @@ func TestInterruptedSessionRetainsBindingWithoutRestoringPermissions(t *testing.
 	retry, err := s.CreateResumedRun(ctx, run(w, domain.RunKindAgent))
 	must(t, err)
 	equal(t, *retry.HarnessSessionRef, "s1")
-	must(t, s.BindRunSession(ctx, w.WorkID, retry.RunID, "s1"))
+	must(t, s.BindRunSession(ctx, w.ThreadID, retry.RunID, "s1"))
 	done := domain.Run{State: domain.RunStateCompleted, ResourceState: domain.ResourceStateQuiescent, FinishedAt: new(int64(11))}
 	must(t, s.TransitionRun(ctx, retry.RunID, domain.RunStateRunning, done))
 	_, err = s.CreateResumedRun(ctx, run(w, domain.RunKindAgent))

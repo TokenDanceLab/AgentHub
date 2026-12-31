@@ -77,21 +77,21 @@ go run ./shell
 
 需要手动复制浏览器登录链接时使用 `demo --print-only`。修改前端后重新执行构建和嵌入两步，更新内嵌资源。
 
-### 使用自己的 Git 仓库
+### 使用自己的本地文件夹或 Git 仓库
 
-建议先在可信项目的干净副本中试用。工作树能隔开改动，运行器和检查仍会以本机权限执行代码。首次交付推荐选择 **Branch**，**Local Apply** 会在确认后直接更新目标分支。
+主干工作台支持打开**任意本地文件夹**（单 Git 仓库、包含多个独立子仓的工作区父目录，或普通非 Git 目录），也可使用内置 **Scratch** 临时区直接开聊。运行器和检查仍以本机权限执行代码，请仅在可信项目中操作。
 
 | 入口 | Windows 桌面端 | 浏览器 |
 |---|---|---|
-| 发行包 | 直接打开 `agenthub-desktop.exe` | Windows `.\agenthub.exe serve --allow "<仓库根目录>"`，Linux `./agenthub serve --allow "<仓库根目录>"` |
-| 源码运行 | `go run ./shell` | `go run ./engine/cmd/agenthub serve --allow "<仓库根目录>"` |
+| 发行包 | 直接打开 `agenthub-desktop.exe` | Windows `.\agenthub.exe serve --allow "<目录路径>"`，Linux `./agenthub serve --allow "<目录路径>"` |
+| 源码运行 | `go run ./shell` | `go run ./engine/cmd/agenthub serve --allow "<目录路径>"` |
 
-桌面端通过系统目录选择器添加仓库；浏览器端打开终端打印的一次性链接后，点击 **Add repository** 填入已授权路径（勿分享登录链接）。
+桌面端点击 **Open folder** 通过系统目录选择器授权并打开目录；浏览器端打开终端打印的一次性链接后，点击 **Open folder** 填入 `--allow` 授权路径（勿分享登录链接）。
 
-- 仓库需至少有一次提交。登记时留空默认分支会采用当前检出的本地分支。新任务未指定目标时沿用已登记的默认分支。
-- 桌面端与 `serve` 均支持 `--harnesses <配置文件>`（自定义运行器）和 `--data-dir <目录>`（指定数据目录，同一目录仅允许单宿主独占）。
-- 手动编辑时取消勾选 **Start run immediately**，在独立工作树中编辑文件后点击 **Capture**。使用 `serve` 时也可在另一终端运行 `agenthub submit --work <work-id>`。若指定了 `--data-dir`，两边需使用同一目录。
-- 切换任务时，桌面端在内存中按工作项保留草稿与运行器偏好；视图异常退出时自动恢复窗口并保留未发送草稿，正常退出后清空。
+- **无需弹窗即可开线程**：选中项目后直接在画布输入框发消息即可创建线程；对已有提交的 Git 仓库，可在输入框内联切换 **Local**（原地运行）或 **Worktree**（独立工作树 + 自定义基线分支）以及自主度（`Supervised` / `Auto-edit` / `Full access`）。
+- **自定义 Worktree 位置与项目检查**：点击侧栏底部设置图标可配置默认工作树目录（默认外置在 `<data_dir>/worktrees/`）与分支前缀；项目根放置可选 `agenthub.json` 可声明自定义多语言检查命令（首次运行前需在面板点击 **Approve & run** 确认）。
+- 桌面端与 `serve` 均支持 `--harnesses <配置文件>` 与 `--data-dir <目录>`（同一目录仅允许单宿主独占）。使用 `serve` 时亦可在另一终端运行 `agenthub submit --thread <thread-id>` 手动捕获修订。
+- 切换线程时，桌面端在内存中保留当前线程与未发送草稿；视图异常退出时自动恢复窗口并保留草稿，正常退出后清空。
 
 ### 试用 TokenDance Agent
 
@@ -107,7 +107,7 @@ go install github.com/TokenDanceLab/agent-sdk-go/cmd/tdagent@v0.5.0
 [{"id":"tdagent-acp","args":["acp","--offline"],"auth_env_keys":[]}]
 ```
 
-启动桌面端或浏览器时传入 `--harnesses <配置文件路径>`，在 **New Work** 中选择 **TokenDance Agent (ACP)**。需要跨重启续接会话时，为 `args` 追加 `"--session-dir", "/absolute/path/to/sessions"`；连接在线模型时移除离线参数，并在启动前设置 `AGENT_BASE_URL`（含 `/v1`）、`AGENT_MODEL` 与可选的 `AGENT_API_KEY`。
+启动桌面端或浏览器时传入 `--harnesses <配置文件路径>`，在线程输入框的运行器选择器中选择 **TokenDance Agent (ACP)**。需要跨重启续接会话时，为 `args` 追加 `"--session-dir", "/absolute/path/to/sessions"`；连接在线模型时移除离线参数，并在启动前设置 `AGENT_BASE_URL`（含 `/v1`）、`AGENT_MODEL` 与可选的 `AGENT_API_KEY`。
 
 ### 前端热更新
 

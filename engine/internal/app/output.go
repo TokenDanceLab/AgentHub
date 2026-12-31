@@ -13,18 +13,14 @@ import (
 )
 
 const (
-	maxRunOutput = 256 << 10
-	// Retain enough frame boundaries to repair short gaps without building a
-	// token log. Older cursors receive a replacement window.
+	maxRunOutput  = 256 << 10
 	maxFrameSizes = 1024
 )
 
-// A runSink belongs to one live agent. The final page and the terminal state
-// commit together. SQLite never sees individual deltas or the frame index.
 type runSink struct {
-	svc           *Service
-	workID, runID string
-	canResume     bool
+	svc             *Service
+	threadID, runID string
+	canResume       bool
 
 	mu                sync.Mutex
 	filter            proc.OutputFilter
@@ -65,7 +61,7 @@ func (s *runSink) Emit(ctx context.Context, ev domain.TurnEvent) error {
 		if ev.SessionID == "" || s.Redact(ev.SessionID) != ev.SessionID {
 			return domain.NewError(domain.ErrCodeHarnessUnavailable, "The runner returned a session reference that cannot be saved safely. Check the runner configuration. No prompt was sent.")
 		}
-		if err := s.svc.store.BindRunSession(ctx, s.workID, s.runID, ev.SessionID); err != nil {
+		if err := s.svc.store.BindRunSession(ctx, s.threadID, s.runID, ev.SessionID); err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
@@ -87,8 +83,6 @@ func (s *runSink) Emit(ctx context.Context, ev domain.TurnEvent) error {
 	return nil
 }
 
-// Publish while holding the per-run lock so concurrent callbacks cannot reorder
-// the SSE stream relative to the replay cursor.
 func (s *runSink) append(text string, ev domain.TurnEvent) {
 	if text == "" {
 		return
@@ -114,7 +108,7 @@ func (s *runSink) append(text string, ev domain.TurnEvent) {
 	}
 	s.svc.publish(domain.LiveEvent{
 		Kind: "delta", Seq: s.seq, EventType: "run." + cmp.Or(ev.Kind, "text_delta"),
-		WorkID: s.workID, RunID: s.runID, Delta: text, Summary: s.Redact(ev.Summary),
+		ThreadID: s.threadID, RunID: s.runID, Delta: text, Summary: s.Redact(ev.Summary),
 	})
 }
 
@@ -135,8 +129,6 @@ func (s *runSink) snapshot() domain.RunOutputPage {
 	return page
 }
 
-// A cursor identifies the last frame the caller has already displayed. When
-// its boundary is gone, reset tells the caller to replace, not append.
 func replay(page domain.RunOutputPage, sizes []int, cursor string) (domain.RunOutputPage, error) {
 	if cursor == "" {
 		return page, nil
@@ -182,7 +174,6 @@ func (s *Service) GetRunOutput(ctx context.Context, runID, cursor string) (domai
 	if run.State.IsTerminal() {
 		page, err = s.store.GetRunOutput(ctx, runID)
 		if domain.HasCode(err, domain.ErrCodeNotFound) {
-			// Legacy runs and runs interrupted before finalization have no checkpoint.
 			return domain.RunOutputPage{RunID: runID, Unavailable: true}, nil
 		}
 		if err != nil {
@@ -192,23 +183,18 @@ func (s *Service) GetRunOutput(ctx context.Context, runID, cursor string) (domai
 	return replay(page, nil, cursor)
 }
 
-// Caller holds the work lock through settlement and any automatic capture.
 func (s *Service) saveAgentResult(ctx context.Context, run, next domain.Run, page domain.RunOutputPage, capture *domain.Revision) {
 	save := func(state domain.RunState) error {
 		return s.store.TransitionRunWithOutput(ctx, run.RunID, state, next, page, capture)
 	}
 	err := save(domain.RunStateRunning)
 	if err != nil {
-		// A permission request may have raced the last frame. Never replace
-		// a terminal result already recorded by recovery.
 		if current, readErr := s.store.GetRun(ctx, run.RunID); readErr == nil {
 			if current.State.IsTerminal() {
 				return
 			}
 			err = save(current.State)
 			if err != nil && capture != nil {
-				// The transaction rolled back. Keep the output even if a new
-				// revision cannot be committed alongside it.
 				failCapture(&next, err)
 				capture = nil
 				err = save(current.State)
@@ -217,32 +203,27 @@ func (s *Service) saveAgentResult(ctx context.Context, run, next domain.Run, pag
 	}
 	if err == nil {
 		if capture != nil {
-			s.publish(domain.LiveEvent{Kind: "change", EventType: "revision.captured", WorkID: run.WorkID})
+			s.publish(domain.LiveEvent{Kind: "change", EventType: "revision.captured", ThreadID: run.ThreadID})
 		}
-		s.publish(domain.LiveEvent{Kind: "change", EventType: "run." + string(next.State), WorkID: run.WorkID, RunID: run.RunID})
+		s.publish(domain.LiveEvent{Kind: "change", EventType: "run." + string(next.State), ThreadID: run.ThreadID, RunID: run.RunID})
 		return
 	}
 
-	// A full page can exceed remaining disk capacity. A small failure receipt
-	// can still release the work without implying successful capture.
 	next.State = domain.RunStateFailed
 	next.ErrorCode = new("RUN_OUTPUT_UNAVAILABLE")
-	next.ErrorMessage = new("Could not save run output. Check storage and inspect the worktree before retrying.")
+	next.ErrorMessage = new("Could not save run output. Check storage before retrying.")
 	s.saveFailure(ctx, run, pendingFailure{run: next})
 }
 
 func (s *Service) saveFailure(ctx context.Context, run domain.Run, failure pendingFailure) {
 	if s.recordFailure(ctx, run.RunID, failure) != nil {
-		// Stop retries the receipt after storage recovers. Drop process output
-		// and environment filters now that the child has exited.
 		s.runsMu.Lock()
 		s.runs[run.RunID] = activeRun{pending: &failure}
 		s.runsMu.Unlock()
-		s.publish(domain.LiveEvent{Kind: "change", EventType: "run.storage_blocked", WorkID: run.WorkID, RunID: run.RunID})
+		s.publish(domain.LiveEvent{Kind: "change", EventType: "run.storage_blocked", ThreadID: run.ThreadID, RunID: run.RunID})
 	}
 }
 
-// Preserve resource_state so an unconfirmed process tree still blocks writers.
 func (s *Service) recordFailure(ctx context.Context, id string, failure pendingFailure) error {
 	current, err := s.store.GetRun(ctx, id)
 	if err != nil {
@@ -264,7 +245,7 @@ func (s *Service) recordFailure(ctx context.Context, id string, failure pendingF
 	delete(s.runs, id)
 	s.runsMu.Unlock()
 	if !current.State.IsTerminal() {
-		s.publish(domain.LiveEvent{Kind: "change", EventType: event, WorkID: current.WorkID, RunID: id})
+		s.publish(domain.LiveEvent{Kind: "change", EventType: event, ThreadID: current.ThreadID, RunID: id})
 	}
 	return nil
 }

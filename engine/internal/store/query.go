@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 
 	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
 )
@@ -30,86 +31,151 @@ func list[T any](ctx context.Context, q queryer, scan func(scanner) (T, error), 
 	return result, dbError(rows.Err())
 }
 
-const repos = "SELECT repo_id,root_path,default_branch,state,created_at FROM repos"
-
-func scanRepo(row scanner) (r domain.Repo, err error) {
-	err = dbError(row.Scan(&r.RepoID, &r.RootPath, &r.DefaultBranch, &r.State, &r.CreatedAt))
-	return
+func getEnvironment(ctx context.Context, q queryer) (domain.EnvironmentMeta, error) {
+	var env domain.EnvironmentMeta
+	var raw string
+	err := q.QueryRowContext(ctx, `SELECT environment_id,epoch,settings_json,created_at,updated_at FROM environment_meta WHERE id=1`).Scan(
+		&env.EnvironmentID, &env.Epoch, &raw, &env.CreatedAt, &env.UpdatedAt,
+	)
+	if err != nil {
+		return domain.EnvironmentMeta{}, dbError(err)
+	}
+	env.Settings = domain.DefaultEnvironmentSettings()
+	if raw != "" {
+		_ = json.Unmarshal([]byte(raw), &env.Settings)
+	}
+	return env, nil
 }
 
-func (s *Store) GetRepo(ctx context.Context, id string) (domain.Repo, error) {
-	return scanRepo(s.db.QueryRowContext(ctx, repos+" WHERE repo_id=?", id))
+func (s *Store) GetEnvironment(ctx context.Context) (domain.EnvironmentMeta, error) {
+	return getEnvironment(ctx, s.db)
 }
 
-func (s *Store) ListRepos(ctx context.Context) ([]domain.Repo, error) {
-	return listRepos(ctx, s.db)
+func (s *Store) UpdateEnvironmentSettings(ctx context.Context, settings domain.EnvironmentSettings, now int64) (domain.EnvironmentMeta, error) {
+	raw, err := json.Marshal(settings)
+	if err != nil {
+		return domain.EnvironmentMeta{}, domain.WrapError(domain.ErrCodeInvalidRequest, "invalid environment settings", err)
+	}
+	var updated domain.EnvironmentMeta
+	err = s.write(ctx, func(tx *sql.Tx) error {
+		if err := cas(ctx, tx, domain.ErrCodeNotFound, `UPDATE environment_meta SET settings_json=?,updated_at=? WHERE id=1`, string(raw), now); err != nil {
+			return err
+		}
+		if err := audit(ctx, tx, "", "", "environment.settings_updated", payload{}, now); err != nil {
+			return err
+		}
+		var readErr error
+		updated, readErr = getEnvironment(ctx, tx)
+		return readErr
+	})
+	return updated, err
 }
 
-func listRepos(ctx context.Context, q queryer) ([]domain.Repo, error) {
-	return list(ctx, q, scanRepo, repos+" ORDER BY created_at,repo_id")
+const projectColumns = "project_id,name,workspace_root,is_scratch,pinned,state,settings_json,created_at,updated_at"
+const projectsQuery = "SELECT " + projectColumns + " FROM projects"
+
+func scanProject(row scanner) (domain.Project, error) {
+	var p domain.Project
+	var raw string
+	err := dbError(row.Scan(&p.ProjectID, &p.Name, &p.WorkspaceRoot, &p.IsScratch, &p.Pinned, &p.State, &raw, &p.CreatedAt, &p.UpdatedAt))
+	if err != nil {
+		return domain.Project{}, err
+	}
+	if raw != "" {
+		_ = json.Unmarshal([]byte(raw), &p.Settings)
+	}
+	return p, nil
 }
 
-const workColumns = `work_id,repo_id,title,goal,adapter_kind,worktree_path,branch_name,
+func (s *Store) GetProject(ctx context.Context, id string) (domain.Project, error) {
+	return scanProject(s.db.QueryRowContext(ctx, projectsQuery+" WHERE project_id=?", id))
+}
+
+func (s *Store) ListProjects(ctx context.Context) ([]domain.Project, error) {
+	return listProjects(ctx, s.db)
+}
+
+func listProjects(ctx context.Context, q queryer) ([]domain.Project, error) {
+	return list(ctx, q, scanProject, projectsQuery+" WHERE state='active' ORDER BY pinned DESC, is_scratch ASC, created_at ASC, project_id")
+}
+
+func (s *Store) ListProjectCommandApprovals(ctx context.Context, projectID string) (map[string]bool, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT command_hash FROM project_command_approvals WHERE project_id=?`, projectID)
+	if err != nil {
+		return nil, dbError(err)
+	}
+	defer rows.Close()
+	approved := make(map[string]bool)
+	for rows.Next() {
+		var hash string
+		if err := rows.Scan(&hash); err != nil {
+			return nil, dbError(err)
+		}
+		approved[hash] = true
+	}
+	return approved, dbError(rows.Err())
+}
+
+const threadColumns = `thread_id,project_id,title,goal,env_mode,runtime_mode,workspace_path,branch_name,
 	base_commit,target_branch,state,created_at,updated_at`
-const works = "SELECT " + workColumns + " FROM works"
-const workOrder = " ORDER BY updated_at DESC,work_id"
+const threadsQuery = "SELECT " + threadColumns + " FROM threads"
+const threadOrder = " ORDER BY updated_at DESC,thread_id"
 
-func workFields(w *domain.Work) []any {
-	return []any{&w.WorkID, &w.RepoID, &w.Title, &w.Goal, &w.AdapterKind, &w.WorktreePath, &w.BranchName,
-		&w.BaseCommit, &w.TargetBranch, &w.State, &w.CreatedAt, &w.UpdatedAt}
+func threadFields(t *domain.Thread) []any {
+	return []any{&t.ThreadID, &t.ProjectID, &t.Title, &t.Goal, &t.EnvMode, &t.RuntimeMode,
+		&t.WorkspacePath, &t.BranchName, &t.BaseCommit, &t.TargetBranch, &t.State, &t.CreatedAt, &t.UpdatedAt}
 }
 
-func scanWork(row scanner) (w domain.Work, err error) {
-	err = dbError(row.Scan(workFields(&w)...))
+func scanThread(row scanner) (t domain.Thread, err error) {
+	err = dbError(row.Scan(threadFields(&t)...))
 	return
 }
 
-func (s *Store) GetWork(ctx context.Context, id string) (domain.Work, error) {
-	return scanWork(s.db.QueryRowContext(ctx, works+" WHERE work_id=?", id))
+func (s *Store) GetThread(ctx context.Context, id string) (domain.Thread, error) {
+	return scanThread(s.db.QueryRowContext(ctx, threadsQuery+" WHERE thread_id=?", id))
 }
 
-// The caller holds the per-Work lock from admission through registration.
-func (s *Store) GetIdleWork(ctx context.Context, id string) (domain.Work, error) {
-	return s.availableWork(ctx, id, false)
+func (s *Store) GetIdleThread(ctx context.Context, id string) (domain.Thread, error) {
+	return s.availableThread(ctx, id, false)
 }
 
-// Different checks may share a worktree. A draining process may not.
-func (s *Store) GetWorkForCheck(ctx context.Context, id string) (domain.Work, error) {
-	return s.availableWork(ctx, id, true)
+func (s *Store) GetThreadForCheck(ctx context.Context, id string) (domain.Thread, error) {
+	return s.availableThread(ctx, id, true)
 }
 
-func (s *Store) availableWork(ctx context.Context, id string, allowChecks bool) (domain.Work, error) {
-	var w domain.Work
+func (s *Store) availableThread(ctx context.Context, id string, allowChecks bool) (domain.Thread, error) {
+	var t domain.Thread
 	var busy bool
-	row := s.db.QueryRowContext(ctx, `SELECT `+workColumns+`, EXISTS(
-  SELECT 1 FROM runs WHERE work_id=works.work_id AND resource_state IN ('active','draining')
+	row := s.db.QueryRowContext(ctx, `SELECT `+threadColumns+`, EXISTS(
+  SELECT 1 FROM runs WHERE (thread_id=threads.thread_id OR (kind='agent' AND workspace_path=threads.workspace_path))
+    AND resource_state IN ('active','draining')
     AND NOT (? AND kind='check' AND resource_state='active')
- ) FROM works WHERE work_id=?`, allowChecks, id)
-	if err := row.Scan(append(workFields(&w), &busy)...); err != nil {
-		return domain.Work{}, dbError(err)
+ ) FROM threads WHERE thread_id=?`, allowChecks, id)
+	if err := row.Scan(append(threadFields(&t), &busy)...); err != nil {
+		return domain.Thread{}, dbError(err)
 	}
 	if busy {
-		return domain.Work{}, domain.NewError(domain.ErrCodeWorkBusy, "wait for the agent or check process to finish before continuing")
+		return domain.Thread{}, domain.NewError(domain.ErrCodeThreadBusy, "another agent or check process is currently active in this workspace")
 	}
-	return w, nil
+	return t, nil
 }
 
-func (s *Store) ListWorks(ctx context.Context, repoID string) ([]domain.Work, error) {
-	return list(ctx, s.db, scanWork, works+" WHERE (?='' OR repo_id=?)"+workOrder, repoID, repoID)
+func (s *Store) ListThreads(ctx context.Context, projectID string) ([]domain.Thread, error) {
+	return list(ctx, s.db, scanThread, threadsQuery+" WHERE (?='' OR project_id=?)"+threadOrder, projectID, projectID)
 }
 
-const runs = `SELECT run_id,work_id,attempt,kind,harness_id,instruction,
+const runsQuery = `SELECT run_id,thread_id,workspace_path,attempt,kind,harness_id,instruction,
 	CASE WHEN session_resumable THEN harness_session_ref END,
 	process_scope_json,state,resource_state,created_at,started_at,finished_at,error_code,error_message FROM runs`
 
 func scanRun(row scanner) (r domain.Run, err error) {
-	err = dbError(row.Scan(&r.RunID, &r.WorkID, &r.Attempt, &r.Kind, &r.HarnessID, &r.Instruction, &r.HarnessSessionRef,
+	err = dbError(row.Scan(&r.RunID, &r.ThreadID, &r.WorkspacePath, &r.Attempt, &r.Kind, &r.HarnessID, &r.Instruction, &r.HarnessSessionRef,
 		&r.ProcessScopeJSON, &r.State, &r.ResourceState, &r.CreatedAt, &r.StartedAt, &r.FinishedAt, &r.ErrorCode, &r.ErrorMessage))
 	return
 }
 
 func (s *Store) GetRun(ctx context.Context, id string) (domain.Run, error) {
-	return scanRun(s.db.QueryRowContext(ctx, runs+" WHERE run_id=?", id))
+	return scanRun(s.db.QueryRowContext(ctx, runsQuery+" WHERE run_id=?", id))
 }
 
 func (s *Store) GetRunOutput(ctx context.Context, runID string) (domain.RunOutputPage, error) {
@@ -119,30 +185,30 @@ func (s *Store) GetRunOutput(ctx context.Context, runID string) (domain.RunOutpu
 	return output, dbError(err)
 }
 
-func (s *Store) ListRunsByWork(ctx context.Context, id string) ([]domain.Run, error) {
-	return listRunsByWork(ctx, s.db, id)
+func (s *Store) ListRunsByThread(ctx context.Context, id string) ([]domain.Run, error) {
+	return listRunsByThread(ctx, s.db, id)
 }
 
-func listRunsByWork(ctx context.Context, q queryer, id string) ([]domain.Run, error) {
-	return list(ctx, q, scanRun, runs+" WHERE work_id=? ORDER BY attempt", id)
+func listRunsByThread(ctx context.Context, q queryer, id string) ([]domain.Run, error) {
+	return list(ctx, q, scanRun, runsQuery+" WHERE thread_id=? ORDER BY attempt", id)
 }
 
 func (s *Store) ListDrainingRuns(ctx context.Context) ([]domain.Run, error) {
-	return list(ctx, s.db, scanRun, runs+" WHERE resource_state='draining' ORDER BY run_id")
+	return list(ctx, s.db, scanRun, runsQuery+" WHERE resource_state='draining' ORDER BY run_id")
 }
 
-func (s *Store) ListPendingInteractions(ctx context.Context, workID string) ([]domain.Interaction, error) {
-	return listPendingInteractions(ctx, s.db, workID)
+func (s *Store) ListPendingInteractions(ctx context.Context, threadID string) ([]domain.Interaction, error) {
+	return listPendingInteractions(ctx, s.db, threadID)
 }
 
-func listPendingInteractions(ctx context.Context, q queryer, workID string) ([]domain.Interaction, error) {
+func listPendingInteractions(ctx context.Context, q queryer, threadID string) ([]domain.Interaction, error) {
 	return list(ctx, q, func(row scanner) (i domain.Interaction, err error) {
 		err = row.Scan(&i.InteractionID, &i.RunID, &i.RequestID, &i.Kind, &i.Tier, &i.ScopeKey, &i.ActionSummary,
 			&i.PayloadJSON, &i.State, &i.DecisionJSON, &i.CreatedAt, &i.DecidedAt)
 		return
 	}, `SELECT interaction_id,i.run_id,request_id,i.kind,tier,scope_key,action_summary,payload_json,
 		i.state,decision_json,i.created_at,decided_at FROM interactions i JOIN runs r USING(run_id)
-		WHERE i.state='pending' AND (?='' OR r.work_id=?) ORDER BY i.created_at,interaction_id`, workID, workID)
+		WHERE i.state='pending' AND (?='' OR r.thread_id=?) ORDER BY i.created_at,interaction_id`, threadID, threadID)
 }
 
 func (s *Store) HasRunGrant(ctx context.Context, runID, scopeKey string) (bool, error) {
@@ -152,29 +218,29 @@ func (s *Store) HasRunGrant(ctx context.Context, runID, scopeKey string) (bool, 
 	return granted, dbError(err)
 }
 
-const revisions = `SELECT revision_id,work_id,seq,parent_revision_id,source,source_run_id,base_commit,
+const revisionsQuery = `SELECT revision_id,thread_id,seq,parent_revision_id,source,source_run_id,base_commit,
 	head_commit,content_digest,diff_summary_json,state,created_at FROM revisions`
 
 func scanRevision(row scanner) (r domain.Revision, err error) {
-	err = dbError(row.Scan(&r.RevisionID, &r.WorkID, &r.Seq, &r.ParentRevisionID, &r.Source, &r.SourceRunID,
+	err = dbError(row.Scan(&r.RevisionID, &r.ThreadID, &r.Seq, &r.ParentRevisionID, &r.Source, &r.SourceRunID,
 		&r.BaseCommit, &r.HeadCommit, &r.ContentDigest, &r.DiffSummaryJSON, &r.State, &r.CreatedAt))
 	return
 }
 
 func (s *Store) GetRevision(ctx context.Context, id string) (domain.Revision, error) {
-	return scanRevision(s.db.QueryRowContext(ctx, revisions+" WHERE revision_id=?", id))
+	return scanRevision(s.db.QueryRowContext(ctx, revisionsQuery+" WHERE revision_id=?", id))
 }
 
-func (s *Store) GetActiveRevision(ctx context.Context, workID string) (domain.Revision, error) {
-	return scanRevision(s.db.QueryRowContext(ctx, revisions+" WHERE work_id=? AND state NOT IN ('stale','delivered')", workID))
+func (s *Store) GetActiveRevision(ctx context.Context, threadID string) (domain.Revision, error) {
+	return scanRevision(s.db.QueryRowContext(ctx, revisionsQuery+" WHERE thread_id=? AND state NOT IN ('stale','delivered')", threadID))
 }
 
-func (s *Store) ListRevisionsByWork(ctx context.Context, workID string) ([]domain.Revision, error) {
-	return listRevisionsByWork(ctx, s.db, workID)
+func (s *Store) ListRevisionsByThread(ctx context.Context, threadID string) ([]domain.Revision, error) {
+	return listRevisionsByThread(ctx, s.db, threadID)
 }
 
-func listRevisionsByWork(ctx context.Context, q queryer, workID string) ([]domain.Revision, error) {
-	return list(ctx, q, scanRevision, revisions+" WHERE work_id=? ORDER BY seq", workID)
+func listRevisionsByThread(ctx context.Context, q queryer, threadID string) ([]domain.Revision, error) {
+	return list(ctx, q, scanRevision, revisionsQuery+" WHERE thread_id=? ORDER BY seq", threadID)
 }
 
 func (s *Store) ListChecksByRevision(ctx context.Context, revisionID string) ([]domain.Check, error) {
@@ -201,43 +267,43 @@ func getActiveDecision(ctx context.Context, q queryer, id string) (d domain.Deci
 	return
 }
 
-const deliveries = `SELECT delivery_id,work_id,revision_id,content_digest,decision_id,mode,target_digest,
+const deliveriesQuery = `SELECT delivery_id,thread_id,revision_id,content_digest,decision_id,mode,target_digest,
 	target_key,target_spec_json,idempotency_key,state,receipt_json,error_code,created_at,updated_at FROM deliveries`
 
 func scanDelivery(row scanner) (d domain.Delivery, err error) {
-	err = dbError(row.Scan(&d.DeliveryID, &d.WorkID, &d.RevisionID, &d.ContentDigest, &d.DecisionID, &d.Mode, &d.TargetDigest,
+	err = dbError(row.Scan(&d.DeliveryID, &d.ThreadID, &d.RevisionID, &d.ContentDigest, &d.DecisionID, &d.Mode, &d.TargetDigest,
 		&d.TargetKey, &d.TargetSpecJSON, &d.IdempotencyKey, &d.State, &d.ReceiptJSON, &d.ErrorCode, &d.CreatedAt, &d.UpdatedAt))
 	return
 }
 
 func (s *Store) GetDelivery(ctx context.Context, id string) (domain.Delivery, error) {
-	return scanDelivery(s.db.QueryRowContext(ctx, deliveries+" WHERE delivery_id=?", id))
+	return scanDelivery(s.db.QueryRowContext(ctx, deliveriesQuery+" WHERE delivery_id=?", id))
 }
 
 func (s *Store) GetDeliveryByIdempotencyKey(ctx context.Context, key string) (domain.Delivery, error) {
-	return scanDelivery(s.db.QueryRowContext(ctx, deliveries+" WHERE idempotency_key=?", key))
+	return scanDelivery(s.db.QueryRowContext(ctx, deliveriesQuery+" WHERE idempotency_key=?", key))
 }
 
-func (s *Store) ListDeliveriesByWork(ctx context.Context, workID string) ([]domain.Delivery, error) {
-	return listDeliveriesByWork(ctx, s.db, workID)
+func (s *Store) ListDeliveriesByThread(ctx context.Context, threadID string) ([]domain.Delivery, error) {
+	return listDeliveriesByThread(ctx, s.db, threadID)
 }
 
-func listDeliveriesByWork(ctx context.Context, q queryer, workID string) ([]domain.Delivery, error) {
-	return list(ctx, q, scanDelivery, deliveries+" WHERE work_id=? ORDER BY created_at,delivery_id", workID)
+func listDeliveriesByThread(ctx context.Context, q queryer, threadID string) ([]domain.Delivery, error) {
+	return list(ctx, q, scanDelivery, deliveriesQuery+" WHERE thread_id=? ORDER BY created_at,delivery_id", threadID)
 }
 
-const events = "SELECT seq,work_id,run_id,event_type,payload_json,created_at FROM events"
+const eventsQuery = "SELECT seq,thread_id,run_id,event_type,payload_json,created_at FROM events"
 
 func scanEvent(row scanner) (e domain.Event, err error) {
-	err = row.Scan(&e.Seq, &e.WorkID, &e.RunID, &e.EventType, &e.PayloadJSON, &e.CreatedAt)
+	err = row.Scan(&e.Seq, &e.ThreadID, &e.RunID, &e.EventType, &e.PayloadJSON, &e.CreatedAt)
 	return
 }
 
-func (s *Store) ListEventsSince(ctx context.Context, workID string, after int64, limit int) ([]domain.Event, error) {
+func (s *Store) ListEventsSince(ctx context.Context, threadID string, after int64, limit int) ([]domain.Event, error) {
 	if limit <= 0 {
 		limit = -1
 	}
-	return list(ctx, s.db, scanEvent, events+" WHERE seq>? AND (?='' OR work_id=?) ORDER BY seq LIMIT ?", after, workID, workID, limit)
+	return list(ctx, s.db, scanEvent, eventsQuery+" WHERE seq>? AND (?='' OR thread_id=?) ORDER BY seq LIMIT ?", after, threadID, threadID, limit)
 }
 
 func (s *Store) LatestEventSeq(ctx context.Context) (int64, error) {

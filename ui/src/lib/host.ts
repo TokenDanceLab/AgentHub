@@ -1,4 +1,4 @@
-import { configureTransport, type Repo } from './api'
+import { configureTransport, type Project } from './api'
 
 type MyGoWindowControls = {
   minimize?: () => Promise<void> | void
@@ -17,15 +17,15 @@ type HostWindow = Window & {
 }
 
 export type WorkbenchState = {
-  work_id: string
-  drafts: { work_id: string; text: string; harness_id: string; fresh_sessions: string[] | null }[]
+  thread_id: string
+  drafts: { thread_id: string; text: string; harness_id: string; fresh_sessions: string[] | null }[]
 }
 
 export type HostBootstrap = {
   mode: 'desktop' | 'web'
   baseURL: string
   demoMode: boolean
-  demoWorkID?: string
+  demoThreadID?: string
   canExitDemo?: boolean
   recovery?: { state: WorkbenchState; save: (state: WorkbenchState) => void }
 }
@@ -34,7 +34,7 @@ type DesktopBootstrapResponse = {
   base_url: string
   bearer_token: string
   demo_mode?: boolean
-  demo_work_id?: string
+  demo_thread_id?: string
   can_exit_demo?: boolean
 }
 
@@ -58,7 +58,7 @@ async function connectDesktop(rt: MyGoRuntime, info: DesktopBootstrapResponse): 
     mode: 'desktop',
     baseURL,
     demoMode: Boolean(info.demo_mode),
-    demoWorkID: info.demo_work_id || undefined,
+    demoThreadID: info.demo_thread_id || undefined,
     canExitDemo: info.can_exit_demo || undefined,
     recovery: restored?.page ? {
       state: restored.state,
@@ -94,11 +94,30 @@ export async function exitDesktopDemo(): Promise<HostBootstrap> {
   return connectDesktop(rt, info)
 }
 
-export async function pickRepoDirectory(): Promise<Repo | null> {
+export async function pickProjectDirectory(): Promise<Project | null> {
   const rt = getMyGoRuntime()
   if (!rt) return null
-  const repo = await rt.call<Repo | null>('HostService.PickRepoDirectory')
-  return repo ?? null
+  const project = await rt.call<Project | null>('HostService.PickProjectDirectory')
+  return project ?? null
+}
+
+export async function pickDirectory(title = 'Select directory'): Promise<string | null> {
+  const rt = getMyGoRuntime()
+  if (!rt) return null
+  const path = await rt.call<string | null>('HostService.PickDirectory', title)
+  return path || null
+}
+
+export async function openDirectory(path: string): Promise<void> {
+  const rt = getMyGoRuntime()
+  if (!rt) return
+  await rt.call('HostService.OpenDirectory', path)
+}
+
+export async function openTerminal(path: string): Promise<void> {
+  const rt = getMyGoRuntime()
+  if (!rt) return
+  await rt.call('HostService.OpenTerminal', path)
 }
 
 export async function openExternalUrl(url: string): Promise<void> {
