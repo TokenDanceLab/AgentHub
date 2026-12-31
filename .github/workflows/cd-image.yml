@@ -32,7 +32,7 @@ on:
         type: boolean
         default: false
       publish-release:
-        description: Publish the approved Git tag and, for stable releases, latest.
+        description: Publish the approved server/v0.X.Y tag as v0.X.Y and latest.
         required: false
         type: boolean
         default: false
@@ -106,12 +106,11 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: ${{ inputs.image }}
-          # Never let tag metadata infer latest on manual runs or RCs.
-          flavor: latest=false
+          # Only a matching, approved server tag can infer latest.
+          flavor: latest=${{ inputs.publish-release && 'auto' || 'false' }}
           tags: |
             type=raw,value=latest,enable=${{ inputs.push-latest && github.ref == 'refs/heads/master' }}
-            type=raw,value=latest,enable=${{ inputs.publish-release && github.ref_type == 'tag' && !contains(github.ref_name, '-') }}
-            type=ref,event=tag,enable=${{ inputs.publish-release }}
+            type=match,pattern=^server/(v0[.][0-9]+[.][0-9]+)$,group=1,enable=${{ inputs.publish-release }}
             type=raw,value={{date 'YYYYMMDD'}},enable=${{ github.ref == 'refs/heads/master' }}
             type=sha,prefix=,format=short
 

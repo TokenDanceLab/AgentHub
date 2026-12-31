@@ -238,8 +238,10 @@ def assert_workspace_versions_aligned(repo_root: str, expected_version: str, rel
     if tag and tag != f"v{expected_version}":
         blocker(f"release tag {tag} does not match workbench version v{expected_version}")
 
-    # Keep collaboration manifests consistent with each other. They are not
-    # workbench inputs and changing them would publish a separate Web image.
+    collaboration_version(repo_root)
+
+
+def collaboration_version(repo_root: str) -> str:
     versions = {}
     for relative in WORKSPACE_PACKAGE_FILES:
         try:
@@ -253,7 +255,20 @@ def assert_workspace_versions_aligned(repo_root: str, expected_version: str, rel
     if len(set(versions.values())) > 1:
         blocker("collaboration versions differ: " + ", ".join(f"{k}={v}" for k, v in versions.items()))
     elif len(versions) == len(WORKSPACE_PACKAGE_FILES):
-        ready_check(f"all {len(versions)} collaboration packages aligned at {next(iter(versions.values()))}")
+        version = next(iter(versions.values()))
+        ready_check(f"all {len(versions)} collaboration packages aligned at {version}")
+        return version
+    return ""
+
+
+def assert_server_release(repo_root: str, tag: str) -> str:
+    step("stable server image and collaboration package alignment")
+    version = collaboration_version(repo_root)
+    if not re.fullmatch(r"server/v0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", tag):
+        blocker("expected a stable server/v0.X.Y tag")
+    elif tag != f"server/v{version}":
+        blocker(f"server tag {tag} does not match collaboration version {version}")
+    return version
 
 
 def assert_rc_tag_policy(version: str) -> None:
@@ -276,19 +291,23 @@ def main() -> int:
     parser.add_argument("-ReportPath", "--ReportPath", default=".tmp/release-gate-report.json", help="release gate report output path")
     parser.add_argument("-SkipRefCheck", "--SkipRefCheck", action="store_true", help="skip the git ref divergence check")
     parser.add_argument("-ReleaseTag", "--ReleaseTag", default="", help="release tag the risk review must name (default: RELEASE_TAG)")
+    parser.add_argument("--server", action="store_true", help="validate a stable collaboration Server image")
     args = parser.parse_args()
 
     global REPO_ROOT
     REPO_ROOT = os.path.abspath(args.RepoRoot)
 
     assert_release_refs(REPO_ROOT, args.BaseRef, args.DevRef, args.SkipRefCheck)
-    assert_workflow_policy(REPO_ROOT)
-    version = get_workbench_version(REPO_ROOT)
-    assert_workspace_versions_aligned(REPO_ROOT, version, args.ReleaseTag)
-    if version:
-        assert_rc_tag_policy(version)
-        if not read_text(f"docs/releases/v{version}.md").strip():
-            blocker("release notes are missing or empty")
+    if args.server:
+        version = assert_server_release(REPO_ROOT, args.ReleaseTag or os.environ.get("RELEASE_TAG", ""))
+    else:
+        assert_workflow_policy(REPO_ROOT)
+        version = get_workbench_version(REPO_ROOT)
+        assert_workspace_versions_aligned(REPO_ROOT, version, args.ReleaseTag)
+        if version:
+            assert_rc_tag_policy(version)
+            if not read_text(f"docs/releases/v{version}.md").strip():
+                blocker("release notes are missing or empty")
 
     step("blocking external approvals")
     assert_risk_review_gate(args.ReleaseTag)
@@ -296,10 +315,10 @@ def main() -> int:
     report_full_path = os.path.normpath(args.ReportPath if os.path.isabs(args.ReportPath) else os.path.join(REPO_ROOT, args.ReportPath))
     os.makedirs(os.path.dirname(report_full_path), exist_ok=True)
     report = {
-        "mode": "agenthub-release-gate",
+        "mode": "agenthub-server-image-gate" if args.server else "agenthub-release-gate",
         "baseRef": args.BaseRef,
         "releaseRef": args.DevRef,
-        "workbenchVersion": version,
+        ("serverVersion" if args.server else "workbenchVersion"): version,
         "ready": ready,
         "warnings": warnings,
         "blockers": blockers,

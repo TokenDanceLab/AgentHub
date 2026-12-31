@@ -110,5 +110,7 @@ Docker Compose 宿主机端口默认只绑 `127.0.0.1`（裸机直接运行 `age
 
 - [Server](../../.github/workflows/cd-server.yml) 和 [Web](../../.github/workflows/cd-web.yml) 在 `master` 相关路径变更或手动触发时复用[多架构镜像构建](../../.github/workflows/cd-image.yml)。两者都发布短 SHA，`master` 另发日期标签，只有 Web 在 `master` 更新 `latest`。手动选择 Git tag 也只发布短 SHA。
 - 工作台的发布标签只生成 GitHub Release。协作服务镜像继续使用独立的构建流程。工作台发布不创建或更新协作镜像，也不触发生产部署。
+- [Server 稳定镜像](../../.github/workflows/release-server.yml) 使用独立的注解标签 `server/v0.X.Y`。先在 PR 中对齐五个 `app/` 包的版本，合入后核对主干提交及远端标签。维护者确认风险后，将 `RELEASE_RISK_REVIEWED` 设为含 `server/` 的完整标签，再推送该标签并审批 `release` 环境。
+- Server 发布任务核对注解、主干祖先、版本和审批，构建 Linux amd64 和 arm64 镜像。`ghcr.io/tokendancelab/agenthub-server` 使用 `v0.X.Y` 和 `latest`，镜像内版本为 `v0.X.Y`。工作台标签、Server 候选标签和普通手动构建都不会更新 Server 的 `latest`。
 - 自托管 [Compose 模板](../../deployments/production/docker-compose.yml) 默认使用 Server 的 `latest`。发布镜像不会自动更新已部署实例。
 - 生产部署需准备镜像 digest、备份与回滚方案；数据库密码、JWT secret 与 OIDC client secret 通过外部 secret store 注入，不写入仓库或镜像。

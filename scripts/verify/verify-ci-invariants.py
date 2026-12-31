@@ -77,6 +77,12 @@ POLICY = {
         "required_steps": {},
         "protected_environments": {"release-gate": "release"},
     },
+    "release-server.yml": {
+        "required_jobs": ("server-gate", "server-image"),
+        "requires_success": {"server-image": ("server-gate",)},
+        "verifier_jobs": {"server-gate": "scripts/release/verify-release-gate.py --server"},
+        "protected_environments": {"server-gate": "release"},
+    },
     "cd-pr-check.yml": {
         "required_jobs": ("deployment-files", "docker-build-dry"),
         "must_always_report": (),
@@ -310,6 +316,7 @@ def verify(repo_root, checks_path, release_path, cd_pr_path):
     paths = {
         "checks.yml": checks_path,
         "release.yml": release_path,
+        "release-server.yml": os.path.join(repo_root, ".github/workflows/release-server.yml"),
         "cd-pr-check.yml": cd_pr_path,
     }
     for name, path in paths.items():

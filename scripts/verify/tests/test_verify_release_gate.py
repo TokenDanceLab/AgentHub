@@ -195,6 +195,28 @@ class ReleaseGatePolicyTests(unittest.TestCase):
         GATE.assert_workspace_versions_aligned(GATE.REPO_ROOT, "0.1.0-rc.1", "v0.1.0-rc.1")
         self.assert_blocked(GATE.blockers, "app/web/package.json")
 
+    def test_server_release_checks_its_own_stable_tag_manifests_and_approval(self):
+        def check(root, tag, approval):
+            return subprocess.run(
+                [sys.executable, VERIFIER_PATH, "--server", "-RepoRoot", root, "-SkipRefCheck"],
+                env=os.environ | {"RELEASE_TAG": tag, "RELEASE_RISK_REVIEWED": approval},
+                capture_output=True, text=True, timeout=10,
+            )
+
+        files = {path: '{"version": "0.7.2"}' for path in GATE.WORKSPACE_PACKAGE_FILES}
+        root = self.fixture(files)
+        stable = "server/v0.7.2"
+        result = check(root, stable, stable)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for tag in ("v0.7.2", "v0.1.0-rc.1", "server/v0.7.1", "server/v0.7.2-rc.1", "server/v0.07.2", "server/v1.0.0"):
+            with self.subTest(tag=tag):
+                self.assertEqual(check(root, tag, tag).returncode, 1)
+        for approval in ("", "true", "v0.7.2", "server/v0.7.1"):
+            with self.subTest(approval=approval):
+                self.assertEqual(check(root, stable, approval).returncode, 1)
+        files["app/web/package.json"] = '{"version": "0.7.1"}'
+        self.assertEqual(check(self.fixture(files), stable, stable).returncode, 1)
+
     def bump(self, root, *args):
         return subprocess.run(
             [sys.executable, os.path.join(REPO_ROOT, "scripts", "release", "bump-version.py"), "--repo-root", root, *args],
