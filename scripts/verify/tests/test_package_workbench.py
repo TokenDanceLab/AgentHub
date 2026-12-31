@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""Exercise the release formats and failure paths without a Go or Node installation."""
+
+import os
+import runpy
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import threading
+import unittest
+import zipfile
+from functools import partial
+from http.server import HTTPServer, SimpleHTTPRequestHandler
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+SCRIPT = ROOT / "scripts/release/package-workbench.py"
+PACKAGE = runpy.run_path(str(SCRIPT))
+TAG = "v0.8.0-rc.1"
+COMMON = {"LICENSE", "UI-LICENSES.txt", "README.txt"}
+
+
+class PackageTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.stage = Path(temp.name)
+
+    def archive(self, target, suffix):
+        for file in ("agenthub", "agenthub.exe", "agenthub-desktop.exe", "LICENSE", "UI-LICENSES.txt", ".env", "old.exe"):
+            (self.stage / file).write_bytes(file.encode())
+        name = f"agenthub-0.8.0-rc.1-{target}"
+        path = self.stage / (name + suffix)
+        PACKAGE["write_archive"](self.stage, path, name, TAG, target)
+        return path, name
+
+    def test_windows_zip_contains_only_the_two_hosts_launchers_and_notices(self):
+        path, name = self.archive("windows-amd64", ".zip")
+        files = COMMON | {"agenthub.exe", "agenthub-desktop.exe", "Desktop Demo.cmd", "Browser Demo.cmd"}
+        with zipfile.ZipFile(path) as package:
+            self.assertCountEqual(package.namelist(), [f"{name}/{file}" for file in files])
+            self.assertIsNone(package.testzip())
+            for file in ("agenthub.exe", "agenthub-desktop.exe", "LICENSE", "UI-LICENSES.txt"):
+                self.assertEqual(package.read(f"{name}/{file}"), file.encode())
+
+    def test_linux_tar_has_an_executable_cli_and_no_builder_identity(self):
+        path, name = self.archive("linux-amd64", ".tar.gz")
+        with tarfile.open(path) as package:
+            self.assertCountEqual(package.getnames(), [f"{name}/{file}" for file in COMMON | {"agenthub"}])
+            for member in package:
+                self.assertTrue(member.isfile())
+                self.assertEqual((member.uid, member.gid, member.uname, member.gname), (0, 0, "", ""))
+                self.assertEqual(member.mode, 0o755 if member.name == f"{name}/agenthub" else 0o644)
+            self.assertEqual(package.extractfile(f"{name}/agenthub").read(), b"agenthub")
+
+    def test_rejects_stray_files_that_go_would_embed(self):
+        ui = self.stage / "ui"
+        (ui / "bundle/assets").mkdir(parents=True)
+        for name in ("bundle/index.html", "bundle/licenses.txt", "bundle/assets/main-1AbC2-xY.js"):
+            (ui / name).touch()
+        PACKAGE["check_embed_inputs"](ui)
+        for name in (".env", "bundle/notes.txt", "bundle/assets/local.js"):
+            with self.subTest(name=name):
+                (ui / name).touch()
+                with self.assertRaises(RuntimeError):
+                    PACKAGE["check_embed_inputs"](ui)
+                (ui / name).unlink()
+
+    def reject(self, tag, target, out):
+        result = subprocess.run(
+            [sys.executable, SCRIPT, "--tag", tag, "--target", target, "--out", out],
+            capture_output=True, timeout=10,
+        )
+        self.assertEqual(result.returncode, 2, result.stderr)
+
+    def test_rejects_invalid_tags_targets_and_unsafe_output(self):
+        native = "windows-amd64" if os.name == "nt" else "linux-amd64"
+        for tag in ("0.8.0", "v1.0.0", "v0.08.0", "v0.8.0-rc.01", "v0.8.0/other", "v0.8.0 -s"):
+            with self.subTest(tag=tag):
+                self.reject(tag, native, self.stage)
+        self.reject(TAG, "linux-arm64", self.stage)
+        self.reject(TAG, "linux-amd64" if os.name == "nt" else "windows-amd64", self.stage)
+        self.reject(TAG, native, ROOT)
+        suffix = ".zip" if os.name == "nt" else ".tar.gz"
+        existing = self.stage / f"agenthub-0.8.0-rc.1-{native}{suffix}"
+        existing.write_bytes(b"preserve")
+        self.reject(TAG, native, self.stage)
+        self.assertEqual(list(self.stage.iterdir()), [existing])
+        self.assertEqual(existing.read_bytes(), b"preserve")
+
+    def test_checks_the_served_entry_and_assets_against_the_bundle(self):
+        bundle = self.stage / "bundle"
+        served = self.stage / "served"
+        (bundle / "assets").mkdir(parents=True)
+        (bundle / "index.html").write_bytes(b'<script src="/assets/a.js"></script><link href="/assets/b.css">')
+        (bundle / "assets/a.js").write_bytes(b"main()")
+        (bundle / "assets/b.css").write_bytes(b"body{}")
+        (bundle / "licenses.txt").write_bytes(b"UI notices")
+        shutil.copytree(bundle, served)
+
+        def verify():
+            with HTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory=served)) as server:
+                worker = threading.Thread(target=server.serve_forever, args=(0.01,))
+                worker.start()
+                try:
+                    PACKAGE["verify_ui"](server.server_port, bundle)
+                finally:
+                    server.shutdown()
+                    worker.join()
+
+        verify()
+        (served / "assets/a.js").write_bytes(b"stale()")
+        with self.assertRaises(RuntimeError):
+            verify()
+        (served / "assets/a.js").unlink()
+        with self.assertRaises(RuntimeError):
+            verify()
+        for root in (bundle, served):
+            (root / "index.html").write_bytes(b"<html>placeholder</html>")
+        with self.assertRaises(RuntimeError):
+            verify()
+
+
+if __name__ == "__main__":
+    unittest.main()
