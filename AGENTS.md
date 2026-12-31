@@ -1,6 +1,8 @@
 # AgentHub 项目规则
 
-本文件是面向所有人类贡献者与 Coding Agent 的唯一仓库规则入口（不维护重复的 `CLAUDE.md`、`GEMINI.md` 或 `.cursorrules`）。现行契约见[运行架构](docs/architecture.md)，提案和历史设计见 [RFC 索引](docs/rfcs/README.md)，产品演进见 [ROADMAP.md](ROADMAP.md)，持久任务统一用 GitHub Issues 跟踪（不在仓内另建待办清单）。
+> 何时读：开始任何代码、UI、文档或 CI 改动前必读；本文件是面向所有人类贡献者与 Coding Agent 的唯一仓库规则入口（不维护重复的 `CLAUDE.md`、`GEMINI.md` 或 `.cursorrules`）。
+
+现行契约见[运行架构](docs/architecture.md)，提案和历史设计见 [RFC 索引](docs/rfcs/README.md)，产品演进见 [ROADMAP.md](ROADMAP.md)，持久任务统一用 GitHub Issues 跟踪（不在仓内另建待办清单）。
 
 ## 技术栈与验证入口
 
@@ -18,9 +20,12 @@
 ## 行为边界（Always / Ask First / Never）
 
 - **Always（默认遵守）**
-  - 先读代码与真实日志再下判断，不靠猜测归因；每项改动按影响面跑真实命令验证并在 PR 中附上命令、结果与未测项。
-  - 从最新 origin/master 在 `.worktrees/<topic>` 开短分支；每个工作树仅允许一个写入者；一个主题一个 PR，提交与标题遵循 Conventional Commits（推送前运行 `bash scripts/verify/verify-commit-messages.sh origin/master HEAD` 与 `git diff --check`）。
-  - 优先用清晰的命名、类型、窄接口和行为测试表达意图，**不写复述代码的解释性注释**；仅允许保留许可头、平台/协议/上游怪癖说明、linter 指令、公开 API 契约及非显然并发/安全原因（Why）。
+  - 先读代码与真实日志再下判断；按影响面跑真实命令验证，PR 中附上命令、结果与未测项。
+  - **修 Bug 须反向验证**：新增回归测试须确认去掉修复必红、加上修复才绿，证明测试真的守住了故障路径。
+  - **审码聚焦行为与不变量**：人工与 AI 审码优先核验复现条件、边界情况以及被删改代码原本守护的不变量；不纠缠已由工具接管的排版或主观命名挑刺。
+  - **0.x 零垫片清理**：0.x 阶段废弃旧结构或旧接口时，在同一批次删净旧实现、调用方与过期测试，不留过渡垫片或双轨代码。
+  - 从最新 origin/master 在 `.worktrees/<topic>` 开短分支；每个工作树仅允许一个写入者；一主题一 PR，提交遵循 Conventional Commits（推送前运行 `bash scripts/verify/verify-commit-messages.sh origin/master HEAD` 与 `git diff --check`）。
+  - 优先用清晰命名、显式状态枚举、窄接口和行为测试表达意图，**不写复述代码的解释性注释**；仅保留许可头、平台/协议/上游怪癖、linter 指令、公开 API 契约及非显然并发/安全原因（Why）。
 - **Ask First（先确认再做）**
   - 破坏性协议或存储 schema 变更、新增外部重量级依赖、修改发版规则或分支保护、删除模块或大规模删文件、对外发布版本。
 - **Never（硬红线）**
@@ -31,10 +36,11 @@
 ## 架构不变量
 
 - **单机独立与最小授权**：工作台零外部数据库依赖；`ui/` 仅经 `ui/src/lib/host.ts` 调用宿主能力，不直接访问进程或任意文件；新增运行器走 `engine/internal/harness` 驱动与 Profile；保持同源策略、回环鉴权、进程树监督与出站 HTTP 护栏（显式超时、TLS 校验、拒重定向、正文上限）。
+- **UI 设计与分层门禁**：`ui/` 统一使用 `ui/src/styles/theme.css` 语义变量（禁裸色值与原始调色板类），`ui/src/components/` 保持纯展示零 I/O，状态优先用显式判别联合替代散落布尔开关；静态不变量由 `ui/test/boundaries.test.ts` 随 `make ui-check` 守卫（详见 [docs/architecture/desktop.md](docs/architecture/desktop.md)）。
 - **审阅与交付一致性**：同一 Work 的写进程确认静默后才允许捕获和交付；检查、审批与交付绑定精确内容与目标指纹；界面以引擎快照为准，写请求由引擎二次校验；结果未确认时先只读探测回执，禁止重复交付。
 - **编译级依赖守卫**：`engine/internal/architecture/architecture_test.go` 强制 `engine/internal/domain` 纯标准库零外部依赖、`sqlite` 仅限 `engine/internal/store`、`acp-go-sdk` 仅限 `engine/internal/harness/acp`、`engine/internal/server` 与 `engine/internal/mcp` 不直连底层适配器。
 
-## 文档与发布纪律
+## 文档、门禁与发布纪律
 
-- 行为变化时在同一 PR 更新对应架构或参考文档，新增入口同步 [llms.txt](llms.txt)。[RFC 生命周期](docs/rfcs/README.md)规定提案落地后冻结原文。提交前运行 `python scripts/verify/verify-doc-ssot.py` 与 `python scripts/verify/verify-ci-invariants.py`。新增机器门禁须有 CI 执行点。
+- 行为变化时在同一 PR 更新对应架构或参考文档（开头一句标明何时读），新增入口同步 [llms.txt](llms.txt)。[RFC 生命周期](docs/rfcs/README.md)规定提案落地后冻结原文。校验脚本默认输出精简摘要，出错时给出具体改法；提交前运行 `make gc-check`。新增机器门禁须有 CI 执行点。
 - 架构代际为 v2，发布遵循 [docs/architecture/deployment-and-ci.md](docs/architecture/deployment-and-ci.md)（主干注解标签 + 受保护 `release` 环境审批）。PR 仅以 squash 合入，按 [CONTRIBUTING.md](CONTRIBUTING.md#crediting-contributors) 保留多作者 `Co-authored-by`，合入后清理工作树与分支。依赖更新由 `.github/renovate.json` 管理。

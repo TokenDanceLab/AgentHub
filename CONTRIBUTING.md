@@ -1,5 +1,7 @@
 # Contributing to AgentHub
 
+> When to read: Read before opening a Pull Request or reviewing one.
+
 AgentHub is a standalone open-source repository. Community setup, testing, and PR submission require no private infrastructure or external databases.
 
 ## Quick Start
@@ -14,10 +16,16 @@ AgentHub is a standalone open-source repository. Community setup, testing, and P
 |---|---|
 | Run state, migrations or recovery | [Storage](docs/architecture/storage.md) |
 | Review, checks or Git writes | [Delivery](docs/architecture/delivery.md) |
-| Browser client, streaming or desktop IPC | [Local API](docs/reference/local-api.md) and [host boundaries](docs/architecture/desktop.md) |
+| Browser client, streaming, UI constraints or desktop IPC | [Local API](docs/reference/local-api.md) and [host boundaries](docs/architecture/desktop.md) |
 | A runner or session behavior | [Harness profiles and ACP](docs/reference/harnesses.md) |
 
 Update the relevant contract and examples in the implementation PR. Include a successful path and a failure case in the verification notes. For a change that needs design discussion, follow the [RFC lifecycle](docs/rfcs/README.md). Implemented RFCs are frozen snapshots. Use the [decision log](docs/decisions.md) to explain lasting trade-offs.
+
+## Bug Fixes, Cleanups & Code Review
+
+- **Reverse-verify bug fixes**: Every bug fix needs a regression test confirmed to fail without the fix and pass with it.
+- **Zero shims in 0.x**: When retiring an old API, structure, or legacy path during `0.x`, remove obsolete implementations, callers, and dead tests in the same PR rather than leaving compatibility shims behind.
+- **Invariant-focused reviews**: Human and AI reviewers should focus on reproduction conditions, edge cases, and invariants previously protected by deleted or modified code. Skip subjective naming nitpicks and formatting already enforced by linters.
 
 ## Commits, Versioning & Verification
 

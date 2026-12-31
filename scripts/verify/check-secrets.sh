@@ -103,7 +103,8 @@ check_sensitive_path() {
 
 FINDINGS=0
 CHANGED_TMP="$(mktemp)"
-trap 'rm -f "$CHANGED_TMP"' EXIT
+GITLEAKS_LOG="$(mktemp)"
+trap 'rm -f "$CHANGED_TMP" "$GITLEAKS_LOG"' EXIT
 if ! changed_files >"$CHANGED_TMP"; then
   echo "secret guard: git diff --name-only failed (mode=$MODE range=${RANGE:-none}); refusing to pass (fail-closed)" >&2
   exit 1
@@ -115,8 +116,11 @@ while IFS= read -r path; do
 done <"$CHANGED_TMP"
 
 run_gitleaks() {
-  if ! "$GITLEAKS" "$@" --no-banner --redact --exit-code 1; then
+  if ! "$GITLEAKS" "$@" --no-banner --redact --exit-code 1 >"$GITLEAKS_LOG" 2>&1; then
     FINDINGS=1
+    cat "$GITLEAKS_LOG" >&2
+  elif [[ "${VERBOSE:-0}" == "1" ]]; then
+    cat "$GITLEAKS_LOG"
   fi
 }
 

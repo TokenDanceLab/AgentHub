@@ -62,7 +62,11 @@ if [[ -z "$GITLEAKS_BIN" ]]; then
   exit 1
 fi
 
-check "clean change passes" no "$(bash "$SCRIPT" --staged >/dev/null 2>&1; echo $?)"
+# Keep clean runs concise (one summary line) so secret scans do not flood logs.
+clean_output="$(bash "$SCRIPT" --staged 2>&1)"
+clean_rc=$?
+check "clean change passes" no "$clean_rc"
+check "clean change prints a single summary line" no "$( [[ "$(printf '%s\n' "$clean_output" | wc -l)" -eq 1 && "$clean_output" == "Secret guard passed." ]]; echo $? )"
 
 stage ".env" "AGENTHUB_JWT_SECRET=changeme"
 check ".env is rejected by path" yes "$(bash "$SCRIPT" --staged >/dev/null 2>&1; echo $?)"
@@ -80,15 +84,14 @@ stage "src/settings.txt" "key = \"$cred\""
 check "credential-shaped value is rejected by gitleaks" yes "$(bash "$SCRIPT" --staged >/dev/null 2>&1; echo $?)"
 reset_index
 
-# ADR-028: an allowlist entry covers one exact literal in one exact file, so an
-# unregistered credential in an allowlisted fixture file is still reported.
-stage "daemon/internal/api/handlers_runs_test.go" "key = \"$cred\""
-check "unregistered literal in an allowlisted file is rejected" yes "$(bash "$SCRIPT" --staged >/dev/null 2>&1; echo $?)"
+# An unregistered credential in a test file must still be reported.
+stage "engine/internal/server/handlers_test.go" "key = \"$cred\""
+check "unregistered literal in an engine test file is rejected" yes "$(bash "$SCRIPT" --staged >/dev/null 2>&1; echo $?)"
 reset_index
 
-# The flip side: the repository's own registered fixtures scan clean.
-check "repo fixture files pass" no \
-  "$( (cd "$REPO" && "$GITLEAKS_BIN" dir daemon --no-banner --redact \
+# The flip side: the active engine tree scans clean under .gitleaks.toml.
+check "repo engine files pass" no \
+  "$( (cd "$REPO" && "$GITLEAKS_BIN" dir engine --no-banner --redact \
         -c "$REPO/.gitleaks.toml") >/dev/null 2>&1; echo $?)"
 
 check "missing gitleaks fails closed" yes \

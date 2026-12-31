@@ -1,5 +1,7 @@
 # AgentHub 文档
 
+> 何时读：首次进入仓库查找某类行为、接口或流程的权威文档时读。
+
 ## 运行工作台
 
 - [下载、离线演示与源码开发](developer-quickstart.md) · [English quickstart](developer-quickstart.en.md)

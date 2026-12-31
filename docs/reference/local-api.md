@@ -1,5 +1,7 @@
 # 本机 HTTP 与 SSE API
 
+> 何时读：调用、改动或联调回环鉴权、配对、REST 端点、SSE 事件流或 Run 输出游标时读。
+
 桌面和浏览器共用这套接口。以下路径相对当前引擎地址，JSON 字段使用蛇形命名。请求结构和返回字段可对照[路由](../../engine/internal/server/routes.go)、[输入与快照类型](../../engine/internal/domain/m1_ports.go)和[实体类型](../../engine/internal/domain/models.go)。
 
 ## 连接与配对

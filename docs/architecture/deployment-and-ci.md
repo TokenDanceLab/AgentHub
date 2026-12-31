@@ -1,5 +1,6 @@
 # CI 与发布规则
 
+> 何时读：修改 GitHub Actions 门禁、版本规则、预发布标签或原生打包流程时读。
 > 主架构：[architecture.md](../architecture.md) · 规则与 verifier 映射：[../governance/verifier-map.md](../governance/verifier-map.md)
 
 ## CI：3 个 required checks
