@@ -30,13 +30,8 @@ class AggregationTests(unittest.TestCase):
         env = {
             "EVENT_NAME": "pull_request",
             "CHANGES_STATUS": "success",
-            "CHANGE_RESULT": "false",
-            "DAEMON_RESULT": "success",
-            "SERVER_RESULT": "success",
-            "INTEGRATION_RESULT": "skipped",
             "ENGINE_SELECTED": "false",
             "ENGINE_RESULT": "skipped",
-            "CHECK_RESULT": "skipped",
             "UI_SELECTED": "false",
             "UI_RESULT": "skipped",
             **overrides,
@@ -55,50 +50,36 @@ class AggregationTests(unittest.TestCase):
             self.check_result(1, ENGINE_RESULT=result)
             self.check_result(1, "frontend-required", UI_RESULT=result)
 
-    def test_engine_only(self):
+    def test_engine_selected(self):
         self.check_result(0, ENGINE_SELECTED="true", ENGINE_RESULT="success")
         for result in ("failure", "skipped", "cancelled", ""):
             self.check_result(1, ENGINE_SELECTED="true", ENGINE_RESULT=result)
 
-    def test_go_only_and_both(self):
-        for selected, result in (("false", "skipped"), ("true", "success")):
-            env = dict(CHANGE_RESULT="true", INTEGRATION_RESULT="success", ENGINE_SELECTED=selected, ENGINE_RESULT=result)
-            self.check_result(0, **env)
-            for key in ("DAEMON_RESULT", "SERVER_RESULT", "INTEGRATION_RESULT", "ENGINE_RESULT"):
-                self.check_result(1, **(env | {key: "failure"}))
-
-    def test_ui_and_legacy_frontend(self):
-        for selected, result in (("false", "skipped"), ("true", "success")):
-            env = dict(UI_SELECTED=selected, UI_RESULT=result, CHANGE_RESULT="true", CHECK_RESULT="success")
-            self.check_result(0, "frontend-required", **env)
-            for key in ("CHECK_RESULT", "UI_RESULT"):
-                self.check_result(1, "frontend-required", **(env | {key: "failure"}))
+    def test_ui_selected(self):
         self.check_result(0, "frontend-required", UI_SELECTED="true", UI_RESULT="success")
         for result in ("failure", "skipped", "cancelled", ""):
             self.check_result(1, "frontend-required", UI_SELECTED="true", UI_RESULT=result)
 
-    def test_dispatch_requires_all_lanes_regardless_of_filters(self):
-        for gate, keys in (
-            ("backend-required", ("ENGINE_RESULT", "DAEMON_RESULT", "SERVER_RESULT", "INTEGRATION_RESULT")),
-            ("frontend-required", ("UI_RESULT", "CHECK_RESULT")),
+    def test_dispatch_requires_lanes_regardless_of_filters(self):
+        for gate, key in (
+            ("backend-required", "ENGINE_RESULT"),
+            ("frontend-required", "UI_RESULT"),
         ):
-            env = dict(EVENT_NAME="workflow_dispatch", **dict.fromkeys(keys, "success"))
-            self.check_result(0, gate, **env)
-            self.check_result(0, gate, **env, CHANGE_RESULT="", ENGINE_SELECTED="", UI_SELECTED="")
-            for key in keys:
-                self.check_result(1, gate, **(env | {key: "skipped"}))
+            self.check_result(0, gate, EVENT_NAME="workflow_dispatch", **{key: "success"})
+            self.check_result(
+                0, gate, EVENT_NAME="workflow_dispatch",
+                ENGINE_SELECTED="", UI_SELECTED="", **{key: "success"},
+            )
+            for bad in ("skipped", "failure", "cancelled", ""):
+                self.check_result(1, gate, EVENT_NAME="workflow_dispatch", **{key: bad})
 
     def test_bad_filter_outputs(self):
-        for gate, lane, legacy in (
-            ("backend-required", "ENGINE", "INTEGRATION_RESULT"),
-            ("frontend-required", "UI", "CHECK_RESULT"),
-        ):
+        for gate, lane in (("backend-required", "ENGINE"), ("frontend-required", "UI")):
             self.check_result(1, gate, CHANGES_STATUS="failure")
             self.check_result(1, gate, CHANGES_STATUS="")
             for selected in ("", "invalid"):
                 for result in ("skipped", "success"):
                     self.check_result(1, gate, **{f"{lane}_SELECTED": selected, f"{lane}_RESULT": result})
-                    self.check_result(1, gate, CHANGE_RESULT=selected, **{legacy: result})
 
 
 if __name__ == "__main__":

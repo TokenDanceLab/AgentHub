@@ -1,29 +1,22 @@
 # AgentHub Roadmap
 
-> Architecture: [docs/architecture.md](docs/architecture.md) · Decisions: [docs/decisions.md](docs/decisions.md) · Quickstart: [docs/developer-quickstart.md](docs/developer-quickstart.md)
+> Architecture: [docs/architecture.md](docs/architecture.md) · RFCs: [docs/rfcs/README.md](docs/rfcs/README.md) · Decisions: [docs/decisions.md](docs/decisions.md) · Quickstart: [docs/developer-quickstart.md](docs/developer-quickstart.md)
 
-AgentHub helps developers run coding agents in separate Git worktrees, inspect each change, and deliver the revision they reviewed. The current development priority is the local workbench shared by the browser and desktop hosts.
+AgentHub is building a local-first multi-agent coding workbench that evolves cleanly into multi-device control, multi-environment relay routing, and team `@Agent` collaboration.
 
-## Local workbench
+## Six-Stage Evolution
 
-- **Parallel work.** Keep each task editable in its own worktree. An agent that is still writing or draining must never interfere with the review of another task.
-- **Review and delivery.** Bind checks, approval and delivery to the same revision and target. After a restart, show which checks need to run again and which deliveries need verification.
-- **Daily use.** Exercise longer tasks with model-backed ACP and CLI harnesses. Track these separately from installed runners driven by offline responses, especially for permissions, cancelled turns and session resumption.
-- **Distribution.** Verify native desktop behavior on Windows, macOS and Linux before making platform-specific release claims.
+See [RFC-005](docs/rfcs/005-remote-access-and-evolution.md) for the full system topology and boundaries between each stage.
 
-See the [local workbench architecture](docs/architecture.md#local-workbench) and [source quickstart](docs/developer-quickstart.en.md#workbench-demo).
+1. **Single-Machine ADE (Current Focus)** — Parallel Git worktrees, supervised process trees, ACP/CLI harness drivers, mtime-independent content digests, checks, approvals, and dual-mode Git delivery across the shared desktop and browser workbench.
+   - Next priorities: daily use with live model-backed harnesses, seamless single-binary desktop onboarding (in-app demo instead of wrapper scripts), custom check templates, and native macOS / Linux desktop verification.
+2. **Single-User Multi-Device** — Track progress and handle approvals from mobile or tablet against the same local Engine, focusing on reconnection and state recovery.
+3. **Single-User Multi-Environment** — Switch seamlessly between personal machines and remote Linux dev servers from one client with strict per-environment routing and isolation.
+4. **Centralized Relay (`Connect` + `Relay`)** — Hosted or self-hosted stateless relay with outbound WSS connections from Engines, device pairing/revocation, backpressure, and connection recovery.
+5. **Multi-User IM (`IM Service`)** — Friends, group threads, message ordering, and offline catch-up stored separately from private Engine sessions.
+6. **Multi-User Agent IM** — `@Agent` collaborative execution inside group threads, with Engine-side permission checks, audit trails, and explicit sharing of authorized results.
 
-## Collaboration stack
+## Core Design Boundaries
 
-The existing collaboration stack uses `app/`, `desktop/`, `daemon/` and `server/`. Its control plane routes messages and approvals. Execution stays local to the daemon. Keep the two execution paths separate while evaluating the local workbench.
-
-## Future
-
-- **Sandboxed Remote Execution**: Run untrusted remote tasks inside isolated sandboxes (microVM / container with egress allowlists and short-lived scoped credentials).
-- **Multi-Agent Fleet Overview**: Lightweight operational view across concurrent threads and worktrees with batch approvals, artifact previews, and token budget limits.
-
-## Design Boundaries
-
-- `server/` remains a collaboration and orchestration control plane and never executes model turns directly.
-- Routing, retries, timeouts, and approvals stay in deterministic state machines rather than LLM prompts.
-- The local workbench uses REST and SSE. The collaboration stack retains its REST and WebSocket contracts in `api/`.
+- **Engine owns execution and private state.** Private sessions, worktrees, checks, approvals, and delivery receipts stay on each Engine; the local desktop works with zero cloud dependency.
+- **Relay never executes or stores private sessions.** Control plane services handle pairing, routing, and shared threads only; deterministic state machines govern routing, retries, and approvals.

@@ -16,8 +16,9 @@ import yaml
 
 # GitHub branch protection uses these exact, always-reported names.
 REQUIRED_CHECKS = (
-    "validate", "go-server", "go-daemon", "windows-go", "windows-frontend",
-    "backend-required", "frontend-required",
+    "validate",
+    "backend-required",
+    "frontend-required",
 )
 
 POLICY = {
@@ -27,19 +28,12 @@ POLICY = {
         "exact_check_names": REQUIRED_CHECKS,
         "verifier_jobs": {
             "vuln-scan-js": "verify-vulnerability-gates.sh",
-            "vuln-scan-go": "verify-vulnerability-gates.sh",
         },
         "job_scripts": {
             "validate": (
                 "scripts/verify/verify-doc-ssot.py",
-                "scripts/verify/verify-openapi-contract.py",
-                "scripts/verify/verify-shared-rest-contract.py",
-                "scripts/verify/verify-oidc-code-ssot.py",
-                "scripts/verify/verify-outbound-client-hygiene.py",
                 "scripts/verify/verify-commit-messages.sh",
             ),
-            "go-server": ("scripts/verify/verify-gosec-gates.sh", "scripts/verify/run-govulncheck.sh"),
-            "go-daemon": ("scripts/verify/verify-gosec-gates.sh", "scripts/verify/run-govulncheck.sh"),
         },
         "required_steps": {
             "validate": {
@@ -76,19 +70,6 @@ POLICY = {
         "job_scripts": {},
         "required_steps": {},
         "protected_environments": {"release-gate": "release"},
-    },
-    "release-server.yml": {
-        "required_jobs": ("server-gate", "server-image"),
-        "requires_success": {"server-image": ("server-gate",)},
-        "verifier_jobs": {"server-gate": "scripts/release/verify-release-gate.py --server"},
-        "protected_environments": {"server-gate": "release"},
-    },
-    "cd-pr-check.yml": {
-        "required_jobs": ("deployment-files", "docker-build-dry"),
-        "must_always_report": (),
-        "verifier_jobs": {},
-        "job_scripts": {"deployment-files": ("scripts/verify/verify-deployment-shape.py",)},
-        "required_steps": {},
     },
 }
 
@@ -139,29 +120,22 @@ def check_engine(jobs, errors):
 
 def check_aggregators(jobs, errors):
     outputs = (jobs.get("changes") or {}).get("outputs") or {}
-    for name, legacy, lane, results in (
-        ("backend-required", "go", "engine", {
-            "DAEMON_RESULT": "go-daemon", "SERVER_RESULT": "go-server", "INTEGRATION_RESULT": "backend-integration",
-        }),
-        ("frontend-required", "frontend", "ui", {"CHECK_RESULT": "frontend-check"}),
-    ):
+    for name, lane in (("backend-required", "engine"), ("frontend-required", "ui")):
         job = jobs.get(name) or {}
         steps = job_steps(job)
         if job.get("if") != "always()" or not steps or any(advisory(step) or "if" in step for step in steps):
             errors.append(f"checks.yml: {name} must always evaluate its gates without advisory steps")
-        for output in (legacy, lane):
-            if outputs.get(output) != "${{ steps.filter.outputs.%s }}" % output:
-                errors.append(f"checks.yml: changes must forward the {output} filter")
-        results = results | {f"{lane.upper()}_RESULT": f"{lane}-check"}
-        for dependency in ("changes", *results.values()):
+        if outputs.get(lane) != "${{ steps.filter.outputs.%s }}" % lane:
+            errors.append(f"checks.yml: changes must forward the {lane} filter")
+        dep = f"{lane}-check"
+        for dependency in ("changes", dep):
             if dependency not in (job.get("needs") or []):
                 errors.append(f"checks.yml: {name} must depend on {dependency}")
         bindings = {
             "EVENT_NAME": "${{ github.event_name }}",
             "CHANGES_STATUS": "${{ needs.changes.result }}",
-            "CHANGE_RESULT": "${{ needs.changes.outputs.%s }}" % legacy,
             f"{lane.upper()}_SELECTED": "${{ needs.changes.outputs.%s }}" % lane,
-            **{key: "${{ needs.%s.result }}" % dep for key, dep in results.items()},
+            f"{lane.upper()}_RESULT": "${{ needs.%s.result }}" % dep,
         }
         for key, expression in bindings.items():
             if (job.get("env") or {}).get(key) != expression:
@@ -173,14 +147,12 @@ def check_ui(jobs, errors):
     path_filter = next((step for step in changes if step.get("id") == "filter"), {})
     filters = yaml.safe_load((path_filter.get("with") or {}).get("filters") or "{}")
     for pattern in (
-        "ui/**", "engine/**", "shell/**", "pkg/**", "go.work*", "daemon/go.*", "desktop/go.*",
-        "server/go.*", "Makefile", ".github/workflows/checks.yml",
+        "ui/**", "engine/**", "shell/**", "pkg/**", "go.work*",
+        "Makefile", ".github/workflows/checks.yml",
     ):
         if pattern not in (filters.get("ui") or []):
             errors.append(f"checks.yml: ui filter must cover {pattern}")
 
-    if ".github/actions/setup-node-pnpm/**" not in (filters.get("frontend") or []):
-        errors.append("checks.yml: frontend filter must include its setup action")
     job = jobs.get("ui-check") or {}
     condition = "github.event_name == 'workflow_dispatch' || needs.changes.outputs.ui == 'true'"
     if job.get("needs") != "changes" or job.get("if") != condition:
@@ -311,13 +283,11 @@ def check_script_references(name, workflow, repo_root, errors):
                     )
 
 
-def verify(repo_root, checks_path, release_path, cd_pr_path):
+def verify(repo_root, checks_path, release_path):
     errors = []
     paths = {
         "checks.yml": checks_path,
         "release.yml": release_path,
-        "release-server.yml": os.path.join(repo_root, ".github/workflows/release-server.yml"),
-        "cd-pr-check.yml": cd_pr_path,
     }
     for name, path in paths.items():
         with open(path, encoding="utf-8") as handle:
@@ -415,7 +385,6 @@ def run_self_test():
 
     check_case("engine-check", {}, None)
     check_case("vuln-scan-js", None, "missing verifier job vuln-scan-js")
-    check_case("vuln-scan-go", None, "missing verifier job vuln-scan-go")
     check_case("engine-check", None, "missing engine-check")
     check_case("engine-check", {"strategy": {"matrix": {"os": ["ubuntu-latest"]}}}, "matrix")
     check_case("engine-check", {"runs-on": "windows-latest"}, "matrix")
@@ -425,7 +394,7 @@ def run_self_test():
     check_case("engine-check", {"steps": []}, "native Windows shell tests")
     for name, lane in (("backend-required", "engine"), ("frontend-required", "ui")):
         check_case(name, {"needs": ["changes"]}, f"depend on {lane}-check")
-        for key in ("CHANGE_RESULT", f"{lane.upper()}_SELECTED", f"{lane.upper()}_RESULT"):
+        for key in (f"{lane.upper()}_SELECTED", f"{lane.upper()}_RESULT"):
             check_case(name, {"env": jobs[name]["env"] | {key: "${{ needs.changes.result }}"}}, key)
         check_case(name, {"steps": [{"if": "false", "run": "true"}]}, "must always evaluate")
     check_case("changes", {"outputs": {}}, "forward the ui filter")
@@ -451,13 +420,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--checks", default=".github/workflows/checks.yml")
     parser.add_argument("--release", default=".github/workflows/release.yml")
-    parser.add_argument("--cd-pr", default=".github/workflows/cd-pr-check.yml")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     if args.self_test:
         run_self_test()
         return 0
-    errors = verify(os.getcwd(), args.checks, args.release, args.cd_pr)
+    errors = verify(os.getcwd(), args.checks, args.release)
     if errors:
         for error in errors:
             print(f"FAIL: {error}", file=sys.stderr)

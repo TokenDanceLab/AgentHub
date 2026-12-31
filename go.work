@@ -1,10 +1,7 @@
 go 1.27.3
 
 use (
-	./daemon
-	./desktop
 	./engine
 	./pkg
-	./server
 	./shell
 )

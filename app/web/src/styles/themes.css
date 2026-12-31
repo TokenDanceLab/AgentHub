@@ -1,6 +1,0 @@
-/* ═════════════════════════════════════════════════════════════════════
-   AgentHub Theme Variables — re-exports from shared
-   Desktop + Web share the same theme tokens via @shared/styles/themes.css
-   ═════════════════════════════════════════════════════════════════════ */
-
-@import '@shared/styles/themes.css';

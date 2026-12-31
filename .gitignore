@@ -1,74 +1,34 @@
-# =============================================================================
 # Dependencies
-# =============================================================================
 node_modules/
 .pnpm-store/
 vendor/
-
-# Per-workspace lockfiles (only root app/pnpm-lock.yaml is tracked)
-app/desktop-ui/pnpm-lock.yaml
-app/shared/pnpm-lock.yaml
-app/web/pnpm-lock.yaml
-
-# npm lockfile (project uses pnpm exclusively)
 package-lock.json
-app/desktop-ui/package-lock.json
-app/web/package-lock.json
-app/shared/package-lock.json
 
-# =============================================================================
 # Build Output
-# =============================================================================
 dist/
 /engine/internal/server/ui/bundle/
 build/
 output/
-.next/
 .vite/
-storybook-static/
 *.tgz
 *.zip
 /artifacts/
 
-# =============================================================================
 # Test & Coverage
-# =============================================================================
 coverage/
-playwright-report/
 test-results/
-test-results.json
-results.json
-tests/results/
 **/coverage.out
 **/coverage.html
 **/coverage
-**/.golangci.bck.yml
-daemon/cov_full
-server/uploads/
-server/tests/uploads/
-server/tests/integration/uploads/
-test_store.json
 
-# Temp/dev artifacts
-daemon/hello_e2e.js
-
-# =============================================================================
 # Go Binaries
-# =============================================================================
-agenthub-server-*
-# bare local build artifact (not versioned; use `go build -o bin/...`)
-server/agenthub-server
-daemon/agenthub-daemon
-agenthub-daemon-*
 *.exe
 *.exe~
 *.test
 *.out
 *.coverprofile
 
-# =============================================================================
 # IDE & Editors
-# =============================================================================
 .vscode/
 .idea/
 .cursor/
@@ -76,19 +36,14 @@ agenthub-daemon-*
 *.swp
 *.swo
 
-# =============================================================================
 # OS Generated
-# =============================================================================
 .DS_Store
 Thumbs.db
 
-# =============================================================================
 # Secrets & Credentials
-# =============================================================================
 .env
 .env.local
 .env.*
-!.env.example
 .envrc
 *.pem
 *.key
@@ -102,19 +57,17 @@ secrets/
 private/
 *.secret.*
 credentials*.json
+**/local-secrets/
+**/.config/local-secrets/
 
-# =============================================================================
 # Logs
-# =============================================================================
 *.log
 npm-debug.log*
 pnpm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
-# =============================================================================
-# Databases & Dumps
-# =============================================================================
+# Databases & Backups
 *.db
 *.db-wal
 *.db-shm
@@ -125,40 +78,22 @@ yarn-error.log*
 *.bak
 *.backup
 *.sql.gz
-
-# =============================================================================
-# Deployment State
-# =============================================================================
-server/deployments/.env.production
-server/deployments/.env
-server/deployments/backups/
 backups/
 
-# =============================================================================
-# Temp & Cache
-# =============================================================================
+# Temp, Cache & Local Tool State
 .tmp/
-# Desktop local verify / screenshot dumps (not production)
-app/desktop-ui/tmp-*
-**/tmp-verify-*.mjs
 tmp/
-.claude-flow/
-.od/
-.swarm/
-
-# =============================================================================
-# Agent / Tool State
-# =============================================================================
+.ops/
 .agenthub-runtime/
 .agenthub/
 .agents/
 .claude/
 .codex/*
 .worktrees/
+.handoff.md
+*.local
 
-# =============================================================================
-# Screenshots & Raster Images (dev artifacts, not production assets)
-# =============================================================================
+# Screenshots & Raster Images (track product assets explicitly)
 screenshots/
 **/screenshots/
 *.png
@@ -166,36 +101,14 @@ screenshots/
 *.jpeg
 *.webp
 *.gif
-
-# Product assets (must be tracked; the raster ignores above target evidence)
-!app/web/public/*.png
 !/shell/icon.png
+!/docs/releases/*.png
+!/docs/assets/*.png
 
-# =============================================================================
-# Local Files
-# =============================================================================
-.ops/
-
-# =============================================================================
-# Generated Files & Compiler Output
-# =============================================================================
-**/tsc-output.txt
-**/eslint-*.txt
-app/desktop-ui/stats.html
-.handoff.md
-**/local-secrets/
-**/.config/local-secrets/
-
-# Python bytecode & lint caches
+# Python & TypeScript Caches
 **/__pycache__/
 *.pyc
 .ruff_cache/
-
-# TypeScript build artifacts (tsc -b)
+**/tsc-output.txt
+**/eslint-*.txt
 *.tsbuildinfo
-
-*.local
-
-# Local real-stack E2E artifacts (README.md kept)
-tests/artifacts/*
-!tests/artifacts/README.md

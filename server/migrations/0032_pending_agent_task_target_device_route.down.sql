@@ -1,1 +1,0 @@
-DROP INDEX IF EXISTS idx_pending_agent_tasks_target_device_status;
