@@ -29,7 +29,7 @@ func startHost(t *testing.T, args ...string) (*HostService, error) {
 	h, err := start(t.Context(), fs, args)
 	if h != nil {
 		t.Cleanup(func() {
-			if err := h.engine.Shutdown(nil); err != nil {
+			if err := h.Shutdown(nil); err != nil {
 				t.Error(err)
 			}
 		})
@@ -47,6 +47,12 @@ func TestCallerAndExternal(t *testing.T) {
 		}
 		if info, err := h.Bootstrap(ctx); !errors.Is(err, errCaller) || info.BearerToken != "" {
 			t.Fatalf("bootstrap allowed %q", raw)
+		}
+		if info, err := h.StartDemo(ctx); !errors.Is(err, errCaller) || info.BearerToken != "" {
+			t.Fatalf("start demo allowed %q", raw)
+		}
+		if info, err := h.ExitDemo(ctx); !errors.Is(err, errCaller) || info.BearerToken != "" {
+			t.Fatalf("exit demo allowed %q", raw)
 		}
 		if _, err := h.PickRepoDirectory(ctx); !errors.Is(err, errCaller) {
 			t.Fatalf("picker allowed %q", raw)
@@ -265,12 +271,64 @@ func TestNormalHost(t *testing.T) {
 	if !strings.Contains(snapshot(t, b, webOrigin(), b.BearerToken, 200), repo.RepoID) {
 		t.Fatal("registered repository absent")
 	}
-	if err := h.engine.Shutdown(nil); err != nil {
+	if err := h.Shutdown(nil); err != nil {
 		t.Fatal(err)
 	}
 	client := http.Client{Timeout: 2 * time.Second}
 	if resp, err := client.Get(b.BaseURL); err == nil {
 		resp.Body.Close()
 		t.Fatal("engine still listening")
+	}
+}
+
+func TestInAppDemoStartAndExit(t *testing.T) {
+	ctx := t.Context()
+	h, err := startHost(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.caller = func(context.Context) string { return frontend + "/" }
+	normal, err := h.Bootstrap(ctx)
+	if err != nil || normal.DemoMode || normal.CanExitDemo {
+		t.Fatalf("normal bootstrap: %+v %v", normal, err)
+	}
+	if _, err := h.ExitDemo(ctx); err == nil {
+		t.Fatal("ExitDemo succeeded outside demo mode")
+	}
+
+	demo, err := h.StartDemo(ctx)
+	if err != nil || !demo.DemoMode || !demo.CanExitDemo || demo.DemoWorkID == "" || demo.BaseURL == normal.BaseURL {
+		t.Fatalf("start demo: %+v %v", demo, err)
+	}
+	demoRepo := h.demoEngine.RepoPath
+	again, err := h.StartDemo(ctx)
+	if err != nil || again != demo {
+		t.Fatalf("idempotent start demo: %+v want %+v (%v)", again, demo, err)
+	}
+	reloaded, err := h.Bootstrap(ctx)
+	if err != nil || reloaded != demo {
+		t.Fatalf("bootstrap during demo: %+v want %+v (%v)", reloaded, demo, err)
+	}
+	if _, err := h.PickRepoDirectory(ctx); err == nil {
+		t.Fatal("PickRepoDirectory allowed during in-app demo")
+	}
+	if !strings.Contains(snapshot(t, demo, webOrigin(), demo.BearerToken, 200), demo.DemoWorkID) {
+		t.Fatal("demo work missing from demo snapshot")
+	}
+
+	back, err := h.ExitDemo(ctx)
+	if err != nil || back != normal {
+		t.Fatalf("exit demo: %+v want %+v (%v)", back, normal, err)
+	}
+	client := http.Client{Timeout: 2 * time.Second}
+	if resp, err := client.Get(demo.BaseURL); err == nil {
+		resp.Body.Close()
+		t.Fatal("demo engine still listening after exit")
+	}
+	if _, err := os.Stat(demoRepo); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("demo temp repo not removed: %v", err)
+	}
+	if !strings.Contains(snapshot(t, normal, webOrigin(), normal.BearerToken, 200), `"harnesses"`) {
+		t.Fatal("primary engine unavailable after exiting demo")
 	}
 }

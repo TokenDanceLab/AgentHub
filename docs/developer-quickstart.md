@@ -24,7 +24,7 @@ sha256sum agenthub-<version>-linux-amd64.tar.gz
 
 运行需要 `PATH` 中包含 Git（建议 2.40+）；示例检查中的 `go-test` 与 `go-vet` 依赖本机 Go（1.22+）。
 
-- **Windows 桌面端**：直接打开 `agenthub-desktop.exe`（需要 WebView2 运行时）；运行离线演示可使用 `.\agenthub-desktop.exe --demo` 或 `.\agenthub.exe demo`。
+- **Windows 桌面端**：直接打开 `agenthub-desktop.exe`（需要 WebView2 运行时），选择本地 Git 仓库，或在欢迎页点击 **Try offline demo** 体验离线演示。
 - **Linux 浏览器端**：在解压目录运行 `./agenthub demo` 或 `./agenthub serve --allow "<仓库根目录>"`，打开终端打印的一次性登录链接。
 
 ### 离线演示与第一次交付

@@ -39,11 +39,12 @@ class PackageTests(unittest.TestCase):
         PACKAGE["write_archive"](self.stage, path, name, TAG, target)
         return path, name
 
-    def test_windows_zip_contains_only_the_two_hosts_launchers_and_notices(self):
+    def test_windows_zip_contains_only_the_two_hosts_and_notices(self):
         path, name = self.archive("windows-amd64", ".zip")
-        files = COMMON | {"agenthub.exe", "agenthub-desktop.exe", "Desktop Demo.cmd", "Browser Demo.cmd"}
+        files = COMMON | {"agenthub.exe", "agenthub-desktop.exe"}
         with zipfile.ZipFile(path) as package:
             self.assertCountEqual(package.namelist(), [f"{name}/{file}" for file in files])
+            self.assertFalse(any(member.endswith(".cmd") for member in package.namelist()))
             self.assertIsNone(package.testzip())
             for file in ("agenthub.exe", "agenthub-desktop.exe", "LICENSE", "UI-LICENSES.txt"):
                 self.assertEqual(package.read(f"{name}/{file}"), file.encode())

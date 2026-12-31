@@ -22,10 +22,6 @@ from workbench_version import workbench_manifest
 ROOT = Path(__file__).resolve().parents[2]
 BUNDLE = ROOT / "engine/internal/server/ui/bundle"
 TARGETS = {"windows-amd64": ".zip", "linux-amd64": ".tar.gz"}
-LAUNCHERS = {
-    "Desktop Demo.cmd": '"%~dp0agenthub-desktop.exe" --demo',
-    "Browser Demo.cmd": '"%~dp0agenthub.exe" demo',
-}
 
 
 def check_embed_inputs(ui):
@@ -54,29 +50,25 @@ def build(stage, tag, target):
 
 def write_archive(stage, archive, name, tag, target):
     windows = target == "windows-amd64"
-    start = "Desktop Demo.cmd (WebView2) / Browser Demo.cmd" if windows else "./agenthub demo"
+    start = "agenthub-desktop.exe (WebView2)  /  agenthub.exe demo" if windows else "./agenthub demo"
     readme = f"""AgentHub {tag}  |  {target}
 
-Offline demo  /  离线演示
+Get started  /  快速开始
 {start}
 
 Extract the entire archive. Install Git 2.40+ and make sure git is on PATH.
-The demo uses a temporary repository and a scripted run. No account or model is needed.
-Review the requested changes before approving them. The optional go-test check needs Go 1.22+.
-To stop the browser demo, press Ctrl+C in the terminal.
+On Windows, open agenthub-desktop.exe directly to pick a Git repository or click Try offline demo inside the app.
+The optional go-test check needs Go 1.22+. To stop the browser CLI, press Ctrl+C in the terminal.
 
-完整解压后运行上面的入口。请安装 Git 2.40+，确保终端能找到 git 命令。
-演示在临时仓库中运行预设脚本，无需账号或模型。请查看改动后再批准。
-如需运行 go-test 检查，请安装 Go 1.22+。浏览器演示结束后，在终端按 Ctrl+C 退出。
+完整解压后直接运行上面的程序。请安装 Git 2.40+，确保终端能找到 git 命令。
+Windows 直接打开 agenthub-desktop.exe，选择本地 Git 仓库或在应用内点击 Try offline demo 体验。
+如需运行 go-test 检查，请安装 Go 1.22+。浏览器模式结束后，在终端按 Ctrl+C 退出。
 """
     (stage / "README.txt").write_text(readme, encoding="utf-8")
     common = ("LICENSE", "UI-LICENSES.txt", "README.txt")
     if windows:
-        for launcher, call in LAUNCHERS.items():
-            command = f"@echo off\nsetlocal DisableDelayedExpansion\n{call}\nif errorlevel 1 (\n  pause\n  exit /b 1\n)\n"
-            (stage / launcher).write_text(command, encoding="ascii", newline="\r\n")
         with zipfile.ZipFile(archive, "x", zipfile.ZIP_DEFLATED) as package:
-            for file in (*common, *LAUNCHERS, "agenthub.exe", "agenthub-desktop.exe"):
+            for file in (*common, "agenthub.exe", "agenthub-desktop.exe"):
                 package.write(stage / file, f"{name}/{file}")
     else:
         with tarfile.open(archive, "x:gz") as package:

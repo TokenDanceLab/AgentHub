@@ -24,7 +24,7 @@ sha256sum agenthub-<version>-linux-amd64.tar.gz
 
 Git (2.40+ recommended) must be on your `PATH`. The built-in `go-test` and `go-vet` sample checks invoke your local Go installation (1.22+).
 
-- **Windows desktop**: Open `agenthub-desktop.exe` directly (requires the WebView2 Runtime). For the offline demo, run `.\agenthub-desktop.exe --demo` or `.\agenthub.exe demo`.
+- **Windows desktop**: Open `agenthub-desktop.exe` directly (requires the WebView2 Runtime) to pick a Git repository, or click **Try offline demo** inside the app.
 - **Linux browser**: Run `./agenthub demo` or `./agenthub serve --allow "<repository-root>"` in the extracted folder and open the one-time URL printed in your terminal.
 
 ### Offline Demo and Your First Delivery

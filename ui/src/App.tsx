@@ -5,7 +5,7 @@ import { useReviewPanel } from '@/features/review/useReviewPanel'
 import { PromptDrafts } from '@/components/ai-elements/PromptDrafts'
 import { Button, Dialog, DialogContent, DialogTitle, Input } from '@/components/ui'
 import { api, type Repo } from '@/lib/api'
-import { bootstrapHost, desktopWindow, pickRepoDirectory, type HostBootstrap } from '@/lib/host'
+import { bootstrapHost, desktopWindow, exitDesktopDemo, pickRepoDirectory, startDesktopDemo, type HostBootstrap } from '@/lib/host'
 import { ExecutionPane } from '@/features/run/ExecutionPane'
 import { Engine, useEngine } from '@/features/shell/controls'
 import { Harnesses, Palette, type Command } from '@/features/shell/Dialogs'
@@ -34,7 +34,7 @@ export function App() {
     return () => { active = false }
   }, [attempt])
 
-  if (host && !expired) return <Workbench host={host} unauthorized={unauthorized} dark={dark} toggle={() => setDark(!dark)}/>
+  if (host && !expired) return <Workbench key={host.baseURL} host={host} onHostChange={setHost} unauthorized={unauthorized} dark={dark} toggle={() => setDark(!dark)}/>
   return <main className="grid place-items-center h-full p-5">
     <div className="max-w-sm">
       <img src={logo} alt="" width="38"/>
@@ -68,8 +68,8 @@ export function App() {
 const titles = { create: 'New Work', repo: 'Add repository', commands: 'Command palette', harness: 'Harnesses', rail: 'Works' }
 type Modal = keyof typeof titles
 
-function Workbench({ host, unauthorized, dark, toggle }: {
-  host: HostBootstrap; unauthorized: () => void; dark: boolean; toggle: () => void
+function Workbench({ host, onHostChange, unauthorized, dark, toggle }: {
+  host: HostBootstrap; onHostChange: (next: HostBootstrap) => void; unauthorized: () => void; dark: boolean; toggle: () => void
 }) {
   const engine = useEngine(host.demoWorkID || '', unauthorized, host.recovery?.state.work_id)
   const { snapshot, online, locked, submit, select, refresh, report, liveDelta, notice, dismiss, stale } = engine
@@ -129,9 +129,23 @@ function Workbench({ host, unauthorized, dark, toggle }: {
     if (repos.length) setModal('create')
     else add()
   }
+  function launchDemo() {
+    setModal(undefined)
+    void submit(async () => {
+      onHostChange(await startDesktopDemo())
+    })
+  }
+  function leaveDemo() {
+    setModal(undefined)
+    void submit(async () => {
+      onHostChange(await exitDesktopDemo())
+    })
+  }
   const commands: Command[] = [
     { label: 'New Work', run: create, disabled: locked },
     { label: 'Add repository', run: add, disabled: locked || demo },
+    ...(desktop && !demo ? [{ label: 'Try offline demo', run: launchDemo, disabled: locked }] : []),
+    ...(desktop && host.canExitDemo ? [{ label: 'Exit demo', run: leaveDemo, disabled: locked }] : []),
     { label: review.visible ? 'Hide changes' : 'Review changes', disabled: !detail,
       run: () => { setModal(undefined); review.toggle() } },
     { label: 'Toggle theme', run: () => { toggle(); setModal(undefined) } },
@@ -195,6 +209,7 @@ function Workbench({ host, unauthorized, dark, toggle }: {
           </div>}
           <h1 className="truncate">{detail?.work.title || 'Workspace'}</h1>
           {demo && <span className="demo-tag">Demo</span>}
+          {desktop && host.canExitDemo && <Button size="sm" variant="ghost" className="app-no-drag" disabled={locked} onClick={leaveDemo}>Exit demo</Button>}
           <div className="flex-1"/>
 
           {detail && <button type="button" aria-pressed={review.visible} aria-label="Review changes" aria-controls="changes"
@@ -227,9 +242,14 @@ function Workbench({ host, unauthorized, dark, toggle }: {
                 <img src={logo} alt="" width="48"/>
                 <h1>{repos.length ? 'What are you working on?' : 'Connect a repository'}</h1>
                 <p>{repos.length ? 'Start a conversation in an isolated worktree.' : 'Choose a local Git repository to start your first task.'}</p>
-                <Button variant="default" size="lg" disabled={locked} onClick={create}>
-                  <Plus size={16}/>{repos.length ? 'New Work' : 'Add repository'}
-                </Button>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <Button variant="default" size="lg" disabled={locked} onClick={create}>
+                    <Plus size={16}/>{repos.length ? 'New Work' : 'Add repository'}
+                  </Button>
+                  {desktop && !demo && !repos.length && <Button variant="secondary" size="lg" disabled={locked} onClick={launchDemo}>
+                    Try offline demo
+                  </Button>}
+                </div>
               </div>}
             </PromptDrafts>
           </div>
