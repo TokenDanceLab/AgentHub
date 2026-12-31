@@ -280,6 +280,11 @@ export type LiveDiffResult = {
   next_cursor?: string
 }
 
+export type WorkspaceFilesResult = {
+  files: string[]
+  truncated?: boolean
+}
+
 export type Check = {
   check_id: string
   run_id?: string
@@ -538,6 +543,14 @@ export const api = {
     if (cursor) params.set('cursor', cursor)
     const qs = params.toString()
     return request<LiveDiffResult>('threads/' + id(threadId) + '/diff' + (qs ? '?' + qs : ''), { signal })
+  },
+  listFiles: (scope: 'project' | 'thread', targetId: string, q = '', limit = 30, signal?: AbortSignal) => {
+    const params = new URLSearchParams()
+    if (q) params.set('q', q)
+    if (limit) params.set('limit', String(limit))
+    const qs = params.toString()
+    const prefix = scope === 'project' ? 'projects/' : 'threads/'
+    return request<WorkspaceFilesResult>(prefix + id(targetId) + '/files' + (qs ? '?' + qs : ''), { signal })
   },
   output: (runId: string, cursor = '', signal?: AbortSignal) =>
     request<RunOutputPage>(

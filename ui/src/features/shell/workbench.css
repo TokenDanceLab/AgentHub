@@ -342,21 +342,30 @@
   flex-shrink: 0;
 }
 
-.thread-delete {
+.thread-actions {
   position: absolute;
   right: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
   opacity: 0;
+  border-radius: 6px;
   background: var(--surface-dim);
   transition: opacity 110ms ease;
 }
 
-.thread-row-wrap[data-selected="true"] .thread-delete {
+.thread-row-wrap[data-selected="true"] .thread-actions {
   background: var(--surface-elevated);
 }
 
-.thread-row-wrap:hover .thread-delete,
-.thread-row-wrap:focus-within .thread-delete {
+.thread-row-wrap:hover .thread-actions,
+.thread-row-wrap:focus-within .thread-actions {
   opacity: 1;
+}
+
+.thread-rename-form {
+  flex: 1;
+  padding: 2px 4px;
 }
 
 .thread-row-wrap:hover .thread-meta {

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import {
-  ChevronRight, CircleCheck, CircleDashed, CircleDot, Ellipsis, Folder, FolderGit2, FolderOpen,
-  FolderPlus, Folders, GitBranch, LoaderCircle, Pin, PinOff, Plus, Search, Settings2,
+  ChevronRight, CircleCheck, CircleDashed, CircleDot, Copy, Ellipsis, Folder, FolderGit2, FolderOpen,
+  FolderPlus, Folders, GitBranch, LoaderCircle, PencilLine, Pin, PinOff, Plus, Search, Settings2,
   ShieldAlert, Sparkles, Terminal, Trash2, TriangleAlert,
 } from 'lucide-react'
 import {
@@ -103,6 +103,22 @@ export function ProjectsRail({
   const [closed, setClosed] = useState<Set<string>>(() => new Set())
   const [dirtyConfirm, setDirtyConfirm] = useState<Thread | null>(null)
   const [menuProjectId, setMenuProjectId] = useState<string | null>(null)
+  const [menuThreadId, setMenuThreadId] = useState<string | null>(null)
+  const [renamingId, setRenamingId] = useState<string | null>(null)
+  const [renameText, setRenameText] = useState('')
+
+  function startRename(thread: Thread) {
+    setMenuThreadId(null)
+    setRenamingId(thread.thread_id)
+    setRenameText(thread.title)
+  }
+
+  function commitRename(thread: Thread) {
+    const next = renameText.trim()
+    setRenamingId(null)
+    if (!next || next === thread.title) return
+    void submit(() => api.updateThread(thread.thread_id, { title: next }))
+  }
 
   function toggleProject(id: string) {
     setClosed(prev => {
@@ -266,40 +282,120 @@ export function ProjectsRail({
                     const statusText = statusLabels[state] ?? state.replaceAll('_', ' ')
                     const selected = !draftProjectID && snapshot?.selected?.thread.thread_id === thread.thread_id
                     const unread = !selected && !!unreadThreadIds?.has(thread.thread_id)
+                    const isRenaming = renamingId === thread.thread_id
                     return (
                       <div key={thread.thread_id} className="thread-row-wrap" data-selected={selected}>
-                        <button
-                          type="button"
-                          className="thread-row"
-                          onClick={() => choose(thread.thread_id)}
-                          aria-label={[thread.title, statusText, unread ? 'New activity' : '', thread.env_mode === 'worktree' ? thread.target_branch : ''].filter(Boolean).join(', ')}
-                          title={[thread.title, statusText, thread.env_mode === 'worktree' && thread.branch_name ? thread.branch_name : ''].filter(Boolean).join(' · ')}
-                          aria-current={selected ? 'true' : undefined}
-                        >
-                          <ThreadStatus state={state}/>
-                          <span className="truncate flex-1">{thread.title}</span>
-                          {unread && <span className="thread-unread-dot" aria-hidden="true"/>}
-                          <span className="thread-meta">
-                            {thread.env_mode === 'worktree' ? (
-                              <span className="thread-branch-dot" title={'Worktree · ' + (thread.target_branch || '')}>
-                                <GitBranch size={11}/>
-                              </span>
-                            ) : null}
-                            <span>{relativeTime(thread.updated_at)}</span>
-                          </span>
-                        </button>
-                        {!demo && (
-                          <Button
-                            size="icon-xs"
-                            variant="ghost"
-                            className="thread-delete"
-                            aria-label={'Archive thread ' + thread.title}
-                            title="Archive thread"
-                            disabled={locked}
-                            onClick={() => void submit(() => removeThread(thread, false))}
+                        {isRenaming ? (
+                          <form
+                            className="thread-rename-form"
+                            onSubmit={e => {
+                              e.preventDefault()
+                              commitRename(thread)
+                            }}
                           >
-                            <Trash2 size={12}/>
-                          </Button>
+                            <Input
+                              aria-label="Rename thread"
+                              autoFocus
+                              className="h-7 text-xs px-2"
+                              value={renameText}
+                              onChange={e => setRenameText(e.target.value)}
+                              onBlur={() => commitRename(thread)}
+                              onKeyDown={e => {
+                                if (e.key === 'Escape') {
+                                  e.preventDefault()
+                                  setRenamingId(null)
+                                }
+                              }}
+                            />
+                          </form>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              className="thread-row"
+                              onClick={() => choose(thread.thread_id)}
+                              onDoubleClick={() => { if (!demo && !locked) startRename(thread) }}
+                              aria-label={[thread.title, statusText, unread ? 'New activity' : '', thread.env_mode === 'worktree' ? thread.target_branch : ''].filter(Boolean).join(', ')}
+                              title={[thread.title, statusText, thread.env_mode === 'worktree' && thread.branch_name ? thread.branch_name : ''].filter(Boolean).join(' · ')}
+                              aria-current={selected ? 'true' : undefined}
+                            >
+                              <ThreadStatus state={state}/>
+                              <span className="truncate flex-1">{thread.title}</span>
+                              {unread && <span className="thread-unread-dot" aria-hidden="true"/>}
+                              <span className="thread-meta">
+                                {thread.env_mode === 'worktree' ? (
+                                  <span className="thread-branch-dot" title={'Worktree · ' + (thread.target_branch || '')}>
+                                    <GitBranch size={11}/>
+                                  </span>
+                                ) : null}
+                                <span>{relativeTime(thread.updated_at)}</span>
+                              </span>
+                            </button>
+                            {!demo && (
+                              <div className="thread-actions">
+                                <Popover open={menuThreadId === thread.thread_id} onOpenChange={open => setMenuThreadId(open ? thread.thread_id : null)}>
+                                  <PopoverTrigger asChild>
+                                    <Button
+                                      size="icon-xs"
+                                      variant="ghost"
+                                      aria-label={'Thread options for ' + thread.title}
+                                      title="Thread options"
+                                      disabled={locked}
+                                    >
+                                      <Ellipsis size={12}/>
+                                    </Button>
+                                  </PopoverTrigger>
+                                  <PopoverContent side="right" align="start" className="w-44 p-1.5">
+                                    <div className="project-menu">
+                                      <button type="button" className="project-menu-item" onClick={() => startRename(thread)}>
+                                        <PencilLine size={13}/> Rename
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="project-menu-item"
+                                        onClick={() => {
+                                          setMenuThreadId(null)
+                                          void navigator.clipboard?.writeText(thread.workspace_path).catch(() => {})
+                                        }}
+                                      >
+                                        <Copy size={13}/> Copy path
+                                      </button>
+                                      {desktop && (
+                                        <>
+                                          <button type="button" className="project-menu-item" onClick={() => { setMenuThreadId(null); onOpenDirectory(thread.workspace_path) }}>
+                                            <FolderOpen size={13}/> Open folder
+                                          </button>
+                                          <button type="button" className="project-menu-item" onClick={() => { setMenuThreadId(null); onOpenTerminal(thread.workspace_path) }}>
+                                            <Terminal size={13}/> Open terminal
+                                          </button>
+                                        </>
+                                      )}
+                                      <button
+                                        type="button"
+                                        className="project-menu-item text-destructive"
+                                        onClick={() => {
+                                          setMenuThreadId(null)
+                                          void submit(() => removeThread(thread, false))
+                                        }}
+                                      >
+                                        <Trash2 size={13}/> Archive thread
+                                      </button>
+                                    </div>
+                                  </PopoverContent>
+                                </Popover>
+                                <Button
+                                  size="icon-xs"
+                                  variant="ghost"
+                                  aria-label={'Archive thread ' + thread.title}
+                                  title="Archive thread"
+                                  disabled={locked}
+                                  onClick={() => void submit(() => removeThread(thread, false))}
+                                >
+                                  <Trash2 size={12}/>
+                                </Button>
+                              </div>
+                            )}
+                          </>
                         )}
                       </div>
                     )

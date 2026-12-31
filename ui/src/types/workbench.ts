@@ -34,6 +34,9 @@ export type ExecutionPaneProps = {
   onToggleFavorite?: (harnessId: string, modelId: string, label?: string) => void
   onProbeHarness?: (harnessId: string) => void
   onManageAgents?: () => void
+  onOpenSettings?: () => void
+  onNewThread?: () => void
+  onOpenChecks?: () => void
   changes?: LiveDiffSummary
   onReview?: () => void
   onOpenDirectory?: (path: string) => void

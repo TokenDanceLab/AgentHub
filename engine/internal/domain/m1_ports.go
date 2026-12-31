@@ -120,6 +120,11 @@ type LiveDiffResult struct {
 	NextCursor  string      `json:"next_cursor,omitempty"`
 }
 
+type WorkspaceFilesResult struct {
+	Files     []string `json:"files"`
+	Truncated bool     `json:"truncated,omitempty"`
+}
+
 type DeliveryRequest struct {
 	DeliveryID     string
 	ThreadID       string
@@ -155,6 +160,7 @@ type DomainAdapter interface {
 	ComputeRevision(ctx context.Context, ref WorktreeRef) (Snapshot, error)
 	DiffRevision(ctx context.Context, req DiffRequest) (RevisionDiff, error)
 	LiveDiff(ctx context.Context, req LiveDiffRequest) (LiveDiffResult, error)
+	ListFiles(ctx context.Context, workspacePath, query string, limit int) (WorkspaceFilesResult, error)
 	PlanDelivery(ctx context.Context, req DeliveryRequest) (DeliveryPlan, error)
 	ExecuteDelivery(ctx context.Context, intent DeliveryIntent) (DeliveryObservation, error)
 	ProbeDelivery(ctx context.Context, intent DeliveryIntent) (DeliveryObservation, error)
@@ -342,6 +348,7 @@ type EngineService interface {
 	CancelRun(ctx context.Context, runID string) error
 	GetRunOutput(ctx context.Context, runID, cursor string) (RunOutputPage, error)
 	GetLiveDiff(ctx context.Context, threadID, repoRelPath, cursor string) (LiveDiffResult, error)
+	ListFiles(ctx context.Context, scope, id, query string, limit int) (WorkspaceFilesResult, error)
 	CaptureRevision(ctx context.Context, threadID string) (Revision, error)
 	SyncBase(ctx context.Context, threadID string) (Revision, error)
 	GetRevisionDiff(ctx context.Context, req DiffRequest) (RevisionDiff, error)

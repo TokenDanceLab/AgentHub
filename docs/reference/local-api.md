@@ -26,6 +26,8 @@ GET 不带正文。JSON 正文最多 1 MiB，提交单个对象，拒绝未知�
 | `PATCH /v2/environment/settings` | 更新本机默认设置（`default_env_mode`、`worktree_root`、`branch_prefix`、`default_runtime_mode`、`enabled_harnesses`、`custom_harnesses`），热重载自定义运行器，200 返回 `EnvironmentMeta`。 |
 | `GET /v2/harnesses` | `{"harnesses":[…]}`，列出[运行器配置](harnesses.md)。 |
 | `GET /v2/threads/{id}/diff` | 实时计算工作区 Diff（含未跟踪文件）。多仓项目支持 `?repo=<rel_path>`，分页支持 `?cursor=…`。200 返回 `LiveDiffResult`。 |
+| `GET /v2/threads/{id}/files` | 列出并模糊筛选线程工作区内的相对文件路径（`?q=…&limit=…`，Git 仓库自动遵循 `.gitignore`），用于 `@file` 引用。 |
+| `GET /v2/projects/{id}/files` | 列出并模糊筛选项目根目录内的相对文件路径（`?q=…&limit=…`），用于新建草稿线程时的 `@file` 引用。 |
 | `GET /v2/revisions/{id}/diff` | 读取已冻结修订 Diff。可传 `content_digest` 核对身份，支持 `cursor` 翻页。 |
 | `GET /v2/runs/{id}/output` | 返回单个 Run 的输出窗口（含 `content` 与结构化 `items`），支持 `cursor`。未知 Run 返回 404。 |
 | `GET /v2/events` | `text/event-stream`。收到 `change` 后重新读取快照。 |

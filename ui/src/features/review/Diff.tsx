@@ -3,11 +3,13 @@ import {
   ChevronDown, ChevronLeft, ChevronRight, Columns2, FileDiff, FileMinus2, FilePenLine, FilePlus2,
   FoldVertical, RefreshCw, Rows3, UnfoldVertical,
 } from 'lucide-react'
+import { CopyButton } from '@/components/ai-elements/Message'
 import { Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui'
 import { api, type DiffFile, type Project, type Thread } from '@/lib/api'
 import { useControls } from '../shell/controls'
+import { diffLinePair, type InlineSegment } from './inlineDiff'
 
-type Line = { old?: number; next?: number; text: string; noNewline?: boolean }
+type Line = { old?: number; next?: number; text: string; noNewline?: boolean; inline?: InlineSegment[] }
 type Row = { left?: Line; right?: Line; header?: string }
 
 function rows(patch: string, split: boolean) {
@@ -17,8 +19,21 @@ function rows(patch: string, split: boolean) {
   const removed: Line[] = [], added: Line[] = []
   let previous: Line | undefined
   function flush() {
-    for (let i = 0; i < Math.max(removed.length, added.length); i++) {
-      result.push({ left: removed[i], right: added[i] })
+    const pairs = Math.min(removed.length, added.length)
+    for (let i = 0; i < pairs; i++) {
+      const pair = diffLinePair(removed[i].text.slice(1), added[i].text.slice(1))
+      if (pair) {
+        removed[i].inline = [{ text: removed[i].text[0] ?? '-', changed: false }, ...pair.oldSegs]
+        added[i].inline = [{ text: added[i].text[0] ?? '+', changed: false }, ...pair.newSegs]
+      }
+    }
+    if (split) {
+      for (let i = 0; i < Math.max(removed.length, added.length); i++) {
+        result.push({ left: removed[i], right: added[i] })
+      }
+    } else {
+      for (const line of removed) result.push({ left: line })
+      for (const line of added) result.push({ left: line })
     }
     removed.length = added.length = 0
   }
@@ -48,8 +63,7 @@ function rows(patch: string, split: boolean) {
       const minus = text.startsWith('-')
       const line = minus ? { old: old++, text } : { next: next++, text }
       previous = line
-      if (split) (minus ? removed : added).push(line)
-      else result.push({ left: line })
+      ;(minus ? removed : added).push(line)
     }
   }
   flush()
@@ -66,11 +80,18 @@ function highlight(text: string) {
 
 function Cell({ line, side }: { line?: Line; side?: 'old' | 'next' }) {
   const kind = !line ? 'empty' : line.next == null ? 'del' : line.old == null ? 'add' : 'context'
+  const markClass = kind === 'add' ? 'review-word-add' : 'review-word-del'
   return <div className="review-cell" data-kind={kind}>
     {side !== 'next' && <span className="review-number" title="Original line">{line?.old}</span>}
     {side !== 'old' && <span className="review-number" title="New line">{line?.next}</span>}
-    <code>{line && highlight(line.text)}{line?.noNewline &&
-      <span className="block text-muted-foreground italic">\ No newline at end of file</span>}</code>
+    <code>
+      {line?.inline
+        ? line.inline.map((seg, i) =>
+            seg.changed ? <mark key={i} className={markClass}>{seg.text}</mark> : <span key={i}>{highlight(seg.text)}</span>,
+          )
+        : line && highlight(line.text)}
+      {line?.noNewline && <span className="block text-muted-foreground italic">\ No newline at end of file</span>}
+    </code>
   </div>
 }
 
@@ -281,6 +302,7 @@ export function Diff({ thread, project, seq }: { thread: Thread; project?: Proje
                       <FilePath file={file}/>
                     </button>
                   </h3>
+                  <CopyButton value={file.path} label="Copy file path"/>
                   {multiple && !listOpen && !file.binary && <Counts {...file}/>}
                   {expanded && !file.binary && file.patch?.includes('\n ') && (
                     <Button variant="ghost" size="xs" aria-label={contextLabel} title={contextLabel} aria-expanded={context}

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 
 	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
 )
@@ -78,6 +79,18 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /v2/threads/{id}/diff", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		out, err := svc.GetLiveDiff(r.Context(), r.PathValue("id"), q.Get("repo"), q.Get("cursor"))
+		writeJSON(w, http.StatusOK, out, err)
+	})
+	mux.HandleFunc("GET /v2/threads/{id}/files", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		limit, _ := strconv.Atoi(q.Get("limit"))
+		out, err := svc.ListFiles(r.Context(), "thread", r.PathValue("id"), q.Get("q"), limit)
+		writeJSON(w, http.StatusOK, out, err)
+	})
+	mux.HandleFunc("GET /v2/projects/{id}/files", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		limit, _ := strconv.Atoi(q.Get("limit"))
+		out, err := svc.ListFiles(r.Context(), "project", r.PathValue("id"), q.Get("q"), limit)
 		writeJSON(w, http.StatusOK, out, err)
 	})
 	mux.HandleFunc("GET /v2/revisions/{id}/diff", func(w http.ResponseWriter, r *http.Request) {

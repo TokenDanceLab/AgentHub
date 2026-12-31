@@ -77,6 +77,10 @@ func (*fakeService) GetLiveDiff(_ context.Context, threadID, repoRelPath, cursor
 	return domain.LiveDiffResult{ThreadID: threadID, RepoRelPath: repoRelPath, NextCursor: cursor, Files: []domain.DiffFile{}}, nil
 }
 
+func (*fakeService) ListFiles(_ context.Context, _, _, _ string, _ int) (domain.WorkspaceFilesResult, error) {
+	return domain.WorkspaceFilesResult{Files: []string{"README.md"}}, nil
+}
+
 func (*fakeService) StartRun(_ context.Context, in domain.StartRunInput) (domain.Run, error) {
 	return domain.Run{ThreadID: in.ThreadID, HarnessID: in.HarnessID, Instruction: in.Instruction}, nil
 }

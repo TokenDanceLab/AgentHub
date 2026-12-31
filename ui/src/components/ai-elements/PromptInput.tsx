@@ -1,11 +1,17 @@
 // Adapted from Vercel AI Elements prompt-input. Local changes and Apache-2.0 terms in LICENSE.
-import { useEffect, useId, type ComponentProps, type HTMLAttributes, type ReactNode, type Ref } from 'react'
-import { ArrowUp, CornerDownRight, RotateCcw, Shield, Square } from 'lucide-react'
+import { useEffect, useId, useMemo, useRef, useState, type ComponentProps, type HTMLAttributes, type ReactNode, type RefObject } from 'react'
+import { ArrowUp, CornerDownRight, FileCode2, RotateCcw, Shield, Slash, Square } from 'lucide-react'
 import { ModelPicker, type FavoriteModel } from '@/components/ai-elements/ModelPicker'
+import {
+  applyMentionInsert, detectMentionTrigger, detectSlashTrigger, filterSlashCommands,
+  stepPromptHistory, type HistoryNavState, type SlashAction,
+} from '@/components/ai-elements/composerTriggers'
 import { Button, Textarea, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui'
 import { cn } from '@/lib/utils'
 import type { Harness, HarnessProbeResult, Run, RuntimeMode } from '@/lib/api'
 import type { usePromptDraft } from './PromptDrafts'
+
+export type { SlashAction }
 
 export type PromptInputToolsProps = HTMLAttributes<HTMLDivElement>
 
@@ -43,7 +49,7 @@ const runtimeLabels: Record<RuntimeMode, string> = {
 
 type Props = {
   prompt: ReturnType<typeof usePromptDraft>
-  inputRef: Ref<HTMLTextAreaElement>
+  inputRef: RefObject<HTMLTextAreaElement | null>
   harnesses: Harness[]
   enabledHarnessIds?: string[]
   harnessInstalled?: Record<string, boolean>
@@ -59,6 +65,8 @@ type Props = {
   onToggleFavorite?: (harnessId: string, modelId: string, label?: string) => void
   onProbeHarness?: (harnessId: string) => void
   onManageAgents?: () => void
+  searchFiles?: (query: string, signal?: AbortSignal) => Promise<string[]>
+  slashCommands?: SlashAction[]
   run?: Run
   history: Run[]
   canStart: boolean
@@ -106,6 +114,8 @@ export function PromptInput({
   onToggleFavorite,
   onProbeHarness,
   onManageAgents,
+  searchFiles,
+  slashCommands = [],
   run,
   history,
   canStart,
@@ -120,6 +130,13 @@ export function PromptInput({
 }: Props) {
   const { draft, edit, send } = prompt
   const hintId = useId()
+  const [cursor, setCursor] = useState(0)
+  const [menuDismissed, setMenuDismissed] = useState(false)
+  const [menuIndex, setMenuIndex] = useState(0)
+  const [mentionFiles, setMentionFiles] = useState<string[]>([])
+  const [mentionLoading, setMentionLoading] = useState(false)
+  const historyNavRef = useRef<HistoryNavState>({ index: -1, stash: '' })
+
   const harness = [draft.selection, run?.harness_id, defaultHarnessId]
     .map(id => harnesses.find(h => h.id === id))
     .find(Boolean) ?? harnesses[0]
@@ -129,6 +146,15 @@ export function PromptInput({
   const previous = harness && history.findLast(r => r.harness_id === harness.id)
   const resumable = !!harness?.capabilities.session_resume && !!previous?.harness_session_ref
   const resume = resumable && (draft.resume?.get(harness.id) ?? true)
+
+  const sentPrompts = useMemo(() => {
+    const list: string[] = []
+    for (const r of history) {
+      const t = r.instruction?.trim()
+      if (t && list.at(-1) !== t) list.push(t)
+    }
+    return list
+  }, [history])
 
   let hint = ''
   if (previous && canStart) {
@@ -140,6 +166,69 @@ export function PromptInput({
   const readyToQueue = !!(active && canQueue && enqueue && harness && !draft.sending && draft.text.trim())
   const canEditText = online && !!harnesses.length && (canStart || (active && canQueue))
   const ready = readyToStart || readyToQueue
+
+  const mentionTrigger = !menuDismissed && searchFiles && canEditText ? detectMentionTrigger(draft.text, cursor) : null
+  const slashQuery = !menuDismissed && !mentionTrigger && slashCommands.length > 0 && canEditText
+    ? detectSlashTrigger(draft.text, cursor)
+    : null
+  const matchedSlash = useMemo(
+    () => (slashQuery !== null ? filterSlashCommands(slashCommands, slashQuery) : []),
+    [slashCommands, slashQuery],
+  )
+  const showMentionMenu = !!mentionTrigger && (mentionLoading || mentionFiles.length > 0)
+  const showSlashMenu = slashQuery !== null && matchedSlash.length > 0
+
+  useEffect(() => {
+    setMenuIndex(0)
+  }, [mentionTrigger?.query, slashQuery])
+
+  useEffect(() => {
+    if (!mentionTrigger || !searchFiles) {
+      setMentionFiles([])
+      setMentionLoading(false)
+      return
+    }
+    const controller = new AbortController()
+    setMentionLoading(true)
+    const timer = window.setTimeout(() => {
+      searchFiles(mentionTrigger.query, controller.signal)
+        .then(files => {
+          if (!controller.signal.aborted) {
+            setMentionFiles(files)
+            setMentionLoading(false)
+          }
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) {
+            setMentionFiles([])
+            setMentionLoading(false)
+          }
+        })
+    }, 70)
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [mentionTrigger?.query, !!mentionTrigger, searchFiles])
+
+  function insertMention(filePath: string) {
+    if (!mentionTrigger) return
+    const next = applyMentionInsert(draft.text, mentionTrigger.start, cursor, filePath)
+    edit({ text: next.text })
+    setCursor(next.cursor)
+    setMenuDismissed(false)
+    requestAnimationFrame(() => {
+      inputRef.current?.focus()
+      inputRef.current?.setSelectionRange(next.cursor, next.cursor)
+    })
+  }
+
+  function runSlash(cmd: SlashAction) {
+    edit({ text: '' })
+    setCursor(0)
+    setMenuDismissed(false)
+    cmd.run()
+  }
 
   useEffect(() => {
     if ((!canStart && !canQueue) || !favorites.length) return
@@ -160,144 +249,266 @@ export function PromptInput({
   }, [canStart, canQueue, favorites, harnesses, harnessStatus, harness?.id, selectedEffort, edit, onModelChange])
 
   return (
-    <form
-      className="composer"
-      onSubmit={async event => {
-        event.preventDefault()
-        if (!harness || !draft.text.trim() || draft.sending) return
-        const text = draft.text.trim()
-        const opts = {
-          model: selectedModel || undefined,
-          reasoningEffort: selectedEffort || undefined,
-        }
-        if (readyToStart) {
-          await send(harness.id, () => start(harness.id, text, resume, runtimeMode, opts))
-        } else if (readyToQueue && enqueue) {
-          await send(harness.id, () => enqueue(harness.id, text, resume, runtimeMode, opts))
-        }
-      }}
-    >
-      <Textarea
-        ref={inputRef}
-        aria-label="Message"
-        aria-describedby={hint ? hintId : undefined}
-        rows={2}
-        placeholder={
-          placeholder ??
-          (active
-            ? canQueue
-              ? 'Type a follow-up to queue while the agent works…'
-              : 'Agent is working…'
-            : !harness
-              ? 'No agent configured'
-              : run
-                ? 'Ask for a follow-up or describe the next step…'
-                : 'Describe what to build, fix, or explore…')
-        }
-        value={draft.text}
-        disabled={!canEditText}
-        onChange={event => edit({ text: event.target.value })}
-        onKeyDown={event => {
-          if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return
-          event.preventDefault()
-          if (!event.repeat && ready) event.currentTarget.form?.requestSubmit()
-        }}
-      />
-      {hint && <p id={hintId} role="status" className="mt-1 px-1.5 text-xs text-muted-foreground">{hint}</p>}
-      <div className="composer-footer">
-        <PromptInputTools className="flex-1 flex-wrap gap-1.5">
-          <ModelPicker
-            harnesses={harnesses}
-            enabledHarnessIds={enabledHarnessIds}
-            harnessInstalled={harnessInstalled}
-            harnessStatus={harnessStatus}
-            probingHarnessId={probingHarnessId}
-            selectedHarnessId={harness?.id ?? ''}
-            selectedModel={selectedModel}
-            selectedEffort={selectedEffort}
-            favorites={favorites}
-            disabled={!canEditText || !harnesses.length}
-            onSelect={next => {
-              edit({
-                selection: next.harnessId,
-                model: next.model,
-                reasoningEffort: next.reasoningEffort,
-              })
-              onModelChange?.(next)
-            }}
-            onToggleFavorite={(hId, mId, label) => onToggleFavorite?.(hId, mId, label)}
-            onProbeHarness={onProbeHarness}
-            onManageAgents={onManageAgents}
-          />
-
-          {extraTools}
-
-          {onRuntimeModeChange && (
-            <Select
-              disabled={!canEditText}
-              value={runtimeMode}
-              onValueChange={value => onRuntimeModeChange(value as RuntimeMode)}
-            >
-              <PromptInputSelectTrigger aria-label="Autonomy" className="gap-1.5 px-2 text-xs" size="sm">
-                <Shield size={13} className="shrink-0 text-subtle-foreground"/>
-                <SelectValue>{runtimeLabels[runtimeMode]}</SelectValue>
-              </PromptInputSelectTrigger>
-              <SelectContent side="top">
-                <SelectItem value="supervised">Supervised · ask before writes</SelectItem>
-                <SelectItem value="auto_edit">Auto-edit · ask on high risk</SelectItem>
-                <SelectItem value="full_access">Full access · autonomous</SelectItem>
-              </SelectContent>
-            </Select>
-          )}
-
-          {resumable && !active && (
-            <button
-              type="button"
-              role="switch"
-              aria-checked={resume}
-              aria-describedby={hint ? hintId : undefined}
-              disabled={!canStart}
-              title={resume ? 'Continuing previous agent session (click to start fresh)' : 'Starting fresh session (click to resume)'}
-              className="resume-pill"
-              onClick={() => edit({ resume: new Map(draft.resume).set(harness.id, !resume) })}
-            >
-              <RotateCcw size={12}/>
-              <span>{resume ? 'Resume' : 'Fresh'}</span>
-            </button>
-          )}
-        </PromptInputTools>
-
-        {active ? (
-          <div className="flex items-center gap-1.5">
-            {readyToQueue && (
-              <Button
-                type="submit"
-                size="sm"
-                variant="secondary"
-                className="queue-submit-button"
-                aria-label="Queue follow-up"
-                title="Queue for next turn (Enter)"
+    <div className="composer-container">
+      {showMentionMenu && (
+        <div className="composer-menu" role="listbox" aria-label="Mention workspace file">
+          {mentionLoading && !mentionFiles.length ? (
+            <div className="composer-menu-empty">Searching workspace files…</div>
+          ) : (
+            mentionFiles.slice(0, 10).map((filePath, idx) => (
+              <button
+                key={filePath}
+                type="button"
+                role="option"
+                aria-selected={idx === menuIndex}
+                className="composer-menu-item"
+                data-active={idx === menuIndex}
+                onMouseDown={e => {
+                  e.preventDefault()
+                  insertMention(filePath)
+                }}
               >
-                <CornerDownRight size={12}/> Queue
-              </Button>
+                <FileCode2 size={13} className="shrink-0 text-subtle-foreground"/>
+                <span className="font-mono text-xs truncate">{filePath}</span>
+              </button>
+            ))
+          )}
+        </div>
+      )}
+
+      {showSlashMenu && (
+        <div className="composer-menu" role="listbox" aria-label="Slash commands">
+          {matchedSlash.map((cmd, idx) => (
+            <button
+              key={cmd.id}
+              type="button"
+              role="option"
+              aria-selected={idx === menuIndex}
+              className="composer-menu-item"
+              data-active={idx === menuIndex}
+              onMouseDown={e => {
+                e.preventDefault()
+                runSlash(cmd)
+              }}
+            >
+              <Slash size={12} className="shrink-0 text-subtle-foreground"/>
+              <strong className="font-mono text-xs">/{cmd.id}</strong>
+              <span className="text-xs text-muted-foreground truncate">{cmd.description}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      <form
+        className="composer"
+        onSubmit={async event => {
+          event.preventDefault()
+          if (!harness || !draft.text.trim() || draft.sending) return
+          const text = draft.text.trim()
+          const opts = {
+            model: selectedModel || undefined,
+            reasoningEffort: selectedEffort || undefined,
+          }
+          historyNavRef.current = { index: -1, stash: '' }
+          if (readyToStart) {
+            await send(harness.id, () => start(harness.id, text, resume, runtimeMode, opts))
+          } else if (readyToQueue && enqueue) {
+            await send(harness.id, () => enqueue(harness.id, text, resume, runtimeMode, opts))
+          }
+        }}
+      >
+        <Textarea
+          ref={inputRef}
+          aria-label="Message"
+          aria-describedby={hint ? hintId : undefined}
+          rows={2}
+          placeholder={
+            placeholder ??
+            (active
+              ? canQueue
+                ? 'Type a follow-up to queue while the agent works… (@ for files)'
+                : 'Agent is working…'
+              : !harness
+                ? 'No agent configured'
+                : run
+                  ? 'Ask for a follow-up… (@ for files, / for commands)'
+                  : 'Describe what to build, fix, or explore… (@ for files)')
+          }
+          value={draft.text}
+          disabled={!canEditText}
+          onChange={event => {
+            historyNavRef.current = { index: -1, stash: '' }
+            setMenuDismissed(false)
+            setCursor(event.target.selectionStart ?? event.target.value.length)
+            edit({ text: event.target.value })
+          }}
+          onSelect={event => {
+            setCursor(event.currentTarget.selectionStart ?? 0)
+          }}
+          onKeyDown={event => {
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return
+
+            const menuCount = showMentionMenu
+              ? Math.min(mentionFiles.length, 10)
+              : showSlashMenu
+                ? matchedSlash.length
+                : 0
+            if (menuCount > 0) {
+              if (event.key === 'ArrowDown') {
+                event.preventDefault()
+                setMenuIndex(i => (i + 1) % menuCount)
+                return
+              }
+              if (event.key === 'ArrowUp') {
+                event.preventDefault()
+                setMenuIndex(i => (i - 1 + menuCount) % menuCount)
+                return
+              }
+              if (event.key === 'Escape') {
+                event.preventDefault()
+                setMenuDismissed(true)
+                return
+              }
+              if (event.key === 'Enter' || event.key === 'Tab') {
+                event.preventDefault()
+                if (showMentionMenu && mentionFiles[menuIndex]) {
+                  insertMention(mentionFiles[menuIndex])
+                } else if (showSlashMenu && matchedSlash[menuIndex]) {
+                  runSlash(matchedSlash[menuIndex])
+                }
+                return
+              }
+            }
+
+            // Prompt history navigation via Up/Down arrows when cursor is at start/end of single-line input.
+            if (event.key === 'ArrowUp' && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
+              const pos = event.currentTarget.selectionStart ?? 0
+              if (pos === 0 && !draft.text.includes('\n')) {
+                const stepped = stepPromptHistory(sentPrompts, historyNavRef.current, draft.text, 'prev')
+                if (stepped) {
+                  event.preventDefault()
+                  historyNavRef.current = stepped.nextState
+                  edit({ text: stepped.nextText })
+                  setCursor(stepped.nextText.length)
+                  return
+                }
+              }
+            }
+            if (event.key === 'ArrowDown' && !event.shiftKey && !event.ctrlKey && !event.metaKey && historyNavRef.current.index >= 0) {
+              const pos = event.currentTarget.selectionStart ?? 0
+              if (pos === draft.text.length && !draft.text.includes('\n')) {
+                const stepped = stepPromptHistory(sentPrompts, historyNavRef.current, draft.text, 'next')
+                if (stepped) {
+                  event.preventDefault()
+                  historyNavRef.current = stepped.nextState
+                  edit({ text: stepped.nextText })
+                  setCursor(stepped.nextText.length)
+                  return
+                }
+              }
+            }
+
+            if (event.key !== 'Enter' || event.shiftKey) return
+            event.preventDefault()
+            if (!event.repeat && ready) event.currentTarget.form?.requestSubmit()
+          }}
+        />
+        {hint && <p id={hintId} role="status" className="mt-1 px-1.5 text-xs text-muted-foreground">{hint}</p>}
+        <div className="composer-footer">
+          <PromptInputTools className="flex-1 flex-wrap gap-1.5">
+            <ModelPicker
+              harnesses={harnesses}
+              enabledHarnessIds={enabledHarnessIds}
+              harnessInstalled={harnessInstalled}
+              harnessStatus={harnessStatus}
+              probingHarnessId={probingHarnessId}
+              selectedHarnessId={harness?.id ?? ''}
+              selectedModel={selectedModel}
+              selectedEffort={selectedEffort}
+              favorites={favorites}
+              disabled={!canEditText || !harnesses.length}
+              onSelect={next => {
+                edit({
+                  selection: next.harnessId,
+                  model: next.model,
+                  reasoningEffort: next.reasoningEffort,
+                })
+                onModelChange?.(next)
+              }}
+              onToggleFavorite={(hId, mId, label) => onToggleFavorite?.(hId, mId, label)}
+              onProbeHarness={onProbeHarness}
+              onManageAgents={onManageAgents}
+            />
+
+            {extraTools}
+
+            {onRuntimeModeChange && (
+              <Select
+                disabled={!canEditText}
+                value={runtimeMode}
+                onValueChange={value => onRuntimeModeChange(value as RuntimeMode)}
+              >
+                <PromptInputSelectTrigger aria-label="Autonomy" className="gap-1.5 px-2 text-xs" size="sm">
+                  <Shield size={13} className="shrink-0 text-subtle-foreground"/>
+                  <SelectValue>{runtimeLabels[runtimeMode]}</SelectValue>
+                </PromptInputSelectTrigger>
+                <SelectContent side="top">
+                  <SelectItem value="supervised">Supervised · ask before writes</SelectItem>
+                  <SelectItem value="auto_edit">Auto-edit · ask on high risk</SelectItem>
+                  <SelectItem value="full_access">Full access · autonomous</SelectItem>
+                </SelectContent>
+              </Select>
             )}
-            <Button variant="secondary" className="stop-button" size="sm" disabled={!canCancel} onClick={cancel}>
-              <Square size={10} fill="currentColor"/> Stop
+
+            {resumable && !active && (
+              <button
+                type="button"
+                role="switch"
+                aria-checked={resume}
+                aria-describedby={hint ? hintId : undefined}
+                disabled={!canStart}
+                title={resume ? 'Continuing previous agent session (click to start fresh)' : 'Starting fresh session (click to resume)'}
+                className="resume-pill"
+                onClick={() => edit({ resume: new Map(draft.resume).set(harness.id, !resume) })}
+              >
+                <RotateCcw size={12}/>
+                <span>{resume ? 'Resume' : 'Fresh'}</span>
+              </button>
+            )}
+          </PromptInputTools>
+
+          {active ? (
+            <div className="flex items-center gap-1.5">
+              {readyToQueue && (
+                <Button
+                  type="submit"
+                  size="sm"
+                  variant="secondary"
+                  className="queue-submit-button"
+                  aria-label="Queue follow-up"
+                  title="Queue for next turn (Enter)"
+                >
+                  <CornerDownRight size={12}/> Queue
+                </Button>
+              )}
+              <Button variant="secondary" className="stop-button" size="sm" disabled={!canCancel} onClick={cancel}>
+                <Square size={10} fill="currentColor"/> Stop
+              </Button>
+            </div>
+          ) : (
+            <Button
+              type="submit"
+              size="icon"
+              className="send-button"
+              disabled={!readyToStart}
+              aria-label={run ? 'Send message' : 'Start thread'}
+              title="Send (Enter)"
+            >
+              <ArrowUp size={17} strokeWidth={2.3}/>
             </Button>
-          </div>
-        ) : (
-          <Button
-            type="submit"
-            size="icon"
-            className="send-button"
-            disabled={!readyToStart}
-            aria-label={run ? 'Send message' : 'Start thread'}
-            title="Send (Enter)"
-          >
-            <ArrowUp size={17} strokeWidth={2.3}/>
-          </Button>
-        )}
-      </div>
-    </form>
+          )}
+        </div>
+      </form>
+    </div>
   )
 }

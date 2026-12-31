@@ -203,6 +203,16 @@
 .review-keyword { color: var(--diff-hunk-text); font-weight: 600; }
 .review-string { color: var(--diff-add-text); }
 .review-cell[data-kind="del"] .review-string { color: var(--diff-del-text); }
+.review-word-add {
+  background: color-mix(in srgb, var(--diff-add-text) 24%, transparent);
+  color: inherit;
+  border-radius: 3px;
+}
+.review-word-del {
+  background: color-mix(in srgb, var(--diff-del-text) 24%, transparent);
+  color: inherit;
+  border-radius: 3px;
+}
 
 /* Checks and delivery */
 .review-checks { font-size: 12.5px; overflow-wrap: anywhere; }

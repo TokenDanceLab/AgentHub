@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Folder, FolderGit2, Folders, GitBranch, Laptop, Sparkles } from 'lucide-react'
 import type { FavoriteModel } from '@/components/ai-elements/ModelPicker'
 import { usePromptDraft } from '@/components/ai-elements/PromptDrafts'
@@ -45,6 +45,7 @@ export function DraftThreadCanvas({
   onToggleFavorite,
   onProbeHarness,
   onManageAgents,
+  onOpenSettings,
 }: {
   project: Project
   environment?: EnvironmentSettings
@@ -62,6 +63,7 @@ export function DraftThreadCanvas({
   onToggleFavorite?: (harnessId: string, modelId: string, label?: string) => void
   onProbeHarness?: (harnessId: string) => void
   onManageAgents?: () => void
+  onOpenSettings?: () => void
 }) {
   const canWorktree = project.vcs.kind === 'git' && !!project.vcs.has_commits
   const branches = project.vcs.branches ?? []
@@ -121,6 +123,15 @@ export function DraftThreadCanvas({
     }
   }
 
+  const searchFiles = useCallback(
+    (q: string, signal?: AbortSignal) => api.listFiles('project', project.project_id, q, 25, signal).then(r => r.files),
+    [project.project_id],
+  )
+  const slashCommands = useMemo(() => [
+    ...(onManageAgents ? [{ id: 'agents', label: 'Agents', description: 'Manage local agents and models', run: onManageAgents }] : []),
+    ...(onOpenSettings ? [{ id: 'settings', label: 'Settings', description: 'Open workbench settings', run: onOpenSettings }] : []),
+  ], [onManageAgents, onOpenSettings])
+
   const ProjectGlyph = project.is_scratch
     ? Sparkles
     : project.vcs.kind === 'git'
@@ -174,6 +185,8 @@ export function DraftThreadCanvas({
           onToggleFavorite={onToggleFavorite}
           onProbeHarness={onProbeHarness}
           onManageAgents={onManageAgents}
+          searchFiles={online ? searchFiles : undefined}
+          slashCommands={slashCommands}
           history={[]}
           canStart={online && !locked && !submitting}
           canCancel={false}

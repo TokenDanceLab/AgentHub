@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Check, ChevronDown, ChevronRight, CornerDownRight, FileDiff, FolderOpen, GitBranch, Laptop,
   LoaderCircle, PencilLine, Play, Terminal, Trash2,
@@ -33,6 +33,9 @@ export function ExecutionPane({
   onToggleFavorite,
   onProbeHarness,
   onManageAgents,
+  onOpenSettings,
+  onNewThread,
+  onOpenChecks,
   changes,
   onReview,
   onOpenDirectory,
@@ -145,6 +148,22 @@ export function ExecutionPane({
       }
     }
   }
+
+  const searchFiles = useCallback(
+    (q: string, signal?: AbortSignal) => api.listFiles('thread', thread.thread_id, q, 25, signal).then(r => r.files),
+    [thread.thread_id],
+  )
+
+  const slashCommands = useMemo(() => [
+    ...(onReview ? [{ id: 'diff', label: 'Changes', description: 'Open live workspace diff', run: onReview }] : []),
+    ...(onOpenChecks ? [{ id: 'checks', label: 'Checks', description: 'Open checks and delivery panel', run: onOpenChecks }] : []),
+    ...(onNewThread ? [{ id: 'new', label: 'New thread', description: 'Start a new thread in this project', run: onNewThread }] : []),
+    ...(onManageAgents ? [{ id: 'agents', label: 'Agents', description: 'Manage local agents and models', run: onManageAgents }] : []),
+    ...(onOpenSettings ? [{ id: 'settings', label: 'Settings', description: 'Open workbench settings', run: onOpenSettings }] : []),
+    ...(activeRun && run && allowed('cancel_run')
+      ? [{ id: 'stop', label: 'Stop', description: 'Cancel the running turn', run: () => { void submit('cancel_run', () => api.cancelRun(run.run_id)) } }]
+      : []),
+  ], [onReview, onOpenChecks, onNewThread, onManageAgents, onOpenSettings, activeRun, run, online, busy, allowed_actions])
 
   const hidden = Math.max(0, agents.length - visible)
   return (
@@ -307,6 +326,8 @@ export function ExecutionPane({
           onToggleFavorite={onToggleFavorite}
           onProbeHarness={onProbeHarness}
           onManageAgents={onManageAgents}
+          searchFiles={online ? searchFiles : undefined}
+          slashCommands={slashCommands}
           canStart={canStart}
           canCancel={allowed('cancel_run')}
           canQueue={canQueue}
@@ -355,6 +376,29 @@ function UserMessage({ text }: { text: string }) {
   )
 }
 
+function formatElapsed(ms: number): string {
+  const sec = Math.max(0, Math.floor(ms / 1000))
+  if (sec < 60) return `${sec}s`
+  const min = Math.floor(sec / 60)
+  const rem = sec % 60
+  return `${min}m ${String(rem).padStart(2, '0')}s`
+}
+
+function ElapsedTimer({ startedAt, finishedAt, active }: { startedAt?: number; finishedAt?: number; active: boolean }) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!active || !startedAt) return
+    setNow(Date.now())
+    const id = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(id)
+  }, [active, startedAt])
+
+  if (!startedAt) return null
+  const end = active ? now : finishedAt
+  if (!end || end <= startedAt) return null
+  return <span className="text-subtle-foreground tabular-nums">· {formatElapsed(end - startedAt)}</span>
+}
+
 function TurnHeader({ run, name, waiting }: { run: Run; name: string; waiting: boolean }) {
   const active = run.resource_state === 'active'
   const done = run.state === 'completed' && !active
@@ -386,6 +430,7 @@ function TurnHeader({ run, name, waiting }: { run: Run; name: string; waiting: b
           {run.state === 'running' ? 'Working' : run.state.replaceAll('_', ' ')}
         </span>
       )}
+      <ElapsedTimer startedAt={run.created_at} finishedAt={run.finished_at} active={active}/>
       {!!run.created_at && (
         <time dateTime={new Date(run.created_at).toISOString()}>
           {new Date(run.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
