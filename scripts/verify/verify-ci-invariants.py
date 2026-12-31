@@ -52,21 +52,36 @@ POLICY = {
                     "verify-doc-ssot.py --self-test",
                     "verify-ci-invariants.py --self-test",
                     "test_engine_aggregation.py",
+                    "bump-version.py",
+                    "test_verify_release_gate.py",
+                    "test_package_workbench.py",
+                    "test_publish_workbench.py",
                 ),
             },
         },
     },
     "release.yml": {
-        "required_jobs": ("tag-guard", "release-gate", "release", "server-image"),
+        "required_jobs": ("tag-guard", "release-gate", "build-workbench", "release"),
         "requires_success": {
             "release-gate": ("tag-guard",),
-            "server-image": ("tag-guard", "release-gate", "release"),
+            "build-workbench": ("tag-guard", "release-gate"),
+            "release": ("tag-guard", "release-gate", "build-workbench"),
         },
         "must_always_report": (),
-        "verifier_jobs": {"release-gate": "scripts/release/verify-release-gate.py"},
+        "verifier_jobs": {
+            "tag-guard": "scripts/release/bump-version.py",
+            "release-gate": "scripts/release/verify-release-gate.py",
+            "build-workbench": "scripts/release/package-workbench.py",
+        },
         "job_scripts": {},
         "required_steps": {},
         "protected_environments": {"release-gate": "release"},
+    },
+    "release-server.yml": {
+        "required_jobs": ("server-gate", "server-image"),
+        "requires_success": {"server-image": ("server-gate",)},
+        "verifier_jobs": {"server-gate": "scripts/release/verify-release-gate.py --server"},
+        "protected_environments": {"server-gate": "release"},
     },
     "cd-pr-check.yml": {
         "required_jobs": ("deployment-files", "docker-build-dry"),
@@ -301,6 +316,7 @@ def verify(repo_root, checks_path, release_path, cd_pr_path):
     paths = {
         "checks.yml": checks_path,
         "release.yml": release_path,
+        "release-server.yml": os.path.join(repo_root, ".github/workflows/release-server.yml"),
         "cd-pr-check.yml": cd_pr_path,
     }
     for name, path in paths.items():

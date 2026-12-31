@@ -11,7 +11,7 @@ AgentHub is a standalone open-source repository. Community setup, testing, and P
 ## Commits, Versioning & Verification
 
 - Use Conventional Commits (`type(scope): summary`, with optional `!` or `BREAKING CHANGE:` for breaking changes; enforced by `scripts/verify/verify-commit-messages.sh`).
-- Product lineage remains **AgentHub v2**; release tags follow SemVer `v0.x.y` / `v0.x.y-rc.N` (`0.MINOR.0` may include breaking changes, `0.MINOR.PATCH` is backwards-compatible fixes only). Keep all `app/` workspace versions aligned with `scripts/release/bump-version.py` and tag releases using annotated tags (`git tag -a`). See [docs/architecture/deployment-and-ci.md](docs/architecture/deployment-and-ci.md) for full release and hotfix rules.
+- **AgentHub v2** names the architecture. The workbench follows `v0.x.y` and `v0.x.y-rc.N`, starting at `v0.1.0-rc.1`. Use a commit SHA for internal builds. Advance the RC number only when testers need a replacement download. Run `scripts/release/bump-version.py` to update `ui/package.json`. The collaboration packages under `app/` stay aligned separately. Follow the [annotated tag and approval process](docs/architecture/deployment-and-ci.md) before publishing.
 - Choose the [checks for the affected path](AGENTS.md). The local workbench uses `ui/`, `engine/` and `shell/`. The `fe-*` targets and `make test-desktop` cover the collaboration stack. Include the commands, results and untested paths in the PR.
 - Follow [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Report security vulnerabilities privately via [SECURITY.md](SECURITY.md).
 

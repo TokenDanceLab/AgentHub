@@ -15,8 +15,8 @@ on:
       - "shell/go.sum"
       - "go.work*"
       - ".github/workflows/cd-*.yml"
-
       - ".github/workflows/release.yml"
+      - ".github/workflows/release-server.yml"
       - "server/scripts/generate-secrets*"
       - "scripts/verify/verify-deployment-shape.py"
       - "scripts/verify/tests/test_verify_deployment_shape.py"

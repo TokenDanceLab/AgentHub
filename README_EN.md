@@ -12,18 +12,27 @@
   [![License](https://img.shields.io/badge/license-Apache--2.0-lightgrey?style=flat-square)](LICENSE)
 </div>
 
-## Highlights
-
-- **Chat-native multi-agent workbench** — Mention `@Agent` in DMs or group threads to run tasks, review diffs, inspect previews, approve sensitive actions, and share artifacts in one timeline.
-- **Git worktree isolation** — The local execution daemon (`daemon`) supports opt-in per-run Git worktrees (`worktreeIsolation: true`) so parallel runs execute without colliding, with durable, replayable event streams.
-- **Unified runtime adapters** — Drive **Claude Code**, **Codex**, and **OpenCode** natively over ACP, or connect directly to **OpenAI** and **Anthropic** APIs.
-- **Single-binary pure-Go Desktop + self-hostable Server** — The desktop app embeds the local daemon in-process with zero sidecars; self-host the collaboration server with Docker and standard OIDC when working as a team.
-
 ## Quick Start
 
 ### 1. Run the local demo
 
-Install Git, Go 1.27.3+, Node.js 24+, and pnpm 10.32.1. The demo creates a task in a temporary Git repository. Approve an action, review the diff, run the tests, and deliver the change to a branch. No API key, Docker, or database is required.
+Look for **v0.1.0-rc.1** on [GitHub Releases](https://github.com/TokenDanceLab/agenthub/releases). This first local workbench preview uses the AgentHub v2 architecture and follows the 0.x release series. If the RC isn't listed yet, [run the workbench from source](#workbench-source). The RC packages only the local workbench. You can [run the collaboration stack](#collaboration) separately from source.
+
+Install Git. To run the demo's `go-test` check and deliver the change, you'll also need Go 1.22+. [Verify your download](docs/developer-quickstart.en.md#workbench-rc) against `SHA256SUMS` before extracting it.
+
+| Platform | Start the demo |
+|---|---|
+| Windows x64 | Double-click `Desktop Demo.cmd` (requires WebView2) or `Browser Demo.cmd` |
+| Linux x64 | Run `./agenthub demo` in the extracted directory to open the workbench in your browser |
+
+The script fixes a greeting in a temporary Git repository. No API key, Docker, or database server is needed. Approve the file creation and deletion requests, review the **Diff**, then select **Run go-test** under **Checks & Delivery**. Once it passes, choose **Branch**, **Approve**, then **Deliver** to put the reviewed change on a new branch.
+
+![AgentHub offline demo showing passed checks and the diff for greet.go](docs/releases/workbench.png)
+
+<a id="workbench-source"></a>
+#### Run the workbench from source
+
+Install Git, Go 1.27.3+, Node.js 24+, and pnpm 10.32.1.
 
 ```sh
 git clone https://github.com/TokenDanceLab/agenthub.git
@@ -36,9 +45,12 @@ go run ./engine/cmd/agenthub demo
 
 For the MyGo desktop window on Windows, replace the last command with `go run ./shell --demo`. See the [local workbench demo](docs/developer-quickstart.en.md#workbench-demo) for details.
 
-For your own project, run `go run ./shell` to pick a repository or `go run ./engine/cmd/agenthub serve --allow <repository-root>`. Select an installed runner in **New Work**, or [try TokenDance Agent offline and resume after restarting](docs/developer-quickstart.en.md#try-tokendance-agent).
+For [your own Git repository](docs/developer-quickstart.en.md#work-with-a-local-repository), run `go run ./shell` to pick a repository or `go run ./engine/cmd/agenthub serve --allow <repository-root>`. The workbench bundles no model and requires no particular SDK. Select an installed runner in **New Work**, or [try tdagent, an optional external ACP runner, offline](docs/developer-quickstart.en.md#try-tokendance-agent).
 
+<a id="collaboration"></a>
 ### 2. Run from Local Source (Development / Self-Hosted Collaboration)
+
+Group chat, team approvals, and the self-hosted Hub use a separate collaboration stack. Start at the repository root. Skip this section if you only want the local workbench.
 
 Prerequisites: Go 1.27.3+, Node.js 24+, `pnpm` 10.32.1 (pinned in `app/package.json` `packageManager`), and Docker (for local PostgreSQL & Redis).
 
@@ -76,6 +88,13 @@ make fe-build && make build-desktop
 
 See [Developer Quickstart](docs/developer-quickstart.en.md) for Windows PowerShell setup, standalone daemon debugging, OIDC configuration, and self-hosting.
 
+## Highlights
+
+- **Local review** — Each task gets its own Git worktree. The browser and Windows desktop share a UI that ties checks, approval, and delivery to the revision you reviewed.
+- **Chat-native collaboration** — Mention `@Agent` in a DM or group thread to run tasks, review diffs, inspect previews, approve sensitive actions, and share artifacts in one timeline.
+- **Parallel runs** — The collaboration daemon (`daemon`) supports opt-in per-run Git worktrees (`worktreeIsolation: true`) and records a replayable event stream.
+- **Runners and self-hosting** — The collaboration stack can drive **Claude Code**, **Codex**, and **OpenCode** over ACP or connect directly to **OpenAI** and **Anthropic** APIs. Teams can self-host the Hub with Docker and use OIDC for sign-in.
+
 ## Project Structure
 
 | Directory | Description |
@@ -86,8 +105,8 @@ See [Developer Quickstart](docs/developer-quickstart.en.md) for Windows PowerShe
 | `app/` | React 19 + TypeScript workspace (`web`, `desktop-ui`, `workbench`, `shared`) |
 | `pkg/` | Shared Go foundation packages |
 | `api/` | OpenAPI and WebSocket protocol specifications |
-| `engine/` | Next-generation local execution and verification engine (in development on `master`): SQLite WAL, process-tree supervision, ACP / CLI drivers, and gated Git delivery |
-| `ui/` | Standalone review cockpit frontend (in development on `master`, pairs with `engine/`) |
+| `engine/` | Local workbench CLI and engine for process-tree supervision, ACP / CLI drivers, checks, and gated Git delivery |
+| `ui/` | Local workbench Web UI shared by the browser and desktop |
 | `shell/` | MyGo desktop host for the local engine and review UI |
 
 ## Documentation

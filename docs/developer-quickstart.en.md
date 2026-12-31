@@ -2,7 +2,44 @@
 
 > Chinese version: [developer-quickstart.md](developer-quickstart.md) · Rules & boundaries: [../AGENTS.md](../AGENTS.md) · Architecture: [architecture.md](architecture.md) · Runtime adapters & lifecycle: [runtime-adapters.md](runtime-adapters.md)
 
+<a id="workbench-rc"></a>
+## Try the local workbench preview
+
+Look for [v0.1.0-rc.1](releases/v0.1.0-rc.1.md) on [GitHub Releases](https://github.com/TokenDanceLab/agenthub/releases). The first local workbench RC uses the AgentHub v2 architecture and follows the 0.x release series. If it isn't listed yet, [run the demo from source](#workbench-demo). The [collaboration stack](#environment-configuration) runs separately from source.
+
+Download your archive and `SHA256SUMS` from the same release. Both archives include the embedded web UI and license files. The binaries are unsigned. This RC has no macOS package or native Linux desktop app.
+
+| Platform | Archive | Extracted binaries |
+|---|---|---|
+| Windows x64 | `agenthub-0.1.0-rc.1-windows-amd64.zip` | `agenthub.exe` (CLI) and `agenthub-desktop.exe` (desktop) |
+| Linux x64 | `agenthub-0.1.0-rc.1-linux-amd64.tar.gz` | `agenthub` (CLI) |
+
+In your download directory, run the command for your platform. Compare the full SHA-256 hash with the entry for that filename in `SHA256SUMS`, ignoring case. Extract only if the entry exists and matches.
+
+```powershell
+(Get-FileHash .\agenthub-0.1.0-rc.1-windows-amd64.zip -Algorithm SHA256).Hash
+```
+
+```sh
+sha256sum agenthub-0.1.0-rc.1-linux-amd64.tar.gz
+```
+
+Starting the demo requires Git on your `PATH` (2.40+ recommended). The `go-test` and `go-vet` checks run `go test ./...` and `go vet ./...` with your local Go installation (1.22+ for the sample module). You can inspect the diff without Go, but at least one check must pass before you can approve delivery. The demo needs no Node.js, pnpm, Docker, database server, or model credentials.
+
+- **Windows** — Double-click `Desktop Demo.cmd` (requires the WebView2 Runtime) or `Browser Demo.cmd` in the extracted folder.
+- **Linux** — Run `./agenthub demo` in the directory containing the extracted binary. If your browser doesn't open automatically, open the one-time URL printed in the terminal on the same machine.
+
+### Your first delivery
+
+1. In the temporary `welcome` repository, the script asks to create `greet.go` and `greet_test.go`, then to delete `legacy.go`. Review each request and select **Approve once** for each.
+2. In **Diff**, check that a blank name now produces `Hello, guest!`. Open **Checks & Delivery**, select **Run go-test**, and wait for `passed`.
+3. Choose **Branch**, then **Approve** and **Deliver**. When you see **Delivered · Branch**, the change is on a new branch in the demo repository. The original `main` branch stays unchanged.
+
+Stop the browser demo with Ctrl+C. A normal exit removes the temporary repository. To inspect it afterward, start with `.\agenthub.exe demo --keep-temp` or `./agenthub demo --keep-temp`.
+
 ## Prerequisites
+
+These tools are for source development. Building the local workbench only requires Git, Go, Node.js, and pnpm. The Windows desktop app also needs WebView2.
 
 | Tool | Purpose |
 |---|---|
@@ -16,7 +53,7 @@
 
 ## Workbench demo
 
-From the repository root, use Git, Go, Node.js and pnpm as listed above. The demo runs a scripted agent in a temporary Git repository. It needs no model credentials, database server or Docker. Build the shared UI once, then choose a host.
+[Clone the repository](#clone--workspace), build and bundle the shared UI from its root, then choose a host.
 
 ```sh
 pnpm --dir ui install --frozen-lockfile
@@ -30,11 +67,18 @@ go run ./engine/cmd/agenthub demo
 go run ./shell --demo
 ```
 
-Review each permission request, inspect the diff, run `go-test`, then approve and deliver to a branch or apply locally. Both modes operate inside the temporary repository. Stop the browser demo with Ctrl+C. Use `demo --print-only` to open the one-time link manually or `demo --keep-temp` to inspect Git state after exit. Rebuild and bundle after editing the UI.
+Follow [your first delivery](#your-first-delivery) in the temporary repository. Use `demo --print-only` to open the one-time link manually or `demo --keep-temp` to inspect Git state after exit. Rebuild and bundle after editing the UI.
 
 ### Work with a local repository
 
-After building and bundling the UI above, run `go run ./shell` and select a Git repository, or run `go run ./engine/cmd/agenthub serve --allow <repository-root>` and open the printed one-time URL. In the browser, choose **Add repository** and enter the authorized path.
+Start with a clean clone of a trusted repository. Worktrees separate edits. Runners and checks still execute code with your local permissions. Use **Branch** for your first delivery. **Local Apply** updates the target branch directly after confirmation.
+
+| Entry point | Windows desktop | Browser |
+|---|---|---|
+| RC archive | Open `agenthub-desktop.exe` directly | Windows `.\agenthub.exe serve --allow "<repository-root>"` or Linux `./agenthub serve --allow "<repository-root>"` |
+| Source build | `go run ./shell` | `go run ./engine/cmd/agenthub serve --allow "<repository-root>"` |
+
+Replace the placeholder with the absolute path to the repository. On desktop, select it in the directory picker. In the browser, open the one-time URL printed in the terminal, choose **Add repository**, and enter the authorized path. Keep the login URL private.
 
 Choose a checkout with at least one commit. Leaving the branch blank uses the checked-out local branch. For a detached HEAD, supply a local branch in the browser or check one out first. Reopening a repository preserves its original default. In **New Work**, you can target another existing local branch without changing that default.
 
@@ -52,7 +96,7 @@ Send follow-ups from the run pane. When the latest session for that harness and 
 
 ### Try TokenDance Agent
 
-The optional [TokenDance Agent](https://github.com/TokenDanceLab/agent-sdk-go/tree/v0.5.0/cmd/tdagent) connects over ACP. Install it with Go 1.27.5 or newer and put the Go binary directory on the workbench's `PATH`.
+The workbench includes no model and requires no particular SDK. [TokenDance Agent](https://github.com/TokenDanceLab/agent-sdk-go/tree/v0.5.0/cmd/tdagent) (`tdagent`) is an optional external ACP runner. Install it separately with Go 1.27.5 or newer and put the Go binary directory on the workbench's `PATH`.
 
 ```sh
 go install github.com/TokenDanceLab/agent-sdk-go/cmd/tdagent@v0.5.0
@@ -107,6 +151,8 @@ cd .worktrees/my-topic
 ```
 
 ## Environment Configuration
+
+The environment, services, desktop packaging, and OIDC instructions below apply only to the collaboration stack. For the local workbench, skip to [Verification Commands](#verification-commands).
 
 Copy `.env.example` to `.env` (kept local, gitignored), generate a random 64-hex-char `AGENTHUB_JWT_SECRET`, and export it to your shell:
 
@@ -233,4 +279,4 @@ PostgreSQL + Redis integration tests run separately via `make test-server-integr
 ## Pull Requests & Releases
 
 - All changes land on `master` via Pull Request with **Squash and merge** and Conventional Commits (`type(scope): summary`). See [../CONTRIBUTING.md](../CONTRIBUTING.md) and [../AGENTS.md](../AGENTS.md).
-- Releases are driven strictly by pushing semver tags (`vX.Y.Z[-rc.N]`) through `.github/workflows/release.yml`.
+- The local workbench follows the [0.x release and approval process](architecture/deployment-and-ci.md#workbench-release). An annotated tag triggers the release workflow. Candidates are marked as prereleases on GitHub.
