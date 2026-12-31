@@ -1,6 +1,6 @@
 # AgentHub
 
-> A local-first, harness-agnostic Agentic Development Environment (ADE) for any local folder or Git repository. These links describe the source tree. Use the matching release tag for an installed build.
+> A local-first, multi-harness Agentic Development Environment (ADE) for any local folder or Git repository. These links describe the source tree. Use the matching release tag for an installed build.
 
 ## Start here
 
