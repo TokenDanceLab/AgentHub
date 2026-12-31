@@ -9,6 +9,7 @@
 
 ## 1. 可选内置 `tdagent` 的设计原则
 
+- **仓库归属与协议缝隙**：现阶段第一方 `tdagent` 留在 `agent-sdk-go/cmd/tdagent` 作为轻量参考 ACP Harness 随 SDK 共演化，暂不单开独立仓库；未来若因完整交互式 TUI、插件/MCP 生态与独立发行节奏拆出独立 `TokenDance Agent` 产品仓，AgentHub 仍沿同一 ACP 协议缝隙对接，不引入额外兼容层。
 - **单二进制、多进程隔离**：宿主通过受信任的自身绝对路径拉起子命令（如 `agent acp`），继续复用 `engine/internal/proc` 进程树监督与 `engine/internal/harness/acp` 驱动，保证子进程崩溃或失控时可独立强杀而不影响宿主和其他 Work。
 - **不替代外部 Harness**：继续保留外部 `tdagent-acp` 与所有第三方 Harness（Codex、Claude Code、OpenCode、Antigravity、Pi、DeepSeek Harness 等）；新增内置身份时与外部配置明确区分，禁止静默切换运行器或跨协议续接。
 - **凭据与工具边界**：仅按需注入所选模型的环境变量，密钥不进参数、日志、工作树与会话快照；任何写文件或工具执行接入前均须走 `InteractionBroker` 审批与路径边界检查。
