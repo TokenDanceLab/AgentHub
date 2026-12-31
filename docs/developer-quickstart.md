@@ -2,7 +2,44 @@
 
 > English version: [developer-quickstart.en.md](developer-quickstart.en.md) · 规则、边界与证据纪律见 [../AGENTS.md](../AGENTS.md) · 架构见 [architecture.md](architecture.md) · Runtime 适配与生命周期见 [runtime-adapters.md](runtime-adapters.md)。
 
+<a id="workbench-rc"></a>
+## 试用本地工作台预发布包
+
+在 [GitHub Releases](https://github.com/TokenDanceLab/agenthub/releases) 查找 [v0.8.0-rc.1](releases/v0.8.0-rc.1.md)。这是采用 AgentHub v2 架构的首个本地工作台 RC，版本仍为 0.x。若尚未列出，可[从源码运行演示](#workbench-demo)。[多人协作栈](#环境配置)需另从源码启动。
+
+从同一版本下载对应的压缩包和 `SHA256SUMS`。两包都含内嵌的 WebUI 和许可文件。二进制文件未经签名。本次不提供 macOS 包或 Linux 原生桌面端。
+
+| 平台 | 压缩包 | 解压后的入口 |
+|---|---|---|
+| Windows x64 | `agenthub-0.8.0-rc.1-windows-amd64.zip` | `agenthub.exe`（CLI）和 `agenthub-desktop.exe`（桌面端） |
+| Linux x64 | `agenthub-0.8.0-rc.1-linux-amd64.tar.gz` | `agenthub`（CLI） |
+
+在下载目录运行对应命令。将输出与 `SHA256SUMS` 中同名文件的 SHA-256 值逐位比对，忽略大小写。条目缺失或不符时请停止，确认一致后再解压。
+
+```powershell
+(Get-FileHash .\agenthub-0.8.0-rc.1-windows-amd64.zip -Algorithm SHA256).Hash
+```
+
+```sh
+sha256sum agenthub-0.8.0-rc.1-linux-amd64.tar.gz
+```
+
+启动演示需要在 `PATH` 中找到 Git（建议 2.40+）。`go-test` 和 `go-vet` 分别调用本机的 `go test ./...` 和 `go vet ./...`，示例模块要求 Go 1.22+。没有 Go 也能看差异，但至少要通过一项检查才能批准交付。演示无需 Node.js、pnpm、Docker、数据库服务或模型凭据。
+
+- **Windows** 解压后双击 `Desktop Demo.cmd`（需要 WebView2 运行时）或 `Browser Demo.cmd`。
+- **Linux** 在解压出的 `agenthub` 所在目录运行 `./agenthub demo`。浏览器未自动启动时，在本机打开终端打印的一次性链接。
+
+### 第一次交付
+
+1. 在临时仓库 `welcome` 中，脚本会申请创建 `greet.go` 和 `greet_test.go`，再申请删除 `legacy.go`。核对每个请求，分别点 **Approve once**。
+2. 在 **Diff** 中确认空白名字会得到问候语 `Hello, guest!`。打开 **Checks & Delivery**，点 **Run go-test**，等到 `passed`。
+3. 选择 **Branch**，点 **Approve**，再点 **Deliver**。看到 **Delivered · Branch** 后，改动就在演示仓库的新分支上，`main` 保持原样。
+
+浏览器演示用 Ctrl+C 停止。正常退出会清理临时仓库。若想保留结果供检查，启动时改用 `.\agenthub.exe demo --keep-temp` 或 `./agenthub demo --keep-temp`。
+
 ## 前置条件
+
+以下是源码开发环境。只构建本地工作台时需要 Git、Go、Node.js 和 pnpm。Windows 桌面端还需要 WebView2。
 
 | 工具 | 用途 |
 |---|---|
@@ -17,7 +54,7 @@
 <a id="workbench-demo"></a>
 ## 本地工作台演示
 
-在仓库根目录运行以下命令。只需上表中的 Git、Go、Node.js 和 pnpm。演示在临时 Git 仓库中运行预设脚本，无需模型凭据、数据库服务或 Docker。构建一次前端后任选一个入口。
+先[获取代码](#获取代码)，在仓库根目录构建并打包前端，再任选一个入口。
 
 ```sh
 pnpm --dir ui install --frozen-lockfile
@@ -31,11 +68,18 @@ go run ./engine/cmd/agenthub demo
 go run ./shell --demo
 ```
 
-逐项确认权限，查看差异，运行 `go-test`，再批准并交付到新分支或应用到本地。两种模式都只操作演示仓库。浏览器模式用 Ctrl+C 停止。需要手动打开一次性链接时用 `demo --print-only`，需要在退出后核对 Git 状态时用 `demo --keep-temp`。修改前端后重新执行构建和打包命令。
+按[第一次交付](#第一次交付)在临时仓库中完成演示。需要手动打开一次性链接时用 `demo --print-only`，需要在退出后核对 Git 状态时用 `demo --keep-temp`。修改前端后重新执行构建和打包命令。
 
 ### 使用自己的 Git 仓库
 
-完成上面的前端构建和打包后，运行 `go run ./shell` 选择本机 Git 仓库，或运行 `go run ./engine/cmd/agenthub serve --allow <仓库根目录>` 打开终端打印的一次性链接。在浏览器中选择 **Add repository**，填写已授权的路径。
+先在可信仓库的干净副本中试用。工作树能隔开改动，运行器和检查仍会以你的本机权限执行代码。首次交付建议选 **Branch**。**Local Apply** 会在确认后直接更新目标分支。
+
+| 入口 | Windows 桌面端 | 浏览器 |
+|---|---|---|
+| 预发布包 | 直接打开 `agenthub-desktop.exe` | Windows 用 `.\agenthub.exe serve --allow "<仓库根目录>"`，Linux 用 `./agenthub serve --allow "<仓库根目录>"` |
+| 源码构建 | `go run ./shell` | `go run ./engine/cmd/agenthub serve --allow "<仓库根目录>"` |
+
+将占位符替换为仓库的绝对路径。桌面端通过目录选择器添加仓库。浏览器端先打开终端打印的一次性链接，再点 **Add repository** 填写已授权的路径。请勿分享登录链接。
 
 仓库需要至少一次提交。分支留空会使用当前检出的本地分支。若 HEAD 处于分离状态，请在浏览器中指定一个本地分支，或先切换分支。重复打开仓库会沿用首次登记的默认分支。可以在 **New Work** 中为单项工作指定其他已有本地分支。
 
@@ -53,7 +97,7 @@ go run ./shell --demo
 
 ### 试用 TokenDance Agent
 
-可选的 [TokenDance Agent](https://github.com/TokenDanceLab/agent-sdk-go/tree/v0.5.0/cmd/tdagent) 通过 ACP 接入。用 Go 1.27.5 或更高版本安装，把 Go 的可执行文件目录加入工作台的 `PATH`。
+工作台不内置模型，也不绑定特定 SDK。[TokenDance Agent](https://github.com/TokenDanceLab/agent-sdk-go/tree/v0.5.0/cmd/tdagent)（`tdagent`）是可选的外部 ACP 运行器，需单独安装。用 Go 1.27.5 或更高版本安装，把 Go 的可执行文件目录加入工作台的 `PATH`。
 
 ```sh
 go install github.com/TokenDanceLab/agent-sdk-go/cmd/tdagent@v0.5.0
@@ -108,6 +152,8 @@ cd .worktrees/my-topic
 ```
 
 ## 环境配置
+
+以下环境配置、服务启动、协作桌面打包和 OIDC 登录步骤仅适用于多人协作栈。只使用本地工作台可直接查看[测试速查](#测试速查)。
 
 复制模板后立即生成随机 JWT secret 并导出到当前 shell（`.env` 只留本机）：
 
