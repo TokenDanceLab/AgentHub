@@ -16,11 +16,11 @@
 
 | 表 | 记录及约束 |
 |---|---|
-| `environment_meta` | 单行环境元数据，保存持久 `environment_id`、自增 `epoch` 与默认设置（`default_env_mode`、`worktree_root`、`branch_prefix`、`default_runtime_mode`）。 |
+| `environment_meta` | 单行环境元数据，保存持久 `environment_id`、自增 `epoch` 与默认设置（`default_env_mode`、`worktree_root`、`branch_prefix`、`default_runtime_mode`、`enabled_harnesses`）。 |
 | `projects` | `project_id` 对应唯一的 `workspace_root`，记录 `name`、`is_scratch`、`pinned`、`state` 与项目级设置覆盖；不强制要求 Git 仓库。 |
 | `project_command_approvals` | 记录用户按 `(project_id, command_hash)` 批准过的 `agenthub.json` 自定义命令，命令变更即自动失效。 |
-| `threads` | 隶属于 `projects`。保存 `env_mode`（`local` / `worktree`）、`runtime_mode`（`supervised` / `auto_edit` / `full_access`）、物理 `workspace_path`、可选分支与基线，状态为 `active` / `settled` / `archived`。 |
-| `runs` | 同一 Thread 内 `attempt` 唯一，区分 `agent` 与 `check`，并冗余记录物理 `workspace_path`。通过部分唯一索引强制同一物理目录同时至多一个未静默的 `agent` 写 Run。 |
+| `threads` | 隶属于 `projects`。保存 `env_mode`（`local` / `worktree`）、`runtime_mode`（`supervised` / `auto_edit` / `full_access`）、默认 `model` / `reasoning_effort`、物理 `workspace_path`、可选分支与基线，状态为 `active` / `settled` / `archived`。 |
+| `runs` | 同一 Thread 内 `attempt` 唯一，区分 `agent` 与 `check`，记录使用的 `harness_id`、`model`、`reasoning_effort`，并冗余记录物理 `workspace_path`。通过部分唯一索引强制同一物理目录同时至多一个未静默的 `agent` 写 Run。 |
 | `run_outputs` | 每个 Run 至多一行。保存最终 UTF-8 尾部、`truncated` 和可空的 `next_cursor`。缺行与空字符串有不同语义。 |
 | `interactions` | 同一 Run 内 `request_id` 唯一。待决请求没有决定和决定时间。仅有范围的 T1 请求可获本轮授权。 |
 | `revisions` | 每个 Thread 按 `seq` 串成修订链。除 `stale`、`delivered` 外至多一条候选。身份、来源、父修订、基线和指纹不可改，禁止删除。 |

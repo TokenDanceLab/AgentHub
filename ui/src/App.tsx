@@ -5,8 +5,9 @@ import {
 } from 'lucide-react'
 import { animate } from 'motion/mini'
 import { PromptDrafts } from '@/components/ai-elements/PromptDrafts'
+import type { FavoriteModel } from '@/components/ai-elements/ModelPicker'
 import { Button, Dialog, DialogContent, DialogTitle, Input } from '@/components/ui'
-import { api, type Project } from '@/lib/api'
+import { api, ApiError, type HarnessProbeResult, type Project } from '@/lib/api'
 import {
   bootstrapHost, desktopWindow, exitDesktopDemo, openDirectory, openTerminal,
   pickProjectDirectory, startDesktopDemo, type HostBootstrap,
@@ -153,12 +154,74 @@ function Workbench({
   const { snapshot, online, locked, submit, select, startDraft, draftProjectID, refresh, report, liveDelta, notice, dismiss } = engine
   const [modal, setModal] = useState<ModalState>()
   const [collapsed, setCollapsed] = useState(false)
+  const [probingHarnessId, setProbingHarnessId] = useState('')
+  const [localProbeStatus, setLocalProbeStatus] = useState<Record<string, HarnessProbeResult>>({})
+  const [favorites, setFavorites] = useState<FavoriteModel[]>(() => {
+    try {
+      const raw = localStorage.getItem('agenthub.favoriteModels')
+      const parsed = raw ? JSON.parse(raw) : []
+      return Array.isArray(parsed) ? parsed.filter(x => x && typeof x.harnessId === 'string' && typeof x.modelId === 'string') : []
+    } catch {
+      return []
+    }
+  })
   const inspector = useRef<HTMLElement>(null)
   const desktop = host.mode === 'desktop'
   const detail = draftProjectID ? undefined : snapshot?.selected
   const harnesses = snapshot?.harnesses ?? []
+  const harnessInstalled = snapshot?.harness_installed
+  const harnessStatus: Record<string, HarnessProbeResult> = {
+    ...(snapshot?.harness_status ?? {}),
+    ...localProbeStatus,
+  }
+  const enabledHarnessIds = snapshot?.environment?.settings.enabled_harnesses
   const demo = harnesses.some(h => h.id === 'demo')
-  const defaultHarness = demo ? 'demo' : harnesses[0]?.id || ''
+  const defaultHarness = demo
+    ? 'demo'
+    : (enabledHarnessIds?.find(id => harnesses.some(h => h.id === id)) ??
+        harnesses.find(h => harnessInstalled?.[h.id])?.id ??
+        harnesses[0]?.id ??
+        '')
+
+  const toggleFavorite = useCallback((harnessId: string, modelId: string, label?: string) => {
+    setFavorites(prev => {
+      const exists = prev.some(f => f.harnessId === harnessId && f.modelId === modelId)
+      const next = exists
+        ? prev.filter(f => !(f.harnessId === harnessId && f.modelId === modelId))
+        : [...prev, { harnessId, modelId, label }]
+      try {
+        localStorage.setItem('agenthub.favoriteModels', JSON.stringify(next))
+      } catch {
+        // Ignore storage quota errors in restricted webviews.
+      }
+      return next
+    })
+  }, [])
+
+  const probeHarness = useCallback((harnessId: string) => {
+    if (!online || probingHarnessId === harnessId) return
+    setProbingHarnessId(harnessId)
+    void api.probeHarness(harnessId)
+      .then(result => {
+        setLocalProbeStatus(prev => ({ ...prev, [harnessId]: result }))
+      })
+      .catch(error => {
+        if (error instanceof ApiError && error.status === 401) report(error)
+        const h = harnesses.find(item => item.id === harnessId)
+        setLocalProbeStatus(prev => ({
+          ...prev,
+          [harnessId]: {
+            harness_id: harnessId,
+            protocol: h?.protocol ?? '',
+            available: false,
+            reason: error instanceof Error ? error.message : 'Probe failed.',
+          },
+        }))
+      })
+      .finally(() => {
+        setProbingHarnessId(current => (current === harnessId ? '' : current))
+      })
+  }, [online, probingHarnessId, harnesses, report])
   const projects = (snapshot?.projects ?? []).filter(p => p.state !== 'archived')
   const activeProject = detail
     ? projects.find(p => p.project_id === detail.thread.project_id)
@@ -457,12 +520,20 @@ function Workbench({
                     detail={detail}
                     project={activeProject}
                     harnesses={harnesses}
+                    enabledHarnessIds={enabledHarnessIds}
+                    harnessInstalled={harnessInstalled}
+                    harnessStatus={harnessStatus}
+                    probingHarnessId={probingHarnessId}
+                    favorites={favorites}
                     defaultHarnessId={defaultHarness}
                     online={online}
                     desktop={desktop}
                     liveDelta={liveDelta}
                     onChanged={refresh}
                     onError={report}
+                    onToggleFavorite={toggleFavorite}
+                    onProbeHarness={probeHarness}
+                    onManageAgents={() => setModal({ kind: 'harness' })}
                     changes={review.changes}
                     onReview={review.supportsDiff ? () => review.show('diff') : undefined}
                     onOpenDirectory={desktop ? safeOpenDirectory : undefined}
@@ -474,12 +545,19 @@ function Workbench({
                     project={activeProject}
                     environment={snapshot?.environment?.settings}
                     harnesses={harnesses}
+                    harnessInstalled={harnessInstalled}
+                    harnessStatus={harnessStatus}
+                    probingHarnessId={probingHarnessId}
+                    favorites={favorites}
                     defaultHarnessId={defaultHarness}
                     online={online}
                     locked={locked}
                     onCreated={choose}
                     onInitGit={() => void submit(() => api.initProjectGit(activeProject.project_id))}
                     onError={report}
+                    onToggleFavorite={toggleFavorite}
+                    onProbeHarness={probeHarness}
+                    onManageAgents={() => setModal({ kind: 'harness' })}
                   />
                 ) : (
                   <div className="welcome">

@@ -1,9 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { Folder, FolderGit2, Folders, GitBranch, Laptop, Sparkles } from 'lucide-react'
+import type { FavoriteModel } from '@/components/ai-elements/ModelPicker'
 import { usePromptDraft } from '@/components/ai-elements/PromptDrafts'
 import { PromptInput, PromptInputSelectTrigger } from '@/components/ai-elements/PromptInput'
 import { Button, Select, SelectContent, SelectItem, SelectValue } from '@/components/ui'
-import { api, ApiError, type EnvMode, type EnvironmentSettings, type Harness, type Project, type RuntimeMode } from '@/lib/api'
+import {
+  api, ApiError, type EnvMode, type EnvironmentSettings, type Harness,
+  type HarnessProbeResult, type Project, type RuntimeMode,
+} from '@/lib/api'
 import { projectName } from '@/features/projects/ProjectsRail'
 
 function defaultEnvModeFor(project: Project, env?: EnvironmentSettings): EnvMode {
@@ -28,22 +32,36 @@ export function DraftThreadCanvas({
   project,
   environment,
   harnesses,
+  harnessInstalled,
+  harnessStatus,
+  probingHarnessId,
+  favorites,
   defaultHarnessId,
   online,
   locked,
   onCreated,
   onInitGit,
   onError,
+  onToggleFavorite,
+  onProbeHarness,
+  onManageAgents,
 }: {
   project: Project
   environment?: EnvironmentSettings
   harnesses: Harness[]
+  harnessInstalled?: Record<string, boolean>
+  harnessStatus?: Record<string, HarnessProbeResult>
+  probingHarnessId?: string
+  favorites?: FavoriteModel[]
   defaultHarnessId: string
   online: boolean
   locked: boolean
   onCreated: (threadId: string, notice?: string) => void
   onInitGit: () => void
   onError: (error: unknown) => void
+  onToggleFavorite?: (harnessId: string, modelId: string, label?: string) => void
+  onProbeHarness?: (harnessId: string) => void
+  onManageAgents?: () => void
 }) {
   const canWorktree = project.vcs.kind === 'git' && !!project.vcs.has_commits
   const branches = project.vcs.branches ?? []
@@ -68,7 +86,13 @@ export function DraftThreadCanvas({
 
   const effectiveEnvMode: EnvMode = envMode === 'worktree' && canWorktree ? 'worktree' : 'local'
 
-  async function start(harnessId: string, instruction: string, _resume: boolean, mode: RuntimeMode) {
+  async function start(
+    harnessId: string,
+    instruction: string,
+    _resume: boolean,
+    mode: RuntimeMode,
+    options?: { model?: string; reasoningEffort?: string },
+  ) {
     if (!online || locked || submitting) return false
     setSubmitting(true)
     try {
@@ -76,6 +100,8 @@ export function DraftThreadCanvas({
         project_id: project.project_id,
         env_mode: effectiveEnvMode,
         runtime_mode: mode,
+        model: options?.model || undefined,
+        reasoning_effort: options?.reasoningEffort || undefined,
         target_branch: effectiveEnvMode === 'worktree' && targetBranch ? targetBranch : undefined,
         harness_id: harnessId,
         instruction,
@@ -137,9 +163,17 @@ export function DraftThreadCanvas({
           prompt={prompt}
           inputRef={inputRef}
           harnesses={harnesses}
+          enabledHarnessIds={environment?.enabled_harnesses}
+          harnessInstalled={harnessInstalled}
+          harnessStatus={harnessStatus}
+          probingHarnessId={probingHarnessId}
+          favorites={favorites}
           defaultHarnessId={defaultHarnessId}
           runtimeMode={runtimeMode}
           onRuntimeModeChange={setRuntimeMode}
+          onToggleFavorite={onToggleFavorite}
+          onProbeHarness={onProbeHarness}
+          onManageAgents={onManageAgents}
           history={[]}
           canStart={online && !locked && !submitting}
           canCancel={false}

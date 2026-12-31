@@ -106,8 +106,9 @@ func (s *Store) ApproveProjectCommand(ctx context.Context, projectID, commandHas
 
 func (s *Store) CreateThread(ctx context.Context, t domain.Thread) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO threads VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-			t.ThreadID, t.ProjectID, t.Title, t.Goal, t.EnvMode, t.RuntimeMode,
+		_, err := tx.ExecContext(ctx, `INSERT INTO threads(thread_id,project_id,title,goal,env_mode,runtime_mode,model,reasoning_effort,
+			workspace_path,branch_name,base_commit,target_branch,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			t.ThreadID, t.ProjectID, t.Title, t.Goal, t.EnvMode, t.RuntimeMode, t.Model, t.ReasoningEffort,
 			t.WorkspacePath, t.BranchName, t.BaseCommit, t.TargetBranch, t.State, t.CreatedAt, t.UpdatedAt)
 		if err != nil {
 			return err
@@ -119,8 +120,8 @@ func (s *Store) CreateThread(ctx context.Context, t domain.Thread) error {
 func (s *Store) UpdateThread(ctx context.Context, t domain.Thread) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		if err := cas(ctx, tx, domain.ErrCodeNotFound,
-			`UPDATE threads SET title=?,state=?,runtime_mode=?,updated_at=? WHERE thread_id=?`,
-			t.Title, t.State, t.RuntimeMode, t.UpdatedAt, t.ThreadID); err != nil {
+			`UPDATE threads SET title=?,state=?,runtime_mode=?,model=?,reasoning_effort=?,updated_at=? WHERE thread_id=?`,
+			t.Title, t.State, t.RuntimeMode, t.Model, t.ReasoningEffort, t.UpdatedAt, t.ThreadID); err != nil {
 			return err
 		}
 		return audit(ctx, tx, t.ThreadID, "", "thread.updated", payload{"state": t.State, "runtime_mode": t.RuntimeMode}, t.UpdatedAt)
@@ -217,10 +218,10 @@ func insertRun(ctx context.Context, tx *sql.Tx, r *domain.Run) error {
 			return err
 		}
 	}
-	if err := cas(ctx, tx, domain.ErrCodeInvalidRequest, `INSERT INTO runs(run_id,thread_id,workspace_path,attempt,kind,harness_id,instruction,
+	if err := cas(ctx, tx, domain.ErrCodeInvalidRequest, `INSERT INTO runs(run_id,thread_id,workspace_path,attempt,kind,harness_id,model,reasoning_effort,instruction,
 		harness_session_ref,process_scope_json,state,resource_state,created_at,started_at,finished_at,error_code,error_message)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, r.RunID, r.ThreadID, r.WorkspacePath, r.Attempt, r.Kind,
-		r.HarnessID, r.Instruction, r.HarnessSessionRef, r.ProcessScopeJSON, r.State, r.ResourceState, r.CreatedAt,
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, r.RunID, r.ThreadID, r.WorkspacePath, r.Attempt, r.Kind,
+		r.HarnessID, r.Model, r.ReasoningEffort, r.Instruction, r.HarnessSessionRef, r.ProcessScopeJSON, r.State, r.ResourceState, r.CreatedAt,
 		r.StartedAt, r.FinishedAt, r.ErrorCode, r.ErrorMessage); err != nil {
 		return err
 	}

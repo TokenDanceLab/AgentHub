@@ -8,6 +8,7 @@ import (
 
 	gitadapter "github.com/TokenDanceLab/AgentHub/engine/internal/adapter/git"
 	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
+	"github.com/TokenDanceLab/AgentHub/engine/internal/harness"
 )
 
 func (s *Service) acquireReview(ctx context.Context, id string) (domain.Thread, func(), error) {
@@ -64,6 +65,17 @@ func (s *Service) GetSnapshot(ctx context.Context, selectedThreadID string) (dom
 		snap.Projects[i] = s.hydrateProject(ctx, snap.Projects[i])
 	}
 	snap.Harnesses = s.harnesses.List()
+	installed := make(map[string]bool, len(snap.Harnesses))
+	for _, p := range snap.Harnesses {
+		if p.Protocol == "demo" {
+			installed[p.ID] = true
+			continue
+		}
+		_, _, resolveErr := harness.ResolveCommand(p.Executable, p.Args)
+		installed[p.ID] = resolveErr == nil
+	}
+	snap.HarnessInstalled = installed
+	snap.HarnessStatus = s.cachedProbeStatus()
 	snap.CheckTemplates = slices.Sorted(maps.Keys(s.checks))
 	if snap.Selected != nil {
 		for i := range snap.Selected.Runs {

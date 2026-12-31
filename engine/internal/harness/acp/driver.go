@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -117,20 +118,128 @@ func sessionResumeMethod(p domain.HarnessProfile, caps sdk.AgentCapabilities) st
 	return ""
 }
 
+func isAuthRequired(err error) bool {
+	var rpc *sdk.RequestError
+	return errors.As(err, &rpc) && rpc.Code == -32000
+}
+
+func authenticateSession(ctx context.Context, conn *sdk.Connection, p domain.HarnessProfile, methods []sdk.AuthMethod) bool {
+	methodID, ok := selectAuthMethod(methods, p.AuthEnvKeys)
+	if !ok {
+		return false
+	}
+	_, err := sdk.SendRequest[sdk.AuthenticateResponse](conn, ctx, sdk.AgentMethodAuthenticate, sdk.AuthenticateRequest{
+		MethodId: methodID,
+	})
+	return err == nil
+}
+
+func openSessionWithAuth(ctx context.Context, conn *sdk.Connection, p domain.HarnessProfile, init sdk.InitializeResponse, cwd string, authBudget time.Duration) (sdk.NewSessionResponse, error) {
+	req := sdk.NewSessionRequest{Cwd: cwd, McpServers: []sdk.McpServer{}}
+	sess, err := sdk.SendRequest[sdk.NewSessionResponse](conn, ctx, sdk.AgentMethodSessionNew, req)
+	if err != nil && isAuthRequired(err) && len(init.AuthMethods) > 0 {
+		authCtx := ctx
+		var cancel context.CancelFunc
+		if authBudget > 0 {
+			authCtx, cancel = context.WithTimeout(ctx, authBudget)
+			defer cancel()
+		}
+		if authenticateSession(authCtx, conn, p, init.AuthMethods) {
+			sess, err = sdk.SendRequest[sdk.NewSessionResponse](conn, ctx, sdk.AgentMethodSessionNew, req)
+		}
+	}
+	return sess, err
+}
+
+func closeProbeSession(ctx context.Context, conn *sdk.Connection, caps sdk.AgentCapabilities, id sdk.SessionId) {
+	if id == "" || caps.SessionCapabilities.Close == nil {
+		return
+	}
+	closeCtx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	_, _ = sdk.SendRequest[sdk.CloseSessionResponse](conn, closeCtx, sdk.AgentMethodSessionClose, sdk.CloseSessionRequest{
+		SessionId: id,
+	})
+}
+
+func applySessionConfig(ctx context.Context, conn *sdk.Connection, id sdk.SessionId, opts []sdk.SessionConfigOption, req domain.TurnRequest) error {
+	parsed := parseConfigOptions(opts)
+	model := strings.TrimSpace(req.Model)
+	if model != "" && model != parsed.CurrentModel {
+		cfgID := parsed.ModelConfigID
+		if cfgID == "" {
+			cfgID = "model"
+		}
+		resp, err := sdk.SendRequest[sdk.SetSessionConfigOptionResponse](conn, ctx, sdk.AgentMethodSessionSetConfigOption, sdk.SetSessionConfigOptionRequest{
+			ValueId: &sdk.SetSessionConfigOptionValueId{
+				SessionId: id,
+				ConfigId:  sdk.SessionConfigId(cfgID),
+				Value:     sdk.SessionConfigValueId(model),
+			},
+		})
+		if err != nil {
+			return protocolError("could not apply the selected model. Check available models and retry.", err)
+		}
+		if len(resp.ConfigOptions) > 0 {
+			parsed = parseConfigOptions(resp.ConfigOptions)
+		}
+	}
+	effort := strings.TrimSpace(req.ReasoningEffort)
+	if effort != "" && effort != parsed.CurrentThoughtLevel {
+		cfgID := parsed.ThoughtLevelConfigID
+		if cfgID == "" {
+			cfgID = "effort"
+		}
+		if _, err := sdk.SendRequest[sdk.SetSessionConfigOptionResponse](conn, ctx, sdk.AgentMethodSessionSetConfigOption, sdk.SetSessionConfigOptionRequest{
+			ValueId: &sdk.SetSessionConfigOptionValueId{
+				SessionId: id,
+				ConfigId:  sdk.SessionConfigId(cfgID),
+				Value:     sdk.SessionConfigValueId(effort),
+			},
+		}); err != nil {
+			return protocolError("could not apply the selected thinking level. Check supported levels and retry.", err)
+		}
+	}
+	return nil
+}
+
 func (d *Driver) Probe(ctx context.Context, p domain.HarnessProfile) (domain.ProbeResult, error) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 	result := domain.ProbeResult{HarnessID: p.ID, Protocol: d.Protocol()}
 	req := domain.TurnRequest{Owner: domain.RunIdentity{RunID: domain.NewUUIDv7()}, WorkspacePath: os.TempDir()}
-	p.AuthEnvKeys = nil
 	var method string
 	_, err := d.runtime.Run(ctx, p, req, func(ctx context.Context, s domain.ProcStreams) (domain.TurnResult, error) {
-		_, resp, err := initialize(ctx, &client{ctx: ctx}, s)
+		conn, resp, err := initialize(ctx, &client{ctx: ctx}, s)
+		if err != nil {
+			return domain.TurnResult{}, err
+		}
 		method = sessionResumeMethod(p, resp.AgentCapabilities)
-		if err == nil && resp.AgentInfo != nil {
+		if resp.AgentInfo != nil {
 			result.Version = resp.AgentInfo.Version
 		}
-		return domain.TurnResult{}, err
+		result.AuthMethods = parseAuthMethods(resp.AuthMethods)
+		// Best-effort session probe to discover live models & thinking levels.
+		// Initialize already confirmed the launcher speaks ACP.
+		probeCtx, stopProbe := context.WithTimeout(ctx, 6*time.Second)
+		defer stopProbe()
+		sess, sessErr := openSessionWithAuth(probeCtx, conn, p, resp, req.WorkspacePath, 3*time.Second)
+		if sessErr == nil {
+			parsed := parseConfigOptions(sess.ConfigOptions)
+			result.Models = parsed.Models
+			result.CurrentModel = parsed.CurrentModel
+			result.ModelConfigID = parsed.ModelConfigID
+			result.ThoughtLevels = parsed.ThoughtLevels
+			result.CurrentThoughtLevel = parsed.CurrentThoughtLevel
+			result.ThoughtLevelConfigID = parsed.ThoughtLevelConfigID
+			closeProbeSession(ctx, conn, resp.AgentCapabilities, sess.SessionId)
+		} else if isAuthRequired(sessErr) {
+			result.AuthRequired = true
+			result.Reason = "Sign in to the runner before starting a turn."
+		} else {
+			result.Reason = "Connected to ACP runner, but could not discover models. Check the runner's local configuration."
+		}
+		return domain.TurnResult{}, nil
 	})
 	if errors.Is(err, context.DeadlineExceeded) && !domain.HasCode(err, domain.ErrCodeProcessTreeUnconfirmed) {
 		err = domain.WrapError(domain.ErrCodeHarnessUnavailable, "ACP initialization timed out. Retry or check the launcher.", err)
@@ -138,6 +247,7 @@ func (d *Driver) Probe(ctx context.Context, p domain.HarnessProfile) (domain.Pro
 		err = domain.WrapError(domain.ErrCodeHarnessUnavailable, "ACP probe failed. Check that the launcher supports ACP.", err)
 	}
 	result.Available = err == nil
+	result.ProbedAt = domain.NowMillis()
 	if err != nil {
 		result.Reason = err.Error()
 	} else {
@@ -170,27 +280,43 @@ func (d *Driver) RunTurn(ctx context.Context, p domain.HarnessProfile, req domai
 		method := sessionResumeMethod(p, init.AgentCapabilities)
 		id := sdk.SessionId(req.ResumeSessionID)
 		confirmed := id == ""
+		var configOptions []sdk.SessionConfigOption
 		switch {
 		case id == "":
-			sess, err := sdk.SendRequest[sdk.NewSessionResponse](conn, ctx, sdk.AgentMethodSessionNew, sdk.NewSessionRequest{
-				Cwd: req.WorkspacePath, McpServers: []sdk.McpServer{},
-			})
+			sess, err := openSessionWithAuth(ctx, conn, p, init, req.WorkspacePath, 15*time.Second)
 			if err != nil || sess.SessionId == "" {
 				return result, protocolError("could not start a session. Check the runner configuration. No prompt was sent.", err)
 			}
 			id = sess.SessionId
+			configOptions = sess.ConfigOptions
 		case method == methodResume:
 			var reply *sdk.ResumeSessionResponse
 			reply, err = sdk.SendRequest[*sdk.ResumeSessionResponse](conn, ctx, sdk.AgentMethodSessionResume, sdk.ResumeSessionRequest{
 				Cwd: req.WorkspacePath, SessionId: id,
 			})
+			if err != nil && isAuthRequired(err) && len(init.AuthMethods) > 0 && authenticateSession(ctx, conn, p, init.AuthMethods) {
+				reply, err = sdk.SendRequest[*sdk.ResumeSessionResponse](conn, ctx, sdk.AgentMethodSessionResume, sdk.ResumeSessionRequest{
+					Cwd: req.WorkspacePath, SessionId: id,
+				})
+			}
 			confirmed = reply != nil
+			if reply != nil {
+				configOptions = reply.ConfigOptions
+			}
 		case method == methodLoad:
 			var reply *sdk.LoadSessionResponse
 			reply, err = sdk.SendRequest[*sdk.LoadSessionResponse](conn, ctx, sdk.AgentMethodSessionLoad, sdk.LoadSessionRequest{
 				Cwd: req.WorkspacePath, SessionId: id, McpServers: []sdk.McpServer{},
 			})
+			if err != nil && isAuthRequired(err) && len(init.AuthMethods) > 0 && authenticateSession(ctx, conn, p, init.AuthMethods) {
+				reply, err = sdk.SendRequest[*sdk.LoadSessionResponse](conn, ctx, sdk.AgentMethodSessionLoad, sdk.LoadSessionRequest{
+					Cwd: req.WorkspacePath, SessionId: id, McpServers: []sdk.McpServer{},
+				})
+			}
 			confirmed = reply != nil
+			if reply != nil {
+				configOptions = reply.ConfigOptions
+			}
 		case !p.Capabilities.SessionResume:
 			return result, domain.NewError(domain.ErrCodeHarnessUnavailable, "ACP session continuation is disabled. Enable it in the runner profile or start a new session. No prompt was sent.")
 		default:
@@ -198,6 +324,9 @@ func (d *Driver) RunTurn(ctx context.Context, p domain.HarnessProfile, req domai
 		}
 		if err != nil || !confirmed {
 			return result, protocolError("could not restore the session. Check the runner's session storage or start a new session. No prompt was sent.", err)
+		}
+		if err := applySessionConfig(ctx, conn, id, configOptions, req); err != nil {
+			return result, err
 		}
 		if err := sink.Emit(ctx, domain.TurnEvent{Kind: "session_bound", SessionID: string(id), SessionResume: method != ""}); err != nil {
 			return result, err

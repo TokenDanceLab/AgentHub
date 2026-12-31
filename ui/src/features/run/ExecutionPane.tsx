@@ -18,12 +18,20 @@ import './thread.css'
 export function ExecutionPane({
   detail,
   harnesses,
+  enabledHarnessIds,
+  harnessInstalled,
+  harnessStatus,
+  probingHarnessId,
+  favorites,
   defaultHarnessId,
   online,
   desktop,
   liveDelta,
   onChanged,
   onError,
+  onToggleFavorite,
+  onProbeHarness,
+  onManageAgents,
   changes,
   onReview,
   onOpenDirectory,
@@ -174,13 +182,38 @@ export function ExecutionPane({
           run={run}
           history={agents}
           harnesses={harnesses}
+          enabledHarnessIds={enabledHarnessIds}
+          harnessInstalled={harnessInstalled}
+          harnessStatus={harnessStatus}
+          probingHarnessId={probingHarnessId}
+          favorites={favorites}
           defaultHarnessId={defaultHarnessId}
+          defaultModel={thread.model}
+          defaultEffort={thread.reasoning_effort}
           runtimeMode={runtimeMode}
           onRuntimeModeChange={handleRuntimeChange}
+          onModelChange={next => {
+            if (online && (next.model !== (thread.model ?? '') || next.reasoningEffort !== (thread.reasoning_effort ?? ''))) {
+              void api.updateThread(thread.thread_id, {
+                model: next.model,
+                reasoning_effort: next.reasoningEffort,
+              }).then(onChanged).catch(onError)
+            }
+          }}
+          onToggleFavorite={onToggleFavorite}
+          onProbeHarness={onProbeHarness}
+          onManageAgents={onManageAgents}
           canStart={canStart}
           canCancel={allowed('cancel_run')}
-          start={(id, instruction, resume, mode) =>
-            submit('start_run', () => api.startRun(thread.thread_id, id, instruction, resume, mode))
+          start={(id, instruction, resume, mode, options) =>
+            submit('start_run', () =>
+              options?.model || options?.reasoningEffort
+                ? api.startRun(thread.thread_id, id, instruction, resume, mode, {
+                    model: options.model,
+                    reasoning_effort: options.reasoningEffort,
+                  })
+                : api.startRun(thread.thread_id, id, instruction, resume, mode),
+            )
           }
           cancel={() => {
             if (run) void submit('cancel_run', () => api.cancelRun(run.run_id))
@@ -216,6 +249,10 @@ function TurnHeader({ run, name, waiting }: { run: Run; name: string; waiting: b
     <div className="turn-heading">
       <HarnessIcon id={run.harness_id} size={19}/>
       <strong>{demo ? 'AgentHub' : name.replace(/ \(ACP\)$/, '')}</strong>
+      {!demo && run.model && <span className="text-subtle-foreground">{run.model}</span>}
+      {!demo && run.reasoning_effort && run.reasoning_effort !== 'default' && (
+        <span className="text-subtle-foreground">· {run.reasoning_effort}</span>
+      )}
       {demo && <span className="text-subtle-foreground">Demo</span>}
       {run.resource_state === 'draining' ? (
         <span className="text-muted-foreground">Stopping…</span>

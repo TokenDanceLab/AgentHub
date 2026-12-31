@@ -177,6 +177,7 @@ type EnvironmentSettings struct {
 	WorktreeRoot       string      `json:"worktree_root"`
 	BranchPrefix       string      `json:"branch_prefix"`
 	DefaultRuntimeMode RuntimeMode `json:"default_runtime_mode"`
+	EnabledHarnesses   []string    `json:"enabled_harnesses,omitempty"`
 }
 
 func DefaultEnvironmentSettings() EnvironmentSettings {
@@ -253,19 +254,21 @@ type Project struct {
 }
 
 type Thread struct {
-	ThreadID      string      `json:"thread_id"`
-	ProjectID     string      `json:"project_id"`
-	Title         string      `json:"title"`
-	Goal          string      `json:"goal,omitempty"`
-	EnvMode       EnvMode     `json:"env_mode"`
-	RuntimeMode   RuntimeMode `json:"runtime_mode"`
-	WorkspacePath string      `json:"workspace_path"`
-	BranchName    string      `json:"branch_name,omitempty"`
-	BaseCommit    string      `json:"base_commit,omitempty"`
-	TargetBranch  string      `json:"target_branch,omitempty"`
-	State         ThreadState `json:"state"`
-	CreatedAt     int64       `json:"created_at"`
-	UpdatedAt     int64       `json:"updated_at"`
+	ThreadID        string      `json:"thread_id"`
+	ProjectID       string      `json:"project_id"`
+	Title           string      `json:"title"`
+	Goal            string      `json:"goal,omitempty"`
+	EnvMode         EnvMode     `json:"env_mode"`
+	RuntimeMode     RuntimeMode `json:"runtime_mode"`
+	Model           string      `json:"model,omitempty"`
+	ReasoningEffort string      `json:"reasoning_effort,omitempty"`
+	WorkspacePath   string      `json:"workspace_path"`
+	BranchName      string      `json:"branch_name,omitempty"`
+	BaseCommit      string      `json:"base_commit,omitempty"`
+	TargetBranch    string      `json:"target_branch,omitempty"`
+	State           ThreadState `json:"state"`
+	CreatedAt       int64       `json:"created_at"`
+	UpdatedAt       int64       `json:"updated_at"`
 }
 
 type Run struct {
@@ -275,6 +278,8 @@ type Run struct {
 	Attempt           int           `json:"attempt"`
 	Kind              RunKind       `json:"kind"`
 	HarnessID         string        `json:"harness_id"`
+	Model             string        `json:"model,omitempty"`
+	ReasoningEffort   string        `json:"reasoning_effort,omitempty"`
 	Instruction       string        `json:"instruction"`
 	HarnessSessionRef *string       `json:"harness_session_ref,omitempty"`
 	ProcessScopeJSON  *string       `json:"process_scope_json,omitempty"`
@@ -445,14 +450,37 @@ type RunIdentity struct {
 	Attempt  int
 }
 
+type HarnessOptionChoice struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Group       string `json:"group,omitempty"`
+}
+
+type HarnessAuthMethod struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Kind        string `json:"kind,omitempty"` // "agent" | "env_var" | "terminal"
+}
+
 type ProbeResult struct {
-	HarnessID           string `json:"harness_id"`
-	Protocol            string `json:"protocol"`
-	Available           bool   `json:"available"`
-	Version             string `json:"version,omitempty"`
-	Reason              string `json:"reason,omitempty"`
-	SessionResume       bool   `json:"session_resume,omitempty"`
-	SessionResumeMethod string `json:"session_resume_method,omitempty"` // "resume" | "load"
+	HarnessID            string                `json:"harness_id"`
+	Protocol             string                `json:"protocol"`
+	Available            bool                  `json:"available"`
+	AuthRequired         bool                  `json:"auth_required,omitempty"`
+	Version              string                `json:"version,omitempty"`
+	Reason               string                `json:"reason,omitempty"`
+	SessionResume        bool                  `json:"session_resume,omitempty"`
+	SessionResumeMethod  string                `json:"session_resume_method,omitempty"` // "resume" | "load"
+	AuthMethods          []HarnessAuthMethod   `json:"auth_methods,omitempty"`
+	Models               []HarnessOptionChoice `json:"models,omitempty"`
+	CurrentModel         string                `json:"current_model,omitempty"`
+	ModelConfigID        string                `json:"model_config_id,omitempty"`
+	ThoughtLevels        []HarnessOptionChoice `json:"thought_levels,omitempty"`
+	CurrentThoughtLevel  string                `json:"current_thought_level,omitempty"`
+	ThoughtLevelConfigID string                `json:"thought_level_config_id,omitempty"`
+	ProbedAt             int64                 `json:"probed_at,omitempty"`
 }
 
 type TurnRequest struct {
@@ -461,6 +489,8 @@ type TurnRequest struct {
 	Instruction     string
 	ResumeSessionID string
 	RuntimeMode     RuntimeMode
+	Model           string
+	ReasoningEffort string
 }
 
 type TurnEvent struct {

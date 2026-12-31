@@ -182,14 +182,16 @@ type ThreadSummary struct {
 }
 
 type EngineSnapshot struct {
-	Seq             int64                    `json:"seq"`
-	Environment     EnvironmentMeta          `json:"environment"`
-	Projects        []Project                `json:"projects"`
-	Harnesses       []HarnessProfile         `json:"harnesses"`
-	CheckTemplates  []string                 `json:"check_templates"`
-	Threads         []Thread                 `json:"threads"`
-	ThreadSummaries map[string]ThreadSummary `json:"thread_summaries,omitempty"`
-	Selected        *ThreadDetail            `json:"selected,omitempty"`
+	Seq              int64                    `json:"seq"`
+	Environment      EnvironmentMeta          `json:"environment"`
+	Projects         []Project                `json:"projects"`
+	Harnesses        []HarnessProfile         `json:"harnesses"`
+	HarnessInstalled map[string]bool          `json:"harness_installed,omitempty"`
+	HarnessStatus    map[string]ProbeResult   `json:"harness_status,omitempty"`
+	CheckTemplates   []string                 `json:"check_templates"`
+	Threads          []Thread                 `json:"threads"`
+	ThreadSummaries  map[string]ThreadSummary `json:"thread_summaries,omitempty"`
+	Selected         *ThreadDetail            `json:"selected,omitempty"`
 }
 
 type LiveEvent struct {
@@ -222,30 +224,36 @@ type ApproveCommandInput struct {
 }
 
 type CreateThreadInput struct {
-	ProjectID    string      `json:"project_id,omitempty"`
-	Title        string      `json:"title,omitempty"`
-	Goal         string      `json:"goal,omitempty"`
-	EnvMode      EnvMode     `json:"env_mode,omitempty"`
-	RuntimeMode  RuntimeMode `json:"runtime_mode,omitempty"`
-	TargetBranch string      `json:"target_branch,omitempty"`
-	StartRun     bool        `json:"start_run,omitempty"`
-	HarnessID    string      `json:"harness_id,omitempty"`
-	Instruction  string      `json:"instruction,omitempty"`
+	ProjectID       string      `json:"project_id,omitempty"`
+	Title           string      `json:"title,omitempty"`
+	Goal            string      `json:"goal,omitempty"`
+	EnvMode         EnvMode     `json:"env_mode,omitempty"`
+	RuntimeMode     RuntimeMode `json:"runtime_mode,omitempty"`
+	Model           string      `json:"model,omitempty"`
+	ReasoningEffort string      `json:"reasoning_effort,omitempty"`
+	TargetBranch    string      `json:"target_branch,omitempty"`
+	StartRun        bool        `json:"start_run,omitempty"`
+	HarnessID       string      `json:"harness_id,omitempty"`
+	Instruction     string      `json:"instruction,omitempty"`
 }
 
 type UpdateThreadInput struct {
-	ThreadID    string       `json:"thread_id,omitempty"`
-	Title       *string      `json:"title,omitempty"`
-	State       *ThreadState `json:"state,omitempty"`
-	RuntimeMode *RuntimeMode `json:"runtime_mode,omitempty"`
+	ThreadID        string       `json:"thread_id,omitempty"`
+	Title           *string      `json:"title,omitempty"`
+	State           *ThreadState `json:"state,omitempty"`
+	RuntimeMode     *RuntimeMode `json:"runtime_mode,omitempty"`
+	Model           *string      `json:"model,omitempty"`
+	ReasoningEffort *string      `json:"reasoning_effort,omitempty"`
 }
 
 type StartRunInput struct {
-	ThreadID      string      `json:"thread_id,omitempty"`
-	HarnessID     string      `json:"harness_id"`
-	Instruction   string      `json:"instruction"`
-	ResumeSession bool        `json:"resume_session,omitempty"`
-	RuntimeMode   RuntimeMode `json:"runtime_mode,omitempty"`
+	ThreadID        string      `json:"thread_id,omitempty"`
+	HarnessID       string      `json:"harness_id"`
+	Model           string      `json:"model,omitempty"`
+	ReasoningEffort string      `json:"reasoning_effort,omitempty"`
+	Instruction     string      `json:"instruction"`
+	ResumeSession   bool        `json:"resume_session,omitempty"`
+	RuntimeMode     RuntimeMode `json:"runtime_mode,omitempty"`
 }
 
 type DecideInteractionInput struct {

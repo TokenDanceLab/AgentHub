@@ -168,10 +168,43 @@ func replyWithoutBinding(mode string) {
 
 type agent struct {
 	sdk.Agent
-	mode      string
-	ready     chan struct{}
-	cancelled chan struct{}
-	conn      *sdk.AgentSideConnection
+	mode          string
+	ready         chan struct{}
+	cancelled     chan struct{}
+	conn          *sdk.AgentSideConnection
+	authenticated bool
+	model         string
+	effort        string
+}
+
+func sampleConfigOptions(currentModel, currentEffort string) []sdk.SessionConfigOption {
+	modelCat := sdk.SessionConfigOptionCategoryModel
+	effortCat := sdk.SessionConfigOptionCategoryThoughtLevel
+	models := sdk.SessionConfigSelectOptionsUngrouped{
+		{Value: "opus", Name: "Opus"},
+		{Value: "sonnet", Name: "Sonnet"},
+	}
+	efforts := sdk.SessionConfigSelectOptionsUngrouped{
+		{Value: "low", Name: "Low"},
+		{Value: "medium", Name: "Medium"},
+		{Value: "high", Name: "High"},
+	}
+	return []sdk.SessionConfigOption{
+		{Select: &sdk.SessionConfigOptionSelect{
+			Id:           "model",
+			Name:         "Model",
+			Category:     &modelCat,
+			CurrentValue: sdk.SessionConfigValueId(currentModel),
+			Options:      sdk.SessionConfigSelectOptions{Ungrouped: &models},
+		}},
+		{Select: &sdk.SessionConfigOptionSelect{
+			Id:           "effort",
+			Name:         "Thinking Level",
+			Category:     &effortCat,
+			CurrentValue: sdk.SessionConfigValueId(currentEffort),
+			Options:      sdk.SessionConfigSelectOptions{Ungrouped: &efforts},
+		}},
+	}
 }
 
 func (a *agent) Initialize(_ context.Context, p sdk.InitializeRequest) (sdk.InitializeResponse, error) {
@@ -183,11 +216,25 @@ func (a *agent) Initialize(_ context.Context, p sdk.InitializeRequest) (sdk.Init
 	if a.mode == "resume-only" || a.mode == "both" {
 		caps.SessionCapabilities.Resume = &sdk.SessionResumeCapabilities{}
 	}
+	if a.mode == "config" {
+		caps.SessionCapabilities.Close = &sdk.SessionCloseCapabilities{}
+	}
 	resp := sdk.InitializeResponse{ProtocolVersion: sdk.ProtocolVersionNumber, AgentCapabilities: caps}
+	if a.mode == "auth-flow" || a.mode == "auth-denied" {
+		resp.AuthMethods = []sdk.AuthMethod{{Agent: &sdk.AuthMethodAgent{Id: "oauth-personal", Name: "Sign in"}}}
+	}
 	if a.mode != "no-info" {
 		resp.AgentInfo = &sdk.Implementation{Name: "fixture", Version: "1.2"}
 	}
 	return resp, nil
+}
+
+func (a *agent) Authenticate(_ context.Context, req sdk.AuthenticateRequest) (sdk.AuthenticateResponse, error) {
+	if a.mode == "auth-denied" || req.MethodId != "oauth-personal" {
+		return sdk.AuthenticateResponse{}, sdk.NewAuthRequired("denied")
+	}
+	a.authenticated = true
+	return sdk.AuthenticateResponse{}, nil
 }
 
 func checkSession(cwd string, servers []sdk.McpServer, requireList bool) {
@@ -199,7 +246,37 @@ func checkSession(cwd string, servers []sdk.McpServer, requireList bool) {
 
 func (a *agent) NewSession(_ context.Context, p sdk.NewSessionRequest) (sdk.NewSessionResponse, error) {
 	checkSession(p.Cwd, p.McpServers, true)
-	return sdk.NewSessionResponse{SessionId: "session"}, nil
+	if (a.mode == "auth-flow" || a.mode == "auth-denied") && !a.authenticated {
+		return sdk.NewSessionResponse{}, sdk.NewAuthRequired("auth required")
+	}
+	if a.model == "" {
+		a.model = "opus"
+	}
+	if a.effort == "" {
+		a.effort = "medium"
+	}
+	resp := sdk.NewSessionResponse{SessionId: "session"}
+	if a.mode == "config" || a.mode == "auth-flow" {
+		resp.ConfigOptions = sampleConfigOptions(a.model, a.effort)
+	}
+	return resp, nil
+}
+
+func (a *agent) SetSessionConfigOption(_ context.Context, p sdk.SetSessionConfigOptionRequest) (sdk.SetSessionConfigOptionResponse, error) {
+	if p.ValueId == nil {
+		return sdk.SetSessionConfigOptionResponse{}, errors.New("missing valueId")
+	}
+	switch string(p.ValueId.ConfigId) {
+	case "model":
+		a.model = string(p.ValueId.Value)
+	case "effort":
+		a.effort = string(p.ValueId.Value)
+	}
+	return sdk.SetSessionConfigOptionResponse{ConfigOptions: sampleConfigOptions(a.model, a.effort)}, nil
+}
+
+func (a *agent) CloseSession(_ context.Context, _ sdk.CloseSessionRequest) (sdk.CloseSessionResponse, error) {
+	return sdk.CloseSessionResponse{}, nil
 }
 func (a *agent) ResumeSession(_ context.Context, p sdk.ResumeSessionRequest) (sdk.ResumeSessionResponse, error) {
 	checkSession(p.Cwd, p.McpServers, false) // mcpServers is optional for session/resume.
@@ -260,7 +337,10 @@ func (a *agent) Prompt(ctx context.Context, p sdk.PromptRequest) (sdk.PromptResp
 		}
 		return sdk.PromptResponse{StopReason: sdk.StopReasonCancelled}, nil
 	}
-	if a.mode == "acp" {
+	if a.mode == "acp" || a.mode == "config" {
+		if a.mode == "config" {
+			send(sdk.UpdateAgentMessageText(a.model + "/" + a.effort))
+		}
 		return sdk.PromptResponse{StopReason: sdk.StopReasonEndTurn}, nil
 	}
 	send(sdk.StartToolCall("call", "edit", sdk.WithStartKind(sdk.ToolKindEdit)))
@@ -372,12 +452,16 @@ func fixture(t *testing.T, profile, mode string) (*Driver, domain.HarnessProfile
 
 func TestProbeAndMissingExecutable(t *testing.T) {
 	d, p, req, s, supervisor := fixture(t, "codex-acp", "allow")
+	p.Args = []string{"config"}
 	probe, err := d.Probe(t.Context(), p)
 	if err != nil || !probe.Available || probe.Version != "1.2" || !probe.SessionResume {
 		t.Fatal(probe, err)
 	}
-	if !slices.Equal(supervisor.requests, []string{"initialize"}) || !slices.Equal(supervisor.cmd.Env, []string{"TEST_ACP_CHILD=probe"}) || supervisor.cmd.Dir != os.TempDir() {
-		t.Fatalf("probe must only initialize without profile credentials: %v %v %s", supervisor.requests, supervisor.cmd.Env, supervisor.cmd.Dir)
+	if !slices.Equal(supervisor.requests, []string{"initialize", "session/new", "session/close"}) || supervisor.cmd.Dir != os.TempDir() {
+		t.Fatalf("unexpected probe requests or dir: %v %s", supervisor.requests, supervisor.cmd.Dir)
+	}
+	if len(probe.Models) != 2 || probe.CurrentModel != "opus" || len(probe.ThoughtLevels) != 3 || probe.CurrentThoughtLevel != "medium" {
+		t.Fatalf("unexpected discovered config: %+v", probe)
 	}
 	p.Executable = filepath.Join(req.WorkspacePath, "missing")
 	if probe, err := d.Probe(t.Context(), p); probe.Available || probe.SessionResume || !domain.HasCode(err, domain.ErrCodeHarnessUnavailable) {
@@ -385,6 +469,49 @@ func TestProbeAndMissingExecutable(t *testing.T) {
 	}
 	if _, err := d.RunTurn(t.Context(), p, req, s); !domain.HasCode(err, domain.ErrCodeHarnessUnavailable) {
 		t.Fatal(err)
+	}
+}
+
+func TestProbeAuthFlowAndDenied(t *testing.T) {
+	d, p, _, _, supervisor := fixture(t, "codex-acp", "allow")
+	p.Args = []string{"auth-flow"}
+	probe, err := d.Probe(t.Context(), p)
+	if err != nil || !probe.Available || probe.AuthRequired || len(probe.Models) != 2 {
+		t.Fatalf("expected auth-flow probe to authenticate and discover models: %+v err=%v", probe, err)
+	}
+	if !slices.Equal(supervisor.requests, []string{"initialize", "session/new", "authenticate", "session/new"}) {
+		t.Fatalf("unexpected auth-flow RPC sequence: %v", supervisor.requests)
+	}
+
+	d2, p2, _, _, _ := fixture(t, "codex-acp", "allow")
+	p2.Args = []string{"auth-denied"}
+	probe2, err := d2.Probe(t.Context(), p2)
+	if err != nil || !probe2.Available || !probe2.AuthRequired || len(probe2.AuthMethods) != 1 {
+		t.Fatalf("expected auth-denied probe to mark auth_required: %+v err=%v", probe2, err)
+	}
+}
+
+func TestRunTurnAppliesModelAndThoughtLevel(t *testing.T) {
+	d, p, req, s, supervisor := fixture(t, "codex-acp", "hello")
+	p.Args = []string{"config"}
+	req.Model = "sonnet"
+	req.ReasoningEffort = "high"
+	res, err := d.RunTurn(t.Context(), p, req, s)
+	if err != nil || !res.Quiescent || res.StopReason != "end_turn" {
+		t.Fatalf("RunTurn failed: %+v err=%v", res, err)
+	}
+	wantReq := []string{"initialize", "session/new", "session/set_config_option", "session/set_config_option", "session/prompt"}
+	if !slices.Equal(supervisor.requests, wantReq) {
+		t.Fatalf("requests = %v, want %v", supervisor.requests, wantReq)
+	}
+	var deltas strings.Builder
+	for _, ev := range s.events {
+		if ev.Kind == "text_delta" {
+			deltas.WriteString(ev.Delta)
+		}
+	}
+	if !strings.Contains(deltas.String(), "sonnet/high") {
+		t.Fatalf("expected agent to observe applied model/effort, got %q", deltas.String())
 	}
 }
 

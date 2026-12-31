@@ -22,8 +22,8 @@ GET 不带正文。JSON 正文最多 1 MiB，提交单个对象，拒绝未知�
 
 | 路径 | 说明 |
 |---|---|
-| `GET /v2/snapshot` | 返回 `seq`、`environment`、`projects`、`threads`、`thread_summaries`、`harnesses` 和 `check_templates`。追加 `?thread_id=…` 获取 `selected`，未知线程返回 404。 |
-| `PATCH /v2/environment/settings` | 更新本机默认设置（`default_env_mode`、`worktree_root`、`branch_prefix`、`default_runtime_mode`），200 返回 `EnvironmentMeta`。 |
+| `GET /v2/snapshot` | 返回 `seq`、`environment`、`projects`、`threads`、`thread_summaries`、`harnesses`、`harness_installed`（无子进程 `PATH` 检测）、`harness_status`（按需探测缓存）和 `check_templates`。追加 `?thread_id=…` 获取 `selected`，未知线程返回 404。 |
+| `PATCH /v2/environment/settings` | 更新本机默认设置（`default_env_mode`、`worktree_root`、`branch_prefix`、`default_runtime_mode`、`enabled_harnesses`），200 返回 `EnvironmentMeta`。 |
 | `GET /v2/harnesses` | `{"harnesses":[…]}`，列出[运行器配置](harnesses.md)。 |
 | `GET /v2/threads/{id}/diff` | 实时计算工作区 Diff（含未跟踪文件）。多仓项目支持 `?repo=<rel_path>`，分页支持 `?cursor=…`。200 返回 `LiveDiffResult`。 |
 | `GET /v2/revisions/{id}/diff` | 读取已冻结修订 Diff。可传 `content_digest` 核对身份，支持 `cursor` 翻页。 |
@@ -36,16 +36,16 @@ GET 不带正文。JSON 正文最多 1 MiB，提交单个对象，拒绝未知�
 
 | 请求 | 输入 | 成功响应 |
 |---|---|---|
-| `POST /v2/harnesses/{id}/probe` | 空 | 200 `ProbeResult` |
+| `POST /v2/harnesses/{id}/probe` | 空 | 200 `ProbeResult`（含 `auth_required`、`models`、`current_model`、`thought_levels`、`current_thought_level`） |
 | `POST /v2/projects` | `workspace_root`、`name?`、`settings?`。任意已授权目录 | 201 `Project`（重复路径返回已有项目） |
 | `PATCH /v2/projects/{id}` | `name?`、`pinned?`、`state?`、`settings?` | 200 `Project` |
 | `DELETE /v2/projects/{id}` | 空 | 200 `{"ok":true}`（软归档，不删磁盘文件） |
 | `POST /v2/projects/{id}/git-init` | 空，将普通文件夹初始化为 Git 仓库 | 200 `Project` |
 | `POST /v2/projects/{id}/approve-command` | `command_text`，批准 `agenthub.json` 中的检查或 setup 命令 | 200 `Project` |
-| `POST /v2/threads` | `project_id?`（空则自动使用 Scratch）、`title?`、`goal?`、`env_mode?`、`runtime_mode?`、`target_branch?`、`start_run?`、`harness_id?`、`instruction?` | 201 `{thread, run}` |
-| `PATCH /v2/threads/{id}` | `title?`、`state?`、`runtime_mode?` | 200 `Thread` |
+| `POST /v2/threads` | `project_id?`（空则自动使用 Scratch）、`title?`、`goal?`、`env_mode?`、`runtime_mode?`、`model?`、`reasoning_effort?`、`target_branch?`、`start_run?`、`harness_id?`、`instruction?` | 201 `{thread, run}` |
+| `PATCH /v2/threads/{id}` | `title?`、`state?`、`runtime_mode?`、`model?`、`reasoning_effort?` | 200 `Thread` |
 | `DELETE /v2/threads/{id}` | 可选 `?force=true`。脏 Worktree 默认返回 `409 WORKSPACE_DIRTY` | 200 `{"ok":true}` |
-| `POST /v2/threads/{id}/runs` | `harness_id`、`instruction`、`resume_session?`、`runtime_mode?` | 202 `Run` |
+| `POST /v2/threads/{id}/runs` | `harness_id`、`instruction`、`model?`、`reasoning_effort?`、`resume_session?`、`runtime_mode?` | 202 `Run` |
 | `POST /v2/runs/{id}/cancel` | 空 | 202 `{"ok":true}` |
 | `POST /v2/interactions/{id}/decide` | `run_id`、`decision`（`approved_once` / `approved_for_run` / `rejected` / `answered`）、`answer?` | 200 `{"ok":true}` |
 | `POST /v2/threads/{id}/revisions` | 空，显式捕获不可变修订 | 201 `Revision` |

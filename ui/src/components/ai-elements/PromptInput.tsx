@@ -1,10 +1,10 @@
 // Adapted from Vercel AI Elements prompt-input. Local changes and Apache-2.0 terms in LICENSE.
 import { useId, type ComponentProps, type HTMLAttributes, type ReactNode, type Ref } from 'react'
 import { ArrowUp, Shield, Square } from 'lucide-react'
-import { HarnessLabel } from '@/components/HarnessIcon'
+import { ModelPicker, type FavoriteModel } from '@/components/ai-elements/ModelPicker'
 import { Button, Textarea, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui'
 import { cn } from '@/lib/utils'
-import type { Harness, Run, RuntimeMode } from '@/lib/api'
+import type { Harness, HarnessProbeResult, Run, RuntimeMode } from '@/lib/api'
 import type { usePromptDraft } from './PromptDrafts'
 
 export type PromptInputToolsProps = HTMLAttributes<HTMLDivElement>
@@ -45,16 +45,33 @@ type Props = {
   prompt: ReturnType<typeof usePromptDraft>
   inputRef: Ref<HTMLTextAreaElement>
   harnesses: Harness[]
+  enabledHarnessIds?: string[]
+  harnessInstalled?: Record<string, boolean>
+  harnessStatus?: Record<string, HarnessProbeResult>
+  probingHarnessId?: string
+  favorites?: FavoriteModel[]
   defaultHarnessId: string
+  defaultModel?: string
+  defaultEffort?: string
   runtimeMode: RuntimeMode
   onRuntimeModeChange?: (mode: RuntimeMode) => void
+  onModelChange?: (next: { harnessId: string; model: string; reasoningEffort: string }) => void
+  onToggleFavorite?: (harnessId: string, modelId: string, label?: string) => void
+  onProbeHarness?: (harnessId: string) => void
+  onManageAgents?: () => void
   run?: Run
   history: Run[]
   canStart: boolean
   canCancel: boolean
   placeholder?: string
   extraTools?: ReactNode
-  start: (harness: string, instruction: string, resume: boolean, runtimeMode: RuntimeMode) => Promise<boolean>
+  start: (
+    harness: string,
+    instruction: string,
+    resume: boolean,
+    runtimeMode: RuntimeMode,
+    options?: { model?: string; reasoningEffort?: string },
+  ) => Promise<boolean>
   cancel: () => void
 }
 
@@ -66,9 +83,20 @@ export function PromptInput({
   prompt,
   inputRef,
   harnesses,
+  enabledHarnessIds,
+  harnessInstalled,
+  harnessStatus,
+  probingHarnessId,
+  favorites = [],
   defaultHarnessId,
+  defaultModel = '',
+  defaultEffort = '',
   runtimeMode,
   onRuntimeModeChange,
+  onModelChange,
+  onToggleFavorite,
+  onProbeHarness,
+  onManageAgents,
   run,
   history,
   canStart,
@@ -83,6 +111,8 @@ export function PromptInput({
   const harness = [draft.selection, run?.harness_id, defaultHarnessId]
     .map(id => harnesses.find(h => h.id === id))
     .find(Boolean) ?? harnesses[0]
+  const selectedModel = draft.model ?? run?.model ?? defaultModel
+  const selectedEffort = draft.reasoningEffort ?? run?.reasoning_effort ?? defaultEffort
   const active = run && run.resource_state !== 'quiescent'
   const previous = harness && history.findLast(r => r.harness_id === harness.id)
   const resumable = !!harness?.capabilities.session_resume && !!previous?.harness_session_ref
@@ -102,7 +132,12 @@ export function PromptInput({
       onSubmit={async event => {
         event.preventDefault()
         if (ready && harness) {
-          await send(harness.id, () => start(harness.id, draft.text.trim(), resume, runtimeMode))
+          await send(harness.id, () =>
+            start(harness.id, draft.text.trim(), resume, runtimeMode, {
+              model: selectedModel || undefined,
+              reasoningEffort: selectedEffort || undefined,
+            }),
+          )
         }
       }}
     >
@@ -133,14 +168,29 @@ export function PromptInput({
       {hint && <p id={hintId} role="status" className="mt-1 px-1.5 text-xs text-muted-foreground">{hint}</p>}
       <div className="composer-footer">
         <PromptInputTools className="flex-1 flex-wrap gap-1.5">
-          <Select disabled={!canStart || !harnesses.length} value={harness?.id ?? ''} onValueChange={selection => edit({ selection })}>
-            <PromptInputSelectTrigger aria-label="Agent" className="max-w-full gap-1.5 px-2 text-xs" size="sm">
-              <SelectValue placeholder="Choose agent"/>
-            </PromptInputSelectTrigger>
-            <SelectContent side="top">
-              {harnesses.map(h => <SelectItem key={h.id} value={h.id}><HarnessLabel harness={h}/></SelectItem>)}
-            </SelectContent>
-          </Select>
+          <ModelPicker
+            harnesses={harnesses}
+            enabledHarnessIds={enabledHarnessIds}
+            harnessInstalled={harnessInstalled}
+            harnessStatus={harnessStatus}
+            probingHarnessId={probingHarnessId}
+            selectedHarnessId={harness?.id ?? ''}
+            selectedModel={selectedModel}
+            selectedEffort={selectedEffort}
+            favorites={favorites}
+            disabled={!canStart || !harnesses.length}
+            onSelect={next => {
+              edit({
+                selection: next.harnessId,
+                model: next.model,
+                reasoningEffort: next.reasoningEffort,
+              })
+              onModelChange?.(next)
+            }}
+            onToggleFavorite={(hId, mId, label) => onToggleFavorite?.(hId, mId, label)}
+            onProbeHarness={onProbeHarness}
+            onManageAgents={onManageAgents}
+          />
 
           {extraTools}
 

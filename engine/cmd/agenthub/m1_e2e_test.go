@@ -555,7 +555,7 @@ func TestM1E2E_ExternalSubmit_And_LocalApply_And_F02_Reconcile(t *testing.T) {
 	for _, p := range hResp.Harnesses {
 		seen[p.ID] = true
 	}
-	for _, id := range []string{"codex-acp", "claude-acp", "opencode-acp", "agy", "pi", "dsh", "tdagent-acp"} {
+	for _, id := range []string{"codex-acp", "claude-acp", "opencode-acp", "agy", "pi", "tdagent-acp"} {
 		if !seen[id] {
 			t.Errorf("missing built-in harness %q", id)
 		}

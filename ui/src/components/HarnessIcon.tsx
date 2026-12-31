@@ -30,13 +30,46 @@ export function HarnessLabel({ harness }: { harness: Harness }) {
   </span>
 }
 
+export function harnessSetupHint(id: string): { install?: string; login?: string } {
+  switch (id) {
+    case 'codex-acp':
+      return { install: 'npm i -g @zed-industries/codex-acp', login: 'codex login' }
+    case 'claude-acp':
+      return { install: 'npm i -g @agentclientprotocol/claude-agent-acp', login: 'claude login' }
+    case 'opencode-acp':
+      return { install: 'npm i -g opencode-ai', login: 'opencode auth login' }
+    case 'agy':
+      return { install: 'Install Antigravity CLI (agy)', login: 'agy acp --login (or set GEMINI_API_KEY)' }
+    case 'tdagent-acp':
+      return { install: 'go install github.com/TokenDanceLab/agent-sdk-go/cmd/tdagent@latest', login: 'Set AGENT_BASE_URL, AGENT_MODEL, AGENT_API_KEY' }
+    case 'pi':
+      return { install: 'npm i -g @mariozechner/pi-coding-agent', login: 'pi /login' }
+    default:
+      return {}
+  }
+}
+
 export function HarnessProbeInfo({ result }: { result: HarnessProbeResult }) {
-  if (result.available !== true) return <>Harness unavailable. {result.reason || 'Check your installation.'}</>
-  const session = result.session_resume !== true ? 'New session each turn' :
-    result.session_resume_method === 'resume' ? 'Resume without replay (session/resume)' :
-    result.session_resume_method === 'load' ? 'Load saved history (session/load)' : 'Session resume supported'
-  return <>
-    <span>{result.protocol === 'cli' ? 'Launcher found.' : 'Harness available.'}</span>{' '}
-    {[result.protocol?.toUpperCase(), result.version, session].filter(Boolean).join(' · ')}
-  </>
+  if (result.available !== true) return <>Unavailable. {result.reason || 'Check your installation.'}</>
+  if (result.auth_required) return <>Sign in required. {result.reason || 'Authenticate this agent before starting a turn.'}</>
+  const parts = [
+    result.protocol?.toUpperCase(),
+    result.version,
+    result.models?.length ? `${result.models.length} ${result.models.length === 1 ? 'model' : 'models'}` : '',
+    result.thought_levels?.length ? `${result.thought_levels.length} thinking levels` : '',
+    result.session_resume === true
+      ? result.session_resume_method === 'resume'
+        ? 'session/resume'
+        : result.session_resume_method === 'load'
+          ? 'session/load'
+          : 'resume'
+      : '',
+  ].filter(Boolean)
+  return (
+    <>
+      <span>{result.protocol === 'cli' ? 'CLI ready.' : 'Ready.'}</span>{' '}
+      {parts.join(' · ')}
+      {result.reason ? <> — {result.reason}</> : null}
+    </>
+  )
 }

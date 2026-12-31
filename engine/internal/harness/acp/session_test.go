@@ -59,7 +59,7 @@ func TestSessionResumeNegotiation(t *testing.T) {
 			if len(s.events) == 0 || s.events[0] != bound {
 				t.Fatalf("unexpected binding: %+v", s.events)
 			}
-			if !slices.Equal(supervisor.requests, []string{"initialize", "initialize", "session/new", "session/prompt"}) {
+			if !slices.Equal(supervisor.requests, []string{"initialize", "session/new", "initialize", "session/new", "session/prompt"}) {
 				t.Fatal(supervisor.requests)
 			}
 			if tc.profile == "tdagent-acp" && (len(s.requests) != 0 || len(s.events) != 2 || s.events[1].Delta != req.Instruction) {
@@ -91,7 +91,7 @@ func TestResumeNeverFallsBackToNew(t *testing.T) {
 			p.Args = []string{tc.peer}
 			p.Capabilities.SessionResume = tc.name != "profile-disabled"
 			req.ResumeSessionID = tc.id
-			want := []string{"initialize", "initialize"}
+			want := []string{"initialize", "session/new", "initialize"}
 			if tc.bind != "" {
 				want = append(want, tc.bind)
 			}
