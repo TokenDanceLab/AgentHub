@@ -195,6 +195,9 @@ func NewService(opts ServiceOptions) (*Service, error) {
 			Summary:   inter.ActionSummary,
 		})
 	})
+	if env, err := opts.Store.GetEnvironment(context.Background()); err == nil && len(env.Settings.CustomHarnesses) > 0 {
+		_ = svc.harnesses.SetCustomProfiles(env.Settings.CustomHarnesses)
+	}
 	return svc, nil
 }
 
@@ -309,12 +312,37 @@ func (s *Service) UpdateEnvironmentSettings(ctx context.Context, in domain.Envir
 			settings.EnabledHarnesses = append(settings.EnabledHarnesses, id)
 		}
 	}
+	if len(in.CustomHarnesses) > 0 {
+		normalized, err := s.harnesses.ValidateCustomProfiles(in.CustomHarnesses)
+		if err != nil {
+			return domain.EnvironmentMeta{}, err
+		}
+		settings.CustomHarnesses = normalized
+	}
 	meta, err := s.store.UpdateEnvironmentSettings(ctx, settings, domain.NowMillis())
 	if err != nil {
 		return domain.EnvironmentMeta{}, err
 	}
+	if err := s.harnesses.SetCustomProfiles(settings.CustomHarnesses); err != nil {
+		return domain.EnvironmentMeta{}, err
+	}
+	s.pruneStaleProbeCache()
 	s.publish(domain.LiveEvent{Kind: "change", EventType: "environment.settings_updated"})
 	return meta, nil
+}
+
+func (s *Service) pruneStaleProbeCache() {
+	active := make(map[string]struct{})
+	for _, p := range s.harnesses.List() {
+		active[p.ID] = struct{}{}
+	}
+	s.probeMu.Lock()
+	defer s.probeMu.Unlock()
+	for id := range s.probeCache {
+		if _, ok := active[id]; !ok {
+			delete(s.probeCache, id)
+		}
+	}
 }
 
 func (s *Service) hydrateProject(ctx context.Context, p domain.Project) domain.Project {
@@ -887,7 +915,6 @@ func (s *Service) executeAgentRun(ctx context.Context, thread domain.Thread, run
 	}
 
 	unlock := s.lockThread(thread.ThreadID)
-	defer unlock()
 	var capture *domain.Revision
 	if next.State == domain.RunStateCompleted && thread.EnvMode == domain.EnvModeWorktree {
 		captureCtx, stop := context.WithTimeout(ctx, 30*time.Second)
@@ -904,7 +931,143 @@ func (s *Service) executeAgentRun(ctx context.Context, thread domain.Thread, run
 	}
 	transCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	s.saveAgentResult(transCtx, run, next, output, capture)
+	saved := s.saveAgentResult(transCtx, run, next, output, capture)
+	unlock()
+	if saved && next.State == domain.RunStateCompleted && next.ResourceState == domain.ResourceStateQuiescent {
+		s.dispatchNextQueued(thread.ThreadID)
+	}
+}
+
+func (s *Service) dispatchNextQueued(threadID string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	item, ok, err := s.store.PopNextQueuedTurn(ctx, threadID)
+	if err != nil || !ok {
+		return
+	}
+	s.publish(domain.LiveEvent{Kind: "change", EventType: "thread.queue_updated", ThreadID: threadID})
+	_, err = s.StartRun(ctx, domain.StartRunInput{
+		ThreadID:        item.ThreadID,
+		HarnessID:       item.HarnessID,
+		Model:           item.Model,
+		ReasoningEffort: item.ReasoningEffort,
+		RuntimeMode:     item.RuntimeMode,
+		ResumeSession:   item.ResumeSession,
+		Instruction:     item.Instruction,
+	})
+	if err != nil {
+		// Restore the queued prompt if auto-dispatch could not start (e.g., race or offline harness).
+		_, _ = s.store.EnqueueTurn(ctx, item)
+		s.publish(domain.LiveEvent{Kind: "change", EventType: "thread.queue_updated", ThreadID: threadID})
+	}
+}
+
+func (s *Service) EnqueueTurn(ctx context.Context, in domain.EnqueueTurnInput) (domain.QueuedTurn, error) {
+	if strings.TrimSpace(in.ThreadID) == "" || strings.TrimSpace(in.HarnessID) == "" {
+		return domain.QueuedTurn{}, domain.NewError(domain.ErrCodeInvalidRequest, "thread_id and harness_id are required")
+	}
+	instruction := strings.TrimSpace(in.Instruction)
+	if instruction == "" {
+		return domain.QueuedTurn{}, domain.NewError(domain.ErrCodeInvalidRequest, "instruction is required")
+	}
+	if _, ok := s.harnesses.Get(in.HarnessID); !ok {
+		return domain.QueuedTurn{}, domain.NewError(domain.ErrCodeHarnessUnavailable, "unknown harness "+in.HarnessID)
+	}
+	unlock := s.lockThread(in.ThreadID)
+	defer unlock()
+	thread, err := s.store.GetThread(ctx, in.ThreadID)
+	if err != nil {
+		return domain.QueuedTurn{}, err
+	}
+	runtimeMode := cmp.Or(in.RuntimeMode, thread.RuntimeMode, domain.RuntimeModeAutoEdit)
+	if runtimeMode != domain.RuntimeModeSupervised && runtimeMode != domain.RuntimeModeAutoEdit && runtimeMode != domain.RuntimeModeFullAccess {
+		return domain.QueuedTurn{}, domain.NewError(domain.ErrCodeInvalidRequest, "invalid runtime_mode")
+	}
+	item, err := s.store.EnqueueTurn(ctx, domain.QueuedTurn{
+		QueueID:         domain.NewUUIDv7(),
+		ThreadID:        thread.ThreadID,
+		HarnessID:       in.HarnessID,
+		Model:           cmp.Or(strings.TrimSpace(in.Model), thread.Model),
+		ReasoningEffort: cmp.Or(strings.TrimSpace(in.ReasoningEffort), thread.ReasoningEffort),
+		RuntimeMode:     runtimeMode,
+		ResumeSession:   in.ResumeSession,
+		Instruction:     instruction,
+		CreatedAt:       domain.NowMillis(),
+	})
+	if err != nil {
+		return domain.QueuedTurn{}, err
+	}
+	s.publish(domain.LiveEvent{Kind: "change", EventType: "thread.queue_updated", ThreadID: thread.ThreadID})
+	return item, nil
+}
+
+func (s *Service) UpdateQueuedTurn(ctx context.Context, in domain.UpdateQueuedTurnInput) (domain.QueuedTurn, error) {
+	if strings.TrimSpace(in.ThreadID) == "" || strings.TrimSpace(in.QueueID) == "" {
+		return domain.QueuedTurn{}, domain.NewError(domain.ErrCodeInvalidRequest, "thread_id and queue_id are required")
+	}
+	unlock := s.lockThread(in.ThreadID)
+	defer unlock()
+	items, err := s.store.ListThreadQueue(ctx, in.ThreadID)
+	if err != nil {
+		return domain.QueuedTurn{}, err
+	}
+	var current domain.QueuedTurn
+	found := false
+	for _, cand := range items {
+		if cand.QueueID == in.QueueID {
+			current = cand
+			found = true
+			break
+		}
+	}
+	if !found {
+		return domain.QueuedTurn{}, domain.NewError(domain.ErrCodeNotFound, "queued turn not found")
+	}
+	if in.HarnessID != nil {
+		hid := strings.TrimSpace(*in.HarnessID)
+		if _, ok := s.harnesses.Get(hid); !ok {
+			return domain.QueuedTurn{}, domain.NewError(domain.ErrCodeHarnessUnavailable, "unknown harness "+hid)
+		}
+		current.HarnessID = hid
+	}
+	if in.Model != nil {
+		current.Model = strings.TrimSpace(*in.Model)
+	}
+	if in.ReasoningEffort != nil {
+		current.ReasoningEffort = strings.TrimSpace(*in.ReasoningEffort)
+	}
+	if in.RuntimeMode != nil {
+		if *in.RuntimeMode != domain.RuntimeModeSupervised && *in.RuntimeMode != domain.RuntimeModeAutoEdit && *in.RuntimeMode != domain.RuntimeModeFullAccess {
+			return domain.QueuedTurn{}, domain.NewError(domain.ErrCodeInvalidRequest, "invalid runtime_mode")
+		}
+		current.RuntimeMode = *in.RuntimeMode
+	}
+	if in.Instruction != nil {
+		inst := strings.TrimSpace(*in.Instruction)
+		if inst == "" {
+			return domain.QueuedTurn{}, domain.NewError(domain.ErrCodeInvalidRequest, "instruction is required")
+		}
+		current.Instruction = inst
+	}
+	item, err := s.store.UpdateQueuedTurn(ctx, current)
+	if err != nil {
+		return domain.QueuedTurn{}, err
+	}
+	s.publish(domain.LiveEvent{Kind: "change", EventType: "thread.queue_updated", ThreadID: in.ThreadID})
+	return item, nil
+}
+
+func (s *Service) DeleteQueuedTurn(ctx context.Context, threadID, queueID string) error {
+	if strings.TrimSpace(threadID) == "" || strings.TrimSpace(queueID) == "" {
+		return domain.NewError(domain.ErrCodeInvalidRequest, "thread_id and queue_id are required")
+	}
+	unlock := s.lockThread(threadID)
+	defer unlock()
+	if err := s.store.DeleteQueuedTurn(ctx, threadID, queueID); err != nil {
+		return err
+	}
+	s.publish(domain.LiveEvent{Kind: "change", EventType: "thread.queue_updated", ThreadID: threadID})
+	return nil
 }
 
 func failCapture(next *domain.Run, cause error) {

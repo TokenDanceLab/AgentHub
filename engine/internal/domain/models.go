@@ -173,11 +173,12 @@ const (
 // Core entities persisted in SQLite v3.
 
 type EnvironmentSettings struct {
-	DefaultEnvMode     EnvMode     `json:"default_env_mode"`
-	WorktreeRoot       string      `json:"worktree_root"`
-	BranchPrefix       string      `json:"branch_prefix"`
-	DefaultRuntimeMode RuntimeMode `json:"default_runtime_mode"`
-	EnabledHarnesses   []string    `json:"enabled_harnesses,omitempty"`
+	DefaultEnvMode     EnvMode          `json:"default_env_mode"`
+	WorktreeRoot       string           `json:"worktree_root"`
+	BranchPrefix       string           `json:"branch_prefix"`
+	DefaultRuntimeMode RuntimeMode      `json:"default_runtime_mode"`
+	EnabledHarnesses   []string         `json:"enabled_harnesses,omitempty"`
+	CustomHarnesses    []HarnessProfile `json:"custom_harnesses,omitempty"`
 }
 
 func DefaultEnvironmentSettings() EnvironmentSettings {
@@ -290,6 +291,62 @@ type Run struct {
 	FinishedAt        *int64        `json:"finished_at,omitempty"`
 	ErrorCode         *string       `json:"error_code,omitempty"`
 	ErrorMessage      *string       `json:"error_message,omitempty"`
+}
+
+type RunItemKind string
+
+const (
+	RunItemKindReasoning RunItemKind = "reasoning"
+	RunItemKindTool      RunItemKind = "tool"
+	RunItemKindMessage   RunItemKind = "message"
+	RunItemKindNotice    RunItemKind = "notice"
+)
+
+type ToolKind string
+
+const (
+	ToolKindRead    ToolKind = "read"
+	ToolKindEdit    ToolKind = "edit"
+	ToolKindExecute ToolKind = "execute"
+	ToolKindSearch  ToolKind = "search"
+	ToolKindOther   ToolKind = "other"
+)
+
+type ToolStatus string
+
+const (
+	ToolStatusRunning   ToolStatus = "running"
+	ToolStatusCompleted ToolStatus = "completed"
+	ToolStatusFailed    ToolStatus = "failed"
+)
+
+type RunItem struct {
+	RunID         string      `json:"run_id,omitempty"`
+	Seq           int64       `json:"seq,omitempty"`
+	ItemID        string      `json:"item_id"`
+	Kind          RunItemKind `json:"kind"`
+	ToolKind      ToolKind    `json:"tool_kind,omitempty"`
+	Title         string      `json:"title,omitempty"`
+	Paths         []string    `json:"paths,omitempty"`
+	Command       string      `json:"command,omitempty"`
+	Status        ToolStatus  `json:"status,omitempty"`
+	Text          string      `json:"text,omitempty"`
+	OutputPreview string      `json:"output_preview,omitempty"`
+	StartedAt     int64       `json:"started_at,omitempty"`
+	FinishedAt    int64       `json:"finished_at,omitempty"`
+}
+
+type QueuedTurn struct {
+	QueueID         string      `json:"queue_id"`
+	ThreadID        string      `json:"thread_id"`
+	Position        int         `json:"position"`
+	HarnessID       string      `json:"harness_id"`
+	Model           string      `json:"model,omitempty"`
+	ReasoningEffort string      `json:"reasoning_effort,omitempty"`
+	RuntimeMode     RuntimeMode `json:"runtime_mode"`
+	ResumeSession   bool        `json:"resume_session"`
+	Instruction     string      `json:"instruction"`
+	CreatedAt       int64       `json:"created_at"`
 }
 
 type Interaction struct {
@@ -431,6 +488,12 @@ type HarnessCapabilities struct {
 	InteractivePermissions bool `json:"interactive_permissions"`
 }
 
+type HarnessSetupHints struct {
+	Install    string `json:"install,omitempty"`
+	Login      string `json:"login,omitempty"`
+	ConfigPath string `json:"config_path,omitempty"`
+}
+
 type HarnessProfile struct {
 	ID           string              `json:"id"`
 	DisplayName  string              `json:"display_name"`
@@ -442,6 +505,8 @@ type HarnessProfile struct {
 	AuthEnvKeys  []string            `json:"auth_env_keys,omitempty"`
 	ConfigPaths  []string            `json:"config_paths,omitempty"`
 	Capabilities HarnessCapabilities `json:"capabilities"`
+	SetupHints   *HarnessSetupHints  `json:"setup_hints,omitempty"`
+	Custom       bool                `json:"custom,omitempty"`
 }
 
 type RunIdentity struct {
@@ -453,6 +518,7 @@ type RunIdentity struct {
 type HarnessOptionChoice struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
+	Vendor      string `json:"vendor,omitempty"`
 	Description string `json:"description,omitempty"`
 	Group       string `json:"group,omitempty"`
 }
@@ -496,7 +562,12 @@ type TurnRequest struct {
 type TurnEvent struct {
 	Kind          string
 	CallID        string
+	ToolKind      ToolKind
 	Summary       string
+	Paths         []string
+	Command       string
+	Status        ToolStatus
+	OutputPreview string
 	Delta         string
 	SessionID     string
 	SessionResume bool

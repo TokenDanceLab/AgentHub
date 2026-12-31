@@ -1,4 +1,4 @@
-import { getTransport } from './api'
+import { getTransport, type RunItem } from './api'
 
 export type StreamDeltaEvent = {
   run_id: string
@@ -6,12 +6,13 @@ export type StreamDeltaEvent = {
   delta?: string
   summary?: string
   seq?: number
+  item?: RunItem
 }
 
 export type StreamHandlers = {
   connection: (online: boolean) => void
   refresh: () => void
-  delta: (run: string, text: string, seq?: number) => void
+  delta: (run: string, text: string, seq?: number, item?: RunItem) => void
   event?: (ev: StreamDeltaEvent) => void
 }
 
@@ -35,10 +36,13 @@ function dispatchSSEFrame(
         : typeof parsed.summary === 'string' && parsed.summary
           ? `[${typeof parsed.event_type === 'string' ? parsed.event_type.replace(/^run\./, '') : 'event'}] ${parsed.summary}\n`
           : ''
-    if (!text) return
+    if (!text && !parsed.item) return
     handlers.event?.(parsed)
-    if (typeof parsed.seq === 'number' && parsed.seq > 0) {
-      handlers.delta(parsed.run_id, text, parsed.seq)
+    const seq = typeof parsed.seq === 'number' && parsed.seq > 0 ? parsed.seq : undefined
+    if (parsed.item !== undefined) {
+      handlers.delta(parsed.run_id, text, seq, parsed.item)
+    } else if (seq !== undefined) {
+      handlers.delta(parsed.run_id, text, seq)
     } else {
       handlers.delta(parsed.run_id, text)
     }

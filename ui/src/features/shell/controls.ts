@@ -75,9 +75,9 @@ export function useEngine(initial: string, unauthorized: () => void, restoredThr
       },
       refresh,
       event(ev) { eventType = ev.event_type },
-      delta(run, text, seq) {
+      delta(run, text, seq, item) {
         if (current.current?.runs?.some(r => r.run_id === run)) {
-          flushSync(() => setDelta({ run, text, seq, eventType, id: ++id }))
+          flushSync(() => setDelta({ run, text, seq, eventType, item, id: ++id }))
         }
       },
     })

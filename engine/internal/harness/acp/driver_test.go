@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -597,11 +598,11 @@ func TestACPTurn(t *testing.T) {
 			want := []domain.TurnEvent{
 				{Kind: "session_bound", SessionID: "session", SessionResume: true},
 				{Kind: "text_delta", SessionID: "session", Delta: tc.mode},
-				{Kind: "tool_call", SessionID: "session", CallID: "call", Summary: "edit"},
+				{Kind: "tool_call", SessionID: "session", CallID: "call", ToolKind: domain.ToolKindEdit, Summary: "edit", Status: domain.ToolStatusRunning},
 				{Kind: "text_delta", SessionID: "session", Delta: tc.reply},
-				{Kind: "tool_result", SessionID: "session", CallID: "call", Summary: "completed"},
+				{Kind: "tool_result", SessionID: "session", CallID: "call", Summary: "completed", Status: domain.ToolStatusCompleted},
 			}
-			if !slices.Equal(s.events, want) {
+			if !reflect.DeepEqual(s.events, want) {
 				t.Fatalf("unexpected events: %+v", s.events)
 			}
 			if tc.tier == "" {

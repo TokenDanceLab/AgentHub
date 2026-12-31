@@ -1,11 +1,12 @@
 import type { FavoriteModel } from '@/components/ai-elements/ModelPicker'
-import type { Harness, HarnessProbeResult, Project, ThreadDetail } from '@/lib/api'
+import type { Harness, HarnessProbeResult, Project, RunItem, ThreadDetail } from '@/lib/api'
 
 export type DeltaEnvelope = {
   run: string
   text: string
   seq?: number
   eventType?: string
+  item?: RunItem
   id: number
 }
 

@@ -91,9 +91,25 @@ CREATE INDEX runs_recovery ON runs(resource_state, run_id, thread_id, state);
 CREATE TABLE run_outputs (
   run_id TEXT PRIMARY KEY REFERENCES runs(run_id),
   content TEXT NOT NULL CHECK(octet_length(content)<=262144),
+  items_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(items_json)),
   truncated INTEGER NOT NULL CHECK(truncated IN (0,1)),
   next_cursor INTEGER CHECK(next_cursor>0)
 ) STRICT;
+
+CREATE TABLE thread_queue (
+  queue_id TEXT PRIMARY KEY,
+  thread_id TEXT NOT NULL REFERENCES threads(thread_id) ON DELETE CASCADE,
+  position INTEGER NOT NULL CHECK(position>0),
+  harness_id TEXT NOT NULL CHECK(length(harness_id)>0),
+  model TEXT NOT NULL DEFAULT '',
+  reasoning_effort TEXT NOT NULL DEFAULT '',
+  runtime_mode TEXT NOT NULL DEFAULT 'auto_edit' CHECK(runtime_mode IN ('supervised','auto_edit','full_access')),
+  resume_session INTEGER NOT NULL DEFAULT 1 CHECK(resume_session IN (0,1)),
+  instruction TEXT NOT NULL CHECK(length(instruction)>0),
+  created_at INTEGER NOT NULL,
+  UNIQUE(thread_id, position)
+) STRICT;
+CREATE INDEX thread_queue_order ON thread_queue(thread_id, position, queue_id);
 
 CREATE TABLE interactions (
   interaction_id TEXT PRIMARY KEY,

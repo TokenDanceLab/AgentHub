@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -25,11 +27,159 @@ type client struct {
 	replies permissionReplies
 	// One client per prompt. Retain only announced edit paths, never file bodies.
 	edits pendingEdits
+
+	toolMu        sync.Mutex
+	seenCalls     map[sdk.ToolCallId]bool
+	finishedCalls map[sdk.ToolCallId]bool
 }
 
 func (c *client) bound(id sdk.SessionId) bool {
 	current := c.session.Load()
 	return current != nil && *current == id && c.ctx.Err() == nil
+}
+
+func mapToolKind(kind sdk.ToolKind) domain.ToolKind {
+	switch kind {
+	case sdk.ToolKindRead:
+		return domain.ToolKindRead
+	case sdk.ToolKindEdit, sdk.ToolKindDelete, sdk.ToolKindMove:
+		return domain.ToolKindEdit
+	case sdk.ToolKindExecute:
+		return domain.ToolKindExecute
+	case sdk.ToolKindSearch, sdk.ToolKindFetch:
+		return domain.ToolKindSearch
+	default:
+		return domain.ToolKindOther
+	}
+}
+
+func (c *client) relativeDisplayPaths(rawPaths []string) []string {
+	if len(rawPaths) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(rawPaths))
+	out := make([]string, 0, min(len(rawPaths), 8))
+	for _, p := range rawPaths {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		display := p
+		if c.req.WorkspacePath != "" && filepath.IsAbs(p) {
+			if rel, err := filepath.Rel(c.req.WorkspacePath, p); err == nil && !strings.HasPrefix(rel, "..") {
+				display = filepath.ToSlash(rel)
+			}
+		} else {
+			display = filepath.ToSlash(p)
+		}
+		if c.sink != nil {
+			display = c.sink.Redact(display)
+		}
+		if _, dup := seen[display]; dup {
+			continue
+		}
+		seen[display] = struct{}{}
+		out = append(out, display)
+		if len(out) >= 8 {
+			break
+		}
+	}
+	return out
+}
+
+func (c *client) extractToolMetadata(rawInput any, locations []sdk.ToolCallLocation, content []sdk.ToolCallContent) (paths []string, cmd string) {
+	var rawPaths []string
+	if m, ok := rawInput.(map[string]any); ok {
+		if p, ok := harness.ActionPaths(m); ok {
+			rawPaths = append(rawPaths, p...)
+		}
+		for _, key := range []string{"command", "cmd", "command_line", "CommandLine"} {
+			if v, ok := m[key].(string); ok && strings.TrimSpace(v) != "" {
+				s := strings.TrimSpace(v)
+				if c.sink != nil {
+					s = c.sink.Redact(s)
+				}
+				cmd = sanitizeCommandForApproval(s)
+				if len(cmd) > 240 {
+					cmd = cmd[:240] + "…"
+				}
+				break
+			}
+		}
+	}
+	for _, loc := range locations {
+		if loc.Path != "" {
+			rawPaths = append(rawPaths, loc.Path)
+		}
+	}
+	rawPaths = diffPaths(rawPaths, content)
+	return c.relativeDisplayPaths(rawPaths), cmd
+}
+
+func (c *client) extractOutputPreview(content []sdk.ToolCallContent, rawOutput any) string {
+	var sb strings.Builder
+	for _, item := range content {
+		if item.Content != nil && item.Content.Content.Text != nil {
+			t := strings.TrimSpace(item.Content.Content.Text.Text)
+			if t != "" {
+				if sb.Len() > 0 {
+					sb.WriteByte('\n')
+				}
+				sb.WriteString(t)
+				if sb.Len() >= 2048 {
+					break
+				}
+			}
+		}
+	}
+	if sb.Len() == 0 && rawOutput != nil {
+		if s, ok := rawOutput.(string); ok {
+			sb.WriteString(strings.TrimSpace(s))
+		}
+	}
+	out := strings.TrimSpace(sb.String())
+	if out == "" {
+		return ""
+	}
+	if c.sink != nil {
+		out = c.sink.Redact(out)
+	}
+	if len(out) > 2048 {
+		out = out[:2048] + "…"
+	}
+	return out
+}
+
+func (c *client) markToolStarted(id sdk.ToolCallId) bool {
+	if id == "" {
+		return true
+	}
+	c.toolMu.Lock()
+	defer c.toolMu.Unlock()
+	if c.seenCalls == nil {
+		c.seenCalls = make(map[sdk.ToolCallId]bool)
+	}
+	if c.seenCalls[id] {
+		return false
+	}
+	c.seenCalls[id] = true
+	return true
+}
+
+func (c *client) markToolFinished(id sdk.ToolCallId) bool {
+	if id == "" {
+		return true
+	}
+	c.toolMu.Lock()
+	defer c.toolMu.Unlock()
+	if c.finishedCalls == nil {
+		c.finishedCalls = make(map[sdk.ToolCallId]bool)
+	}
+	if c.finishedCalls[id] {
+		return false
+	}
+	c.finishedCalls[id] = true
+	return true
 }
 
 func (c *client) SessionUpdate(_ context.Context, n sdk.SessionNotification) error {
@@ -47,22 +197,95 @@ func (c *client) SessionUpdate(_ context.Context, n sdk.SessionNotification) err
 	u := n.Update
 	var id sdk.ToolCallId
 	var status sdk.ToolCallStatus
+	var toolKind domain.ToolKind
+	var title, command, preview string
+	var paths []string
 	switch {
 	case u.AgentMessageChunk != nil:
 		if text := u.AgentMessageChunk.Content.Text; text != nil && text.Text != "" {
 			return emit(domain.TurnEvent{Kind: "text_delta", Delta: text.Text})
 		}
+	case u.AgentThoughtChunk != nil:
+		if text := u.AgentThoughtChunk.Content.Text; text != nil && text.Text != "" {
+			return emit(domain.TurnEvent{Kind: "thinking", Delta: text.Text})
+		}
 	case u.ToolCall != nil:
 		call := u.ToolCall
 		id, status = call.ToolCallId, call.Status
-		if err := emit(domain.TurnEvent{Kind: "tool_call", CallID: string(id), Summary: cmp.Or(call.Title, string(call.Kind))}); err != nil {
-			return err
+		toolKind = mapToolKind(call.Kind)
+		title = cmp.Or(call.Title, string(call.Kind))
+		paths, command = c.extractToolMetadata(call.RawInput, call.Locations, call.Content)
+		preview = c.extractOutputPreview(call.Content, call.RawOutput)
+		if c.markToolStarted(id) {
+			if err := emit(domain.TurnEvent{
+				Kind:          "tool_call",
+				CallID:        string(id),
+				ToolKind:      toolKind,
+				Summary:       title,
+				Paths:         paths,
+				Command:       command,
+				Status:        domain.ToolStatusRunning,
+				OutputPreview: preview,
+			}); err != nil {
+				return err
+			}
+		} else if len(paths) > 0 || command != "" || preview != "" {
+			// Enrich an already-announced call with newly arrived paths/command without duplicating.
+			if err := emit(domain.TurnEvent{
+				Kind:          "tool_update",
+				CallID:        string(id),
+				ToolKind:      toolKind,
+				Summary:       title,
+				Paths:         paths,
+				Command:       command,
+				OutputPreview: preview,
+			}); err != nil {
+				return err
+			}
 		}
-	case u.ToolCallUpdate != nil && u.ToolCallUpdate.Status != nil:
-		id, status = u.ToolCallUpdate.ToolCallId, *u.ToolCallUpdate.Status
+	case u.ToolCallUpdate != nil:
+		upd := u.ToolCallUpdate
+		id = upd.ToolCallId
+		if upd.Status != nil {
+			status = *upd.Status
+		}
+		if upd.Kind != nil {
+			toolKind = mapToolKind(*upd.Kind)
+		}
+		if upd.Title != nil {
+			title = *upd.Title
+		}
+		paths, command = c.extractToolMetadata(upd.RawInput, upd.Locations, upd.Content)
+		preview = c.extractOutputPreview(upd.Content, upd.RawOutput)
+		if status != sdk.ToolCallStatusCompleted && status != sdk.ToolCallStatusFailed && (title != "" || len(paths) > 0 || command != "" || preview != "") {
+			if err := emit(domain.TurnEvent{
+				Kind:          "tool_update",
+				CallID:        string(id),
+				ToolKind:      toolKind,
+				Summary:       title,
+				Paths:         paths,
+				Command:       command,
+				OutputPreview: preview,
+			}); err != nil {
+				return err
+			}
+		}
 	}
-	if status == sdk.ToolCallStatusCompleted || status == sdk.ToolCallStatusFailed {
-		return emit(domain.TurnEvent{Kind: "tool_result", CallID: string(id), Summary: string(status)})
+	if (status == sdk.ToolCallStatusCompleted || status == sdk.ToolCallStatusFailed) && c.markToolFinished(id) {
+		domStatus := domain.ToolStatusCompleted
+		if status == sdk.ToolCallStatusFailed {
+			domStatus = domain.ToolStatusFailed
+		}
+		return emit(domain.TurnEvent{
+			Kind:          "tool_result",
+			CallID:        string(id),
+			ToolKind:      toolKind,
+			Summary:       string(status),
+			Paths:         paths,
+			Command:       command,
+			Status:        domStatus,
+			OutputPreview: preview,
+		})
 	}
 	return nil
 }

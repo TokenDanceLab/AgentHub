@@ -1,49 +1,125 @@
 import { Bot } from 'lucide-react'
 import antigravity from '@lobehub/icons-static-svg/icons/antigravity-color.svg?no-inline'
+import claude from '@lobehub/icons-static-svg/icons/claude-color.svg?no-inline'
 import claudeCode from '@lobehub/icons-static-svg/icons/claudecode-color.svg?no-inline'
 import codex from '@lobehub/icons-static-svg/icons/codex-color.svg?no-inline'
 import deepseek from '@lobehub/icons-static-svg/icons/deepseek-color.svg?no-inline'
+import gemini from '@lobehub/icons-static-svg/icons/gemini-color.svg?no-inline'
+import grok from '@lobehub/icons-static-svg/icons/grok.svg?no-inline'
+import kimi from '@lobehub/icons-static-svg/icons/kimi-color.svg?no-inline'
+import meta from '@lobehub/icons-static-svg/icons/meta-color.svg?no-inline'
+import minimax from '@lobehub/icons-static-svg/icons/minimax-color.svg?no-inline'
+import mistral from '@lobehub/icons-static-svg/icons/mistral-color.svg?no-inline'
+import openai from '@lobehub/icons-static-svg/icons/openai.svg?no-inline'
 import opencode from '@lobehub/icons-static-svg/icons/opencode.svg?no-inline'
 import pi from '@lobehub/icons-static-svg/icons/pi.svg?no-inline'
+import qwen from '@lobehub/icons-static-svg/icons/qwen-color.svg?no-inline'
+import zhipu from '@lobehub/icons-static-svg/icons/zhipu-color.svg?no-inline'
 import logo from '@/assets/agenthub-icon.svg'
-import type { Harness, HarnessProbeResult } from '@/lib/api'
+import type { Harness, HarnessProbeResult, HarnessSetupHints } from '@/lib/api'
+import { detectModelVendor } from '@/lib/modelFormat'
 import { cn } from '@/lib/utils'
 
-// Profile IDs identify the runner. Neither a model name nor a profile label
-// is a trusted source for a logo URL.
-const icons = new Map([
-  ['codex-acp', codex], ['claude-acp', claudeCode], ['opencode-acp', opencode],
-  ['agy', antigravity], ['pi', pi], ['dsh', deepseek], ['demo', logo],
+const harnessIcons = new Map([
+  ['codex-acp', codex],
+  ['claude-acp', claudeCode],
+  ['opencode-acp', opencode],
+  ['agy', antigravity],
+  ['pi', pi],
+  ['dsh', deepseek],
+  ['tdagent-acp', logo],
+  ['demo', logo],
 ])
 
+const vendorIcons = new Map([
+  ['anthropic', claude],
+  ['openai', openai],
+  ['gemini', gemini],
+  ['antigravity', antigravity],
+  ['minimax', minimax],
+  ['deepseek', deepseek],
+  ['qwen', qwen],
+  ['kimi', kimi],
+  ['zhipu', zhipu],
+  ['grok', grok],
+  ['meta', meta],
+  ['mistral', mistral],
+  ['opencode', opencode],
+  ['pi', pi],
+])
+
+const monoIcons = new Set([opencode, pi, openai, grok])
+
 export function HarnessIcon({ id, size = 16 }: { id: string; size?: number }) {
-  const src = icons.get(id)
+  const src = harnessIcons.get(id)
   if (!src) return <Bot size={size} className="shrink-0 text-muted-foreground" aria-hidden/>
-  return <img src={src} width={size} height={size} alt="" draggable={false}
-    className={cn('shrink-0', (src === opencode || src === pi) && 'dark:invert')}/>
+  return (
+    <img
+      src={src}
+      width={size}
+      height={size}
+      alt=""
+      draggable={false}
+      className={cn('shrink-0', monoIcons.has(src) && 'dark:invert')}
+    />
+  )
+}
+
+export function ModelIcon({
+  vendor,
+  modelId,
+  modelName,
+  harnessId,
+  size = 15,
+}: {
+  vendor?: string
+  modelId?: string
+  modelName?: string
+  harnessId?: string
+  size?: number
+}) {
+  const resolved = vendor || detectModelVendor(modelId, modelName, harnessId)
+  const src = (resolved && vendorIcons.get(resolved)) || (harnessId ? harnessIcons.get(harnessId) : undefined)
+  if (!src) return <Bot size={size} className="shrink-0 text-muted-foreground" aria-hidden/>
+  return (
+    <img
+      src={src}
+      width={size}
+      height={size}
+      alt=""
+      draggable={false}
+      className={cn('shrink-0', monoIcons.has(src) && 'dark:invert')}
+    />
+  )
 }
 
 export function HarnessLabel({ harness }: { harness: Harness }) {
-  return <span className="flex min-w-0 items-center gap-2">
-    <HarnessIcon id={harness.id}/>
-    <span className="truncate">{harness.display_name || harness.id}</span>
-  </span>
+  return (
+    <span className="flex min-w-0 items-center gap-2">
+      <HarnessIcon id={harness.id}/>
+      <span className="truncate">{harness.display_name || harness.id}</span>
+    </span>
+  )
 }
 
-export function harnessSetupHint(id: string): { install?: string; login?: string } {
+export function harnessSetupHint(target: Harness | string): HarnessSetupHints {
+  if (typeof target !== 'string' && target.setup_hints) {
+    return target.setup_hints
+  }
+  const id = typeof target === 'string' ? target : target.id
   switch (id) {
     case 'codex-acp':
-      return { install: 'npm i -g @zed-industries/codex-acp', login: 'codex login' }
+      return { install: 'npm i -g @zed-industries/codex-acp', login: 'codex login', config_path: '~/.codex/config.toml' }
     case 'claude-acp':
-      return { install: 'npm i -g @agentclientprotocol/claude-agent-acp', login: 'claude login' }
+      return { install: 'npm i -g @agentclientprotocol/claude-agent-acp', login: 'claude login', config_path: '~/.claude/settings.json' }
     case 'opencode-acp':
-      return { install: 'npm i -g opencode-ai', login: 'opencode auth login' }
+      return { install: 'npm i -g opencode-ai', login: 'opencode auth login', config_path: '~/.config/opencode/opencode.json' }
     case 'agy':
-      return { install: 'Install Antigravity CLI (agy)', login: 'agy acp --login (or set GEMINI_API_KEY)' }
+      return { install: 'Install Antigravity CLI (agy)', login: 'agy auth login', config_path: '~/.gemini/settings.json' }
     case 'tdagent-acp':
-      return { install: 'go install github.com/TokenDanceLab/agent-sdk-go/cmd/tdagent@latest', login: 'Set AGENT_BASE_URL, AGENT_MODEL, AGENT_API_KEY' }
+      return { install: 'go install github.com/TokenDanceLab/agent-sdk-go/cmd/tdagent@latest', login: 'Set AGENT_API_KEY and AGENT_MODEL' }
     case 'pi':
-      return { install: 'npm i -g @mariozechner/pi-coding-agent', login: 'pi /login' }
+      return { install: 'npm i -g @mariozechner/pi-coding-agent', login: 'pi /login', config_path: '~/.pi/agent/settings.json' }
     default:
       return {}
   }

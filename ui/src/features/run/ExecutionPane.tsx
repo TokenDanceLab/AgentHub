@@ -1,16 +1,17 @@
 import { useRef, useState } from 'react'
 import {
-  Check, ChevronDown, ChevronRight, FileDiff, FolderOpen, GitBranch, Laptop,
-  LoaderCircle, PencilLine, Terminal,
+  Check, ChevronDown, ChevronRight, CornerDownRight, FileDiff, FolderOpen, GitBranch, Laptop,
+  LoaderCircle, PencilLine, Play, Terminal, Trash2,
 } from 'lucide-react'
-import { HarnessIcon } from '@/components/HarnessIcon'
+import { HarnessIcon, ModelIcon } from '@/components/HarnessIcon'
 import { ApprovalCard } from '@/components/ai-elements/ApprovalCard'
 import { Conversation, ConversationContent, ConversationScrollButton } from '@/components/ai-elements/Conversation'
 import { CopyButton, Message, MessageContent } from '@/components/ai-elements/Message'
 import { usePromptDraft } from '@/components/ai-elements/PromptDrafts'
 import { isStoppedTurn, PromptInput } from '@/components/ai-elements/PromptInput'
 import { Badge, Button, Popover, PopoverContent, PopoverTrigger } from '@/components/ui'
-import { api, type Run, type RuntimeMode, type Thread } from '@/lib/api'
+import { api, type QueuedTurn, type Run, type RuntimeMode, type Thread } from '@/lib/api'
+import { formatEffortName, formatModelName } from '@/lib/modelFormat'
 import type { ExecutionPaneProps } from '@/types/workbench'
 import { RunOutput } from './RunOutput'
 import './thread.css'
@@ -38,15 +39,18 @@ export function ExecutionPane({
   onOpenTerminal,
 }: ExecutionPaneProps) {
   const { thread, interactions, allowed_actions } = detail
+  const queue = detail.queue ?? []
   const agents = detail.runs?.filter(r => r.kind === 'agent' && (r.thread_id === undefined || r.thread_id === thread.thread_id)) ?? []
   const [visible, setVisible] = useState(4)
   const [runtimeMode, setRuntimeMode] = useState<RuntimeMode>(thread.runtime_mode || 'auto_edit')
   const run = agents.find(r => r.resource_state !== 'quiescent') ?? agents.at(-1)
+  const activeRun = run && run.resource_state !== 'quiescent'
   const pending = interactions?.filter(i => i.state === 'pending' && i.run_id === run?.run_id)
   const [busy, setBusy] = useState(false)
   const lock = useRef(false)
   const allowed = (action: string) => online && !busy && !!allowed_actions?.includes(action)
-  const canStart = allowed('start_run') && !!harnesses.length && (!run || run.resource_state === 'quiescent')
+  const canStart = allowed('start_run') && !!harnesses.length && !activeRun
+  const canQueue = online && !busy && !!harnesses.length && !!activeRun
   const composer = usePromptDraft(thread.thread_id)
   const input = useRef<HTMLTextAreaElement>(null)
 
@@ -87,6 +91,47 @@ export function ExecutionPane({
       lock.current = false
       setBusy(false)
     }
+  }
+
+  async function enqueueAction(command: () => Promise<unknown>) {
+    if (!online || busy || lock.current) return false
+    lock.current = true
+    setBusy(true)
+    try {
+      await command()
+      onChanged()
+      return true
+    } catch (error) {
+      onError(error)
+      return false
+    } finally {
+      lock.current = false
+      setBusy(false)
+    }
+  }
+
+  function editQueuedItem(item: QueuedTurn) {
+    if (composer.draft.text.trim()) return
+    void enqueueAction(async () => {
+      await api.deleteQueuedTurn(thread.thread_id, item.queue_id)
+      composer.edit({
+        text: item.instruction,
+        selection: item.harness_id,
+        model: item.model,
+        reasoningEffort: item.reasoning_effort,
+      })
+      input.current?.focus()
+    })
+  }
+
+  function sendQueuedNow(item: QueuedTurn) {
+    void enqueueAction(async () => {
+      await api.deleteQueuedTurn(thread.thread_id, item.queue_id)
+      await api.startRun(thread.thread_id, item.harness_id, item.instruction, item.resume_session, item.runtime_mode, {
+        model: item.model || undefined,
+        reasoning_effort: item.reasoning_effort || undefined,
+      })
+    })
   }
 
   async function handleRuntimeChange(next: RuntimeMode) {
@@ -150,17 +195,6 @@ export function ExecutionPane({
               </article>
             )
           })}
-          {pending?.map(item => (
-            <ApprovalCard
-              key={item.interaction_id}
-              item={item}
-              boundary={thread.workspace_path}
-              disabled={!allowed('decide_interaction')}
-              decide={(decision, answer) =>
-                submit('decide_interaction', () => api.decideInteraction(item, decision, answer))
-              }
-            />
-          ))}
           {changes && changes.files > 0 && onReview && (
             <button type="button" className="change-receipt" onClick={onReview}>
               <FileDiff size={15}/>
@@ -176,6 +210,76 @@ export function ExecutionPane({
       </Conversation>
 
       <div className="composer-wrap">
+        {pending && pending.length > 0 && (
+          <div className="composer-dock">
+            {pending.map(item => (
+              <ApprovalCard
+                key={item.interaction_id}
+                item={item}
+                boundary={thread.workspace_path}
+                disabled={!allowed('decide_interaction')}
+                decide={(decision, answer) =>
+                  submit('decide_interaction', () => api.decideInteraction(item, decision, answer))
+                }
+              />
+            ))}
+          </div>
+        )}
+
+        {queue.length > 0 && (
+          <div className="queue-stack" aria-label="Queued follow-ups">
+            <div className="queue-stack-head">
+              <CornerDownRight size={12}/>
+              <span>Queued next ({queue.length})</span>
+            </div>
+            {queue.map(item => (
+              <div key={item.queue_id} className="queue-row">
+                <span className="queue-row-text" title={item.instruction}>{item.instruction}</span>
+                {item.model && (
+                  <span className="queue-row-model">{formatModelName(item.model)}</span>
+                )}
+                <div className="queue-row-actions">
+                  {!activeRun && canStart && (
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="ghost"
+                      aria-label="Send queued message now"
+                      title="Send now"
+                      disabled={busy}
+                      onClick={() => sendQueuedNow(item)}
+                    >
+                      <Play size={11}/>
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    size="icon-xs"
+                    variant="ghost"
+                    aria-label="Edit queued message"
+                    title={composer.draft.text.trim() ? 'Clear composer to edit' : 'Move to composer to edit'}
+                    disabled={busy || !!composer.draft.text.trim()}
+                    onClick={() => editQueuedItem(item)}
+                  >
+                    <PencilLine size={11}/>
+                  </Button>
+                  <Button
+                    type="button"
+                    size="icon-xs"
+                    variant="ghost"
+                    aria-label="Remove queued message"
+                    title="Remove from queue"
+                    disabled={busy}
+                    onClick={() => void enqueueAction(() => api.deleteQueuedTurn(thread.thread_id, item.queue_id))}
+                  >
+                    <Trash2 size={11}/>
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
         <PromptInput
           prompt={composer}
           inputRef={input}
@@ -205,6 +309,8 @@ export function ExecutionPane({
           onManageAgents={onManageAgents}
           canStart={canStart}
           canCancel={allowed('cancel_run')}
+          canQueue={canQueue}
+          online={online}
           start={(id, instruction, resume, mode, options) =>
             submit('start_run', () =>
               options?.model || options?.reasoningEffort
@@ -213,6 +319,14 @@ export function ExecutionPane({
                     reasoning_effort: options.reasoningEffort,
                   })
                 : api.startRun(thread.thread_id, id, instruction, resume, mode),
+            )
+          }
+          enqueue={(id, instruction, resume, mode, options) =>
+            enqueueAction(() =>
+              api.enqueueTurn(thread.thread_id, id, instruction, resume, mode, {
+                model: options?.model,
+                reasoning_effort: options?.reasoningEffort,
+              }),
             )
           }
           cancel={() => {
@@ -245,14 +359,20 @@ function TurnHeader({ run, name, waiting }: { run: Run; name: string; waiting: b
   const active = run.resource_state === 'active'
   const done = run.state === 'completed' && !active
   const demo = run.harness_id === 'demo'
+  const formattedModel = !demo && run.model ? formatModelName(run.model) : ''
+  const formattedEffort = !demo && run.reasoning_effort && run.reasoning_effort !== 'default'
+    ? formatEffortName(run.reasoning_effort)
+    : ''
   return (
     <div className="turn-heading">
-      <HarnessIcon id={run.harness_id} size={19}/>
-      <strong>{demo ? 'AgentHub' : name.replace(/ \(ACP\)$/, '')}</strong>
-      {!demo && run.model && <span className="text-subtle-foreground">{run.model}</span>}
-      {!demo && run.reasoning_effort && run.reasoning_effort !== 'default' && (
-        <span className="text-subtle-foreground">· {run.reasoning_effort}</span>
+      {formattedModel ? (
+        <ModelIcon modelId={run.model} modelName={formattedModel} harnessId={run.harness_id} size={18}/>
+      ) : (
+        <HarnessIcon id={run.harness_id} size={18}/>
       )}
+      <strong>{demo ? 'AgentHub' : name.replace(/ \(ACP\)$/, '')}</strong>
+      {formattedModel && <span className="text-subtle-foreground">{formattedModel}</span>}
+      {formattedEffort && <span className="text-subtle-foreground">· {formattedEffort}</span>}
       {demo && <span className="text-subtle-foreground">Demo</span>}
       {run.resource_state === 'draining' ? (
         <span className="text-muted-foreground">Stopping…</span>

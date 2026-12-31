@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -56,7 +57,7 @@ func TestSessionResumeNegotiation(t *testing.T) {
 				t.Fatal(res, err)
 			}
 			bound := domain.TurnEvent{Kind: "session_bound", SessionID: res.SessionID, SessionResume: want}
-			if len(s.events) == 0 || s.events[0] != bound {
+			if len(s.events) == 0 || !reflect.DeepEqual(s.events[0], bound) {
 				t.Fatalf("unexpected binding: %+v", s.events)
 			}
 			if !slices.Equal(supervisor.requests, []string{"initialize", "session/new", "initialize", "session/new", "session/prompt"}) {
@@ -186,7 +187,7 @@ func TestSessionBindingMustBeRecordedBeforePrompt(t *testing.T) {
 				wantID = tc.id
 			}
 			if !errors.Is(err, tc.wantErr) || res.SessionID != wantID || res.SessionResume != (wantID != "") ||
-				!res.Quiescent || !slices.Equal(s.events, want) ||
+				!res.Quiescent || !reflect.DeepEqual(s.events, want) ||
 				!slices.Equal(supervisor.requests, []string{"initialize", tc.bind}) {
 				t.Fatalf("result=%+v err=%v events=%+v requests=%v", res, err, s.events, supervisor.requests)
 			}

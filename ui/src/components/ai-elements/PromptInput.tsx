@@ -1,6 +1,6 @@
 // Adapted from Vercel AI Elements prompt-input. Local changes and Apache-2.0 terms in LICENSE.
 import { useEffect, useId, type ComponentProps, type HTMLAttributes, type ReactNode, type Ref } from 'react'
-import { ArrowUp, RotateCcw, Shield, Square } from 'lucide-react'
+import { ArrowUp, CornerDownRight, RotateCcw, Shield, Square } from 'lucide-react'
 import { ModelPicker, type FavoriteModel } from '@/components/ai-elements/ModelPicker'
 import { Button, Textarea, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui'
 import { cn } from '@/lib/utils'
@@ -63,9 +63,18 @@ type Props = {
   history: Run[]
   canStart: boolean
   canCancel: boolean
+  canQueue?: boolean
+  online?: boolean
   placeholder?: string
   extraTools?: ReactNode
   start: (
+    harness: string,
+    instruction: string,
+    resume: boolean,
+    runtimeMode: RuntimeMode,
+    options?: { model?: string; reasoningEffort?: string },
+  ) => Promise<boolean>
+  enqueue?: (
     harness: string,
     instruction: string,
     resume: boolean,
@@ -101,9 +110,12 @@ export function PromptInput({
   history,
   canStart,
   canCancel,
+  canQueue = false,
+  online = true,
   placeholder,
   extraTools,
   start,
+  enqueue,
   cancel,
 }: Props) {
   const { draft, edit, send } = prompt
@@ -124,10 +136,13 @@ export function PromptInput({
     else if (isStoppedTurn(previous)) hint = 'Resume session to continue where it stopped, or uncheck to start fresh.'
   }
 
-  const ready = canStart && !!harness && !draft.sending && !!draft.text.trim()
+  const readyToStart = canStart && !!harness && !draft.sending && !!draft.text.trim()
+  const readyToQueue = !!(active && canQueue && enqueue && harness && !draft.sending && draft.text.trim())
+  const canEditText = online && !!harnesses.length && (canStart || (active && canQueue))
+  const ready = readyToStart || readyToQueue
 
   useEffect(() => {
-    if (!canStart || !favorites.length) return
+    if ((!canStart && !canQueue) || !favorites.length) return
     function onKeyDown(e: KeyboardEvent) {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return
       const digit = Number(e.key)
@@ -142,20 +157,23 @@ export function PromptInput({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [canStart, favorites, harnesses, harnessStatus, harness?.id, selectedEffort, edit, onModelChange])
+  }, [canStart, canQueue, favorites, harnesses, harnessStatus, harness?.id, selectedEffort, edit, onModelChange])
 
   return (
     <form
       className="composer"
       onSubmit={async event => {
         event.preventDefault()
-        if (ready && harness) {
-          await send(harness.id, () =>
-            start(harness.id, draft.text.trim(), resume, runtimeMode, {
-              model: selectedModel || undefined,
-              reasoningEffort: selectedEffort || undefined,
-            }),
-          )
+        if (!harness || !draft.text.trim() || draft.sending) return
+        const text = draft.text.trim()
+        const opts = {
+          model: selectedModel || undefined,
+          reasoningEffort: selectedEffort || undefined,
+        }
+        if (readyToStart) {
+          await send(harness.id, () => start(harness.id, text, resume, runtimeMode, opts))
+        } else if (readyToQueue && enqueue) {
+          await send(harness.id, () => enqueue(harness.id, text, resume, runtimeMode, opts))
         }
       }}
     >
@@ -167,7 +185,9 @@ export function PromptInput({
         placeholder={
           placeholder ??
           (active
-            ? 'Agent is working…'
+            ? canQueue
+              ? 'Type a follow-up to queue while the agent works…'
+              : 'Agent is working…'
             : !harness
               ? 'No agent configured'
               : run
@@ -175,7 +195,7 @@ export function PromptInput({
                 : 'Describe what to build, fix, or explore…')
         }
         value={draft.text}
-        disabled={!canStart}
+        disabled={!canEditText}
         onChange={event => edit({ text: event.target.value })}
         onKeyDown={event => {
           if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return
@@ -196,7 +216,7 @@ export function PromptInput({
             selectedModel={selectedModel}
             selectedEffort={selectedEffort}
             favorites={favorites}
-            disabled={!canStart || !harnesses.length}
+            disabled={!canEditText || !harnesses.length}
             onSelect={next => {
               edit({
                 selection: next.harnessId,
@@ -214,7 +234,7 @@ export function PromptInput({
 
           {onRuntimeModeChange && (
             <Select
-              disabled={!canStart}
+              disabled={!canEditText}
               value={runtimeMode}
               onValueChange={value => onRuntimeModeChange(value as RuntimeMode)}
             >
@@ -248,15 +268,29 @@ export function PromptInput({
         </PromptInputTools>
 
         {active ? (
-          <Button variant="secondary" className="stop-button" size="sm" disabled={!canCancel} onClick={cancel}>
-            <Square size={10} fill="currentColor"/> Stop
-          </Button>
+          <div className="flex items-center gap-1.5">
+            {readyToQueue && (
+              <Button
+                type="submit"
+                size="sm"
+                variant="secondary"
+                className="queue-submit-button"
+                aria-label="Queue follow-up"
+                title="Queue for next turn (Enter)"
+              >
+                <CornerDownRight size={12}/> Queue
+              </Button>
+            )}
+            <Button variant="secondary" className="stop-button" size="sm" disabled={!canCancel} onClick={cancel}>
+              <Square size={10} fill="currentColor"/> Stop
+            </Button>
+          </div>
         ) : (
           <Button
             type="submit"
             size="icon"
             className="send-button"
-            disabled={!ready}
+            disabled={!readyToStart}
             aria-label={run ? 'Send message' : 'Start thread'}
             title="Send (Enter)"
           >

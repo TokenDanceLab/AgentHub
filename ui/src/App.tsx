@@ -5,13 +5,18 @@ import {
 } from 'lucide-react'
 import { animate } from 'motion/mini'
 import { PromptDrafts } from '@/components/ai-elements/PromptDrafts'
-import type { FavoriteModel } from '@/components/ai-elements/ModelPicker'
 import { Button, Dialog, DialogContent, DialogTitle, Input } from '@/components/ui'
-import { api, ApiError, type HarnessProbeResult, type Project } from '@/lib/api'
+import { api, type HarnessProbeResult, type Project } from '@/lib/api'
 import {
   bootstrapHost, desktopWindow, exitDesktopDemo, openDirectory, openTerminal,
   pickProjectDirectory, startDesktopDemo, type HostBootstrap,
 } from '@/lib/host'
+import { useStore } from '@/lib/store'
+import { harnessActions, harnessStore } from '@/state/harnessStore'
+import {
+  MAX_INSPECTOR_WIDTH, MIN_INSPECTOR_WIDTH, workbenchActions, workbenchStore,
+  type ModalState, type SettingsSection,
+} from '@/state/workbenchStore'
 import { AddFolderForm, projectName, ProjectsRail } from '@/features/projects/ProjectsRail'
 import { Review } from '@/features/review/Review'
 import { useReviewPanel } from '@/features/review/useReviewPanel'
@@ -19,7 +24,7 @@ import { DraftThreadCanvas } from '@/features/run/DraftThreadCanvas'
 import { ExecutionPane } from '@/features/run/ExecutionPane'
 import { Engine, useEngine } from '@/features/shell/controls'
 import { Palette, type Command } from '@/features/shell/Dialogs'
-import { SettingsView, type SettingsSection } from '@/features/settings/SettingsView'
+import { SettingsView } from '@/features/settings/SettingsView'
 import logo from '@/assets/agenthub-icon.svg'
 import '@/styles/theme.css'
 import '@/features/shell/workbench.css'
@@ -122,16 +127,6 @@ export function App() {
   )
 }
 
-type ModalState =
-  | { kind: 'folder' }
-  | { kind: 'commands' }
-  | { kind: 'rail' }
-
-type SettingsState = {
-  section: SettingsSection
-  projectId?: string
-}
-
 function modalTitle(modal: ModalState): string {
   switch (modal.kind) {
     case 'folder': return 'Open folder'
@@ -157,22 +152,16 @@ function Workbench({
 }) {
   const engine = useEngine(host.demoThreadID || '', unauthorized, host.recovery?.state.thread_id)
   const { snapshot, online, locked, submit, select, startDraft, draftProjectID, refresh, report, liveDelta, notice, dismiss } = engine
-  const [modal, setModal] = useState<ModalState>()
-  const [settingsView, setSettingsView] = useState<SettingsState | null>(null)
-  const [collapsed, setCollapsed] = useState(false)
-  const [unreadThreads, setUnreadThreads] = useState<Set<string>>(() => new Set())
+  const modal = useStore(workbenchStore, s => s.modal)
+  const settingsView = useStore(workbenchStore, s => s.settingsView)
+  const collapsed = useStore(workbenchStore, s => s.collapsed)
+  const inspectorWidth = useStore(workbenchStore, s => s.inspectorWidth)
+  const unreadThreads = useStore(workbenchStore, s => s.unreadThreads)
+  const probingHarnessId = useStore(harnessStore, s => s.probingHarnessId)
+  const localProbeStatus = useStore(harnessStore, s => s.localProbeStatus)
+  const favorites = useStore(harnessStore, s => s.favorites)
   const prevBadgesRef = useRef<Record<string, string>>({})
-  const [probingHarnessId, setProbingHarnessId] = useState('')
-  const [localProbeStatus, setLocalProbeStatus] = useState<Record<string, HarnessProbeResult>>({})
-  const [favorites, setFavorites] = useState<FavoriteModel[]>(() => {
-    try {
-      const raw = localStorage.getItem('agenthub.favoriteModels')
-      const parsed = raw ? JSON.parse(raw) : []
-      return Array.isArray(parsed) ? parsed.filter(x => x && typeof x.harnessId === 'string' && typeof x.modelId === 'string') : []
-    } catch {
-      return []
-    }
-  })
+  const shellRef = useRef<HTMLElement>(null)
   const inspector = useRef<HTMLElement>(null)
   const desktop = host.mode === 'desktop'
   const detail = draftProjectID ? undefined : snapshot?.selected
@@ -192,44 +181,34 @@ function Workbench({
         '')
 
   const toggleFavorite = useCallback((harnessId: string, modelId: string, label?: string) => {
-    setFavorites(prev => {
-      const exists = prev.some(f => f.harnessId === harnessId && f.modelId === modelId)
-      const next = exists
-        ? prev.filter(f => !(f.harnessId === harnessId && f.modelId === modelId))
-        : [...prev, { harnessId, modelId, label }]
-      try {
-        localStorage.setItem('agenthub.favoriteModels', JSON.stringify(next))
-      } catch {
-        // Ignore storage quota errors in restricted webviews.
-      }
-      return next
-    })
+    harnessActions.toggleFavorite(harnessId, modelId, label)
   }, [])
 
   const probeHarness = useCallback((harnessId: string) => {
-    if (!online || probingHarnessId === harnessId) return
-    setProbingHarnessId(harnessId)
-    void api.probeHarness(harnessId)
-      .then(result => {
-        setLocalProbeStatus(prev => ({ ...prev, [harnessId]: result }))
-      })
-      .catch(error => {
-        if (error instanceof ApiError && error.status === 401) report(error)
-        const h = harnesses.find(item => item.id === harnessId)
-        setLocalProbeStatus(prev => ({
-          ...prev,
-          [harnessId]: {
-            harness_id: harnessId,
-            protocol: h?.protocol ?? '',
-            available: false,
-            reason: error instanceof Error ? error.message : 'Probe failed.',
-          },
-        }))
-      })
-      .finally(() => {
-        setProbingHarnessId(current => (current === harnessId ? '' : current))
-      })
-  }, [online, probingHarnessId, harnesses, report])
+    harnessActions.probe(harnessId, online, harnesses, report)
+  }, [online, harnesses, report])
+
+  useEffect(() => {
+    shellRef.current?.style.setProperty('--inspector-width', `${inspectorWidth}px`)
+  }, [inspectorWidth])
+
+  function startInspectorResize(e: React.PointerEvent<HTMLDivElement>) {
+    if (e.button !== 0) return
+    e.preventDefault()
+    const startX = e.clientX
+    const startWidth = inspectorWidth
+    const onMove = (ev: PointerEvent) => {
+      const next = Math.min(MAX_INSPECTOR_WIDTH, Math.max(MIN_INSPECTOR_WIDTH, startWidth + (startX - ev.clientX)))
+      shellRef.current?.style.setProperty('--inspector-width', `${Math.round(next)}px`)
+    }
+    const onUp = (ev: PointerEvent) => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      workbenchActions.setInspectorWidth(startWidth + (startX - ev.clientX))
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+  }
   const projects = (snapshot?.projects ?? []).filter(p => p.state !== 'archived')
   const activeProject = detail
     ? projects.find(p => p.project_id === detail.thread.project_id)
@@ -269,11 +248,7 @@ function Workbench({
     }
     prevBadgesRef.current = nextBadges
     if (newlyFinished.length > 0) {
-      setUnreadThreads(current => {
-        const next = new Set(current)
-        for (const id of newlyFinished) next.add(id)
-        return next
-      })
+      workbenchActions.markThreadsUnread(newlyFinished)
     }
   }, [snapshot?.thread_summaries, snapshot?.selected?.thread.thread_id, draftProjectID, settingsView])
 
@@ -282,22 +257,21 @@ function Workbench({
       const mod = e.ctrlKey || e.metaKey
       if (e.key === 'Escape' && settingsView && !modal) {
         e.preventDefault()
-        setSettingsView(null)
+        workbenchActions.closeSettings()
         return
       }
       if (!mod) return
       const key = e.key.toLowerCase()
       if (key === 'k') {
         e.preventDefault()
-        setModal(prev => prev?.kind === 'commands' ? undefined : prev ?? { kind: 'commands' })
+        workbenchActions.toggleModal('commands')
       } else if (key === ',') {
         e.preventDefault()
-        setModal(undefined)
-        setSettingsView(prev => prev ? null : { section: 'general' })
+        workbenchActions.toggleSettings()
       } else if (key === 'b' && !e.shiftKey) {
         e.preventDefault()
-        if (window.innerWidth < 1120) setModal(prev => prev?.kind === 'rail' ? undefined : { kind: 'rail' })
-        else setCollapsed(prev => !prev)
+        if (window.innerWidth < 1120) workbenchActions.toggleModal('rail')
+        else workbenchActions.toggleCollapsed()
       } else if (key === 'n' && !e.shiftKey && activeProject && !locked) {
         e.preventDefault()
         newThread(activeProject.project_id)
@@ -311,39 +285,33 @@ function Workbench({
   }, [settingsView, modal, activeProject, locked, detail, review])
 
   function openSettings(section: SettingsSection, project?: Project) {
-    setModal(undefined)
-    setSettingsView({ section, projectId: project?.project_id })
+    workbenchActions.openSettings(section, project?.project_id)
   }
 
   function choose(threadId: string, message = '') {
-    setModal(undefined)
-    setSettingsView(null)
-    setUnreadThreads(prev => {
-      if (!prev.has(threadId)) return prev
-      const next = new Set(prev)
-      next.delete(threadId)
-      return next
-    })
+    workbenchActions.setModal(undefined)
+    workbenchActions.closeSettings()
+    workbenchActions.clearThreadUnread(threadId)
     review.show()
     select(threadId, message)
   }
 
   function newThread(projectId: string) {
-    setModal(undefined)
-    setSettingsView(null)
+    workbenchActions.setModal(undefined)
+    workbenchActions.closeSettings()
     review.show('conversation')
     startDraft(projectId)
   }
 
   function registered(project: Project) {
-    setModal(undefined)
-    setSettingsView(null)
+    workbenchActions.setModal(undefined)
+    workbenchActions.closeSettings()
     startDraft(project.project_id)
   }
 
   function addFolder() {
-    if (!desktop) return setModal({ kind: 'folder' })
-    setModal(undefined)
+    if (!desktop) return workbenchActions.setModal({ kind: 'folder' })
+    workbenchActions.setModal(undefined)
     void submit(async () => {
       const project = await pickProjectDirectory()
       if (project) registered(project)
@@ -351,7 +319,7 @@ function Workbench({
   }
 
   function startScratch() {
-    setModal(undefined)
+    workbenchActions.setModal(undefined)
     void submit(async () => {
       const existing = projects.find(p => p.is_scratch)
       if (existing) {
@@ -364,14 +332,14 @@ function Workbench({
   }
 
   function launchDemo() {
-    setModal(undefined)
+    workbenchActions.setModal(undefined)
     void submit(async () => {
       onHostChange(await startDesktopDemo())
     })
   }
 
   function leaveDemo() {
-    setModal(undefined)
+    workbenchActions.setModal(undefined)
     void submit(async () => {
       onHostChange(await exitDesktopDemo())
     })
@@ -394,13 +362,13 @@ function Workbench({
     ...(desktop && !demo ? [{ label: 'Try offline demo', run: launchDemo, disabled: locked }] : []),
     ...(desktop && host.canExitDemo ? [{ label: 'Exit demo', run: leaveDemo, disabled: locked }] : []),
     ...(review.supportsDiff && detail
-      ? [{ label: review.visible ? 'Hide changes' : 'Show changes', run: () => { setModal(undefined); review.toggle() } }]
+      ? [{ label: review.visible ? 'Hide changes' : 'Show changes', run: () => { workbenchActions.setModal(undefined); review.toggle() } }]
       : []),
     { label: 'Settings', run: () => openSettings('general') },
     { label: 'Agents & Models', run: () => openSettings('agents') },
     { label: 'Keyboard shortcuts', run: () => openSettings('shortcuts') },
     { label: 'About AgentHub', run: () => openSettings('about') },
-    { label: 'Toggle theme', run: () => { toggle(); setModal(undefined) } },
+    { label: 'Toggle theme', run: () => { toggle(); workbenchActions.setModal(undefined) } },
     ...(snapshot?.threads ?? []).filter(t => t.state !== 'archived').map(t => ({
       label: 'Switch to ' + t.title,
       run: () => choose(t.thread_id),
@@ -412,7 +380,7 @@ function Workbench({
       choose={choose}
       newThread={newThread}
       addFolder={addFolder}
-      search={() => setModal({ kind: 'commands' })}
+      search={() => workbenchActions.setModal({ kind: 'commands' })}
       openProjectSettings={project => openSettings('project', project)}
       onOpenDirectory={safeOpenDirectory}
       onOpenTerminal={safeOpenTerminal}
@@ -452,8 +420,8 @@ function Workbench({
       aria-label="Toggle sidebar"
       title="Toggle sidebar"
       onClick={() => {
-        if (window.innerWidth < 1120) setModal({ kind: 'rail' })
-        else setCollapsed(!collapsed)
+        if (window.innerWidth < 1120) workbenchActions.setModal({ kind: 'rail' })
+        else workbenchActions.toggleCollapsed()
       }}
     >
       <PanelLeft size={16}/>
@@ -470,7 +438,7 @@ function Workbench({
 
   return (
     <Engine.Provider value={engine}>
-      <main className="ah-shell tabular-nums" data-collapsed={collapsed} data-review={review.visible} data-pane={review.pane}>
+      <main ref={shellRef} className="ah-shell tabular-nums" data-collapsed={collapsed} data-review={review.visible} data-pane={review.pane}>
         <aside className="ah-rail">
           <div className="rail-header app-drag">
             <div className="brand">
@@ -487,7 +455,7 @@ function Workbench({
           <header className="ah-toolbar app-drag">
             <div className="compact-nav">
               {railToggle}
-              <Button size="icon-xs" variant="ghost" aria-label="Search" onClick={() => setModal({ kind: 'commands' })}>
+              <Button size="icon-xs" variant="ghost" aria-label="Search" onClick={() => workbenchActions.setModal({ kind: 'commands' })}>
                 <Search size={15}/>
               </Button>
             </div>
@@ -589,7 +557,7 @@ function Workbench({
           {settingsView ? (
             <SettingsView
               section={settingsView.section}
-              onSectionChange={section => setSettingsView(prev => ({ ...prev, section }))}
+              onSectionChange={section => workbenchActions.setSettingsSection(section)}
               project={settingsView.projectId ? projects.find(p => p.project_id === settingsView.projectId) : undefined}
               host={host}
               dark={dark}
@@ -603,7 +571,7 @@ function Workbench({
               onOpenTerminal={safeOpenTerminal}
               onLaunchDemo={desktop && !demo ? launchDemo : undefined}
               onExitDemo={desktop && host.canExitDemo ? leaveDemo : undefined}
-              onClose={() => setSettingsView(null)}
+              onClose={() => workbenchActions.closeSettings()}
             />
           ) : (
           <div className="ah-grid">
@@ -680,6 +648,15 @@ function Workbench({
             </div>
 
             <aside ref={inspector} className="ah-review" id="changes" hidden={!review.visible}>
+              {review.visible && (
+                <div
+                  role="separator"
+                  aria-orientation="vertical"
+                  aria-label="Resize changes inspector"
+                  className="ah-splitter"
+                  onPointerDown={startInspectorResize}
+                />
+              )}
               {review.visible && detail && (
                 <Review
                   key={detail.thread.thread_id}
@@ -696,7 +673,7 @@ function Workbench({
         </div>
       </main>
 
-      <Dialog open={!!modal} onOpenChange={open => !open && setModal(undefined)}>
+      <Dialog open={!!modal} onOpenChange={open => !open && workbenchActions.setModal(undefined)}>
         {modal && (
           <DialogContent aria-describedby={undefined} className={modal.kind === 'rail' ? 'ah-drawer' : 'ah-dialog'}>
             <DialogTitle className={modal.kind === 'rail' ? 'sr-only' : 'pr-6'}>{modalTitle(modal)}</DialogTitle>

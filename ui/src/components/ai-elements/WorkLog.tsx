@@ -1,0 +1,253 @@
+import { useEffect, useRef, useState } from 'react'
+import {
+  Brain, ChevronRight, CircleAlert, Eye, FilePenLine, LoaderCircle, Search, Terminal, Wrench,
+} from 'lucide-react'
+import type { RunItem } from '@/lib/api'
+import { cn } from '@/lib/utils'
+
+function formatDuration(items: RunItem[]): string {
+  let start = Infinity
+  let end = 0
+  for (const it of items) {
+    if (it.started_at && it.started_at < start) start = it.started_at
+    const finish = it.finished_at || it.started_at || 0
+    if (finish > end) end = finish
+  }
+  if (!Number.isFinite(start) || end <= start) return ''
+  const sec = Math.round((end - start) / 1000)
+  if (sec < 1) return ''
+  if (sec < 60) return `${sec}s`
+  const min = Math.floor(sec / 60)
+  const rem = sec % 60
+  return rem ? `${min}m ${rem}s` : `${min}m`
+}
+
+function summarizeGroup(items: RunItem[]): { label: string; failed: number } {
+  let reads = 0
+  let edits = 0
+  let cmds = 0
+  let searches = 0
+  let other = 0
+  let thoughts = 0
+  let failed = 0
+  for (const it of items) {
+    if (it.kind === 'reasoning') {
+      thoughts++
+      continue
+    }
+    if (it.status === 'failed') failed++
+    switch (it.tool_kind) {
+      case 'read':
+        reads++
+        break
+      case 'edit':
+        edits++
+        break
+      case 'execute':
+        cmds++
+        break
+      case 'search':
+        searches++
+        break
+      default:
+        other++
+        break
+    }
+  }
+  const parts: string[] = []
+  if (reads) parts.push(`${reads} ${reads === 1 ? 'read' : 'reads'}`)
+  if (edits) parts.push(`${edits} ${edits === 1 ? 'edit' : 'edits'}`)
+  if (cmds) parts.push(`${cmds} ${cmds === 1 ? 'command' : 'commands'}`)
+  if (searches) parts.push(`${searches} ${searches === 1 ? 'search' : 'searches'}`)
+  if (other) parts.push(`${other} ${other === 1 ? 'tool' : 'tools'}`)
+  if (!parts.length && thoughts) {
+    parts.push(`${thoughts} ${thoughts === 1 ? 'thought' : 'thoughts'}`)
+  }
+  const dur = formatDuration(items)
+  const stepCount = items.length
+  const head = `${stepCount} ${stepCount === 1 ? 'step' : 'steps'}`
+  const detail = parts.length ? ` · ${parts.join(', ')}` : ''
+  const time = dur ? ` · ${dur}` : ''
+  return { label: head + detail + time, failed }
+}
+
+function firstLine(text?: string): string {
+  if (!text) return ''
+  const line = text.trim().split(/\r?\n/)[0] ?? ''
+  return line.trim()
+}
+
+function toolDisplay(item: RunItem): { verb: string; target: string; isMono: boolean } {
+  const path = item.paths?.length
+    ? item.paths.length === 1
+      ? item.paths[0]
+      : `${item.paths[0]} (+${item.paths.length - 1})`
+    : ''
+  if (item.tool_kind === 'execute') {
+    return { verb: '', target: item.command || item.title || 'Command', isMono: true }
+  }
+  if (item.tool_kind === 'read') {
+    return { verb: 'Read', target: path || item.title || 'file', isMono: !!path }
+  }
+  if (item.tool_kind === 'edit') {
+    return { verb: '', target: path || item.title || 'Edit file', isMono: !!path }
+  }
+  if (item.tool_kind === 'search') {
+    return { verb: 'Search', target: path || item.title || 'workspace', isMono: !!path }
+  }
+  return { verb: '', target: path || item.command || item.title || 'Tool call', isMono: !!(path || item.command) }
+}
+
+function WorkRow({ item }: { item: RunItem }) {
+  const [expanded, setExpanded] = useState(false)
+
+  if (item.kind === 'reasoning') {
+    const text = (item.text ?? '').trim()
+    const preview = firstLine(text) || 'Thinking…'
+    const expandable = text.length > preview.length || text.length > 100
+    return (
+      <div className="worklog-item" data-kind="reasoning">
+        <button
+          type="button"
+          className="worklog-row"
+          disabled={!expandable}
+          aria-expanded={expandable ? expanded : undefined}
+          onClick={() => expandable && setExpanded(v => !v)}
+        >
+          <Brain size={14} className="worklog-icon text-subtle-foreground" aria-hidden="true"/>
+          <span className="worklog-text text-muted-foreground">{preview}</span>
+          {expandable && (
+            <ChevronRight
+              size={12}
+              className={cn('worklog-chevron', expanded && 'is-open')}
+              aria-hidden="true"
+            />
+          )}
+        </button>
+        {expanded && text && <pre className="worklog-detail">{text}</pre>}
+      </div>
+    )
+  }
+
+  const failed = item.status === 'failed'
+  const running = item.status === 'running'
+  const { verb, target, isMono } = toolDisplay(item)
+  const detailText = [item.command && item.tool_kind !== 'execute' ? `$ ${item.command}` : '', item.output_preview ?? '']
+    .filter(Boolean)
+    .join('\n')
+  const expandable = !!detailText
+
+  const Icon =
+    item.tool_kind === 'read'
+      ? Eye
+      : item.tool_kind === 'edit'
+        ? FilePenLine
+        : item.tool_kind === 'execute'
+          ? Terminal
+          : item.tool_kind === 'search'
+            ? Search
+            : Wrench
+
+  return (
+    <div className="worklog-item" data-kind="tool" data-status={item.status || 'completed'}>
+      <button
+        type="button"
+        className="worklog-row"
+        disabled={!expandable}
+        aria-expanded={expandable ? expanded : undefined}
+        title={target}
+        onClick={() => expandable && setExpanded(v => !v)}
+      >
+        {running ? (
+          <LoaderCircle size={13} className="worklog-icon text-primary motion-safe:animate-spin" aria-label="Running"/>
+        ) : failed ? (
+          <CircleAlert size={13} className="worklog-icon text-destructive" aria-label="Failed"/>
+        ) : (
+          <Icon size={14} className="worklog-icon text-subtle-foreground" aria-hidden="true"/>
+        )}
+        <span className="worklog-text">
+          {verb && <span className="text-muted-foreground">{verb} </span>}
+          <span className={cn(isMono && 'font-mono text-xs', failed ? 'text-destructive' : 'text-muted-foreground')}>
+            {target}
+          </span>
+        </span>
+        {expandable && (
+          <ChevronRight
+            size={12}
+            className={cn('worklog-chevron', expanded && 'is-open')}
+            aria-hidden="true"
+          />
+        )}
+      </button>
+      {expanded && detailText && <pre className="worklog-detail font-mono">{detailText}</pre>}
+    </div>
+  )
+}
+
+export function WorkGroup({ items, active }: { items: RunItem[]; active: boolean }) {
+  // Live work groups show in a bounded scrolling viewport; once settled they auto-collapse.
+  const [userToggled, setUserToggled] = useState<boolean | null>(null)
+  const expanded = userToggled ?? active
+  const viewportRef = useRef<HTMLDivElement>(null)
+  const stickRef = useRef(true)
+
+  useEffect(() => {
+    if (!active) {
+      setUserToggled(null)
+    }
+  }, [active])
+
+  useEffect(() => {
+    if (!expanded || !active || !stickRef.current) return
+    const el = viewportRef.current
+    if (el) el.scrollTop = el.scrollHeight
+  }, [items, expanded, active])
+
+  function handleScroll() {
+    const el = viewportRef.current
+    if (!el) return
+    stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 28
+  }
+
+  const { label, failed } = summarizeGroup(items)
+  const activeStep = active ? items.at(-1) : undefined
+
+  return (
+    <div className="worklog-group" data-active={active} data-expanded={expanded}>
+      <button
+        type="button"
+        className="worklog-summary"
+        aria-expanded={expanded}
+        onClick={() => setUserToggled(!expanded)}
+      >
+        <ChevronRight size={13} className={cn('worklog-chevron', expanded && 'is-open')} aria-hidden="true"/>
+        {active && <LoaderCircle size={12} className="text-primary motion-safe:animate-spin shrink-0" aria-hidden="true"/>}
+        <span className="truncate">
+          {active
+            ? activeStep?.kind === 'reasoning'
+              ? `Working · ${label}`
+              : `Working · ${label}`
+            : label}
+        </span>
+        {failed > 0 && (
+          <span className="text-destructive text-xs shrink-0">
+            · {failed} failed
+          </span>
+        )}
+      </button>
+
+      {expanded && (
+        <div
+          ref={viewportRef}
+          className="worklog-viewport"
+          onScroll={handleScroll}
+          aria-label="Agent activity log"
+        >
+          {items.map(item => (
+            <WorkRow key={item.item_id} item={item}/>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}

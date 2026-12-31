@@ -167,6 +167,7 @@ type ThreadDetail struct {
 	Review         *ReviewState  `json:"review,omitempty"`
 	Thread         Thread        `json:"thread"`
 	Runs           []Run         `json:"runs"`
+	Queue          []QueuedTurn  `json:"queue,omitempty"`
 	Interactions   []Interaction `json:"interactions"`
 	Revisions      []Revision    `json:"revisions"`
 	Checks         []Check       `json:"checks"`
@@ -195,13 +196,14 @@ type EngineSnapshot struct {
 }
 
 type LiveEvent struct {
-	Kind      string `json:"kind"` // "change" | "delta"
-	Seq       int64  `json:"seq,omitempty"`
-	EventType string `json:"event_type"`
-	ThreadID  string `json:"thread_id,omitempty"`
-	RunID     string `json:"run_id,omitempty"`
-	Delta     string `json:"delta,omitempty"`
-	Summary   string `json:"summary,omitempty"`
+	Kind      string   `json:"kind"` // "change" | "delta"
+	Seq       int64    `json:"seq,omitempty"`
+	EventType string   `json:"event_type"`
+	ThreadID  string   `json:"thread_id,omitempty"`
+	RunID     string   `json:"run_id,omitempty"`
+	Delta     string   `json:"delta,omitempty"`
+	Summary   string   `json:"summary,omitempty"`
+	Item      *RunItem `json:"item,omitempty"`
 }
 
 type RegisterProjectInput struct {
@@ -256,6 +258,26 @@ type StartRunInput struct {
 	RuntimeMode     RuntimeMode `json:"runtime_mode,omitempty"`
 }
 
+type EnqueueTurnInput struct {
+	ThreadID        string      `json:"thread_id,omitempty"`
+	HarnessID       string      `json:"harness_id"`
+	Model           string      `json:"model,omitempty"`
+	ReasoningEffort string      `json:"reasoning_effort,omitempty"`
+	Instruction     string      `json:"instruction"`
+	ResumeSession   bool        `json:"resume_session,omitempty"`
+	RuntimeMode     RuntimeMode `json:"runtime_mode,omitempty"`
+}
+
+type UpdateQueuedTurnInput struct {
+	ThreadID        string       `json:"thread_id,omitempty"`
+	QueueID         string       `json:"queue_id,omitempty"`
+	HarnessID       *string      `json:"harness_id,omitempty"`
+	Model           *string      `json:"model,omitempty"`
+	ReasoningEffort *string      `json:"reasoning_effort,omitempty"`
+	RuntimeMode     *RuntimeMode `json:"runtime_mode,omitempty"`
+	Instruction     *string      `json:"instruction,omitempty"`
+}
+
 type DecideInteractionInput struct {
 	InteractionID string           `json:"interaction_id"`
 	RunID         string           `json:"run_id"`
@@ -293,12 +315,13 @@ type DeliverInput struct {
 }
 
 type RunOutputPage struct {
-	RunID       string `json:"run_id"`
-	Content     string `json:"content"`
-	Truncated   bool   `json:"truncated"`
-	NextCursor  string `json:"next_cursor,omitempty"`
-	Reset       bool   `json:"reset,omitempty"`
-	Unavailable bool   `json:"unavailable,omitempty"`
+	RunID       string    `json:"run_id"`
+	Content     string    `json:"content"`
+	Items       []RunItem `json:"items,omitempty"`
+	Truncated   bool      `json:"truncated"`
+	NextCursor  string    `json:"next_cursor,omitempty"`
+	Reset       bool      `json:"reset,omitempty"`
+	Unavailable bool      `json:"unavailable,omitempty"`
 }
 
 type EngineService interface {
@@ -313,6 +336,9 @@ type EngineService interface {
 	UpdateThread(ctx context.Context, in UpdateThreadInput) (Thread, error)
 	DeleteThread(ctx context.Context, threadID string, force bool) error
 	StartRun(ctx context.Context, in StartRunInput) (Run, error)
+	EnqueueTurn(ctx context.Context, in EnqueueTurnInput) (QueuedTurn, error)
+	UpdateQueuedTurn(ctx context.Context, in UpdateQueuedTurnInput) (QueuedTurn, error)
+	DeleteQueuedTurn(ctx context.Context, threadID, queueID string) error
 	CancelRun(ctx context.Context, runID string) error
 	GetRunOutput(ctx context.Context, runID, cursor string) (RunOutputPage, error)
 	GetLiveDiff(ctx context.Context, threadID, repoRelPath, cursor string) (LiveDiffResult, error)

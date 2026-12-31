@@ -81,6 +81,20 @@ func (*fakeService) StartRun(_ context.Context, in domain.StartRunInput) (domain
 	return domain.Run{ThreadID: in.ThreadID, HarnessID: in.HarnessID, Instruction: in.Instruction}, nil
 }
 
+func (*fakeService) EnqueueTurn(_ context.Context, in domain.EnqueueTurnInput) (domain.QueuedTurn, error) {
+	return domain.QueuedTurn{QueueID: "q1", ThreadID: in.ThreadID, HarnessID: in.HarnessID, Instruction: in.Instruction}, nil
+}
+
+func (*fakeService) UpdateQueuedTurn(_ context.Context, in domain.UpdateQueuedTurnInput) (domain.QueuedTurn, error) {
+	inst := ""
+	if in.Instruction != nil {
+		inst = *in.Instruction
+	}
+	return domain.QueuedTurn{QueueID: in.QueueID, ThreadID: in.ThreadID, Instruction: inst}, nil
+}
+
+func (*fakeService) DeleteQueuedTurn(_ context.Context, _, _ string) error { return nil }
+
 func (*fakeService) CancelRun(_ context.Context, id string) error {
 	if id != "r" {
 		return domain.NewError(domain.ErrCodeNotFound, "unknown run")

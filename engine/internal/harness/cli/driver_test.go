@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -169,7 +170,7 @@ func TestJSONStream(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []domain.TurnEvent{{Kind: "text_delta", Delta: "nested"}, {Kind: "text_delta", Delta: "delta"}, {Kind: "tool_call", CallID: "42", Summary: "edit"}, {Kind: "tool_result", CallID: "42", Summary: "ok"}, {Kind: "text_delta", Delta: "plain fallback"}}
-	if !slices.Equal(sink.events, want) {
+	if !reflect.DeepEqual(sink.events, want) {
 		t.Fatalf("%+v", sink.events)
 	}
 }
@@ -245,7 +246,7 @@ func TestStreamKeepsRetryTextAfterTerminalFailure(t *testing.T) {
 				t.Fatalf("result=%+v err=%v", result, err)
 			}
 			want := []domain.TurnEvent{{Kind: "text_delta", Delta: "retry progress"}, {Kind: "text_delta", Delta: "still retrying"}}
-			if !slices.Equal(sink.events, want) {
+			if !reflect.DeepEqual(sink.events, want) {
 				t.Fatalf("output=%+v", sink.events)
 			}
 		})

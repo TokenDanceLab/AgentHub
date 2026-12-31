@@ -177,6 +177,39 @@ func (s *Server) routes() *http.ServeMux {
 		out, err := svc.StartRun(r.Context(), in)
 		writeJSON(w, http.StatusAccepted, out, err)
 	})
+	mux.HandleFunc("POST /v2/threads/{id}/queue", func(w http.ResponseWriter, r *http.Request) {
+		var in domain.EnqueueTurnInput
+		if !decode(w, r, &in) {
+			return
+		}
+		if in.ThreadID != "" && in.ThreadID != r.PathValue("id") {
+			reject(w, domain.ErrCodeInvalidRequest)
+			return
+		}
+		in.ThreadID = r.PathValue("id")
+		out, err := svc.EnqueueTurn(r.Context(), in)
+		writeJSON(w, http.StatusCreated, out, err)
+	})
+	mux.HandleFunc("PATCH /v2/threads/{id}/queue/{qid}", func(w http.ResponseWriter, r *http.Request) {
+		var in domain.UpdateQueuedTurnInput
+		if !decode(w, r, &in) {
+			return
+		}
+		if (in.ThreadID != "" && in.ThreadID != r.PathValue("id")) || (in.QueueID != "" && in.QueueID != r.PathValue("qid")) {
+			reject(w, domain.ErrCodeInvalidRequest)
+			return
+		}
+		in.ThreadID = r.PathValue("id")
+		in.QueueID = r.PathValue("qid")
+		out, err := svc.UpdateQueuedTurn(r.Context(), in)
+		writeJSON(w, http.StatusOK, out, err)
+	})
+	mux.HandleFunc("DELETE /v2/threads/{id}/queue/{qid}", func(w http.ResponseWriter, r *http.Request) {
+		if !decode(w, r, nil) {
+			return
+		}
+		writeJSON(w, http.StatusOK, okResponse, svc.DeleteQueuedTurn(r.Context(), r.PathValue("id"), r.PathValue("qid")))
+	})
 	mux.HandleFunc("POST /v2/runs/{id}/cancel", action(http.StatusAccepted, func(ctx context.Context, id string) (any, error) {
 		return okResponse, svc.CancelRun(ctx, id)
 	}))

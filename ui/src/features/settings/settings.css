@@ -210,6 +210,15 @@
   border-radius: 11px;
   background: var(--surface-dim);
 }
+.custom-agent-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  margin-bottom: 20px;
+  border-radius: 12px;
+  background: var(--surface-dim);
+}
 .agent-card-top {
   display: flex;
   align-items: flex-start;

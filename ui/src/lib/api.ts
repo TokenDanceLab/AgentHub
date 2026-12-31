@@ -10,6 +10,25 @@ export type EnvironmentSettings = {
   branch_prefix: string
   default_runtime_mode: RuntimeMode
   enabled_harnesses?: string[]
+  custom_harnesses?: CustomHarnessProfile[]
+}
+
+export type HarnessSetupHints = {
+  install?: string
+  login?: string
+  config_path?: string
+}
+
+export type CustomHarnessProfile = {
+  id: string
+  display_name: string
+  protocol: 'acp' | 'cli'
+  executable: string
+  args?: string[]
+  prompt_mode?: string
+  output_format?: string
+  auth_env_keys?: string[]
+  custom?: boolean
 }
 
 export type EnvironmentMeta = {
@@ -80,6 +99,11 @@ export type Harness = {
   id: string
   display_name: string
   protocol?: string
+  executable?: string
+  args?: string[]
+  auth_env_keys?: string[]
+  setup_hints?: HarnessSetupHints
+  custom?: boolean
   capabilities: {
     interactive_permissions: boolean
     session_resume: boolean
@@ -90,6 +114,7 @@ export type Harness = {
 export type HarnessOptionChoice = {
   id: string
   name: string
+  vendor?: string
   description?: string
   group?: string
 }
@@ -157,9 +182,43 @@ export type Run = {
   error_message?: string
 }
 
+export type RunItemKind = 'reasoning' | 'tool' | 'message' | 'notice'
+export type ToolKind = 'read' | 'edit' | 'execute' | 'search' | 'other'
+export type ToolStatus = 'running' | 'completed' | 'failed'
+
+export type RunItem = {
+  run_id?: string
+  seq?: number
+  item_id: string
+  kind: RunItemKind
+  tool_kind?: ToolKind
+  title?: string
+  paths?: string[]
+  command?: string
+  status?: ToolStatus
+  text?: string
+  output_preview?: string
+  started_at?: number
+  finished_at?: number
+}
+
+export type QueuedTurn = {
+  queue_id: string
+  thread_id: string
+  position: number
+  harness_id: string
+  model?: string
+  reasoning_effort?: string
+  runtime_mode: RuntimeMode
+  resume_session: boolean
+  instruction: string
+  created_at: number
+}
+
 export type RunOutputPage = {
   run_id: string
   content: string
+  items?: RunItem[]
   next_cursor?: string
   truncated: boolean
   reset?: boolean
@@ -257,6 +316,7 @@ export type Delivery = {
 export type ThreadDetail = {
   thread: Thread
   runs: Run[] | null
+  queue?: QueuedTurn[] | null
   interactions: Interaction[] | null
   revisions: Revision[] | null
   review?: {
@@ -431,6 +491,43 @@ export const api = {
       },
     }),
   cancelRun: (runId: string) => request<{ ok: boolean }>('runs/' + id(runId) + '/cancel', { body: {} }),
+  enqueueTurn: (
+    threadId: string,
+    harness_id: string,
+    instruction: string,
+    resume_session: boolean,
+    runtime_mode?: RuntimeMode,
+    options?: { model?: string; reasoning_effort?: string },
+  ) =>
+    request<QueuedTurn>('threads/' + id(threadId) + '/queue', {
+      body: {
+        harness_id,
+        instruction,
+        resume_session,
+        ...(runtime_mode ? { runtime_mode } : {}),
+        ...(options?.model ? { model: options.model } : {}),
+        ...(options?.reasoning_effort ? { reasoning_effort: options.reasoning_effort } : {}),
+      },
+    }),
+  updateQueuedTurn: (
+    threadId: string,
+    queueId: string,
+    input: {
+      instruction?: string
+      harness_id?: string
+      model?: string
+      reasoning_effort?: string
+      runtime_mode?: RuntimeMode
+    },
+  ) =>
+    request<QueuedTurn>('threads/' + id(threadId) + '/queue/' + id(queueId), {
+      method: 'PATCH',
+      body: input,
+    }),
+  deleteQueuedTurn: (threadId: string, queueId: string) =>
+    request<{ ok: boolean }>('threads/' + id(threadId) + '/queue/' + id(queueId), {
+      method: 'DELETE',
+    }),
   captureRevision: (threadId: string) =>
     request<Revision>('threads/' + id(threadId) + '/revisions', { body: {} }),
   syncBase: (threadId: string) =>

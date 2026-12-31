@@ -180,8 +180,12 @@ func (s *Store) GetRun(ctx context.Context, id string) (domain.Run, error) {
 
 func (s *Store) GetRunOutput(ctx context.Context, runID string) (domain.RunOutputPage, error) {
 	var output domain.RunOutputPage
-	err := s.db.QueryRowContext(ctx, `SELECT run_id,content,truncated,coalesce(next_cursor,'')
-		FROM run_outputs WHERE run_id=?`, runID).Scan(&output.RunID, &output.Content, &output.Truncated, &output.NextCursor)
+	var itemsRaw string
+	err := s.db.QueryRowContext(ctx, `SELECT run_id,content,items_json,truncated,coalesce(next_cursor,'')
+		FROM run_outputs WHERE run_id=?`, runID).Scan(&output.RunID, &output.Content, &itemsRaw, &output.Truncated, &output.NextCursor)
+	if err == nil && itemsRaw != "" && itemsRaw != "[]" {
+		_ = json.Unmarshal([]byte(itemsRaw), &output.Items)
+	}
 	return output, dbError(err)
 }
 

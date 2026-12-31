@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Check, ChevronDown, LoaderCircle, Plus, RefreshCw, Search, Star } from 'lucide-react'
-import { HarnessIcon, harnessSetupHint } from '@/components/HarnessIcon'
+import { HarnessIcon, harnessSetupHint, ModelIcon } from '@/components/HarnessIcon'
 import { Button, Popover, PopoverContent, PopoverTrigger } from '@/components/ui'
 import type { Harness, HarnessOptionChoice, HarnessProbeResult } from '@/lib/api'
+import { formatEffortName, formatModelName } from '@/lib/modelFormat'
 import { cn } from '@/lib/utils'
 
 export type FavoriteModel = {
@@ -163,18 +164,18 @@ export function ModelPicker({
   const selectedProbe = selectedHarness ? harnessStatus?.[selectedHarness.id] : undefined
   const effectiveSelectedModel = selectedModel || selectedProbe?.current_model || ''
   const effectiveSelectedEffort = selectedEffort || selectedProbe?.current_thought_level || ''
+  const selectedMatchedModel = selectedProbe?.models?.find(m => m.id === effectiveSelectedModel)
   const selectedModelLabel = useMemo(() => {
     if (!selectedHarness) return 'Choose agent'
-    const matched = selectedProbe?.models?.find(m => m.id === effectiveSelectedModel)
-    if (matched) return matched.name
-    if (effectiveSelectedModel) return effectiveSelectedModel
+    if (selectedMatchedModel) return formatModelName(selectedMatchedModel.id, selectedMatchedModel.name)
+    if (effectiveSelectedModel) return formatModelName(effectiveSelectedModel)
     return shortHarnessName(selectedHarness)
-  }, [selectedHarness, selectedProbe, effectiveSelectedModel])
+  }, [selectedHarness, selectedMatchedModel, effectiveSelectedModel])
 
   const selectedEffortLabel = useMemo(() => {
     if (!effectiveSelectedEffort || effectiveSelectedEffort === 'default') return ''
     const matched = selectedProbe?.thought_levels?.find(t => t.id === effectiveSelectedEffort)
-    return matched?.name ?? effectiveSelectedEffort
+    return formatEffortName(effectiveSelectedEffort, matched?.name)
   }, [effectiveSelectedEffort, selectedProbe])
 
   const needle = query.trim().toLowerCase()
@@ -241,7 +242,7 @@ export function ModelPicker({
     setOpen(false)
   }
 
-  const setupHint = viewedHarness ? harnessSetupHint(viewedHarness.id) : {}
+  const setupHint = viewedHarness ? harnessSetupHint(viewedHarness) : {}
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -252,7 +253,15 @@ export function ModelPicker({
           disabled={disabled || !harnesses.length}
           aria-label="Agent and model"
         >
-          {selectedHarness && <HarnessIcon id={selectedHarness.id} size={15}/>}
+          {selectedHarness && (
+            <ModelIcon
+              vendor={selectedMatchedModel?.vendor}
+              modelId={effectiveSelectedModel}
+              modelName={selectedMatchedModel?.name}
+              harnessId={selectedHarness.id}
+              size={15}
+            />
+          )}
           <span className="model-picker-trigger-label">{selectedModelLabel}</span>
           {selectedEffortLabel && (
             <span className="model-picker-effort-chip" title={`Thinking: ${selectedEffortLabel}`}>
@@ -364,8 +373,8 @@ export function ModelPicker({
                           className="model-row"
                           onClick={() => chooseModel(fav.harnessId, fav.modelId)}
                         >
-                          <HarnessIcon id={fav.harnessId} size={15}/>
-                          <span className="truncate">{fav.label || fav.modelId}</span>
+                          <ModelIcon modelId={fav.modelId} modelName={fav.label} harnessId={fav.harnessId} size={15}/>
+                          <span className="truncate">{formatModelName(fav.modelId, fav.label)}</span>
                           {active && <Check size={13} className="shrink-0 text-primary"/>}
                           {shortcutIdx < 9 && <kbd className="model-kbd ml-auto">Ctrl+{shortcutIdx + 1}</kbd>}
                         </button>
@@ -429,6 +438,7 @@ export function ModelPicker({
                         selectedHarness?.id === viewedHarness.id &&
                         (selectedModel ? selectedModel === m.id : viewedProbe?.current_model === m.id)
                       const starred = isFav(viewedHarness.id, m.id)
+                      const displayName = formatModelName(m.id, m.name)
                       return (
                         <div key={m.id} className="model-row-wrap" data-active={active}>
                           <button
@@ -437,7 +447,8 @@ export function ModelPicker({
                             title={m.description || m.id}
                             onClick={() => chooseModel(viewedHarness.id, m.id)}
                           >
-                            <span className="truncate">{m.name}</span>
+                            <ModelIcon vendor={m.vendor} modelId={m.id} modelName={displayName} harnessId={viewedHarness.id} size={15}/>
+                            <span className="truncate">{displayName}</span>
                             {m.group && <span className="model-group-tag">{m.group}</span>}
                             {active && <Check size={13} className="ml-auto shrink-0 text-primary"/>}
                           </button>
@@ -445,9 +456,9 @@ export function ModelPicker({
                             type="button"
                             size="icon-xs"
                             variant="ghost"
-                            aria-label={starred ? `Unstar ${m.name}` : `Star ${m.name}`}
+                            aria-label={starred ? `Unstar ${displayName}` : `Star ${displayName}`}
                             className={cn('model-star-btn', starred && 'is-starred text-warning')}
-                            onClick={() => onToggleFavorite(viewedHarness.id, m.id, m.name)}
+                            onClick={() => onToggleFavorite(viewedHarness.id, m.id, displayName)}
                           >
                             <Star size={12} className={starred ? 'fill-current' : ''}/>
                           </Button>
@@ -544,7 +555,7 @@ export function ModelPicker({
                       data-active={active}
                       onClick={() => chooseEffort(level.id)}
                     >
-                      <span className="truncate">{level.name}</span>
+                      <span className="truncate">{formatEffortName(level.id, level.name)}</span>
                       {active && <Check size={13} className="ml-auto shrink-0 text-primary"/>}
                     </button>
                   )

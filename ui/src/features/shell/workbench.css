@@ -436,12 +436,29 @@
 }
 
 .ah-review {
+  position: relative;
   background: var(--surface);
   border-left: 1px solid var(--border);
 }
 
+.ah-splitter {
+  position: absolute;
+  inset: 0 auto 0 -4px;
+  width: 8px;
+  cursor: col-resize;
+  z-index: 10;
+}
+
+.ah-splitter:hover::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 3px;
+  width: 2px;
+  background: var(--primary);
+}
+
 .ah-shell[data-review="true"] .ah-grid {
-  grid-template-columns: minmax(0, 1fr) clamp(390px, 38vw, 660px);
+  grid-template-columns: minmax(0, 1fr) clamp(340px, var(--inspector-width, 500px), 860px);
 }
 
 .ah-shell[data-collapsed="true"] .ah-rail {
