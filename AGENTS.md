@@ -1,6 +1,6 @@
 # AgentHub 项目规则
 
-本文件是面向所有人类贡献者与 Coding Agent 的唯一仓库规则入口（不维护重复的 `CLAUDE.md`、`GEMINI.md` 或 `.cursorrules`）。设计背景见 [docs/rfcs/README.md](docs/rfcs/README.md)，产品演进见 [ROADMAP.md](ROADMAP.md)，持久任务统一用 GitHub Issues 跟踪（不在仓内另建待办清单）。
+本文件是面向所有人类贡献者与 Coding Agent 的唯一仓库规则入口（不维护重复的 `CLAUDE.md`、`GEMINI.md` 或 `.cursorrules`）。现行契约见[运行架构](docs/architecture.md)，提案和历史设计见 [RFC 索引](docs/rfcs/README.md)，产品演进见 [ROADMAP.md](ROADMAP.md)，持久任务统一用 GitHub Issues 跟踪（不在仓内另建待办清单）。
 
 ## 技术栈与验证入口
 
@@ -36,5 +36,5 @@
 
 ## 文档与发布纪律
 
-- 规则、协议或目录职责变化时同步文档；提交前运行 `python scripts/verify/verify-doc-ssot.py` 与 `python scripts/verify/verify-ci-invariants.py`。新增机器门禁须有 CI 执行点。
+- 行为变化时在同一 PR 更新对应架构或参考文档，新增入口同步 [llms.txt](llms.txt)。[RFC 生命周期](docs/rfcs/README.md)规定提案落地后冻结原文。提交前运行 `python scripts/verify/verify-doc-ssot.py` 与 `python scripts/verify/verify-ci-invariants.py`。新增机器门禁须有 CI 执行点。
 - 架构代际为 v2，发布遵循 [docs/architecture/deployment-and-ci.md](docs/architecture/deployment-and-ci.md)（主干注解标签 + 受保护 `release` 环境审批）。PR 仅以 squash 合入，按 [CONTRIBUTING.md](CONTRIBUTING.md#crediting-contributors) 保留多作者 `Co-authored-by`，合入后清理工作树与分支。依赖更新由 `.github/renovate.json` 管理。

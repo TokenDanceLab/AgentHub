@@ -4,9 +4,20 @@ AgentHub is a standalone open-source repository. Community setup, testing, and P
 
 ## Quick Start
 
-1. Read [AGENTS.md](AGENTS.md) for hard architectural boundaries and verification rules, and browse [docs/rfcs/README.md](docs/rfcs/README.md) for the AgentHub v2 design context.
+1. Pick an [issue](https://github.com/TokenDanceLab/agenthub/issues) or describe your change. Read [AGENTS.md](AGENTS.md) and use the [architecture map](docs/architecture.md) to find the owning module and contract. [llms.txt](llms.txt) links to the same material for coding agents.
 2. Follow the [source quickstart](docs/developer-quickstart.en.md#workbench-demo) to run and build `engine/`, `ui/`, and `shell/`.
 3. Follow Trunk-Based Development on `master`: cut short-lived lowercase `kebab-case` branches (`feat/<topic>`, `fix/<topic>`, `refactor/<topic>`, `docs/<topic>`, `chore/<topic>`, optional issue ID prefix). All changes land via Pull Request with **Squash and merge**; delete branches after merge.
+
+## Where a change belongs
+
+| Change | Start here |
+|---|---|
+| Run state, migrations or recovery | [Storage](docs/architecture/storage.md) |
+| Review, checks or Git writes | [Delivery](docs/architecture/delivery.md) |
+| Browser client, streaming or desktop IPC | [Local API](docs/reference/local-api.md) and [host boundaries](docs/architecture/desktop.md) |
+| A runner or session behavior | [Harness profiles and ACP](docs/reference/harnesses.md) |
+
+Update the relevant contract and examples in the implementation PR. Include a successful path and a failure case in the verification notes. For a change that needs design discussion, follow the [RFC lifecycle](docs/rfcs/README.md). Implemented RFCs are frozen snapshots. Use the [decision log](docs/decisions.md) to explain lasting trade-offs.
 
 ## Commits, Versioning & Verification
 

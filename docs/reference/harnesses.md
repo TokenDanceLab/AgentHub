@@ -1,0 +1,72 @@
+# Harness Profile 与 ACP 接入
+
+AgentHub 用 Profile 描述如何启动本机运行器，用驱动处理协议。每轮在对应 Work 的工作树内执行。运行器负责模型调用和会话内容，引擎负责进程、交互决定、修订和交付。工作树隔离文件改动，运行器和检查仍使用本机用户权限。请只运行可信程序。
+
+## 选择或覆盖配置
+
+桌面宿主和 `agenthub serve` 启动时读取 `--harnesses <file>`。不指定时使用[内置配置](../../engine/internal/harness/profiles.go)。程序需要另行安装。指定的配置文件必须是可读的普通文件，读取或解析失败时启动终止。
+
+| ID | 默认入口 | 驱动 |
+|---|---|---|
+| `codex-acp` | `codex-acp` | ACP |
+| `claude-acp` | `claude-agent-acp` | ACP |
+| `opencode-acp` | `opencode acp` | ACP |
+| `agy` | `agy` | ACP |
+| `tdagent-acp` | `tdagent acp` | ACP |
+| `pi` | `pi -p --mode json {{prompt}}` | CLI，stream-json |
+| `dsh` | `dsh` 加指令参数 | CLI，text |
+
+配置文件接受 JSON 数组或 `{"profiles":[…]}`。按顺序合并同 ID 的配置，省略的字段通常沿用已有值，数组整体替换，`[]` 清空该字段。顶层空列表保留内置项。单个 Profile 的未知字段会报错。下面的配置把 TokenDance Agent 切换到离线模式，并清空它的认证变量列表。安装与运行见[快速上手](../developer-quickstart.md#试用-tokendance-agent)。
+
+```json
+[
+  {
+    "id": "tdagent-acp",
+    "args": ["acp", "--offline"],
+    "auth_env_keys": []
+  }
+]
+```
+
+兼容规则适用于 `tdagent-acp`。显式指定 `executable` 时清除默认认证键，同时指定 `protocol` 时按新的自定义配置读取。覆盖可执行文件前应核对合并后的参数和授权。
+
+| 字段 | 约定 |
+|---|---|
+| `id`、`display_name` | 非空 ID 标识运行器和续接范围。新 ID 的显示名默认取 ID。 |
+| `protocol`、`executable`、`args` | 合并后协议和程序名必填，内置驱动有 `acp` 和 `cli`。`args` 是字符串数组，逐项传递给程序。 |
+| `prompt_mode`、`output_format` | ACP 可都填 `acp`。CLI 默认 `arg`、`text`，也支持 `stdin`、`stream-json`。 |
+| `auth_env_keys` | 允许传入该进程的环境变量名称列表。只写名称，凭据由启动环境提供。 |
+| `config_paths` | 字符串数组形式的配置元数据。需要传给程序的配置路径应按其参数格式写入 `args`。 |
+| `capabilities` | 布尔字段 `streaming`、`interactive_permissions`、`session_resume`。新 ACP 配置默认允许协商续接。CLI 会关闭交互授权和会话续接。 |
+
+[命令解析](../../engine/internal/harness/registry.go)在切换工作目录前确定可执行文件。Windows 支持原生程序和可识别的标准 npm Node 启动脚本。CLI 的 `arg` 模式替换参数中的 `{{prompt}}`，未设置占位符时追加一个参数。`stdin` 模式从标准输入传入指令。`stream-json` 逐行解析，最后一次助手终态可以在进程正常退出时仍指示请求失败。
+
+[子进程环境](../../engine/internal/proc/env.go)从系统基础变量与授权键重建，检查不继承运行器授权键。输出流和保存的尾部会遮盖传入的非系统变量值。运行器仍可能读取用户目录的本地配置，不能把环境筛选当作沙箱。
+
+## 探测和续接
+
+用 [HTTP API](local-api.md) 列出配置并调用 `POST /v2/harnesses/{id}/probe`。CLI 探测只解析入口。ACP 探测在临时目录启动程序，清空 Profile 的认证键，以 5 秒为限执行 `initialize`，不创建会话或发送指令。`available` 反映本地入口或握手结果，在线模型、账户和配额需另行验证。
+
+[ACP 驱动](../../engine/internal/harness/acp/driver.go)通过标准输入输出通信，每轮通过 `initialize` 重新握手，双方协议版本必须匹配。新会话使用 `session/new`。设置 `resume_session: true` 时引擎仅查看同一 Work、同一运行器的最近一轮 Agent 记录。最近一轮没有可续接的引用时，不能回退到更早的会话。
+
+| 本次协商结果 | `session_resume_method` | 续接行为 |
+|---|---|---|
+| 配置允许，且对端声明 `sessionCapabilities.resume` | `resume` | 优先 `session/resume`，沿用工作台历史 |
+| 配置允许，仅声明 `loadSession` | `load` | 等待 `session/load` 完成，丢弃历史消息和工具回放，拒绝回放阶段的权限请求 |
+| 配置禁用或均未声明 | 省略 | 不能续接，需用户主动新建会话 |
+
+创建续接运行时先保留已确认的引用。会话绑定成功后，引擎先保存可恢复引用，再发送 `session/prompt`。绑定失败直接结束，不切换方法、不新建会话、不发送指令。取消时停止接收新决定，为 `session/cancel` 和当前请求收尾预留最多 250 毫秒，再由宿主确认[进程树静默](../architecture/storage.md)。
+
+## 运行中的权限请求
+
+[分类器](../../engine/internal/harness/classify.go)核对工作树范围和动作参数，[交互处理器](../../engine/internal/harness/broker.go)先保存决定，再向运行器答复。路径校验不通过时拒绝请求。以下分级适用于运行器提交给宿主的请求。
+
+| 分级 | 行为 |
+|---|---|
+| T0 | 识别出的树内只读操作或指定的 Git 查询自动放行，不创建待决交互。 |
+| T1 | 有效范围内的写入、已识别测试或构建可单次允许、拒绝，或在同一 Run 内按 `scope_key` 复用允许决定。 |
+| T2 | 未知操作、高风险操作和请求本身未提供路径的编辑操作都只能单次允许或拒绝。 |
+
+[ACP 客户端](../../engine/internal/harness/acp/client.go)在分级前收集本次权限请求中 `toolCall.rawInput`、`toolCall.locations` 和 `toolCall.content` 内的路径。即使原始参数中没有路径，只要请求自身的 diff 指向工作树内的文件，且符合写入规则，编辑操作就可以归为 T1。若路径仅来自同一工具调用先前的通知，经校验后可供界面展示，编辑请求仍为 T2，不能据此授予本轮权限。
+
+ACP 权限请求有效期为 5 分钟。取消、过期或已结束的请求不能重复决定。重启后待决项会被拒绝。允许工具执行与[批准修订交付](../architecture/delivery.md)是两次独立决定。

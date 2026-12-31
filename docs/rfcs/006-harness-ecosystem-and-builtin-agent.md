@@ -1,7 +1,7 @@
 # RFC-006 · Harness 生态深化与内置 Agent 提案
 
 - **状态**：Draft（讨论稿，未排期）
-- **关联文档**：[RFC-002](002-harness-drivers-and-process-tree.md) · `engine/internal/harness/profiles.go`
+- **关联文档**：[运行器接入参考](../reference/harnesses.md) · [RFC-002 历史背景](002-harness-drivers-and-process-tree.md)
 
 本提案讨论两个方向的后续演进：一是将可选的第一方 `tdagent`（基于 TokenDance Agent SDK）作为多进程内置运行器随单二进制分发，降低零配置上手门槛；二是按实测缺口渐进评估各主流 Harness 的深度适配。
 

@@ -1,6 +1,7 @@
 # RFC-001 · 本地存储、并发边界与崩溃对账
 
-- **状态**：Implemented
+> **Implemented · 历史定稿快照**　本文已冻结，不再随代码更新。现行契约见[本地数据与崩溃恢复](../architecture/storage.md)。
+
 - **核心模块**：`engine/internal/store`、`engine/internal/reconcile`、`engine/internal/domain`
 
 本地引擎采用单文件 SQLite WAL 存储，使实体状态变更与审计事件在同一事务内原子提交。普通本地写请求使用乐观并发前提（`expected_revision_digest` 与状态 CAS），在不可逆的外部交付边界（`deliveries`）使用强 `idempotency_key` 与只读探测对账。

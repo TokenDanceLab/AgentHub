@@ -1,17 +1,28 @@
 # AgentHub RFCs
 
-本目录维护 AgentHub v2 的公开设计规范（RFC），供维护者与外部贡献者对齐核心边界、不变量和演进方向。
+要了解工作台如何运行，请从[运行架构](../architecture.md)进入对应的架构文档或接口参考。RFC 保存提案与当时的设计背景。
 
-- 代码目录：`engine/`、`ui/`、`shell/`、`pkg/`
-- 工程约束与验证入口见 [AGENTS.md](../../AGENTS.md)，运行架构总览见 [architecture.md](../architecture.md)，产品长期方向见 [ROADMAP.md](../../ROADMAP.md)。
+## 方向与提案
 
-## RFC 索引
+| 文档 | 状态 | 讨论范围 |
+|---|---|---|
+| [RFC-005](005-remote-access-and-evolution.md) | Active Direction | 多设备、多环境、Connect、Relay 与团队协作的边界 |
+| [RFC-006](006-harness-ecosystem-and-builtin-agent.md) | Draft | 内置运行器及各 Harness 的后续适配选择 |
 
-| 编号 | 标题 | 状态 | 覆盖模块 |
-|---|---|---|---|
-| [RFC-001](001-storage-and-reconciliation.md) | 本地存储、并发边界与崩溃对账 | Implemented | `engine/internal/store`、`engine/internal/reconcile` |
-| [RFC-002](002-harness-drivers-and-process-tree.md) | 通用 Harness 抽象、协议驱动与进程树托管 | Implemented | `engine/internal/harness`、`engine/internal/proc`、`pkg/winjob` |
-| [RFC-003](003-revision-digest-and-delivery.md) | 修订指纹、双模式 Git 交付与本地协议 | Implemented | `engine/internal/adapter/git`、`engine/internal/server`、`engine/internal/mcp` |
-| [RFC-004](004-workbench-ui-and-desktop-shell.md) | 共用工作台 UI 与 MyGo 桌面宿主 | Implemented | `ui/`、`shell/`、`engine/embedded` |
-| [RFC-005](005-remote-access-and-evolution.md) | 多环境执行、中心化中继与六阶段演进架构 | Active Direction | 产品阶段边界与端云拓扑 |
-| [RFC-006](006-harness-ecosystem-and-builtin-agent.md) | Harness 生态深化与内置 Agent 提案 | Draft | `engine/internal/harness`、`tdagent` 演进方向 |
+## 已落地的历史快照
+
+以下 RFC 均为 **Implemented**，正文冻结，可能与后续版本不同。修改已实现的行为时更新右栏文档。
+
+| 历史设计 | 现行契约 |
+|---|---|
+| [RFC-001 · 存储和对账](001-storage-and-reconciliation.md) | [数据模型与恢复](../architecture/storage.md) |
+| [RFC-002 · 驱动和进程树](002-harness-drivers-and-process-tree.md) | [运行器接入](../reference/harnesses.md)、[运行与资源释放](../architecture/storage.md#运行与资源释放) |
+| [RFC-003 · 指纹、交付和本地协议](003-revision-digest-and-delivery.md) | [交付](../architecture/delivery.md)、[HTTP 与 SSE](../reference/local-api.md)、[MCP 边界](../architecture.md) |
+| [RFC-004 · 工作台和桌面壳](004-workbench-ui-and-desktop-shell.md) | [宿主边界](../architecture/desktop.md) |
+
+## 提案生命周期
+
+1. 在 Issue 中说明用户遇到的问题。涉及多模块边界、协议兼容性或持久化取舍时，再提交带编号的 Draft，写清约束、备选方案、迁移和验证办法。局部修正直接走 PR。
+2. 讨论中更新提案。Active Direction 表示认可演进方向，实际排期和待验目标见[路线图](../../ROADMAP.md)。
+3. 实现落地的 PR 同步更新正式架构、接口参考和受影响的指南，必要时追加[决策记录](../decisions.md)。在提案顶部标记 Implemented，链接到现行契约，移入上方历史表，并从 [llms.txt](../../llms.txt) 的活跃提案中移除。
+4. 冻结后保留原文。新设计另开提案并引用原编号。历史版本的行为查阅对应 Git 标签和发布说明。

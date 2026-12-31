@@ -1,6 +1,7 @@
 # RFC-002 · 通用 Harness 抽象、协议驱动与进程树托管
 
-- **状态**：Implemented
+> **Implemented · 历史定稿快照**　本文已冻结，不再随代码更新。现行契约见[Harness Profile 与 ACP](../reference/harnesses.md)和[运行与资源释放](../architecture/storage.md#运行与资源释放)。
+
 - **核心模块**：`engine/internal/harness`、`engine/internal/proc`、`pkg/winjob`、`pkg/pathguard`
 
 AgentHub 将执行层拆为四个正交层次：**进程树与环境边界**、**协议驱动**、**声明式 Harness Profile**、**持久化审批闸门**。内核仅依赖窄接口 `HarnessDriver`，新增 Coding Agent 工具只需声明 Profile 或增加一个轻量驱动，无需改动状态机、存储、Git 适配或 UI。
