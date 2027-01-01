@@ -77,26 +77,34 @@ export function useComposer({
   const { t } = useI18n()
   const { thread, allowed_actions } = detail
   const activeRun = !!run && run.resource_state !== 'quiescent'
-  const [runtimeMode, setRuntimeMode] = useState<RuntimeMode>(thread.runtime_mode || 'auto_edit')
-  const runtimeModeRef = useRef<RuntimeMode>(runtimeMode)
+  const initialMode = thread.runtime_mode || 'auto_edit'
+  const [runtimeMode, setRuntimeMode] = useState<RuntimeMode>(initialMode)
+  const confirmedModeRef = useRef<RuntimeMode>(initialMode)
   const runtimeRequest = useRef(0)
   const [busy, setBusy] = useState(false)
   const [editingQueuedId, setEditingQueuedId] = useState<string | null>(null)
   const editingQueuedIdRef = useRef<string | null>(null)
+  const editingQueuedModeRef = useRef<RuntimeMode | null>(null)
+  const editingModeTouchedRef = useRef(false)
   const lock = useRef(false)
   const prompt = usePromptDraft(thread.thread_id)
   const skills = useProjectSkills(thread.project_id, online, skillsRefreshKey)
 
-  function trackEditingQueued(id: string | null) {
+  useEffect(() => {
+    confirmedModeRef.current = thread.runtime_mode || 'auto_edit'
+  }, [thread.runtime_mode])
+
+  function trackEditingQueued(id: string | null, queuedMode: RuntimeMode | null = null) {
     editingQueuedIdRef.current = id
+    editingQueuedModeRef.current = queuedMode
+    editingModeTouchedRef.current = false
     setEditingQueuedId(id)
   }
 
   useEffect(() => {
     const editing = editingQueuedIdRef.current
     if (editing && !(detail.queue ?? []).some(item => item.queue_id === editing)) {
-      editingQueuedIdRef.current = null
-      setEditingQueuedId(null)
+      trackEditingQueued(null)
     }
   }, [detail.queue])
 
@@ -145,7 +153,7 @@ export function useComposer({
 
   function editQueuedItem(item: QueuedTurn) {
     if (prompt.draft.text.trim()) return
-    trackEditingQueued(item.queue_id)
+    trackEditingQueued(item.queue_id, item.runtime_mode)
     prompt.edit({
       text: item.instruction,
       selection: item.harness_id,
@@ -174,18 +182,19 @@ export function useComposer({
   }
 
   async function changeRuntimeMode(next: RuntimeMode) {
-    const previous = runtimeModeRef.current
-    runtimeModeRef.current = next
+    if (editingQueuedIdRef.current !== null) {
+      editingModeTouchedRef.current = next !== editingQueuedModeRef.current
+    }
     setRuntimeMode(next)
-    if (online && next !== (thread.runtime_mode || 'auto_edit')) {
+    if (online && next !== confirmedModeRef.current) {
       const seq = ++runtimeRequest.current
       try {
         await api.updateThread(thread.thread_id, { runtime_mode: next })
+        confirmedModeRef.current = next
         if (runtimeRequest.current === seq) onChanged()
       } catch (error) {
         if (runtimeRequest.current === seq) {
-          runtimeModeRef.current = previous
-          setRuntimeMode(previous)
+          setRuntimeMode(confirmedModeRef.current)
         }
         onError(error)
       }
@@ -234,13 +243,16 @@ export function useComposer({
   const start: ComposerStart = (id, instruction, resume, mode, options) =>
     submit('start_run', async () => {
       const editedQueuedId = editingQueuedIdRef.current
+      const effectiveMode = editedQueuedId && !editingModeTouchedRef.current
+        ? (editingQueuedModeRef.current ?? mode)
+        : mode
       if (options?.model || options?.reasoningEffort) {
-        await api.startRun(thread.thread_id, id, instruction, resume, mode, {
+        await api.startRun(thread.thread_id, id, instruction, resume, effectiveMode, {
           model: options.model,
           reasoning_effort: options.reasoningEffort,
         })
       } else {
-        await api.startRun(thread.thread_id, id, instruction, resume, mode)
+        await api.startRun(thread.thread_id, id, instruction, resume, effectiveMode)
       }
       if (editedQueuedId) {
         try {
@@ -259,7 +271,7 @@ export function useComposer({
         await api.updateQueuedTurn(thread.thread_id, editedQueuedId, {
           instruction,
           harness_id: id,
-          runtime_mode: mode,
+          ...(editingModeTouchedRef.current ? { runtime_mode: mode } : {}),
           ...(options?.model ? { model: options.model } : {}),
           ...(options?.reasoningEffort ? { reasoning_effort: options.reasoningEffort } : {}),
         })

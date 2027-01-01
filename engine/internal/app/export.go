@@ -111,9 +111,10 @@ func exportFilename(thread domain.Thread, ext string) string {
 	return "agenthub-" + slug + "-" + id + ext
 }
 
-// ExportThread renders a secret-free transcript of one thread as Markdown or
-// JSON. Only already-redacted persisted output items, instructions and run
-// metadata are included; approval payloads and attachments are never exported.
+// ExportThread renders a redacted retained run transcript (user instructions
+// are preserved as entered) of one thread as Markdown or JSON. Only
+// already-redacted persisted output items, instructions and run metadata are
+// included; approval payloads and attachments are never exported.
 func (s *Service) ExportThread(ctx context.Context, threadID, format string) (domain.ThreadExport, error) {
 	normalized := strings.ToLower(strings.TrimSpace(format))
 	if normalized == "" {

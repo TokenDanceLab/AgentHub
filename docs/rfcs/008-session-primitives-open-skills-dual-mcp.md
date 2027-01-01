@@ -47,10 +47,10 @@ AgentHub 目前通过运行器的会话引用续接对话。切换运行器后�
 | # | 工作 | 落点与边界 | 状态 | 为什么需要 |
 |---|---|---|---|---|
 | 1 | 收敛 `app.Service` 协作者 | 在 `engine/internal/app` 内抽出运行生命周期（创建、取消、结束、队列派发与恢复）与会话准备（设置读取、Skills 选择、MCP 解析与执行上下文构建）；HTTP 可保留组合接口，内部按窄接口调用 | **未完成**（仍为单结构，`runDirector` / `threadWriter` / `approvalGate` 未抽出） | 委派、级联取消与权限只缩不扩需要明确的共享事务边界 |
-| 2 | 增量线程刷新与 SSE 补读 | `GET /api/v1/threads/{id}` 已存在；补 `Last-Event-ID` / `?since=<seq>` 回放与 `{kind:"reset"}` 溢出信号，前端把线程摘要与选中线程详情分开缓存，`health` 直接读取元数据 | **未完成**：`GET /api/v1/threads/{id}` 已实现，但前端收到 `change` 仍刷新完整快照，SSE 尚无回放与 `reset`，`GetHealth` 仍读取快照 | 多会话并发时全量快照刷新成本随线程数放大 |
+| 2 | 增量线程刷新与 SSE 补读 | `GET /api/v1/threads/{id}` 与轻量 `GetHealth` 已实现；补 `Last-Event-ID` / `?since=<seq>` 回放与 `{kind:"reset"}` 溢出信号，前端把线程摘要与选中线程详情分开缓存 | **未完成**：`GET /api/v1/threads/{id}` 与轻量 `GetHealth` 已实现，但前端收到 `change` 仍刷新完整快照，SSE 尚无回放与 `reset` | 多会话并发时全量快照刷新成本随线程数放大 |
 | 3 | 声明式能力位与 `SessionSpec` | `HarnessCapabilities` 已有 `mcp_stdio`、`mcp_http`、`mcp_sse`、`native_skills`、`session_resume`、`session_fork`、`steer`；`app` 物化 `domain.SessionSpec`（MCP、Skills 前缀、模式上限）到 `TurnRequest`；`acp/approval_mapper.go` 已拆出 | **已实现**（`session_fork` 与 `steer` 仅保留能力位，驱动尚未消费） | 编排层只读能力位，不按运行器名称分支 |
 | 4 | 事务迁移器 `store/migrate.go` | 顺序编号迁移表，每个迁移在单个 `BEGIN IMMEDIATE` 事务内执行，配 `pragma_table_info` / `IF NOT EXISTS` 幂等守卫，并写入 `PRAGMA user_version` | **已实现（版本 3）** | `v0004` 需要可审计的迁移路径与失败回滚 |
-| 5 | 拆分 `ExecutionPane` 与开放注册表 | 已抽出 `useComposer.ts`（带类型引用记录）与 `useThreadFind.ts`；`PreviewRegistry` 与 `registerPreviewRenderer` 已开放；检查器标签与命令面板走注册表 | **已实现**；队列编辑、立即发送与权限修改的竞态仍未解决，需要引擎提供原子队列派发 | `$skill`、`#thread` 与引用卡片都落在输入框，先收口状态与注册表 |
+| 5 | 拆分 `ExecutionPane` 与开放注册表 | 已抽出 `useComposer.ts` 与 `useThreadFind.ts`；`PreviewRegistry` 与 `registerPreviewRenderer` 已开放；检查器标签与命令面板走注册表 | **已实现**；立即发送与自动派发仍需引擎提供原子队列派发 | `$skill`、`#thread` 与引用卡片都落在输入框，先收口状态与注册表 |
 
 后端包的职责边界（均已登记在 `engine/internal/architecture/architecture_test.go` 的边表中）：
 
@@ -209,9 +209,10 @@ CREATE INDEX IF NOT EXISTS delegations_parent_run ON delegations(parent_run_id);
 
 **尚未完成**
 
-- 增量刷新与 SSE 补读：前端收到 `change` 仍重读完整快照；SSE 无 `Last-Event-ID` / `since` 回放与 `{kind:"reset"}` 溢出信号；`GetHealth` 仍读取完整快照；`getThread` 尚未被 UI 消费。
+- 增量刷新与 SSE 补读：前端收到 `change` 仍重读完整快照；SSE 无 `Last-Event-ID` / `since` 回放与 `{kind:"reset"}` 溢出信号；`getThread` 尚未被 UI 消费。
 - `app.Service` 协作者收敛：运行生命周期、会话准备与队列派发仍在同一结构中，`runDirector` / `threadWriter` / `approvalGate` 未抽出。
-- 引擎侧原子队列派发：队列编辑先删除再复制、立即发送先启动再删除队列项、权限乐观更新失败后的恢复，以及自动派发先出队再启动失败的竞态仍待修复。
+- 引擎侧原子队列派发：立即发送先启动再删除队列项，以及自动派发先出队再启动失败的竞态仍待在引擎侧原子化。
+- 结构化输出字节上限：256 KiB 目前仅约束纯文本尾窗，结构化 `message`/`reasoning` 项的单项与总字节预算仍待收敛。
 - 原生 Skill 禁用语义：声明 `native_skills` 时发送前不剥离已禁用或未批准 token；`session/fork` 注入路径未接入。
 - 实机验证：内置 ACP 运行器对 `mcpCapabilities.http` 的实际支持分布，以及导出与脱敏在真实长会话上的行为，尚未形成可复现记录。
 

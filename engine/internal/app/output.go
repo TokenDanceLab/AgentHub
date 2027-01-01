@@ -254,6 +254,9 @@ func (s *runSink) publishItemUpdateLocked(item *domain.RunItem, eventType string
 	})
 }
 
+// flushItemStreamLocked emits the final held suffix of a stream filter at run
+// termination. Mid-run metadata events must never finalize a filter: a held
+// prefix may be one half of a secret split across later chunks.
 func (s *runSink) flushItemStreamLocked(stream *proc.OutputFilter, itemID *string, now int64, eventType string) {
 	id := *itemID
 	*itemID = ""
@@ -280,14 +283,6 @@ func (s *runSink) recordItemLocked(ev domain.TurnEvent) *domain.RunItem {
 		s.itemIdx = make(map[string]int)
 	}
 	switch ev.Kind {
-	case "", "text_delta", "thinking", "reasoning":
-	default:
-		// A non-text item ends the active structured text stream; flush any
-		// held secret prefix into its item before switching.
-		s.flushItemStreamLocked(&s.messageFilter, &s.messageItemID, now, "run.text_delta")
-		s.flushItemStreamLocked(&s.reasoningFilter, &s.reasoningItemID, now, "run.thinking")
-	}
-	switch ev.Kind {
 	case "", "text_delta":
 		if ev.Delta == "" {
 			return nil
@@ -303,7 +298,6 @@ func (s *runSink) recordItemLocked(ev domain.TurnEvent) *domain.RunItem {
 			last.FinishedAt = now
 			return last
 		}
-		s.flushItemStreamLocked(&s.messageFilter, &s.messageItemID, now, "run.text_delta")
 		delta := s.messageFilter.Chunk(ev.Delta, false)
 		s.itemCounter++
 		item := domain.RunItem{
@@ -333,7 +327,6 @@ func (s *runSink) recordItemLocked(ev domain.TurnEvent) *domain.RunItem {
 			last.FinishedAt = now
 			return last
 		}
-		s.flushItemStreamLocked(&s.reasoningFilter, &s.reasoningItemID, now, "run.thinking")
 		chunk := s.reasoningFilter.Chunk(chunkText, false)
 		s.itemCounter++
 		item := domain.RunItem{

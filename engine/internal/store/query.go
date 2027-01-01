@@ -42,7 +42,9 @@ func getEnvironment(ctx context.Context, q queryer) (domain.EnvironmentMeta, err
 	}
 	env.Settings = domain.DefaultEnvironmentSettings()
 	if raw != "" {
-		_ = json.Unmarshal([]byte(raw), &env.Settings)
+		if err := json.Unmarshal([]byte(raw), &env.Settings); err != nil {
+			return domain.EnvironmentMeta{}, domain.WrapError(domain.ErrCodeStoreCorrupt, "environment settings JSON is corrupt", err)
+		}
 	}
 	return env, nil
 }
@@ -82,7 +84,9 @@ func scanProject(row scanner) (domain.Project, error) {
 		return domain.Project{}, err
 	}
 	if raw != "" {
-		_ = json.Unmarshal([]byte(raw), &p.Settings)
+		if err := json.Unmarshal([]byte(raw), &p.Settings); err != nil {
+			return domain.Project{}, domain.WrapError(domain.ErrCodeStoreCorrupt, "project settings JSON is corrupt", err)
+		}
 	}
 	return p, nil
 }

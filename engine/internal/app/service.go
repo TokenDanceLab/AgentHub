@@ -147,6 +147,11 @@ type Service struct {
 	setupMu        sync.Mutex
 	worktreeSetups map[string]bool
 
+	// Serialize the read-modify-write of persisted settings so concurrent
+	// PATCHes cannot drop each other's fields.
+	envSettingsMu     sync.Mutex
+	projectSettingsMu sync.Mutex
+
 	wg sync.WaitGroup
 }
 
@@ -301,6 +306,8 @@ func (s *Service) SubscribeEvents(ctx context.Context) (<-chan domain.LiveEvent,
 }
 
 func (s *Service) UpdateEnvironmentSettings(ctx context.Context, in domain.EnvironmentSettingsPatch) (domain.EnvironmentMeta, error) {
+	s.envSettingsMu.Lock()
+	defer s.envSettingsMu.Unlock()
 	current, err := s.store.GetEnvironment(ctx)
 	if err != nil {
 		if !domain.HasCode(err, domain.ErrCodeNotFound) {

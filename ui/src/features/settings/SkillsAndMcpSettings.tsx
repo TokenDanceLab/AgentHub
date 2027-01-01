@@ -129,10 +129,8 @@ export function SkillsAndMcpSettings({
   const [draft, setDraft] = useState<ServerDraft>(EMPTY_DRAFT)
   const [error, setError] = useState('')
   const [approving, setApproving] = useState<string | null>(null)
-  const [approvedLocal, setApprovedLocal] = useState<Record<string, string>>({})
 
   useEffect(() => {
-    setApprovedLocal({})
     setApproving(null)
   }, [projectId])
 
@@ -180,10 +178,9 @@ export function SkillsAndMcpSettings({
     for (const [name, hash] of Object.entries(projectSettings?.approved_skills ?? {})) {
       existing[name.toLowerCase()] = hash
     }
-    const approved_skills = { ...existing, ...approvedLocal, [key]: skill.content_hash }
+    const approved_skills = { ...existing, [key]: skill.content_hash }
     try {
       await api.updateProject(projectId, { settings: { approved_skills } })
-      setApprovedLocal(prev => ({ ...prev, [key]: skill.content_hash! }))
       setLocalRefresh(value => value + 1)
       onProjectUpdated?.()
     } catch (caught) {

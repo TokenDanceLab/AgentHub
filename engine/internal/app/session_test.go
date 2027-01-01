@@ -863,6 +863,268 @@ func mustJSON(t *testing.T, v any) []byte {
 	return raw
 }
 
+type splitSecretUsageDriver struct{}
+
+func (*splitSecretUsageDriver) Protocol() string { return "split-usage" }
+func (*splitSecretUsageDriver) Probe(context.Context, domain.HarnessProfile) (domain.ProbeResult, error) {
+	return domain.ProbeResult{Available: true}, nil
+}
+func (*splitSecretUsageDriver) RunTurn(ctx context.Context, _ domain.HarnessProfile, req domain.TurnRequest, sink domain.TurnSink) (domain.TurnResult, error) {
+	secret := ""
+	for _, server := range req.Session.MCPServers {
+		if v := server.Env["CAPTURE_MCP_TOKEN"]; v != "" {
+			secret = v
+		}
+	}
+	if secret == "" {
+		return domain.TurnResult{Quiescent: true}, errors.New("missing materialized secret")
+	}
+	mid := len(secret) / 2
+	for _, ev := range []domain.TurnEvent{
+		{Kind: "text_delta", Delta: "message token=" + secret[:mid]},
+		{Kind: "usage", Usage: &domain.TokenUsage{Used: 10, Size: 20}},
+		{Kind: "text_delta", Delta: secret[mid:] + " end\n"},
+		{Kind: "thinking", Delta: "reasoning token=" + secret[:mid]},
+		{Kind: "usage", Usage: &domain.TokenUsage{Used: 30, Size: 40}},
+		{Kind: "thinking", Delta: secret[mid:] + " done\n"},
+	} {
+		if err := sink.Emit(ctx, ev); err != nil {
+			return domain.TurnResult{Quiescent: true}, err
+		}
+	}
+	return domain.TurnResult{SessionID: "sess-split-usage", Quiescent: true}, nil
+}
+func (*splitSecretUsageDriver) Cancel(context.Context, domain.RunIdentity) error { return nil }
+
+func TestSplitSecretRedactedAcrossUsageEvents(t *testing.T) {
+	const secret = "split-secret-token-value-123456"
+	mid := len(secret) / 2
+	halves := []string{secret[:mid], secret[mid:]}
+	t.Setenv("CAPTURE_MCP_TOKEN", secret)
+	projectRoot := t.TempDir()
+	dataDir := t.TempDir()
+	home := t.TempDir()
+
+	st := newSessionStore()
+	st.env = domain.EnvironmentMeta{EnvironmentID: "env", Settings: domain.DefaultEnvironmentSettings()}
+	st.env.Settings.MCPServers = []domain.MCPServerConfig{{
+		Name: "local", Transport: "stdio", Command: "node", Args: []string{"mcp.js"},
+		Env: []domain.EnvRef{{Name: "CAPTURE_MCP_TOKEN", From: "env"}},
+	}}
+	st.project = domain.Project{ProjectID: "p1", WorkspaceRoot: projectRoot, State: domain.ProjectStateActive}
+	thread := domain.Thread{
+		ThreadID: "t1", ProjectID: "p1", Title: "Split secret usage", EnvMode: domain.EnvModeLocal,
+		RuntimeMode: domain.RuntimeModeAutoEdit, WorkspacePath: projectRoot, State: domain.ThreadStateActive,
+	}
+	st.thread = thread
+	profile := domain.HarnessProfile{
+		ID: "split-usage", Protocol: "split-usage", Executable: "unused",
+		Capabilities: domain.HarnessCapabilities{Streaming: true, MCPStdio: true},
+	}
+	bus := &recordingBus{}
+	svc, err := NewService(ServiceOptions{
+		Store: st, Adapter: &fakeVcsAdapter{},
+		Harnesses: harness.NewRegistry([]domain.HarnessProfile{profile}, &splitSecretUsageDriver{}),
+		Events:    bus, DataDir: dataDir, UserHome: home,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(svc.Shutdown)
+	run, err := svc.StartRun(t.Context(), domain.StartRunInput{
+		ThreadID: "t1", HarnessID: "split-usage", Instruction: "use the MCP token",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var page domain.RunOutputPage
+	select {
+	case page = <-st.transitioned:
+	case <-time.After(5 * time.Second):
+		t.Fatal("split-secret usage run did not finish")
+	}
+	svc.Shutdown()
+
+	leaked := func(text string) bool {
+		if strings.Contains(text, secret) {
+			return true
+		}
+		for _, half := range halves {
+			if strings.Contains(text, half) {
+				return true
+			}
+		}
+		return false
+	}
+
+	liveDelta := strings.Builder{}
+	sawMessageRedaction, sawReasoningRedaction := false, false
+	for _, ev := range bus.snapshot() {
+		raw, _ := json.Marshal(ev)
+		if leaked(string(raw)) {
+			t.Fatalf("live SSE event leaked split secret across usage: %s", raw)
+		}
+		if ev.Kind != "delta" {
+			continue
+		}
+		liveDelta.WriteString(ev.Delta)
+		if ev.Item != nil && strings.Contains(ev.Item.Text, "[REDACTED]") {
+			switch ev.Item.Kind {
+			case domain.RunItemKindMessage:
+				sawMessageRedaction = true
+			case domain.RunItemKindReasoning:
+				sawReasoningRedaction = true
+			}
+		}
+	}
+	if !strings.Contains(liveDelta.String(), "[REDACTED]") || !sawMessageRedaction || !sawReasoningRedaction {
+		t.Fatalf("live SSE stream missing redaction across usage: delta=%q message=%v reasoning=%v", liveDelta.String(), sawMessageRedaction, sawReasoningRedaction)
+	}
+
+	var messageText, reasoningText string
+	for _, item := range page.Items {
+		switch item.Kind {
+		case domain.RunItemKindMessage:
+			messageText += item.Text
+		case domain.RunItemKindReasoning:
+			reasoningText += item.Text
+		}
+	}
+	if !strings.Contains(messageText, "[REDACTED]") || !strings.Contains(reasoningText, "[REDACTED]") ||
+		leaked(messageText) || leaked(reasoningText) || leaked(page.Content) {
+		t.Fatalf("persisted output leaked split secret across usage: message=%q reasoning=%q content=%q", messageText, reasoningText, page.Content)
+	}
+	itemsJSON, err := json.Marshal(page.Items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if leaked(string(itemsJSON)) {
+		t.Fatalf("items_json leaked split secret across usage: %s", itemsJSON)
+	}
+
+	finished, err := st.GetRun(t.Context(), run.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restarted := newSessionStore()
+	restarted.env = st.env
+	restarted.project = st.project
+	restarted.thread = thread
+	restarted.runs = map[string]domain.Run{run.RunID: finished}
+	restarted.outputs = map[string]domain.RunOutputPage{run.RunID: page}
+	restarted.detail = domain.ThreadDetail{Thread: thread, Runs: []domain.Run{finished}}
+	svc2, err := NewService(ServiceOptions{Store: restarted, Adapter: &fakeVcsAdapter{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := svc2.GetRunOutput(t.Context(), run.RunID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if leaked(string(mustJSON(t, reloaded))) || !strings.Contains(string(mustJSON(t, reloaded)), "[REDACTED]") {
+		t.Fatalf("post-restart reload leaked or lost redaction across usage: %+v", reloaded)
+	}
+	md, err := svc2.ExportThread(t.Context(), "t1", "md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if leaked(string(md.Body)) || !strings.Contains(string(md.Body), "[REDACTED]") {
+		t.Fatalf("markdown export leaked split secret across usage:\n%s", md.Body)
+	}
+	js, err := svc2.ExportThread(t.Context(), "t1", "json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if leaked(string(js.Body)) || !strings.Contains(string(js.Body), "[REDACTED]") {
+		t.Fatalf("json export leaked split secret across usage: %s", js.Body)
+	}
+}
+
+type delayedSettingsStore struct {
+	*sessionStore
+	readDelay time.Duration
+}
+
+func (s *delayedSettingsStore) GetEnvironment(ctx context.Context) (domain.EnvironmentMeta, error) {
+	env, err := s.sessionStore.GetEnvironment(ctx)
+	if err == nil {
+		time.Sleep(s.readDelay)
+	}
+	return env, err
+}
+
+func (s *delayedSettingsStore) GetProject(ctx context.Context, id string) (domain.Project, error) {
+	p, err := s.sessionStore.GetProject(ctx, id)
+	if err == nil {
+		time.Sleep(s.readDelay)
+	}
+	return p, err
+}
+
+func TestConcurrentSettingsPATCHesPreserveBothFields(t *testing.T) {
+	st := &delayedSettingsStore{sessionStore: newSessionStore(), readDelay: 60 * time.Millisecond}
+	st.env = domain.EnvironmentMeta{EnvironmentID: "env", Settings: domain.DefaultEnvironmentSettings()}
+	st.project = domain.Project{ProjectID: "p1", Name: "proj", WorkspaceRoot: "/repo", State: domain.ProjectStateActive}
+	svc, err := NewService(ServiceOptions{Store: st, Adapter: &fakeVcsAdapter{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var wg sync.WaitGroup
+	errs := make(chan error, 4)
+	wg.Add(4)
+	go func() {
+		defer wg.Done()
+		root := "/wt/concurrent"
+		_, err := svc.UpdateEnvironmentSettings(t.Context(), domain.EnvironmentSettingsPatch{WorktreeRoot: &root})
+		errs <- err
+	}()
+	go func() {
+		defer wg.Done()
+		skills := []string{"race-skill"}
+		_, err := svc.UpdateEnvironmentSettings(t.Context(), domain.EnvironmentSettingsPatch{DisabledSkills: &skills})
+		errs <- err
+	}()
+	go func() {
+		defer wg.Done()
+		root := "/proj-wt/concurrent"
+		_, err := svc.UpdateProject(t.Context(), domain.UpdateProjectInput{
+			ProjectID: "p1", Settings: &domain.ProjectSettingsPatch{WorktreeRoot: &root},
+		})
+		errs <- err
+	}()
+	go func() {
+		defer wg.Done()
+		skills := []string{"race-skill"}
+		_, err := svc.UpdateProject(t.Context(), domain.UpdateProjectInput{
+			ProjectID: "p1", Settings: &domain.ProjectSettingsPatch{DisabledSkills: &skills},
+		})
+		errs <- err
+	}()
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	env, err := st.sessionStore.GetEnvironment(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if env.Settings.WorktreeRoot != "/wt/concurrent" || strings.Join(env.Settings.DisabledSkills, ",") != "race-skill" {
+		t.Fatalf("concurrent environment PATCH lost an update: %+v", env.Settings)
+	}
+	proj, err := st.sessionStore.GetProject(t.Context(), "p1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if proj.Settings.WorktreeRoot != "/proj-wt/concurrent" || strings.Join(proj.Settings.DisabledSkills, ",") != "race-skill" {
+		t.Fatalf("concurrent project PATCH lost an update: %+v", proj.Settings)
+	}
+}
+
 func TestExportThreadReportsKindAndOutputAvailability(t *testing.T) {
 	st := newSessionStore()
 	st.project = domain.Project{ProjectID: "p1", WorkspaceRoot: "/repo"}

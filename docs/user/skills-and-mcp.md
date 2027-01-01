@@ -103,7 +103,7 @@ ACP 探测在 `initialize` 握手后会尝试打开一个临时探测会话以�
 - **Session ID**（中文界面「运行会话 ID」）是运行器原生的会话引用，对应 `ThreadDetail.active_session_ref`，取该线程各 Run 中最近一个非空 `harness_session_ref`；没有可续接会话的线程不显示该行。它会随运行器变化或失效，不能替代 Thread ID。
 - 点击 **Export Markdown**（「导出 Markdown」）下载当前线程的 Markdown 记录。
 
-导出只读取已落盘的已脱敏输出、每个 Run 的元数据与指令原文；不包含审批载荷、附件或运行器私有历史。输出窗口按最近 256 KiB 保留，更早的输出不会出现在导出中。尚未落盘的运行中输出或缺少输出记录的 Run 会标记 `output_unavailable: true`，而不是伪装成空输出。
+导出只读取已落盘的输出、每个 Run 的元数据与指令原文；不包含审批载荷、附件或运行器私有历史。纯文本尾窗按最近 256 KiB 保留，结构化运行项按引擎当前保留的项导出（完整历史与结构化字节上限规划见 RFC-008）。尚未落盘的运行中输出或缺少输出记录的 Run 会标记 `output_unavailable: true`，而不是伪装成空输出。
 
 需要 JSON 或由脚本调用本机 API 时：
 

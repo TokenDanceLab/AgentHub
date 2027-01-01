@@ -519,3 +519,23 @@ func TestFailPlannedDeliveryAndUncertainSettleOnSupersededRevision(t *testing.T)
 	must(t, err)
 	equal(t, oldRev.State, domain.RevisionStateDelivered)
 }
+
+func TestCorruptSettingsJSONReturnsStoreCorrupt(t *testing.T) {
+	ctx := t.Context()
+	s := open(t, t.TempDir())
+
+	_, err := s.UpdateEnvironmentSettings(ctx, domain.DefaultEnvironmentSettings(), 1)
+	must(t, err)
+	_, err = s.db.ExecContext(ctx, `UPDATE environment_meta SET settings_json='{"disabled_skills":"broken"}' WHERE id=1`)
+	must(t, err)
+	_, err = s.GetEnvironment(ctx)
+	code(t, err, domain.ErrCodeStoreCorrupt)
+
+	p := project(t, s)
+	_, err = s.db.ExecContext(ctx, `UPDATE projects SET settings_json='{"disabled_skills":"broken"}' WHERE project_id=?`, p.ProjectID)
+	must(t, err)
+	_, err = s.GetProject(ctx, p.ProjectID)
+	code(t, err, domain.ErrCodeStoreCorrupt)
+	_, err = s.ListProjects(ctx)
+	code(t, err, domain.ErrCodeStoreCorrupt)
+}

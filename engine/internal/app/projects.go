@@ -104,6 +104,8 @@ func (s *Service) UpdateProject(ctx context.Context, in domain.UpdateProjectInpu
 	if strings.TrimSpace(in.ProjectID) == "" {
 		return domain.Project{}, domain.NewError(domain.ErrCodeInvalidRequest, "project_id is required")
 	}
+	s.projectSettingsMu.Lock()
+	defer s.projectSettingsMu.Unlock()
 	p, err := s.store.GetProject(ctx, in.ProjectID)
 	if err != nil {
 		return domain.Project{}, err

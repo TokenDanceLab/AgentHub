@@ -77,7 +77,7 @@ GET 不带正文。JSON 正文最多 1 MiB，提交单个对象，拒绝未知�
 ### Skill 发现与解析规则
 
 - **发现根与优先级**：`<data_dir>/skills`（`data`）> `~/.agents/skills`（`user`）> `<workspace_root>/.agents/skills` 与 `<workspace_root>/.claude/skills`（`project`）。同名 Skill 以高优先级根为准，低优先级条目被遮蔽。
-- **项目批准**：`source: "project"` 的 Skill 默认 `approval_required: true`、`approved: false`，不会进入 `$skill` 有效集合，也不遮挡其他来源的同名 Skill。批准记录保存在项目设置 `approved_skills` 映射中，键为小写 Skill 名称、值为 `SKILL.md` 的 `content_hash`（SHA-256，小写十六进制），例如 `{"approved_skills": {"release-notes": "<sha256>"}}`；内容变化后 `content_hash` 改变，旧批准失效。批准与撤销通过 `PATCH /api/v1/projects/{id}` 的 `settings.approved_skills`（传 `{}` 清空）或 **Settings → Skills & MCP** 完成；`content_hash` 可从 `GET /api/v1/skills?project_id=<id>` 获取。
+- **项目批准**：`source: "project"` 的 Skill 默认 `approval_required: true`、`approved: false`，不会进入 `$skill` 有效集合，也不遮挡其他来源的同名 Skill。批准记录保存在项目设置 `approved_skills` 映射中，键为小写 Skill 名称、值为 `SKILL.md` 的 `content_hash`（SHA-256，小写十六进制），例如 `{"approved_skills": {"release-notes": "<sha256>"}}`；内容变化后 `content_hash` 改变，旧批准失效。批准可通过 **Settings → Skills & MCP** 或 `PATCH /api/v1/projects/{id}` 的 `settings.approved_skills` 完成；撤销项目批准通过 `PATCH /api/v1/projects/{id}`（传 `{}` 清空或删去对应键）完成，`content_hash` 可从 `GET /api/v1/skills?project_id=<id>` 获取。
 - **禁用来源**：`disabled` 为环境级与项目级 `disabled_skills` 的并集（小写化、去空白、去重）；`disabled_by` 标明禁用来源：`environment`、`project` 或 `both`。禁用只做减法，项目级不能重新启用环境级禁用项。
 - **frontmatter 规则**：文件必须以 YAML frontmatter 开头；`name` 匹配 `^[a-z][a-z0-9-]{0,63}$` 且与目录名一致；`description` 必填且不超过 1,024 个字符；可选 `user-invocable: false`（也接受 `user_invocable` 或 `userInvocationOnly`）把它排除出 `$skill` 调用集合；`license`、`compatibility`、`metadata` 等其他键被忽略。支持受限 YAML 子集：普通或带引号标量、`|` / `>` 块标量与缩进续行。
 - **上限与越界**：单个 `SKILL.md` 最多读取 64 KiB，每个发现根最多处理 200 个目录项。经符号链接或 `..` 逃出发现根的条目、非法 frontmatter、缺必填字段或名称与目录不符的条目会被跳过，不影响其他 Skill。
@@ -97,7 +97,7 @@ GET 不带正文。JSON 正文最多 1 MiB，提交单个对象，拒绝未知�
 | `url`、`headers` | 仅 `http`。`url` 必填（≤2,048 字符、绝对 `http(s)` URL、不得内嵌用户凭据），可含 `${ENV}` 占位符；`headers` 元素为 `{"name":…,"from":"env","template":"Bearer ${ENV}"}`，`from` 必须为 `env`，模板 ≤1,024 字符且至少引用一个 `${ENV}`。 |
 | `enabled` | 可选布尔；显式 `false` 可在该层禁用 server。项目层同名项整体覆盖环境层，因此项目传 `enabled: false` 可关闭环境级配置。 |
 
-- 持久化配置只接受 `${ENV}` 引用，不接受明文凭据。含字面密钥或占位符越界的配置返回 422 `mcp_config_secret_literal`（例如 `Authorization: Bearer sk-…`、不含 `${ENV}` 的鉴权头、URL 内嵌凭据、敏感查询参数字面值、非法或未闭合占位符、`from` 不是 `env` 的引用）；结构性错误返回 422 `mcp_config_invalid`（名称非法/保留、未知传输、缺少必填字段或混用互斥字段、URL 非绝对 `http(s)`、参数/头部数量或长度越界、控制字符等）。错误消息不会回显配置值。
+- 凭据字段（`env`、`headers` 与 `url`）只接受 `${ENV}` 引用，不接受明文凭据。含字面密钥或占位符越界的配置返回 422 `mcp_config_secret_literal`（例如 `Authorization: Bearer sk-…`、不含 `${ENV}` 的鉴权头、URL 内嵌凭据、敏感查询参数字面值、非法或未闭合占位符、`from` 不是 `env` 的引用）；`args` 仅做数量、长度与 NUL 校验，请勿将凭据写入 `args`。结构性错误返回 422 `mcp_config_invalid`（名称非法/保留、未知传输、缺少必填字段或混用互斥字段、URL 非绝对 `http(s)`、参数/头部数量或长度越界、控制字符等）。错误消息不会回显配置值。
 - 环境设置与项目设置按 `name` 合并：项目同名定义整体替换环境定义；两层 `mcp_servers` 与 `disabled_skills` 在 PATCH 中省略保持原值、`[]` 清空。
 - 保存时校验通过不代表本轮一定注入：Run 启动时缺失或为空的 `${ENV}` 变量会使整台 server 被跳过并产生 `notice`（`mcp_server_skipped_missing_env`），不会由保存接口返回 422。其他跳过提示包括 `mcp_server_skipped_invalid_config`、`mcp_server_skipped_invalid_env` 与 `mcp_transport_unsupported`，只报 server 名与原因。完整行为与能力矩阵见[Skills、MCP 与会话记录](../user/skills-and-mcp.md)。
 

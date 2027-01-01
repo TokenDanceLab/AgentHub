@@ -488,6 +488,71 @@ describe('SkillsAndMcpSettings', () => {
     expect(screen.queryByRole('button', { name: 'Approve for project' })).toBeNull()
   })
 
+  test('does not resubmit externally revoked project approvals when approving another skill', async () => {
+    const user = userEvent.setup()
+    const repoSkill = (name: string, hash: string): SkillSummary => ({
+      name,
+      description: `${name} repository helper`,
+      source: 'project',
+      path: `/repo/.agents/skills/${name}/SKILL.md`,
+      user_invocable: true,
+      disabled: false,
+      approval_required: true,
+      approved: false,
+      content_hash: hash,
+      disabled_by: '',
+    })
+    vi.spyOn(api, 'listSkills').mockResolvedValue({
+      skills: [repoSkill('alpha', 'hash-alpha'), repoSkill('beta', 'hash-beta')],
+    })
+    const updateProject = vi.spyOn(api, 'updateProject').mockResolvedValue({
+      project_id: 'p1',
+      name: 'agenthub',
+      workspace_root: '/tmp/agenthub',
+      state: 'active',
+      vcs: { kind: 'git', default_branch: 'main', has_commits: true },
+      settings: { approved_skills: {} },
+      created_at: 1,
+      updated_at: 2,
+    } satisfies Project)
+    const props = {
+      envDefaults: { ...baseEnv },
+      projectId: 'p1',
+      projectLabel: 'agenthub',
+      online: true,
+      locked: false,
+      onUpdateEnvironment: async () => true,
+    }
+    const approveRow = (name: string) => {
+      const row = screen.getByText(`$${name}`).closest('.settings-card-row') as HTMLElement
+      return within(row).getByRole('button', { name: 'Approve for project' })
+    }
+
+    const view = render(
+      <SkillsAndMcpSettings {...props} projectSettings={{ approved_skills: {} }}/>,
+    )
+
+    expect(await screen.findByText('$alpha')).toBeTruthy()
+    await user.click(approveRow('alpha'))
+    await waitFor(() => expect(updateProject).toHaveBeenCalledTimes(1))
+    expect(updateProject.mock.calls[0][1]).toEqual({
+      settings: { approved_skills: { alpha: 'hash-alpha' } },
+    })
+
+    view.rerender(
+      <SkillsAndMcpSettings {...props} projectSettings={{ approved_skills: {} }}/>,
+    )
+    await user.click(approveRow('beta'))
+    await waitFor(() => expect(updateProject).toHaveBeenCalledTimes(2))
+    const payload = updateProject.mock.calls[1][1] as {
+      settings: { approved_skills: Record<string, string> }
+    }
+    expect(payload).toEqual({
+      settings: { approved_skills: { beta: 'hash-beta' } },
+    })
+    expect(Object.keys(payload.settings.approved_skills)).toEqual(['beta'])
+  })
+
   test('distinguishes project-disabled and environment-disabled skills and toggles only environment settings', async () => {
     const user = userEvent.setup()
     const scoped: SkillSummary[] = [

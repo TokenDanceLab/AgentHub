@@ -218,12 +218,57 @@ describe('ExecutionPane active composer & engine queue', () => {
       expect(updateSpy).toHaveBeenCalledWith('t1', 'q0', expect.objectContaining({
         instruction: 'Edited queued step',
         harness_id: 'claude-acp',
-        runtime_mode: 'auto_edit',
       })),
     )
+    expect(updateSpy.mock.calls[0][2]).not.toHaveProperty('runtime_mode')
     expect(deleteSpy).not.toHaveBeenCalled()
     expect(onChanged).toHaveBeenCalled()
     await waitFor(() => expect(screen.queryByText('Editing')).toBeNull())
+  })
+
+  test('does not escalate a supervised queued turn to the thread runtime_mode when editing only text', async () => {
+    vi.spyOn(api, 'output').mockResolvedValue({ run_id: 'r1', content: 'working...', truncated: false })
+    const updateSpy = vi.spyOn(api, 'updateQueuedTurn').mockResolvedValue({
+      queue_id: 'q0',
+      thread_id: 't1',
+      position: 1,
+      harness_id: 'claude-acp',
+      model: 'opus',
+      runtime_mode: 'supervised',
+      resume_session: true,
+      instruction: 'Only text changed',
+      created_at: 1001,
+    })
+    const detail = queuedDetail()
+    detail.thread.runtime_mode = 'full_access'
+    detail.queue![0].runtime_mode = 'supervised'
+
+    render(
+      <PromptDrafts>
+        <ExecutionPane
+          detail={detail}
+          harnesses={harnesses}
+          defaultHarnessId="claude-acp"
+          online={true}
+          desktop={true}
+          liveDelta={null}
+          onChanged={() => {}}
+          onError={() => {}}
+        />
+      </PromptDrafts>,
+    )
+
+    fireEvent.click(screen.getByLabelText('Edit queued message'))
+    const textarea = screen.getByLabelText('Message') as HTMLTextAreaElement
+    expect(textarea.value).toBe('Existing queued step')
+    fireEvent.change(textarea, { target: { value: 'Only text changed' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Queue follow-up' }))
+
+    await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1))
+    const payload = updateSpy.mock.calls[0][2]
+    expect(payload).toMatchObject({ instruction: 'Only text changed', harness_id: 'claude-acp' })
+    expect(payload).not.toHaveProperty('runtime_mode')
+    expect(payload).not.toMatchObject({ runtime_mode: 'full_access' })
   })
 
   test('keeps the queued turn on the server when the window closes mid-edit', () => {
@@ -277,6 +322,7 @@ function RuntimeModeHarness({
     <div>
       <span data-testid="runtime-mode">{composer.runtimeMode}</span>
       <button type="button" onClick={() => void composer.changeRuntimeMode('full_access')}>to-full</button>
+      <button type="button" onClick={() => void composer.changeRuntimeMode('auto_edit')}>to-auto</button>
     </div>
   )
 }
@@ -329,6 +375,66 @@ describe('useComposer runtime mode', () => {
       rejectUpdate(new Error('write failed'))
     })
     expect(screen.getByTestId('runtime-mode').textContent).toBe('auto_edit')
+    expect(onError).toHaveBeenCalled()
+    expect(onChanged).not.toHaveBeenCalled()
+  })
+
+  test('rolls back consecutive failed runtimeMode updates to the last server-confirmed mode', async () => {
+    vi.spyOn(api, 'listSkills').mockResolvedValue({ skills: [] })
+    const rejecters: Array<(reason?: unknown) => void> = []
+    const updateSpy = vi.spyOn(api, 'updateThread').mockImplementation(
+      () => new Promise<Thread>((_, reject) => {
+        rejecters.push(reject)
+      }),
+    )
+    const onError = vi.fn()
+    const onChanged = vi.fn()
+    const detail: ThreadDetail = {
+      thread: {
+        thread_id: 't1',
+        project_id: 'p1',
+        title: 'Refactor',
+        env_mode: 'local',
+        runtime_mode: 'supervised',
+        workspace_path: '/repo',
+        state: 'active',
+        created_at: 1000,
+        updated_at: 1000,
+      },
+      runs: [],
+      queue: [],
+      interactions: [],
+      revisions: [],
+      checks: [],
+      decisions: [],
+      deliveries: [],
+      allowed_actions: ['start_run'],
+      blockers: [],
+    }
+
+    render(
+      <PromptDrafts>
+        <RuntimeModeHarness detail={detail} onChanged={onChanged} onError={onError}/>
+      </PromptDrafts>,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'to-full' }))
+    await waitFor(() => expect(updateSpy).toHaveBeenCalledWith('t1', { runtime_mode: 'full_access' }))
+    expect(screen.getByTestId('runtime-mode').textContent).toBe('full_access')
+
+    fireEvent.click(screen.getByRole('button', { name: 'to-auto' }))
+    await waitFor(() => expect(updateSpy).toHaveBeenCalledWith('t1', { runtime_mode: 'auto_edit' }))
+    expect(screen.getByTestId('runtime-mode').textContent).toBe('auto_edit')
+
+    await act(async () => {
+      rejecters[0](new Error('write failed'))
+    })
+    expect(screen.getByTestId('runtime-mode').textContent).toBe('auto_edit')
+
+    await act(async () => {
+      rejecters[1](new Error('write failed'))
+    })
+    expect(screen.getByTestId('runtime-mode').textContent).toBe('supervised')
     expect(onError).toHaveBeenCalled()
     expect(onChanged).not.toHaveBeenCalled()
   })
