@@ -115,7 +115,13 @@ export const MAX_CONTEXT_REFS = 4
 export function addContextRef(refs: ContextRef[] | undefined, ref: ContextRef): ContextRef[] {
   const list = refs ?? []
   const key = contextRefKey(ref)
-  if (list.some(existing => contextRefKey(existing) === key)) return list
+  const existingIdx = list.findIndex(existing => contextRefKey(existing) === key)
+  if (existingIdx >= 0) {
+    if (!ref.excerpt || list[existingIdx]?.excerpt === ref.excerpt) return list
+    const next = list.slice()
+    next[existingIdx] = { ...list[existingIdx], excerpt: ref.excerpt }
+    return next
+  }
   if (list.length >= MAX_CONTEXT_REFS) return list
   return [...list, ref]
 }

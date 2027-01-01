@@ -14,7 +14,7 @@
 
 `PRAGMA user_version` 标识存储版本，当前版本为 4。
 
-- **空库**：执行 [v0004.sql](../../engine/internal/store/v0004.sql)（14 张 STRICT 表）并写入 `user_version = 4`。
+- **空库**：先执行 [v0003.sql](../../engine/internal/store/v0003.sql)，再顺序运行 v3 与 v4（[v0004.sql](../../engine/internal/store/v0004.sql)）迁移并写入 `user_version = 4`（共 14 张 STRICT 表）。
 - **历史 v3 库（12 张或 13 张表）**：打开流程先核对 v3 必备核心表并补齐 v3 增量结构，随后在同一事务内执行 v4 迁移（创建 `run_items`、为 `threads` 补齐谱系列、为 `thread_queue` 补齐 `context_refs_json`，并把既有 `run_outputs.items_json` 幂等回填至 `run_items`），写入 `user_version = 4`，最后校验 14 张目标表并运行 `quick_check` 与 `foreign_key_check`。
 - **当前 v4 库（14 张业务表）**：校验 14 张表并运行 `quick_check` 与 `foreign_key_check`。
 - **更旧的 v1 / v2 库**：空库自动重置升级到 v4；包含既有 `repos` 或 `works` 数据的旧版数据库返回 `SCHEMA_UNSUPPORTED`，不会覆盖已有数据。

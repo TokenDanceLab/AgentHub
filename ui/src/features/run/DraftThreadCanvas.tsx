@@ -128,8 +128,8 @@ export function DraftThreadCanvas({
             context_refs: contextRefs,
           })
         } catch (error) {
-          await api.deleteThread(thread.thread_id).catch(() => {})
-          throw error
+          onCreated(thread.thread_id, error instanceof Error ? error.message : String(error))
+          return true
         }
       }
       onCreated(thread.thread_id)

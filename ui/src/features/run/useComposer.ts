@@ -157,7 +157,7 @@ export function useComposer({
   }
 
   function editQueuedItem(item: QueuedTurn) {
-    if (prompt.draft.text.trim()) return
+    if (prompt.draft.text.trim() || (prompt.draft.contextRefs?.length ?? 0) > 0) return
     trackEditingQueued(item.queue_id, item.runtime_mode)
     prompt.edit({
       text: item.instruction,
