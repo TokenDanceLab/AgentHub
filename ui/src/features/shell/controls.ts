@@ -1,10 +1,29 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { api, ApiError, type EngineSnapshot } from '@/lib/api'
+import { api, ApiError, type EngineSnapshot, type Thread } from '@/lib/api'
 import { subscribe } from '@/lib/events'
+import { i18nStore, translate } from '@/i18n'
 import type { DeltaEnvelope } from '@/types/workbench'
 
-export function useEngine(initial: string, unauthorized: () => void, restoredThread?: string) {
+function normalizeWorkspaceFolder(path: string): string {
+  const slashed = path.trim().replaceAll('\\', '/')
+  const windows = /^[a-z]:\//i.test(slashed) || slashed.startsWith('//')
+  let value = slashed.startsWith('//')
+    ? '//' + slashed.slice(2).replace(/\/{2,}/g, '/')
+    : slashed.replace(/\/{2,}/g, '/')
+  if (value.endsWith('/') && !/^[a-z]:\/$/i.test(value) && value !== '/' && value !== '//') {
+    value = value.replace(/\/+$/, '')
+  }
+  return windows ? value.toLowerCase() : value
+}
+
+export function sameWorkspaceFolder(left: string, right: string): boolean {
+  const a = normalizeWorkspaceFolder(left)
+  const b = normalizeWorkspaceFolder(right)
+  return !!a && a === b
+}
+
+export function useEngine(initial: string, unauthorized: () => void, restoredThread?: string, openedFolder?: string) {
   const [snapshot, setSnapshot] = useState<EngineSnapshot>()
   const [notice, setNotice] = useState('')
   const [conflict, setConflict] = useState<{ thread: string; revision?: string; code: string }>()
@@ -16,6 +35,7 @@ export function useEngine(initial: string, unauthorized: () => void, restoredThr
   const [draftProjectID, setDraftProjectID] = useState('')
   const selection = useRef(initial)
   const preferred = useRef(restoredThread)
+  const opened = useRef(initial ? undefined : openedFolder?.trim() || undefined)
   const connection = useRef(false)
   const everConnected = useRef(false)
   const reconnectTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -46,7 +66,7 @@ export function useEngine(initial: string, unauthorized: () => void, restoredThr
       }
       setNotice(error.message || error.code)
     } else {
-      setNotice(error instanceof Error ? error.message : 'Could not reach the local engine.')
+      setNotice(error instanceof Error ? error.message : translate(i18nStore.getState().locale, 'error.engineUnreachable'))
     }
   }, [unauthorized])
 
@@ -59,7 +79,25 @@ export function useEngine(initial: string, unauthorized: () => void, restoredThr
       const thread = drafting.current ? '' : selection.current
       let next = await api.snapshot(thread, signal)
       if (signal.aborted) return
+      let openedDraftProject = ''
       if (!drafting.current) {
+        const folder = opened.current
+        opened.current = undefined
+        const project = folder
+          ? (next.projects ?? []).find(item => item.state !== 'archived' && sameWorkspaceFolder(item.workspace_root, folder))
+          : undefined
+        if (project) {
+          const latest = (next.threads ?? [])
+            .filter(item => item.project_id === project.project_id && item.state === 'active')
+            .reduce<Thread | undefined>((best, item) => (!best || item.updated_at > best.updated_at ? item : best), undefined)
+          if (latest) {
+            preferred.current = latest.thread_id
+          } else {
+            openedDraftProject = project.project_id
+          }
+        }
+      }
+      if (!drafting.current && !openedDraftProject) {
         const restored = preferred.current && next.threads?.find(t => t.thread_id === preferred.current)
         const target = restored || (!thread && !next.selected && next.threads?.[0])
         if (target && target.thread_id !== next.selected?.thread.thread_id) {
@@ -68,8 +106,15 @@ export function useEngine(initial: string, unauthorized: () => void, restoredThr
       }
       if (signal.aborted) return
       preferred.current = undefined
-      current.current = next.selected
-      selection.current = next.selected?.thread.thread_id ?? ''
+      if (openedDraftProject) {
+        drafting.current = true
+        selection.current = ''
+        current.current = undefined
+        setDraftProjectID(openedDraftProject)
+      } else {
+        current.current = next.selected
+        selection.current = next.selected?.thread.thread_id ?? ''
+      }
       setSnapshot(next)
       setSyncing(false)
       if (connection.current) {

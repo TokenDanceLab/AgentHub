@@ -55,6 +55,86 @@ func TestDirectoryCommand(t *testing.T) {
 	}
 }
 
+func TestExistingFileValidation(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "notes.txt")
+	if err := os.WriteFile(file, []byte("x"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	sub := filepath.Join(dir, "sub")
+	if err := os.Mkdir(sub, 0700); err != nil {
+		t.Fatal(err)
+	}
+	got, err := existingFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := filepath.EvalSymlinks(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != filepath.Clean(want) {
+		t.Fatalf("existingFile(%q) = %q, want %q", file, got, want)
+	}
+	for _, bad := range []string{"", "   ", filepath.Join(dir, "missing"), dir, sub} {
+		if got, err := existingFile(bad); err == nil {
+			t.Fatalf("existingFile(%q) accepted %q", bad, got)
+		}
+	}
+
+	insideLink := filepath.Join(dir, "alias.txt")
+	if err := os.Symlink(file, insideLink); err == nil {
+		if got, err := existingFile(insideLink); err != nil || got != filepath.Clean(want) {
+			t.Fatalf("existingFile(alias) = %q %v", got, err)
+		}
+	}
+	dirLink := filepath.Join(dir, "dirlink")
+	if err := os.Symlink(sub, dirLink); err == nil {
+		if got, err := existingFile(dirLink); err == nil {
+			t.Fatalf("existingFile accepted directory symlink %q", got)
+		}
+	}
+	outside := t.TempDir()
+	secret := filepath.Join(outside, "secret.txt")
+	if err := os.WriteFile(secret, []byte("secret"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	escapeLink := filepath.Join(dir, "escape.txt")
+	if err := os.Symlink(secret, escapeLink); err == nil {
+		got, err := existingFile(escapeLink)
+		if err != nil {
+			t.Fatal(err)
+		}
+		realSecret, err := filepath.EvalSymlinks(secret)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != filepath.Clean(realSecret) {
+			t.Fatalf("existingFile(escape) = %q, want canonical %q", got, realSecret)
+		}
+	}
+}
+
+func TestFileCommand(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "notes & ;calc.exe.txt")
+	for _, tc := range []struct {
+		goos string
+		want []string
+	}{
+		{"windows", []string{"rundll32.exe", "url.dll,FileProtocolHandler", file}},
+		{"darwin", []string{"open", file}},
+		{"linux", []string{"xdg-open", file}},
+	} {
+		cmd, err := fileCommand(tc.goos, file)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.goos, err)
+		}
+		if !slices.Equal(cmd.Args, tc.want) {
+			t.Fatalf("%s: args = %q, want %q", tc.goos, cmd.Args, tc.want)
+		}
+	}
+}
+
 func lookupOnly(available ...string) func(string) (string, error) {
 	return func(name string) (string, error) {
 		if slices.Contains(available, name) {

@@ -1,13 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
-  BookOpen, ChevronDown, ChevronRight, Code2, Eye, File, FileCode2, FileSpreadsheet,
-  FileText, FolderOpen, Image, Presentation, RefreshCw, Search,
+  BookOpen, ChevronDown, ChevronRight, Code2, Download, ExternalLink, Eye, File, FileCode2, FileSpreadsheet,
+  FileText, FolderOpen, Image, Presentation, RefreshCw, Search, X,
 } from 'lucide-react'
 import { CopyButton } from '@/components/ai-elements/Message'
 import { Badge, Button } from '@/components/ui'
 import { useI18n } from '@/i18n'
-import { api, type Thread, type WorkspaceFilePreview } from '@/lib/api'
-import { isDesktopHost } from '@/lib/host'
+import { api, type Project, type Thread, type WorkspaceFilePreview } from '@/lib/api'
+import { isDesktopHost, openWorkspaceFile } from '@/lib/host'
 import { useControls } from '../shell/controls'
 import { formatBytes, renderArtifactPreview, supportsSourceToggle } from './previewers'
 import './files.css'
@@ -49,16 +49,28 @@ function fileBadge(path: string): { icon: typeof File; tag?: string } {
   }
 }
 
+function joinWorkspacePath(root: string, relative: string): string {
+  const base = root.replace(/[\\/]+$/, '')
+  const child = relative.replace(/^[\\/]+/, '')
+  if (!base) return child
+  const separator = base.includes('\\') ? '\\' : '/'
+  return base + separator + child.split(/[\\/]+/).join(separator)
+}
+
 function ArtifactPreview({
-  threadId,
+  thread,
+  project,
   filePath,
   reloadKey,
 }: {
-  threadId: string
+  thread: Thread
+  project?: Project
   filePath: string
   reloadKey: number
 }) {
+  const { report } = useControls()
   const { t } = useI18n()
+  const threadId = thread.thread_id
   const [preview, setPreview] = useState<WorkspaceFilePreview | null>(null)
   const [blobUrl, setBlobUrl] = useState('')
   const [loading, setLoading] = useState(true)
@@ -107,22 +119,64 @@ function ArtifactPreview({
     return <p className="files-empty text-destructive" role="alert">{error || t('files.previewUnavailable')}</p>
   }
 
+  const desktop = isDesktopHost()
+  const resolvedPath = preview.path
+  const downloadHref = `/v2/threads/${encodeURIComponent(threadId)}/files/raw?path=${encodeURIComponent(resolvedPath)}&download=1`
+  const downloadName = resolvedPath.slice(resolvedPath.lastIndexOf('/') + 1) || 'download'
+
+  async function openInDefaultApp() {
+    const root = thread.workspace_path || project?.workspace_root || ''
+    if (!root) {
+      report(new Error(t('files.openExternalFailed')))
+      return
+    }
+    try {
+      const opened = await openWorkspaceFile(joinWorkspacePath(root, resolvedPath))
+      if (!opened) report(new Error(t('files.openExternalFailed')))
+    } catch (openError) {
+      report(openError)
+    }
+  }
+
   return (
     <div className="file-preview-shell">
       <div className="file-preview-bar">
-        <span className="font-mono text-xs truncate flex-1" title={preview.path}>{preview.path}</span>
-        <Badge variant="outline">{formatBytes(preview.size)}</Badge>
-        {supportsSourceToggle(preview.kind) && (
-          <Button
-            type="button"
-            size="xs"
-            variant="ghost"
-            onClick={() => setShowSource(v => !v)}
-          >
-            {showSource ? <><Eye size={12}/> {t('files.preview')}</> : <><Code2 size={12}/> {t('files.source')}</>}
-          </Button>
-        )}
-        <CopyButton value={`@${preview.path}`} label={t('files.copyMention')}/>
+        <div className="file-preview-heading">
+          <span className="file-preview-path" title={preview.path}>{preview.path}</span>
+          <Badge variant="outline">{formatBytes(preview.size)}</Badge>
+        </div>
+        <div className="file-preview-actions">
+          {supportsSourceToggle(preview.kind) && (
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost"
+              onClick={() => setShowSource(v => !v)}
+            >
+              {showSource ? <><Eye size={12}/> {t('files.preview')}</> : <><Code2 size={12}/> {t('files.source')}</>}
+            </Button>
+          )}
+          {desktop ? (
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost"
+              title={t('files.openExternal')}
+              onClick={() => void openInDefaultApp()}
+            >
+              <ExternalLink size={12}/>
+              {t('files.openExternal')}
+            </Button>
+          ) : (
+            <Button asChild size="xs" variant="ghost" title={t('files.download')}>
+              <a href={downloadHref} download={downloadName}>
+                <Download size={12}/>
+                {t('files.download')}
+              </a>
+            </Button>
+          )}
+          <CopyButton value={`@${preview.path}`} label={t('files.copyMention')}/>
+        </div>
       </div>
 
       {preview.truncated && (
@@ -148,10 +202,12 @@ function ArtifactPreview({
 
 export function FilesPane({
   thread,
+  project,
   seq,
   requestedPath,
 }: {
   thread: Thread
+  project?: Project
   seq?: number
   requestedPath?: string
 }) {
@@ -164,6 +220,13 @@ export function FilesPane({
   const [selectedPath, setSelectedPath] = useState(requestedPath ?? '')
   const [listOpen, setListOpen] = useState(true)
   const [reloadKey, setReloadKey] = useState(0)
+  const filterRef = useRef<HTMLInputElement>(null)
+  const rowRefs = useRef(new Map<string, HTMLButtonElement>())
+
+  function clearFilter() {
+    setQuery('')
+    filterRef.current?.focus()
+  }
 
   useEffect(() => {
     setSelectedPath(requestedPath ?? '')
@@ -204,18 +267,40 @@ export function FilesPane({
       <div className="files-search-bar">
         <Search size={13} className="shrink-0 text-subtle-foreground"/>
         <input
+          ref={filterRef}
           type="text"
           aria-label={t('files.filterLabel')}
           placeholder={t('files.filterPlaceholder')}
           value={query}
           onChange={e => setQuery(e.target.value)}
+          onKeyDown={e => {
+            if (e.key === 'Escape' && query) {
+              e.preventDefault()
+              e.stopPropagation()
+              clearFilter()
+            }
+          }}
+          autoComplete="off"
+          spellCheck={false}
         />
+        {query && (
+          <button
+            type="button"
+            className="files-search-clear"
+            aria-label={t('files.clearFilter')}
+            title={t('files.clearFilter')}
+            onClick={clearFilter}
+          >
+            <X size={12} aria-hidden="true"/>
+          </button>
+        )}
         <Button
           type="button"
           size="icon-xs"
           variant="ghost"
           aria-label={t('files.refresh')}
           title={t('files.refresh')}
+          data-loading={loading ? 'true' : undefined}
           onClick={() => setReloadKey(n => n + 1)}
         >
           <RefreshCw size={12}/>
@@ -238,16 +323,21 @@ export function FilesPane({
       </div>
 
       {listOpen && (
-        <nav className="files-list" aria-label={t('files.workspaceFiles')}>
+        <nav className="files-list" aria-label={t('files.workspaceFiles')} aria-busy={loading || undefined}>
           {loading && !files.length ? (
             <p className="px-3 py-3 text-xs text-muted-foreground" role="status">{t('files.scanning')}</p>
           ) : !files.length ? (
             <div className="files-empty">
               <FolderOpen size={20}/>
               <p>{query ? t('files.noMatchQuery', { query }) : t('files.emptyFolder')}</p>
+              {query && (
+                <Button type="button" size="xs" variant="secondary" onClick={clearFilter}>
+                  {t('files.clearFilter')}
+                </Button>
+              )}
             </div>
           ) : (
-            files.map(filePath => {
+            files.map((filePath, index) => {
               const { icon: Icon, tag } = fileBadge(filePath)
               const active = selectedPath === filePath
               const slash = filePath.lastIndexOf('/')
@@ -256,11 +346,28 @@ export function FilesPane({
               return (
                 <button
                   key={filePath}
+                  ref={node => {
+                    if (node) rowRefs.current.set(filePath, node)
+                    else rowRefs.current.delete(filePath)
+                  }}
                   type="button"
                   className="files-row"
                   aria-current={active ? 'true' : undefined}
                   title={filePath}
                   onClick={() => setSelectedPath(filePath)}
+                  onKeyDown={e => {
+                    const target =
+                      e.key === 'ArrowDown' ? index + 1
+                        : e.key === 'ArrowUp' ? index - 1
+                          : e.key === 'Home' ? 0
+                            : e.key === 'End' ? files.length - 1
+                              : -1
+                    if (target < 0 || target >= files.length) return
+                    e.preventDefault()
+                    const nextPath = files[target]
+                    setSelectedPath(nextPath)
+                    rowRefs.current.get(nextPath)?.focus()
+                  }}
                 >
                   <Icon size={14} className="shrink-0 text-subtle-foreground"/>
                   <span className="files-row-path">
@@ -277,7 +384,7 @@ export function FilesPane({
 
       <div className="files-preview-area">
         {selectedPath ? (
-          <ArtifactPreview threadId={thread.thread_id} filePath={selectedPath} reloadKey={reloadKey}/>
+          <ArtifactPreview thread={thread} project={project} filePath={selectedPath} reloadKey={reloadKey}/>
         ) : (
           <div className="files-empty">
             <FileText size={22}/>

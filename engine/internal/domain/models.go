@@ -300,7 +300,31 @@ const (
 	RunItemKindTool      RunItemKind = "tool"
 	RunItemKindMessage   RunItemKind = "message"
 	RunItemKindNotice    RunItemKind = "notice"
+	RunItemKindPlan      RunItemKind = "plan"
+	RunItemKindUsage     RunItemKind = "usage"
 )
+
+// PlanEntry is one task in an agent-authored execution plan.
+type PlanEntry struct {
+	Content  string `json:"content"`
+	Priority string `json:"priority,omitempty"`
+	Status   string `json:"status"`
+}
+
+// AgentCommand is an ephemeral slash command advertised by a harness session.
+type AgentCommand struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	InputHint   string `json:"input_hint,omitempty"`
+}
+
+// TokenUsage is the latest context-window and optional cost report for a run.
+type TokenUsage struct {
+	Used         int     `json:"used"`
+	Size         int     `json:"size"`
+	CostAmount   float64 `json:"cost_amount,omitempty"`
+	CostCurrency string  `json:"cost_currency,omitempty"`
+}
 
 type ToolKind string
 
@@ -332,6 +356,8 @@ type RunItem struct {
 	Status        ToolStatus  `json:"status,omitempty"`
 	Text          string      `json:"text,omitempty"`
 	OutputPreview string      `json:"output_preview,omitempty"`
+	PlanEntries   []PlanEntry `json:"plan_entries,omitempty"`
+	Usage         *TokenUsage `json:"usage,omitempty"`
 	StartedAt     int64       `json:"started_at,omitempty"`
 	FinishedAt    int64       `json:"finished_at,omitempty"`
 }
@@ -551,6 +577,7 @@ type ProbeResult struct {
 
 type TurnRequest struct {
 	Owner           RunIdentity
+	ProjectID       string
 	WorkspacePath   string
 	ReadOnlyRoots   []string
 	Instruction     string
@@ -572,6 +599,10 @@ type TurnEvent struct {
 	Delta         string
 	SessionID     string
 	SessionResume bool
+	PlanID        string
+	PlanEntries   []PlanEntry
+	Commands      []AgentCommand
+	Usage         *TokenUsage
 }
 
 type TurnResult struct {
@@ -584,6 +615,7 @@ type TurnResult struct {
 
 type PermissionRequest struct {
 	Owner         RunIdentity
+	ProjectID     string
 	RuntimeMode   RuntimeMode
 	RequestID     string
 	Tier          PermissionTier
@@ -592,6 +624,10 @@ type PermissionRequest struct {
 	TargetPath    string
 	PayloadJSON   string
 	ExpiresAt     time.Time
+	// Exact normalized command hash and sanitized display text for T1 commands.
+	// CommandHash is never derived from redacted display text.
+	CommandHash string
+	CommandText string
 }
 
 type InteractionOutcome struct {

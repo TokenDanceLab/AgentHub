@@ -34,7 +34,8 @@ AgentHub 把「工作区文件能力」与「Git 工程能力」解耦：所有�
 ## 实时 Diff 与按需检查
 
 - **实时工作区 Diff**：[livediff.go](../../engine/internal/adapter/git/livediff.go) 通过 `GET /v2/threads/{id}/diff` 直接对比基线/HEAD 与当前工作区（包含暂存、未暂存和未跟踪文件；unborn 仓库对比空树），无需强制手动 Capture 即可实时审阅改动。多仓项目可通过 `?repo=<rel_path>` 切换子仓。
-- **自定义与内置检查**：项目根可选放置 `agenthub.json` 声明多语言检查命令（如 `pnpm test`、`pytest`、`cargo test`）和 `worktree_setup`。引擎通过 `os.OpenRoot` 安全读取，并在首次执行前要求用户按 `(project_id, sha256(command))` 显式批准（`POST /v2/projects/{id}/approve-command`），命令文本修改后需重新批准。内置模板仍保留 `go-test` 与 `go-vet`。
+- **自定义与内置检查**：项目根可选放置 `agenthub.json` 声明多语言检查命令（如 `pnpm test`、`pytest`、`cargo test`）和 `worktree_setup`。引擎通过 `os.OpenRoot` 安全读取，并在首次执行前要求用户按 `(project_id, sha256(command))` 显式批准（`POST /v2/projects/{id}/approve-command`；checks 可用 `command_parts`，`worktree_setup` 用与配置完全一致的 `command` 文本），命令文本修改后哈希变化、需重新批准。内置模板仍保留 `go-test` 与 `go-vet`。交互权限决定的 `remember_for_project` 同样把精确规范化后的 T1 命令哈希写入 `project_command_approvals`，不做前缀匹配。
+- **新建 Worktree 初始化（`worktree_setup`）**：[worktree_setup.go](../../engine/internal/app/worktree_setup.go) 在已批准命令存在时，于新 Worktree 线程的首个 Agent 轮次前执行一次初始化。命令字符串由引号感知的拆分器解析为 argv 数组，直接传给进程监督器而不经 shell：拒绝空命令、未闭合引号、超过 4,096 字节或 64 个参数，以及 `\0`、`\r`、`\n`、`|`、`&`、`;`、`<`、`>`、`$`、反引号与括号等 shell 元字符。执行沿用净化后的环境变量（`go` 且工作树无 `go.work` 时追加 `GOWORK=off`），在 Worktree 内以 5 分钟超时与进程树监督运行；同一线程成功后不再重复，失败或命令非法时可修复后重试。过程以结构化 `notice` 运行项输出（开始、完成或失败摘要，输出脱敏并截断），失败时在 Agent 启动前以 `WORKTREE_SETUP_FAILED` 结束该 Run 并在错误消息中附带退出码/信号/超时与尾部输出。未批准或已变更的命令永不执行。
 
 ## 冻结指纹与轻量 Git 交付
 

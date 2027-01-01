@@ -4,11 +4,13 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/netip"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
@@ -19,6 +21,9 @@ type Options struct {
 	StaticHandler     http.Handler
 	HeartbeatInterval time.Duration
 	AllowedOrigins    []string
+	// SessionKeyPath points at the owner-only 32-byte HMAC key for persistent
+	// browser sessions. An empty path uses an ephemeral in-memory key.
+	SessionKeyPath string
 }
 
 type Server struct {
@@ -32,6 +37,9 @@ type Server struct {
 	stop           context.CancelFunc
 	bearer         string
 	session        string
+	sessionKey     []byte
+	envMu          sync.Mutex
+	envID          string
 	pairs          pairCodes
 	allowedOrigins map[string]struct{}
 }
@@ -66,12 +74,23 @@ func New(svc domain.EngineService, opts Options) (*Server, error) {
 			allowedOrigins[o] = struct{}{}
 		}
 	}
+	sessionKey, err := loadSessionKey(opts.SessionKeyPath)
+	if err != nil {
+		_ = ln.Close()
+		return nil, err
+	}
 	s := &Server{
 		svc: svc, listener: ln, static: opts.StaticHandler,
-		heartbeat: opts.HeartbeatInterval, bearer: token(32), session: token(32),
+		heartbeat: opts.HeartbeatInterval, bearer: token(32), sessionKey: sessionKey,
 		allowedOrigins: allowedOrigins,
 	}
 	s.streams, s.stop = context.WithCancel(context.Background())
+	s.session, err = s.signedSession(context.Background(), time.Now())
+	if err != nil {
+		s.stop()
+		_ = ln.Close()
+		return nil, fmt.Errorf("server: resolve environment for sessions: %w", err)
+	}
 	s.api = s.routes()
 	s.http = &http.Server{Handler: s, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second}
 	return s, nil

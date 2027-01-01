@@ -64,7 +64,7 @@ func (s *Service) StartRun(ctx context.Context, in domain.StartRunInput) (domain
 	}
 
 	runCtx, cancel := context.WithCancel(context.Background())
-	sink := &runSink{svc: s, threadID: thread.ThreadID, runID: run.RunID, canResume: profile.Capabilities.SessionResume}
+	sink := &runSink{svc: s, threadID: thread.ThreadID, runID: run.RunID, harnessID: run.HarnessID, canResume: profile.Capabilities.SessionResume}
 	s.runsMu.Lock()
 	s.runs[run.RunID] = activeRun{cancel: cancel, harness: run.HarnessID, output: sink}
 	s.runsMu.Unlock()
@@ -87,6 +87,7 @@ func (s *Service) executeAgentRun(ctx context.Context, thread domain.Thread, run
 	}
 	req := domain.TurnRequest{
 		Owner:           domain.RunIdentity{ThreadID: thread.ThreadID, RunID: run.RunID, Attempt: run.Attempt},
+		ProjectID:       thread.ProjectID,
 		WorkspacePath:   thread.WorkspacePath,
 		ReadOnlyRoots:   s.attachmentReadRoots(thread.ThreadID, thread.ProjectID),
 		Instruction:     run.Instruction,
@@ -95,7 +96,14 @@ func (s *Service) executeAgentRun(ctx context.Context, thread domain.Thread, run
 		Model:           run.Model,
 		ReasoningEffort: run.ReasoningEffort,
 	}
-	res, err := s.harnesses.RunTurn(ctx, run.HarnessID, req, sink)
+	var res domain.TurnResult
+	var err error
+	if setupErr := s.maybeRunWorktreeSetup(ctx, thread, run, sink); setupErr != nil {
+		err = setupErr
+		res = domain.TurnResult{Quiescent: true}
+	} else {
+		res, err = s.harnesses.RunTurn(ctx, run.HarnessID, req, sink)
+	}
 	output := sink.finish(err != nil || ctx.Err() != nil)
 
 	finished := domain.NowMillis()

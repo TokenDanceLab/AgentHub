@@ -115,7 +115,7 @@ func hasDemoProfile(profiles []domain.HarnessProfile) bool {
 }
 
 func Start(ctx context.Context, opts Options) (*Instance, error) {
-	return startInternal(ctx, opts, nil, nil, nil)
+	return startInternal(ctx, opts, nil, nil, nil, true)
 }
 
 func startInternal(
@@ -124,6 +124,7 @@ func startInternal(
 	profiles []domain.HarnessProfile,
 	extraDrivers []domain.HarnessDriver,
 	cleanup func(),
+	persistentSession bool,
 ) (*Instance, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -242,10 +243,15 @@ func startInternal(
 			staticHandler = server.EmbeddedStaticHandler()
 		}
 	}
+	sessionKeyPath := ""
+	if persistentSession {
+		sessionKeyPath = filepath.Join(dataDir, "session.key")
+	}
 	srv, err := server.New(svc, server.Options{
 		Addr:           addr,
 		StaticHandler:  staticHandler,
 		AllowedOrigins: opts.AllowedOrigins,
+		SessionKeyPath: sessionKeyPath,
 	})
 	if err != nil {
 		svc.Shutdown()

@@ -51,6 +51,24 @@ describe('WorkGroup', () => {
     fireEvent.click(screen.getByRole('button', { name: /go test/i }))
     expect(screen.getByText('FAIL engine/app')).toBeTruthy()
   })
+
+  test('renders notice items as readable rows without counting them as tool calls', () => {
+    const items: RunItem[] = [
+      { item_id: 'n1', kind: 'notice', text: 'Worktree setup completed' },
+      { item_id: 't1', kind: 'tool', tool_kind: 'read', title: 'Read file', paths: ['src/main.go'], status: 'completed' },
+    ]
+    const { rerender } = render(<WorkGroup items={items} active={true}/>)
+    expect(screen.getByText('Worktree setup completed')).toBeTruthy()
+    expect(screen.queryByText(/Tool call/)).toBeNull()
+
+    rerender(<WorkGroup items={items} active={false}/>)
+    const summary = screen.getByRole('button', { name: /2 steps · 1 read/i })
+    expect(summary.textContent).not.toContain('tool')
+
+    rerender(<WorkGroup items={[items[0]]} active={false}/>)
+    const noticeSummary = screen.getByRole('button', { name: /^1 step$/ })
+    expect(noticeSummary.textContent).not.toContain('Tool call')
+  })
 })
 
 describe('ExecutionPane active composer & engine queue', () => {

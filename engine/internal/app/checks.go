@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
+	"github.com/TokenDanceLab/AgentHub/engine/internal/harness"
 	"github.com/TokenDanceLab/AgentHub/engine/internal/proc"
 )
 
@@ -197,18 +198,87 @@ func (s *Service) GetRevisionDiff(ctx context.Context, req domain.DiffRequest) (
 }
 
 func (s *Service) DecideInteraction(ctx context.Context, in domain.DecideInteractionInput) error {
-	payload := `{"allow":false}`
-	if in.Decision == domain.InteractionStateApprovedOnce || in.Decision == domain.InteractionStateApprovedForRun {
-		payload = `{"allow":true}`
-	} else if in.Decision == domain.InteractionStateAnswered {
-		raw, _ := json.Marshal(map[string]string{"answer": in.Answer})
-		payload = string(raw)
+	comment := ""
+	if in.Decision == domain.InteractionStateRejected {
+		comment = strings.TrimSpace(in.Comment)
 	}
-	if err := s.broker.Decide(ctx, in.InteractionID, in.RunID, in.Decision, payload); err != nil {
+	decision := map[string]any{}
+	switch in.Decision {
+	case domain.InteractionStateApprovedOnce, domain.InteractionStateApprovedForRun:
+		decision["allow"] = true
+		if in.RememberForProject {
+			decision["remember_for_project"] = true
+		}
+	case domain.InteractionStateAnswered:
+		decision["answer"] = in.Answer
+	default:
+		decision["allow"] = false
+		if comment != "" {
+			decision["comment"] = comment
+		}
+	}
+	raw, err := json.Marshal(decision)
+	if err != nil {
+		return domain.NewError(domain.ErrCodeInvalidRequest, "invalid interaction decision")
+	}
+	var queued *domain.QueuedTurn
+	if comment != "" {
+		run, err := s.store.GetRun(ctx, in.RunID)
+		if err != nil {
+			return err
+		}
+		unlock := s.lockThread(run.ThreadID)
+		defer unlock()
+		thread, err := s.store.GetThread(ctx, run.ThreadID)
+		if err != nil {
+			return err
+		}
+		item, err := s.enqueueRejectionFeedbackLocked(ctx, thread, run, comment)
+		if err != nil {
+			return err
+		}
+		queued = &item
+		s.publish(domain.LiveEvent{Kind: "change", EventType: "thread.queue_updated", ThreadID: run.ThreadID})
+	}
+	if err := s.broker.Decide(ctx, in.InteractionID, in.RunID, in.Decision, string(raw), harness.WithRememberForProject(in.RememberForProject)); err != nil {
+		if queued != nil {
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			_ = s.store.DeleteQueuedTurn(cleanup, queued.ThreadID, queued.QueueID)
+			cancel()
+			s.publish(domain.LiveEvent{Kind: "change", EventType: "thread.queue_updated", ThreadID: queued.ThreadID})
+		}
 		return err
 	}
 	s.publish(domain.LiveEvent{Kind: "change", EventType: "interaction.decided", RunID: in.RunID})
 	return nil
+}
+
+func (s *Service) enqueueRejectionFeedbackLocked(ctx context.Context, thread domain.Thread, run domain.Run, comment string) (domain.QueuedTurn, error) {
+	runtimeMode := thread.RuntimeMode
+	if runtimeMode != domain.RuntimeModeSupervised && runtimeMode != domain.RuntimeModeAutoEdit && runtimeMode != domain.RuntimeModeFullAccess {
+		runtimeMode = domain.RuntimeModeAutoEdit
+	}
+	resume := false
+	if run.HarnessSessionRef != nil && *run.HarnessSessionRef != "" {
+		if profile, ok := s.harnesses.Get(run.HarnessID); ok && profile.Capabilities.SessionResume {
+			resume = true
+		}
+	}
+	item, err := s.store.EnqueueTurn(ctx, domain.QueuedTurn{
+		QueueID:         domain.NewUUIDv7(),
+		ThreadID:        thread.ThreadID,
+		HarnessID:       run.HarnessID,
+		Model:           run.Model,
+		ReasoningEffort: run.ReasoningEffort,
+		RuntimeMode:     runtimeMode,
+		ResumeSession:   resume,
+		Instruction:     comment,
+		CreatedAt:       domain.NowMillis(),
+	})
+	if err != nil {
+		return domain.QueuedTurn{}, err
+	}
+	return item, nil
 }
 
 func (s *Service) resolveCheckTemplate(ctx context.Context, project domain.Project, name string) (CheckTemplate, error) {

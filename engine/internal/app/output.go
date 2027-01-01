@@ -16,11 +16,14 @@ const (
 	maxRunOutput  = 256 << 10
 	maxFrameSizes = 1024
 	maxRunItems   = 256
+	maxPlanItems  = 64
+	maxPlanRunes  = 2048
 )
 
 type runSink struct {
 	svc             *Service
 	threadID, runID string
+	harnessID       string
 	canResume       bool
 
 	mu                sync.Mutex
@@ -73,6 +76,12 @@ func (s *runSink) Emit(ctx context.Context, ev domain.TurnEvent) error {
 		}
 		return nil
 	}
+	if ev.Kind == "available_commands" {
+		if s.svc != nil && s.harnessID != "" {
+			s.svc.setHarnessCommands(s.harnessID, s.redactCommands(ev.Commands))
+		}
+		return nil
+	}
 	item := s.recordItemLocked(ev)
 	text := ev.Delta
 	if ev.Kind == "thinking" && text != "" {
@@ -115,7 +124,71 @@ func cloneRunItem(in domain.RunItem) domain.RunItem {
 		copy(paths, in.Paths)
 		in.Paths = paths
 	}
+	if len(in.PlanEntries) > 0 {
+		entries := make([]domain.PlanEntry, len(in.PlanEntries))
+		copy(entries, in.PlanEntries)
+		in.PlanEntries = entries
+	}
+	if in.Usage != nil {
+		usage := *in.Usage
+		in.Usage = &usage
+	}
 	return in
+}
+
+func (s *runSink) redactCommands(in []domain.AgentCommand) []domain.AgentCommand {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]domain.AgentCommand, 0, min(len(in), 128))
+	for _, cmd := range in {
+		name := strings.TrimSpace(s.filter.Text(cmd.Name))
+		if name == "" {
+			continue
+		}
+		out = append(out, domain.AgentCommand{
+			Name:        name,
+			Description: strings.TrimSpace(s.filter.Text(cmd.Description)),
+			InputHint:   strings.TrimSpace(s.filter.Text(cmd.InputHint)),
+		})
+		if len(out) >= 128 {
+			break
+		}
+	}
+	return out
+}
+
+func truncateRunes(text string, limit int) string {
+	if limit <= 0 {
+		return ""
+	}
+	runes := []rune(text)
+	if len(runes) <= limit {
+		return text
+	}
+	return string(runes[:limit])
+}
+
+func (s *runSink) redactPlanEntries(entries []domain.PlanEntry) []domain.PlanEntry {
+	if len(entries) == 0 {
+		return nil
+	}
+	out := make([]domain.PlanEntry, 0, min(len(entries), maxPlanItems))
+	for _, entry := range entries {
+		content := strings.TrimSpace(s.filter.Text(entry.Content))
+		if content == "" {
+			continue
+		}
+		out = append(out, domain.PlanEntry{
+			Content:  truncateRunes(content, maxPlanRunes),
+			Priority: strings.TrimSpace(entry.Priority),
+			Status:   strings.TrimSpace(entry.Status),
+		})
+		if len(out) >= maxPlanItems {
+			break
+		}
+	}
+	return out
 }
 
 func (s *runSink) redactPaths(in []string) []string {
@@ -239,6 +312,74 @@ func (s *runSink) recordItemLocked(ev domain.TurnEvent) *domain.RunItem {
 			target.FinishedAt = now
 		}
 		return target
+	case "plan":
+		entries := s.redactPlanEntries(ev.PlanEntries)
+		itemID := "plan"
+		if planID := strings.TrimSpace(s.filter.Text(ev.PlanID)); planID != "" {
+			itemID = "plan:" + planID
+		}
+		var target *domain.RunItem
+		if idx, ok := s.itemIdx[itemID]; ok && idx < len(s.items) {
+			target = &s.items[idx]
+		}
+		if target == nil {
+			if len(entries) == 0 {
+				return nil
+			}
+			target = s.pushItemLocked(domain.RunItem{
+				RunID: s.runID, ItemID: itemID, Kind: domain.RunItemKindPlan,
+				PlanEntries: entries, StartedAt: now, FinishedAt: now,
+			})
+			return target
+		}
+		target.PlanEntries = entries
+		target.FinishedAt = now
+		return target
+	case "usage":
+		if ev.Usage == nil {
+			return nil
+		}
+		usage := *ev.Usage
+		if usage.Used < 0 {
+			usage.Used = 0
+		}
+		if usage.Size < 0 {
+			usage.Size = 0
+		}
+		if usage.CostAmount < 0 || usage.CostCurrency == "" {
+			usage.CostAmount = 0
+		}
+		if usage.CostCurrency = truncateRunes(strings.TrimSpace(s.filter.Text(usage.CostCurrency)), 8); usage.CostCurrency == "" {
+			usage.CostAmount = 0
+		}
+		if usage.Used == 0 && usage.Size == 0 && usage.CostAmount == 0 {
+			return nil
+		}
+		var target *domain.RunItem
+		if idx, ok := s.itemIdx["usage"]; ok && idx < len(s.items) {
+			target = &s.items[idx]
+		}
+		if target == nil {
+			target = s.pushItemLocked(domain.RunItem{
+				RunID: s.runID, ItemID: "usage", Kind: domain.RunItemKindUsage,
+				Usage: &usage, StartedAt: now, FinishedAt: now,
+			})
+			return target
+		}
+		target.Usage = &usage
+		target.FinishedAt = now
+		return target
+	case "notice":
+		text := strings.TrimSpace(s.filter.Text(cmp.Or(ev.Delta, ev.Summary)))
+		if text == "" {
+			return nil
+		}
+		s.itemCounter++
+		item := domain.RunItem{
+			RunID: s.runID, ItemID: "notice:" + strconv.Itoa(s.itemCounter),
+			Kind: domain.RunItemKindNotice, Text: text, StartedAt: now, FinishedAt: now,
+		}
+		return s.pushItemLocked(item)
 	default:
 		return nil
 	}

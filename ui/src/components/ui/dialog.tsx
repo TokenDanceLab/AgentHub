@@ -1,6 +1,7 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { X } from 'lucide-react'
 import { useRef, type ComponentPropsWithoutRef, type HTMLAttributes } from 'react'
+import { useI18n } from '@/i18n'
 import { cn } from '@/lib/utils'
 
 export const Dialog = DialogPrimitive.Root
@@ -14,6 +15,7 @@ export function DialogContent({
   onCloseAutoFocus,
   ...props
 }: ComponentPropsWithoutRef<typeof DialogPrimitive.Content>) {
+  const { t } = useI18n()
   const opener = useRef<HTMLElement | null>(null)
   return (
     <DialogPrimitive.Portal>
@@ -39,7 +41,7 @@ export function DialogContent({
       >
         {children}
         <DialogPrimitive.Close
-          aria-label="Close"
+          aria-label={t('dialog.close')}
           className="absolute right-3.5 top-3.5 rounded p-1 text-muted-foreground hover:bg-surface-hover hover:text-foreground cursor-pointer"
         >
           <X className="h-4 w-4" />

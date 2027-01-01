@@ -520,6 +520,7 @@ export function ModelPicker({
                       value={customModel}
                       onChange={e => setCustomModel(e.target.value)}
                       onKeyDown={e => {
+                        if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
                         if (e.key === 'Enter' && customModel.trim()) {
                           e.preventDefault()
                           chooseModel(viewedHarness.id, customModel.trim())

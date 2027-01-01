@@ -125,4 +125,71 @@ describe('SettingsView', () => {
     expect(screen.getByText('http://127.0.0.1:43120')).toBeTruthy()
     expect(screen.getByText('/tmp/ah')).toBeTruthy()
   })
+
+  test('settings search filters with highlights, clears with Escape, and jumps with Enter', async () => {
+    const user = userEvent.setup()
+    const { onSectionChange } = renderSettings('general')
+    const search = screen.getByRole('textbox', { name: 'Search' })
+
+    await user.type(search, 'general')
+    expect(screen.getByRole('button', { name: /General/ })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Agents & Models/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Shortcuts/ })).toBeNull()
+    expect(Array.from(document.querySelectorAll('.settings-nav-match')).map(el => el.textContent)).toEqual(['General'])
+    expect(screen.getByText('1 result')).toBeTruthy()
+
+    const windowKeydown = vi.fn()
+    window.addEventListener('keydown', windowKeydown)
+    await user.keyboard('{Escape}')
+    expect((search as HTMLInputElement).value).toBe('')
+    expect(document.activeElement).toBe(search)
+    expect(windowKeydown).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: /Shortcuts/ })).toBeTruthy()
+
+    await user.keyboard('{Escape}')
+    expect(windowKeydown).toHaveBeenCalled()
+    window.removeEventListener('keydown', windowKeydown)
+
+    await user.type(search, 'appearance')
+    expect(screen.getByRole('button', { name: /General/ })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /About/ })).toBeNull()
+    await user.clear(search)
+
+    await user.type(search, 'shortcuts')
+    await user.keyboard('{Enter}')
+    expect(onSectionChange).toHaveBeenCalledWith('shortcuts')
+  })
+
+  test('settings search shows an empty state and restores sections when cleared', async () => {
+    const user = userEvent.setup()
+    const { onSectionChange } = renderSettings('general')
+    const search = screen.getByRole('textbox', { name: 'Search' })
+
+    await user.type(search, 'zzzz')
+    expect(screen.getByText('No settings match “zzzz”.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /General/ })).toBeNull()
+    expect(screen.getByText('0 results')).toBeTruthy()
+    await user.keyboard('{Enter}')
+    expect(onSectionChange).not.toHaveBeenCalled()
+
+    const clearButtons = screen.getAllByRole('button', { name: 'Clear search' })
+    expect(clearButtons).toHaveLength(2)
+    await user.click(clearButtons[1])
+    expect((search as HTMLInputElement).value).toBe('')
+    expect(document.activeElement).toBe(search)
+    expect(screen.queryByText('No settings match “zzzz”.')).toBeNull()
+    expect(screen.getByRole('button', { name: /General/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Agents & Models/ })).toBeTruthy()
+  })
+
+  test('reset defaults restores interface and notification defaults together', async () => {
+    const user = userEvent.setup()
+    renderSettings('general')
+    await user.click(screen.getByRole('button', { name: 'All' }))
+    expect(screen.getByRole('button', { name: 'All' }).getAttribute('aria-pressed')).toBe('true')
+
+    await user.click(screen.getByRole('button', { name: 'Reset defaults' }))
+    expect(screen.getByRole('button', { name: 'Needs you' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('button', { name: 'All' }).getAttribute('aria-pressed')).toBe('false')
+  })
 })

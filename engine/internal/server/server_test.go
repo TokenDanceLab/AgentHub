@@ -27,6 +27,7 @@ type fakeService struct {
 	subscribeErr error
 	resolve      func(rel string) (string, string, int64, error)
 	approved     *domain.ApproveCommandInput
+	decided      *domain.DecideInteractionInput
 }
 
 func (*fakeService) GetHealth(_ context.Context) (domain.HealthStatus, error) {
@@ -152,7 +153,10 @@ func (*fakeService) GetRevisionDiff(_ context.Context, req domain.DiffRequest) (
 	return domain.RevisionDiff{ThreadID: req.ThreadID, RevisionID: req.RevisionID, ContentDigest: req.ContentDigest, NextCursor: req.Cursor}, nil
 }
 
-func (*fakeService) DecideInteraction(_ context.Context, in domain.DecideInteractionInput) error {
+func (f *fakeService) DecideInteraction(_ context.Context, in domain.DecideInteractionInput) error {
+	if f.decided != nil {
+		*f.decided = in
+	}
 	if in.InteractionID != "i" || in.RunID != "r" || in.Decision != domain.InteractionStateApprovedOnce {
 		return domain.NewError(domain.ErrCodeInteractionClosed, "interaction closed")
 	}

@@ -34,6 +34,28 @@ AgentHub 不会在启动时私自拉起后台进程。按需启用你本机已�
 2. 发送后，工具调用与推理过程自动收纳进可滚动的工作日志，避免刷屏。Agent 执行期间你仍可继续输入，把下一条追问加入队列。
 3. 点击右上角检查器按钮打开 **Files**（或 Git 项目的 **Changes**），直接查看修改结果与文档/PDF/表格/图片产物。
 
+## 5. 脚本化 CLI 与外部 Agent 接入
+
+桌面壳或 `agenthub serve --data-dir <dir> --allow <folder>` 启动后会在数据目录写入 `runtime.json`，同一数据目录上的 `agenthub` 子命令（默认 `--data-dir`，可显式指定）即可脚本化驱动主循环。`agenthub run <dir>` 登记的目录必须在引擎授权范围内：启动时用 `--allow <folder>` 放行（可重复多次），或先在 AgentHub Desktop 中打开过一次该目录，否则引擎会返回 `PATH_DENIED`：
+
+| 命令 | 用途 |
+|---|---|
+| `agenthub run <dir> "<prompt>"` 或 `run --project <id> "<prompt>"` | 登记目录（或复用已有项目）并启动新线程；支持 `--harness`、`--model`、`--effort`、`--title`、`--env-mode`、`--runtime-mode`、`--wait`、`--json`。未指定 `--harness` 时取首个已安装运行器。 |
+| `agenthub thread list [--json]` | 按 `ID` / `STATE` / `PROJECT` / `TITLE` / `UPDATED` 对齐表格列出线程；`--json` 返回原始快照。 |
+| `agenthub thread show <id> [--json]` | 查看线程摘要、最新 Run、待处理交互与变更文件数；`--json` 输出完整 `ThreadDetail`。 |
+| `agenthub thread send <id> "<message>" [--wait]` | 启动续聊；线程正忙（`THREAD_BUSY`）时自动入队。默认沿用最近一次 Agent 运行器。 |
+| `agenthub thread cancel <id>` | 取消该线程当前活动的 Agent Run。 |
+| `agenthub thread approve <interaction-id> --run <run-id> [--allow\|--allow-run\|--deny]` | 处理挂起的权限交互；`--allow-run` 仅用于 T1，`--comment <text>` 随决定发送（`--deny` 时作为转向反馈入队），`--answer <text>` 作为 `answer` 字段透传（供澄清应答使用），`--remember-project` 仅配合批准记住这条精确 T1 命令。 |
+
+`--wait` 会持续输出助手文本，并按最终状态返回退出码：`0` 表示 Run 完成，`1` 表示失败/取消/中断或调用错误，`2` 表示 Run 停在 `waiting_interaction`（stderr 会列出交互 ID 与 `thread approve` 命令）或命令行用法错误。追加 `--json` 时输出 `{thread_id, run_id, state, output, error_code?, error_message?, interactions?}`。
+
+外部 Agent 可通过受限 stdio MCP 读写同一线程的审阅面：`agenthub mcp --thread <thread-id> [--data-dir <dir>]` 只暴露 `get_thread_status`、`get_revision_diff`、`stage_revision`、`run_check` 四个工具，不提供审批、权限裁决或交付。把这台服务器注册到外部 Agent（未装入 `PATH` 时把 `agenthub` 换成可执行文件绝对路径）：
+
+```bash
+claude mcp add agenthub -- agenthub mcp --thread <thread-id> --data-dir <dir>
+codex mcp add agenthub -- agenthub mcp --thread <thread-id> --data-dir <dir>
+```
+
 ## 下一步
 
 - 配置自定义 Bot、收藏模型与调整自主权限：[接入 Agent 与 Bot](agents-and-bots.md)

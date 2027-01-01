@@ -11,10 +11,12 @@ import {
 import { Button, Textarea, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui'
 import { i18nStore, translate, useI18n } from '@/i18n'
 import { cn } from '@/lib/utils'
-import type { Harness, HarnessProbeResult, Run, RuntimeMode } from '@/types/protocol'
+import type { AgentCommand, Harness, HarnessProbeResult, Run, RuntimeMode } from '@/types/protocol'
 import type { usePromptDraft } from './PromptDrafts'
 
 export type { AttachedFile, SlashAction }
+
+const EMPTY_SLASH_COMMANDS: SlashAction[] = []
 
 export function composeInstructionWithAttachments(text: string, attachments: AttachedFile[]): string {
   const trimmed = text.trim()
@@ -67,6 +69,7 @@ type Props = {
   searchFiles?: (query: string, signal?: AbortSignal) => Promise<string[]>
   onUploadAttachment?: (file: File) => Promise<AttachedFile | null>
   slashCommands?: SlashAction[]
+  harnessCommands?: Record<string, AgentCommand[]>
   run?: Run
   history: Run[]
   canStart: boolean
@@ -116,7 +119,8 @@ export function PromptInput({
   onManageAgents,
   searchFiles,
   onUploadAttachment,
-  slashCommands = [],
+  slashCommands = EMPTY_SLASH_COMMANDS,
+  harnessCommands,
   run,
   history,
   canStart,
@@ -185,12 +189,29 @@ export function PromptInput({
   const ready = readyToStart || readyToQueue
 
   const mentionTrigger = !menuDismissed && searchFiles && canEditText ? detectMentionTrigger(draft.text, cursor) : null
-  const slashQuery = !menuDismissed && !mentionTrigger && slashCommands.length > 0 && canEditText
+  const agentSlashCommands = useMemo<SlashAction[]>(() => {
+    const list = harness?.id ? harnessCommands?.[harness.id] : undefined
+    if (!list?.length) return []
+    return list.map(cmd => ({
+      id: cmd.name,
+      label: cmd.name,
+      description: cmd.description ?? '',
+      hint: cmd.input_hint,
+      source: 'agent' as const,
+      insert: `/${cmd.name} `,
+      run: () => {},
+    }))
+  }, [harnessCommands, harness?.id])
+  const allSlashCommands = useMemo(
+    () => [...slashCommands, ...agentSlashCommands],
+    [slashCommands, agentSlashCommands],
+  )
+  const slashQuery = !menuDismissed && !mentionTrigger && allSlashCommands.length > 0 && canEditText
     ? detectSlashTrigger(draft.text, cursor)
     : null
   const matchedSlash = useMemo(
-    () => (slashQuery !== null ? filterSlashCommands(slashCommands, slashQuery) : []),
-    [slashCommands, slashQuery],
+    () => (slashQuery !== null ? filterSlashCommands(allSlashCommands, slashQuery) : []),
+    [allSlashCommands, slashQuery],
   )
   const showMentionMenu = !!mentionTrigger && (mentionLoading || mentionFiles.length > 0)
   const showSlashMenu = slashQuery !== null && matchedSlash.length > 0
@@ -276,6 +297,17 @@ export function PromptInput({
   }
 
   function runSlash(cmd: SlashAction) {
+    if (cmd.insert !== undefined) {
+      const next = cmd.insert
+      edit({ text: next })
+      setCursor(next.length)
+      setMenuDismissed(false)
+      requestAnimationFrame(() => {
+        inputRef.current?.focus()
+        inputRef.current?.setSelectionRange(next.length, next.length)
+      })
+      return
+    }
     edit({ text: '' })
     setCursor(0)
     setMenuDismissed(false)

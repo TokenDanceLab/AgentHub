@@ -183,10 +183,10 @@ func (c *client) markToolFinished(id sdk.ToolCallId) bool {
 }
 
 func (c *client) SessionUpdate(_ context.Context, n sdk.SessionNotification) error {
-	if !c.bound(n.SessionId) {
-		return nil
-	}
 	emit := func(e domain.TurnEvent) error {
+		if c.sink == nil {
+			return nil
+		}
 		e.SessionID = string(n.SessionId)
 		err := c.sink.Emit(c.ctx, e)
 		if err != nil {
@@ -195,6 +195,14 @@ func (c *client) SessionUpdate(_ context.Context, n sdk.SessionNotification) err
 		return err
 	}
 	u := n.Update
+	if !c.bound(n.SessionId) {
+		// New sessions have no replay history; capture commands advertised
+		// before the prompt activates the session. Resumed replays stay dropped.
+		if c.req.ResumeSessionID == "" && u.AvailableCommandsUpdate != nil {
+			return emit(domain.TurnEvent{Kind: "available_commands", Commands: mapAvailableCommands(u.AvailableCommandsUpdate.AvailableCommands)})
+		}
+		return nil
+	}
 	var id sdk.ToolCallId
 	var status sdk.ToolCallStatus
 	var toolKind domain.ToolKind
@@ -208,6 +216,17 @@ func (c *client) SessionUpdate(_ context.Context, n sdk.SessionNotification) err
 	case u.AgentThoughtChunk != nil:
 		if text := u.AgentThoughtChunk.Content.Text; text != nil && text.Text != "" {
 			return emit(domain.TurnEvent{Kind: "thinking", Delta: text.Text})
+		}
+	case u.Plan != nil:
+		return emit(domain.TurnEvent{Kind: "plan", PlanEntries: mapPlanEntries(u.Plan.Entries)})
+	case u.PlanUpdate != nil && u.PlanUpdate.Plan.Items != nil:
+		items := u.PlanUpdate.Plan.Items
+		return emit(domain.TurnEvent{Kind: "plan", PlanID: string(items.Id), PlanEntries: mapPlanEntries(items.Entries)})
+	case u.AvailableCommandsUpdate != nil:
+		return emit(domain.TurnEvent{Kind: "available_commands", Commands: mapAvailableCommands(u.AvailableCommandsUpdate.AvailableCommands)})
+	case u.UsageUpdate != nil:
+		if usage := mapUsage(u.UsageUpdate); usage != nil {
+			return emit(domain.TurnEvent{Kind: "usage", Usage: usage})
 		}
 	case u.ToolCall != nil:
 		call := u.ToolCall
@@ -297,6 +316,79 @@ func diffPaths(paths []string, content []sdk.ToolCallContent) []string {
 		}
 	}
 	return paths
+}
+
+const (
+	maxPlanEntries = 64
+	maxAgentCmd    = 128
+)
+
+func mapPlanEntries(entries []sdk.PlanEntry) []domain.PlanEntry {
+	if len(entries) == 0 {
+		return nil
+	}
+	out := make([]domain.PlanEntry, 0, min(len(entries), maxPlanEntries))
+	for _, entry := range entries {
+		content := strings.TrimSpace(entry.Content)
+		if content == "" {
+			continue
+		}
+		out = append(out, domain.PlanEntry{
+			Content:  content,
+			Priority: strings.TrimSpace(string(entry.Priority)),
+			Status:   strings.TrimSpace(string(entry.Status)),
+		})
+		if len(out) >= maxPlanEntries {
+			break
+		}
+	}
+	return out
+}
+
+func mapAvailableCommands(commands []sdk.AvailableCommand) []domain.AgentCommand {
+	if len(commands) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, min(len(commands), maxAgentCmd))
+	out := make([]domain.AgentCommand, 0, min(len(commands), maxAgentCmd))
+	for _, command := range commands {
+		name := strings.TrimSpace(strings.TrimPrefix(command.Name, "/"))
+		if name == "" {
+			continue
+		}
+		if _, dup := seen[name]; dup {
+			continue
+		}
+		seen[name] = struct{}{}
+		var hint string
+		if command.Input != nil && command.Input.Unstructured != nil {
+			hint = strings.TrimSpace(command.Input.Unstructured.Hint)
+		}
+		out = append(out, domain.AgentCommand{
+			Name:        name,
+			Description: strings.TrimSpace(command.Description),
+			InputHint:   hint,
+		})
+		if len(out) >= maxAgentCmd {
+			break
+		}
+	}
+	return out
+}
+
+func mapUsage(update *sdk.SessionUsageUpdate) *domain.TokenUsage {
+	if update == nil {
+		return nil
+	}
+	usage := &domain.TokenUsage{Used: max(update.Used, 0), Size: max(update.Size, 0)}
+	if cost := update.Cost; cost != nil && cost.Currency != "" && cost.Amount >= 0 {
+		usage.CostAmount = cost.Amount
+		usage.CostCurrency = strings.TrimSpace(cost.Currency)
+	}
+	if usage.Used == 0 && usage.Size == 0 && usage.CostAmount == 0 {
+		return nil
+	}
+	return usage
 }
 
 func (c *client) RequestPermission(ctx context.Context, p sdk.RequestPermissionRequest) (sdk.RequestPermissionResponse, error) {
@@ -419,13 +511,20 @@ func (c *client) RequestPermission(ctx context.Context, p sdk.RequestPermissionR
 			summary = title + " [cmd: " + displayCmd + "]"
 		}
 	}
+	var commandHash string
+	if tier == domain.PermissionTierT1 && strings.HasPrefix(scope, "command:") && displayCmd != "" {
+		if rawCmd, ok := raw["command"].(string); ok && strings.TrimSpace(rawCmd) != "" {
+			commandHash = harness.CommandHash(rawCmd)
+		}
+	}
 	wait, cancel := context.WithCancel(ctx)
 	defer cancel()
 	stop := context.AfterFunc(c.ctx, cancel)
 	defer stop()
 	outcome, err := c.sink.RequestPermission(wait, domain.PermissionRequest{
-		Owner: c.req.Owner, RuntimeMode: c.req.RuntimeMode, RequestID: domain.NewUUIDv7(), Tier: tier, ScopeKey: scope,
-		ActionSummary: summary, TargetPath: target, PayloadJSON: string(payload), ExpiresAt: time.Now().Add(5 * time.Minute),
+		Owner: c.req.Owner, ProjectID: c.req.ProjectID, RuntimeMode: c.req.RuntimeMode, RequestID: domain.NewUUIDv7(),
+		Tier: tier, ScopeKey: scope, ActionSummary: summary, TargetPath: target, PayloadJSON: string(payload),
+		ExpiresAt: time.Now().Add(5 * time.Minute), CommandHash: commandHash, CommandText: displayCmd,
 	})
 	if err != nil || !outcome.Allow || wait.Err() != nil || !c.bound(p.SessionId) {
 		return denied, nil

@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { MessageResponse } from '@/components/ai-elements/Message'
-import { WorkGroup } from '@/components/ai-elements/WorkLog'
+import { PlanCard, UsagePill, WorkGroup } from '@/components/ai-elements/WorkLog'
 import { Button } from '@/components/ui'
 import { i18nStore, translate, useI18n, type MessageKey } from '@/i18n'
 import { api, type Run, type RunItem, type RunOutputPage, type ToolKind } from '@/lib/api'
@@ -86,6 +86,7 @@ type Segment =
 function groupRunItems(items: RunItem[]): Segment[] {
   const out: Segment[] = []
   for (const item of items) {
+    if (item.kind === 'plan' || item.kind === 'usage') continue
     if (item.kind === 'message') {
       out.push({ kind: 'message', item })
       continue
@@ -115,7 +116,10 @@ function upsertRunItem(list: RunItem[] | undefined, next: RunItem | undefined): 
   return base
 }
 
-type Props = Pick<ExecutionPaneProps, 'liveDelta' | 'online' | 'onError'> & { run: Run; previous?: boolean }
+type Props = Pick<ExecutionPaneProps, 'liveDelta' | 'online' | 'onError' | 'onPreviewFile' | 'onOpenExternal'> & {
+  run: Run
+  previous?: boolean
+}
 
 const maxBytes = 256 * 1024
 const encoder = new TextEncoder()
@@ -138,7 +142,16 @@ export function RunOutput(props: Props) {
   return <OutputStream key={run.run_id + ':' + phase} {...props} finished={finished}/>
 }
 
-function OutputStream({ run, liveDelta, online, onError, finished, previous }: Props & { finished: boolean }) {
+function OutputStream({
+  run,
+  liveDelta,
+  online,
+  onError,
+  onPreviewFile,
+  onOpenExternal,
+  finished,
+  previous,
+}: Props & { finished: boolean }) {
   const { t, locale } = useI18n()
   const id = run.run_id
   const [output, setOutput] = useState<RunOutputPage>()
@@ -258,26 +271,54 @@ function OutputStream({ run, liveDelta, online, onError, finished, previous }: P
     return legacyTextToRunItems(text, id, finished, (key, vars) => translate(locale, key, vars))
   }, [output?.items, text, id, finished, locale])
   const segments = useMemo(() => (unifiedItems ? groupRunItems(unifiedItems) : []), [unifiedItems])
-  const hasContent = segments.length > 0
+  const planEntries = useMemo(() => {
+    if (!unifiedItems) return []
+    for (let i = unifiedItems.length - 1; i >= 0; i--) {
+      const item = unifiedItems[i]
+      if (item.kind === 'plan' && item.plan_entries?.length) return item.plan_entries
+    }
+    return []
+  }, [unifiedItems])
+  const usage = useMemo(() => {
+    if (!unifiedItems) return undefined
+    for (let i = unifiedItems.length - 1; i >= 0; i--) {
+      const item = unifiedItems[i]
+      if (item.kind === 'usage' && item.usage && (item.usage.size > 0 || item.usage.used > 0)) return item.usage
+    }
+    return undefined
+  }, [unifiedItems])
+  const hasContent = segments.length > 0 || planEntries.length > 0 || !!usage
   let empty = finished ? t('runoutput.emptyFinished') : t('runoutput.emptyWaiting')
   if (!output) empty = online ? t('runoutput.loading') : t('runoutput.offline')
   if (output?.unavailable) empty = t('runoutput.unavailable')
 
   return (
-    <div aria-label={previous ? t('runoutput.earlierLabel') : t('runoutput.runLabel')} className="turn-output">
+    <div aria-label={previous ? t('runoutput.earlierLabel') : t('runoutput.runLabel')} className="turn-output" data-find-text="">
       {output?.truncated && <p className="text-xs text-warning">{t('runoutput.truncated')}</p>}
       {failed && <Button size="sm" disabled={!online} onClick={() => setRetry(n => n + 1)}>{t('runoutput.retry')}</Button>}
       {!hasContent && !failed && <p className="text-muted-foreground">{empty}</p>}
+      {planEntries.length > 0 && <PlanCard entries={planEntries} active={!finished}/>}
       {segments.map((seg, idx) => {
         if (seg.kind === 'work') {
           const isActive = !finished && idx === segments.length - 1
-          return <WorkGroup key={seg.key} items={seg.items} active={isActive}/>
+          return <WorkGroup key={seg.key} items={seg.items} active={isActive} onPreviewFile={onPreviewFile}/>
         }
         const body = seg.item.text ?? ''
         return body.trim() ? (
-          <MessageResponse key={seg.item.item_id} text={body} streaming={!finished && idx === segments.length - 1}/>
+          <MessageResponse
+            key={seg.item.item_id}
+            text={body}
+            streaming={!finished && idx === segments.length - 1}
+            onPreviewFile={onPreviewFile}
+            onOpenExternal={onOpenExternal}
+          />
         ) : null
       })}
+      {usage && (
+        <div className="turn-footer">
+          <UsagePill usage={usage}/>
+        </div>
+      )}
     </div>
   )
 }

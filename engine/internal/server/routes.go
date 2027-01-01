@@ -22,6 +22,23 @@ func isHTMLFile(relPath string) bool {
 	return ext == ".html" || ext == ".htm"
 }
 
+func attachmentDisposition(relPath string) string {
+	name := filepath.Base(strings.ReplaceAll(relPath, "\\", "/"))
+	var b strings.Builder
+	for _, r := range name {
+		if r == '"' || r == '\\' || r == '/' || r < 0x20 || r == 0x7f {
+			b.WriteByte('_')
+			continue
+		}
+		b.WriteRune(r)
+	}
+	safe := strings.TrimSpace(b.String())
+	if safe == "" || safe == "." || safe == ".." {
+		safe = "download"
+	}
+	return `attachment; filename="` + safe + `"`
+}
+
 func rejectBody(w http.ResponseWriter, err error) {
 	var tooLarge *http.MaxBytesError
 	if errors.As(err, &tooLarge) {
@@ -119,12 +136,16 @@ func (s *Server) routes() *http.ServeMux {
 		defer func() { _ = f.Close() }()
 		// HTML previews run in an opaque origin (no allow-same-origin) so inline
 		// scripts/styles work without exposing the parent app or its CSP.
-		if r.URL.Query().Get("preview") == "html" && isHTMLFile(rel) {
+		q := r.URL.Query()
+		if q.Get("preview") == "html" && isHTMLFile(rel) {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.Header().Set("Content-Security-Policy", "sandbox allow-scripts")
 		} else {
 			w.Header().Set("Content-Type", mimeType)
 			w.Header().Set("Content-Security-Policy", "sandbox")
+			if q.Get("download") == "1" && q.Get("preview") != "html" {
+				w.Header().Set("Content-Disposition", attachmentDisposition(rel))
+			}
 		}
 		w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 		w.Header().Set("X-Content-Type-Options", "nosniff")

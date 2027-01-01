@@ -6,7 +6,7 @@ import { PromptInput, PromptInputSelectTrigger } from '@/components/ai-elements/
 import { Button, Select, SelectContent, SelectItem, SelectValue } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import {
-  api, ApiError, type EnvMode, type EnvironmentSettings, type Harness,
+  api, ApiError, type AgentCommand, type EnvMode, type EnvironmentSettings, type Harness,
   type HarnessProbeResult, type Project, type RuntimeMode,
 } from '@/lib/api'
 import { projectName } from '@/features/projects/ProjectsRail'
@@ -35,6 +35,7 @@ export function DraftThreadCanvas({
   harnesses,
   harnessInstalled,
   harnessStatus,
+  harnessCommands,
   probingHarnessId,
   favorites,
   defaultHarnessId,
@@ -53,6 +54,7 @@ export function DraftThreadCanvas({
   harnesses: Harness[]
   harnessInstalled?: Record<string, boolean>
   harnessStatus?: Record<string, HarnessProbeResult>
+  harnessCommands?: Record<string, AgentCommand[]>
   probingHarnessId?: string
   favorites?: FavoriteModel[]
   defaultHarnessId: string
@@ -202,6 +204,7 @@ export function DraftThreadCanvas({
           searchFiles={online ? searchFiles : undefined}
           onUploadAttachment={online ? uploadAttachment : undefined}
           slashCommands={slashCommands}
+          harnessCommands={harnessCommands}
           history={[]}
           canStart={online && !locked && !submitting}
           canCancel={false}

@@ -29,6 +29,7 @@ export type HostBootstrap = {
   canExitDemo?: boolean
   appVersion?: string
   dataDir?: string
+  openedFolder?: string
   recovery?: { state: WorkbenchState; save: (state: WorkbenchState) => void }
 }
 
@@ -40,6 +41,7 @@ type DesktopBootstrapResponse = {
   can_exit_demo?: boolean
   app_version?: string
   data_dir?: string
+  opened_folder?: string
 }
 
 function getMyGoRuntime(): MyGoRuntime | null {
@@ -66,6 +68,7 @@ async function connectDesktop(rt: MyGoRuntime, info: DesktopBootstrapResponse): 
     canExitDemo: info.can_exit_demo || undefined,
     appVersion: info.app_version || undefined,
     dataDir: info.data_dir || undefined,
+    openedFolder: info.opened_folder || undefined,
     recovery: restored?.page ? {
       state: restored.state,
       save(state) {
@@ -154,6 +157,24 @@ export async function openExternalUrl(url: string): Promise<void> {
     return
   }
   window.open(url, '_blank', 'noopener,noreferrer')
+}
+
+export async function openWorkspaceFile(path: string): Promise<boolean> {
+  const rt = getMyGoRuntime()
+  if (!rt) return false
+  await rt.call('HostService.OpenFile', path)
+  return true
+}
+
+export function setDesktopAttentionCount(count: number): void {
+  const rt = getMyGoRuntime()
+  if (!rt) return
+  const next = Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0
+  try {
+    void Promise.resolve(rt.call('HostService.SetAttentionCount', next)).catch(() => {})
+  } catch {
+    // Best-effort: syncing the attention badge must never break the workbench.
+  }
 }
 
 export const desktopWindow = {

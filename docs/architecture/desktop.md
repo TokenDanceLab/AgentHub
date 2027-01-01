@@ -6,10 +6,10 @@
 
 | 边界 | 浏览器 | MyGo 桌面 |
 |---|---|---|
-| 启动 | `agenthub serve` 提供同源页面，用户兑换一次性链接 | [shell/main.go](../../shell/main.go) 以 GUI 子系统（Windows `-ldflags "-H=windowsgui"`，经 [gen-win-syso.py](../../scripts/release/gen-win-syso.py) 嵌入图标与 `VS_VERSIONINFO`，无黑框控制台）启动同进程引擎并加载内嵌页面 `mygo://localhost/`；开发期支持 `--dev-url` 直连 Vite 热更新 |
+| 启动 | `agenthub serve` 提供同源页面，用户兑换一次性链接 | [shell/main.go](../../shell/main.go) 基于 MyGo `v1.0.0-beta.20`（[shell/go.mod](../../shell/go.mod)），以 GUI 子系统（Windows `-ldflags "-H=windowsgui"`，经 [gen-win-syso.py](../../scripts/release/gen-win-syso.py) 嵌入图标与 `VS_VERSIONINFO`，无黑框控制台）启动同进程引擎并加载内嵌页面 `mygo://localhost/`；开发期支持 `--dev-url` 直连 Vite 热更新；可带可选位置参数 `<folder>` 直接打开并登记目录 |
 | 连接 | 使用同源 Cookie，写请求（`POST/PATCH/DELETE`）附加 CSRF 头 | `HostService.Bootstrap` 提供当前引擎 URL、Bearer 和演示状态。Windows WebView2 的 HTTP Origin 为 `http://mygo.localhost` |
 | 目录授权 | `--allow` 可重复指定任意可登记根目录 | `PickProjectDirectory` 弹出系统目录选择器，将用户选择的任意文件夹加入授权范围并注册为 `Project`；`PickDirectory` 用于选择自定义 Worktree 根目录 |
-| 逃生舱 | 路径复制 | `OpenDirectory` 与 `OpenTerminal` 经受控白名单校验（仅允许已授权项目或受管 Worktree 目录，无 shell 拼接注入）直接拉起系统文件管理器与终端；`OpenDataDir` 打开应用数据目录，`Notify` 发送原生系统通知 |
+| 逃生舱 | 路径复制 | `OpenDirectory`、`OpenFile` 与 `OpenTerminal` 经受控白名单校验（仅允许已授权项目或受管 Worktree 目录，无 shell 拼接注入）直接拉起系统文件管理器、默认程序与终端；`OpenDataDir` 打开应用数据目录，`Notify` 发送原生系统通知，`SetAttentionCount` 同步窗口标题、托盘提示与角标 |
 | 演示 | `agenthub demo` 在独立临时目录启动 | 应用内可随时切换临时演示引擎，也可用 `--demo` 直接启动独立演示 |
 
 ## 桌面宿主 IPC 边界
@@ -17,16 +17,21 @@
 [HostService](../../shell/host.go) 与 [escape.go](../../shell/escape.go) 对来自页面的连接、目录选择、原生打开目录/终端、数据目录、系统通知、演示切换、外链及草稿操作严格核对调用页来源。只信任无用户信息、主机为 `localhost` 的 `mygo` 页面；窗口拦截离开该来源的导航；外链仅接受无内嵌凭据的 HTTPS URL。
 
 - `OpenDataDir` 校验调用页来源后打开宿主管理的应用数据目录；`Notify` 经 `HostService.Notify` 把标题与正文作为参数交给原生宿主发送系统通知，浏览器宿主回退到 Web `Notification` API。
-- `StartDemo` 保留主引擎，另启临时演示实例，返回新的连接信息和 `demo_thread_id`。演示期间禁用目录选择。
+- `OpenFile` 仅接受受信调用页，先经 [escape.go](../../shell/escape.go) 的 `existingFile` 解析符号链接得到规范路径并确认目标为已存在的普通文件，再核对位于引擎当前授权根目录内（目录、缺失文件、指向目录的链接与越权符号链接均拒绝），随后以参数数组直接拉起系统默认程序（Windows `rundll32.exe url.dll,FileProtocolHandler`，macOS `open`，Linux `xdg-open`），不经过 shell；演示模式、宿主关闭或开启器不可用时返回错误。
+- `SetAttentionCount` 接收非负计数（负数归零；拒绝非受信调用页与已关闭宿主），在 UI 线程按序设置窗口标题与托盘提示为 `(N) AgentHub`（零时 `AgentHub`）并调用 `mygo.App.SetBadgeCount(N)`。页面在等待介入线程集合变化时同步 `document.title` 并以 best-effort 方式调用该方法，失败不阻塞工作台。
+- 窗口尺寸与位置由 [window_state.go](../../shell/window_state.go) 持久化到 `<data_dir>/window-state.json`（仅在非演示模式且具备数据目录时启用，单文件上限 64 KiB，键长 ≤64 字符，临时文件原子替换写入）；读取时按当前连接的显示器工作区与最小尺寸 `800×580` 夹紧，尺寸被改写时丢弃旧像素坐标交由 MyGo 重新适配。
+- 启动位置参数 `<folder>` 最多一个，不能与 `--demo` 同用，且必须是已存在目录；启动时在 10 秒超时内经 `AllowAndRegisterProject` 授权并登记为项目，通过 `BootstrapInfo.opened_folder` 告知前端。
+- 同一数据目录已有引擎运行（或 CLI 持有数据目录锁）时，桌面壳的启动返回 `ENGINE_LOCKED`：`start` 将其识别为 `errEngineLocked`，由 `handleStartError` 发送标题为 `AgentHub` 的原生通知「AgentHub is already running. Switch to the existing AgentHub window instead of starting a second copy.」，通知不可用时向 stderr 输出同句提示并以正常退出（0）收尾，不视为启动故障。
+- `StartDemo` 保留主引擎，另启临时演示实例，返回新的连接信息和 `demo_thread_id`。演示期间禁用目录选择、文件打开与数据目录打开。
 - 仅 `can_exit_demo` 为真时使用 `ExitDemo`，切回主引擎并关闭临时演示实例。进入与退出时均清空宿主内存草稿副本。
-- `--demo` 直接以演示作为唯一引擎，不能与 `--data-dir` 或 `--harnesses` 同用。
+- `--demo` 直接以演示作为唯一引擎，不能与 `--data-dir`、`--harnesses` 或 `<folder>` 同用。
 
 ## 界面组织与恢复
 
 工作台采用三栏 ADE 布局与独立全页设置视图：
 
 - **左侧项目与线程栏**：展示可折叠的项目树、紧凑单行线程列表（含后台完成未读提示与行内重命名/操作菜单）以及底部 Agents 概览、全局设置与主题切换。
-- **中间执行画布**：零弹窗直发式对话区，结构化工作日志（`reasoning`/`tool`/`message`）自动收拢为有界可滚动卡片并在轮次结束后折叠；输入框运行期间持续可编辑，支持 `@file` 文件引用、`/` 斜杠命令、`↑`/`↓` 历史回溯、持久化追问队列、按线程内联切换 Agent/模型/思考强度/`Local | Worktree` 与权限卡固定停靠。
+- **中间执行画布**：零弹窗直发式对话区，结构化工作日志（`reasoning`/`tool`/`message`，以及 `plan` 计划项与 `usage` 用量项）自动收拢为有界可滚动卡片并在轮次结束后折叠；输入框运行期间持续可编辑，支持 `@file` 文件引用、`/` 斜杠命令（含 `harness_commands` 声明的运行器会话命令）、`↑`/`↓` 历史回溯、持久化追问队列、按线程内联切换 Agent/模型/思考强度/`Local | Worktree` 与权限卡固定停靠。`Ctrl/Cmd+F`（或命令面板 **Find in conversation**）在会话顶部打开线程内查找，仅搜索当前已渲染轮次中的可见文本：大小写不敏感的字面匹配，查询上限 200 字符，实时显示 `当前 / 总数` 并在无结果时提示，`Enter` / `Shift+Enter` 或上下按钮循环跳转，`Esc` 关闭并恢复先前焦点；可用时经 CSS Custom Highlight API 高亮全部与当前匹配并滚动至视口中央（尊重 `prefers-reduced-motion`），设置页打开或存在模态对话框时不拦截快捷键。新增的 `plan` / `usage` / `notice` 运行项同样经该区域渲染。
 - **右侧可拖拽工作区检查器**：面向所有目录提供 **Files** 文件浏览与可扩展产物预览注册表（[previewers.tsx](../../ui/src/features/files/previewers.tsx)，支持 Markdown、交互式 HTML 沙箱、代码、PDF、Office、CSV/TSV、图片）；Git 仓库额外提供 **Changes**（实时 Unified/Split 词级差异）与 **Checks & Ship** 面板。检查器标签经 [inspectorRegistry.tsx](../../ui/src/features/review/inspectorRegistry.tsx) 注册表登记（见[前端可扩展注册表缝隙](#ui-extension-seams)）。
 - **框架无关客户端运行时与薄状态层**：协议类型集中在 [protocol.ts](../../ui/src/types/protocol.ts)，可实例化多环境客户端位于 [client.ts](../../ui/src/runtime/client.ts)，单一传输连接监督器位于 [connection.ts](../../ui/src/runtime/connection.ts)（见[客户端连接运行时不变量](#connection-runtime)）；页面偏好与快照投影经零依赖的 [store.ts](../../ui/src/lib/store.ts) 与 `ui/src/state/` 管理。
 

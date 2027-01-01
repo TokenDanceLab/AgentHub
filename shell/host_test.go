@@ -186,7 +186,9 @@ func TestInvalidHostArguments(t *testing.T) {
 		{[]string{"--data-dir"}, "data-dir"},
 		{[]string{"--allow", data}, "allow"},
 		{[]string{"--addr", "0.0.0.0:0"}, "addr"},
-		{[]string{"extra"}, "positional"},
+		{[]string{"extra"}, "folder"},
+		{[]string{t.TempDir(), t.TempDir()}, "positional"},
+		{[]string{"--demo", t.TempDir()}, "--demo"},
 		{[]string{"--harnesses", data}, "--harnesses"},
 		{[]string{"--harnesses", t.TempDir()}, "--harnesses"},
 		{[]string{"--harnesses", file, "--data-dir", file}, "--data-dir"},
@@ -707,5 +709,282 @@ func TestHostLifecycleAfterShutdown(t *testing.T) {
 	}
 	if after, err := h.RestoreWorkbench(ctx); err != nil || after.State.ThreadID != "" {
 		t.Fatalf("stale renderer revived drafts after shutdown: %+v %v", after, err)
+	}
+}
+
+func TestOpenFile(t *testing.T) {
+	ctx := t.Context()
+	h, err := startHost(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.caller = func(context.Context) string { return frontend + "/" }
+	opened := ""
+	h.openFile = func(p string) error { opened = p; return nil }
+
+	root := t.TempDir()
+	h.pick = func(string) ([]string, error) { return []string{root}, nil }
+	if _, err := h.PickProjectDirectory(ctx); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(root, "notes.txt")
+	if err := os.WriteFile(file, []byte("hello"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	realFile, err := existingFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := h.OpenFile(ctx, file); err != nil || opened != realFile {
+		t.Fatalf("OpenFile authorized file: %v %q, want %q", err, opened, realFile)
+	}
+
+	outsideDir := t.TempDir()
+	outsideFile := filepath.Join(outsideDir, "secret.txt")
+	if err := os.WriteFile(outsideFile, []byte("secret"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	sub := filepath.Join(root, "sub")
+	if err := os.Mkdir(sub, 0700); err != nil {
+		t.Fatal(err)
+	}
+	dataFile := filepath.Join(h.dataDir, "outside-workspace.txt")
+	if err := os.MkdirAll(h.dataDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dataFile, []byte("data"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"", "   ", root, sub, outsideDir, outsideFile, dataFile, filepath.Join(root, "missing.txt")} {
+		opened = ""
+		if err := h.OpenFile(ctx, bad); err == nil || opened != "" {
+			t.Fatalf("OpenFile accepted %q: %v (%q)", bad, err, opened)
+		}
+	}
+
+	// Symlinks are resolved before containment checks: an alias inside the root
+	// to an authorized file opens, while directory links and escapes are refused.
+	insideLink := filepath.Join(root, "alias.txt")
+	if err := os.Symlink(file, insideLink); err == nil {
+		opened = ""
+		if err := h.OpenFile(ctx, insideLink); err != nil || opened != realFile {
+			t.Fatalf("OpenFile authorized symlink: %v %q", err, opened)
+		}
+	}
+	dirLink := filepath.Join(root, "dirlink")
+	if err := os.Symlink(sub, dirLink); err == nil {
+		opened = ""
+		if err := h.OpenFile(ctx, dirLink); err == nil || opened != "" {
+			t.Fatalf("OpenFile accepted directory symlink: %v %q", err, opened)
+		}
+	}
+	escapeLink := filepath.Join(root, "escape.txt")
+	if err := os.Symlink(outsideFile, escapeLink); err == nil {
+		opened = ""
+		if err := h.OpenFile(ctx, escapeLink); err == nil || opened != "" {
+			t.Fatalf("OpenFile accepted symlink escape: %v %q", err, opened)
+		}
+	}
+
+	for _, raw := range []string{"", "file:///tmp/index.html", "https://example.org", "mygo://localhost.evil", "mygo://user@localhost/", "http://localhost:5173"} {
+		h.caller = func(context.Context) string { return raw }
+		opened = ""
+		if err := h.OpenFile(ctx, file); !errors.Is(err, errCaller) || opened != "" {
+			t.Fatalf("OpenFile allowed %q: %v %q", raw, err, opened)
+		}
+	}
+	h.caller = func(context.Context) string { return frontend + "/" }
+
+	opened = ""
+	h.demo = true
+	if err := h.OpenFile(ctx, file); err == nil || !strings.Contains(err.Error(), "demo") || opened != "" {
+		t.Fatalf("OpenFile allowed in --demo mode: %v %q", err, opened)
+	}
+	h.demo = false
+	h.demoEngine = &embedded.DemoInstance{}
+	if err := h.OpenFile(ctx, file); err == nil || !strings.Contains(err.Error(), "demo") || opened != "" {
+		t.Fatalf("OpenFile allowed in in-app demo: %v %q", err, opened)
+	}
+	h.demoEngine = nil
+
+	h.openFile = nil
+	opened = ""
+	if err := h.OpenFile(ctx, file); err == nil || !strings.Contains(err.Error(), "unavailable") || opened != "" {
+		t.Fatalf("OpenFile without opener: %v %q", err, opened)
+	}
+	h.openFile = func(p string) error { opened = p; return nil }
+
+	if err := h.Shutdown(nil); err != nil {
+		t.Fatal(err)
+	}
+	opened = ""
+	if err := h.OpenFile(ctx, file); !errors.Is(err, errShutdown) || opened != "" {
+		t.Fatalf("OpenFile after shutdown: %v %q", err, opened)
+	}
+}
+
+func TestAttentionTitle(t *testing.T) {
+	for _, tc := range []struct {
+		count int
+		want  string
+	}{
+		{-5, "AgentHub"},
+		{0, "AgentHub"},
+		{1, "(1) AgentHub"},
+		{12, "(12) AgentHub"},
+	} {
+		if got := attentionTitle(tc.count); got != tc.want {
+			t.Errorf("attentionTitle(%d) = %q, want %q", tc.count, got, tc.want)
+		}
+	}
+}
+
+func TestSetAttentionCount(t *testing.T) {
+	ctx := t.Context()
+	h := &HostService{caller: func(context.Context) string { return frontend + "/" }}
+	for _, raw := range []string{"", "file:///tmp/index.html", "https://example.org", "mygo://localhost.evil", "mygo://user@localhost/", "http://localhost:5173"} {
+		h.caller = func(context.Context) string { return raw }
+		if err := h.SetAttentionCount(ctx, 4); !errors.Is(err, errCaller) || h.attentionCount() != 0 {
+			t.Fatalf("SetAttentionCount allowed %q: %v (count %d)", raw, err, h.attentionCount())
+		}
+	}
+	h.caller = func(context.Context) string { return frontend + "/" }
+	if err := h.SetAttentionCount(ctx, -7); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.attentionCount(); got != 0 {
+		t.Fatalf("negative attention count = %d, want 0", got)
+	}
+	if err := h.SetAttentionCount(ctx, 3); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.attentionCount(); got != 3 || attentionTitle(got) != "(3) AgentHub" {
+		t.Fatalf("attention count = %d", got)
+	}
+	// The window/tray update is a no-op until MyGo is running; headless tests
+	// must still record the clamped count without panicking.
+	h.attachDesktop(nil, nil)
+	if err := h.SetAttentionCount(ctx, -1); err != nil || h.attentionCount() != 0 || attentionTitle(h.attentionCount()) != "AgentHub" {
+		t.Fatalf("headless clamp: %v %d", err, h.attentionCount())
+	}
+	if err := h.SetAttentionCount(ctx, 2); err != nil || h.attentionCount() != 2 {
+		t.Fatalf("headless update: %v %d", err, h.attentionCount())
+	}
+	h.mu.Lock()
+	h.closed = true
+	h.mu.Unlock()
+	if err := h.SetAttentionCount(ctx, 1); !errors.Is(err, errShutdown) || h.attentionCount() != 2 {
+		t.Fatalf("SetAttentionCount after shutdown: %v (count %d)", err, h.attentionCount())
+	}
+}
+
+func TestParseFolderArgument(t *testing.T) {
+	dir := t.TempDir()
+	real, err := existingDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := parseFolderArgument(nil, false); err != nil || got != "" {
+		t.Fatalf("no positional argument: %q %v", got, err)
+	}
+	if got, err := parseFolderArgument([]string{dir}, false); err != nil || got != real {
+		t.Fatalf("valid folder: %q %v", got, err)
+	}
+	if _, err := parseFolderArgument([]string{filepath.Join(dir, "missing")}, false); err == nil || !strings.Contains(err.Error(), "folder") {
+		t.Fatalf("missing folder: %v", err)
+	}
+	file := filepath.Join(dir, "file.txt")
+	if err := os.WriteFile(file, []byte("x"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := parseFolderArgument([]string{file}, false); err == nil || !strings.Contains(err.Error(), "folder") {
+		t.Fatalf("file as folder: %v", err)
+	}
+	if _, err := parseFolderArgument([]string{dir}, true); err == nil || !strings.Contains(err.Error(), "--demo") {
+		t.Fatalf("--demo with folder: %v", err)
+	}
+	if _, err := parseFolderArgument([]string{dir, dir}, false); err == nil || !strings.Contains(err.Error(), "positional") {
+		t.Fatalf("extra positional args: %v", err)
+	}
+}
+
+func TestLaunchFolderArgument(t *testing.T) {
+	ctx := t.Context()
+	folder := t.TempDir()
+	file := filepath.Join(folder, "hello.txt")
+	if err := os.WriteFile(file, []byte("hello"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	h, err := startHost(t, folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.caller = func(context.Context) string { return frontend + "/" }
+	b, err := h.Bootstrap(ctx)
+	if err != nil || b.OpenedFolder == "" {
+		t.Fatalf("bootstrap opened folder: %+v %v", b, err)
+	}
+	if !h.engine.IsAuthorizedPath(file) {
+		t.Fatal("launch folder was not authorized")
+	}
+	var snap struct {
+		Projects []struct {
+			WorkspaceRoot string `json:"workspace_root"`
+		} `json:"projects"`
+	}
+	if err := json.Unmarshal([]byte(snapshot(t, b, webOrigin(), b.BearerToken, 200)), &snap); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, p := range snap.Projects {
+		if p.WorkspaceRoot == b.OpenedFolder {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("opened folder %q absent from workbench snapshot", b.OpenedFolder)
+	}
+}
+
+func TestEngineLockedHandledGracefully(t *testing.T) {
+	data := filepath.Join(t.TempDir(), "engine data")
+	first, err := startHost(t, "--data-dir", data)
+	if err != nil || first == nil {
+		t.Fatalf("first instance: %v", err)
+	}
+	second, err := startHost(t, "--data-dir", data)
+	if second != nil || !errors.Is(err, errEngineLocked) || !isEngineLocked(err) {
+		t.Fatalf("second instance: host=%v err=%v", second, err)
+	}
+
+	var buf strings.Builder
+	title, body := "", ""
+	if got := handleStartError(err, func(t, b string) error {
+		title, body = t, b
+		return nil
+	}, &buf); got != nil {
+		t.Fatalf("handled notify returned %v", got)
+	}
+	if title != "AgentHub" || !strings.Contains(body, "already running") || buf.Len() != 0 {
+		t.Fatalf("notify = %q / %q stderr=%q", title, body, buf.String())
+	}
+
+	buf.Reset()
+	if got := handleStartError(err, func(string, string) error { return errNotificationsDisabled }, &buf); got != nil {
+		t.Fatalf("stderr fallback returned %v", got)
+	}
+	msg := buf.String()
+	if !strings.Contains(msg, "already running") || strings.Contains(msg, "ENGINE_LOCKED") || !strings.HasSuffix(msg, "\n") {
+		t.Fatalf("stderr fallback = %q", msg)
+	}
+
+	other := errors.New("unrelated startup failure")
+	if got := handleStartError(other, func(string, string) error {
+		t.Fatal("notification sent for an unrelated error")
+		return nil
+	}, &buf); !errors.Is(got, other) {
+		t.Fatalf("unrelated error = %v", got)
 	}
 }

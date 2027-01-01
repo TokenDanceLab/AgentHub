@@ -136,6 +136,12 @@ type Service struct {
 	probeCache     map[string]domain.ProbeResult
 	probeCachePath string
 
+	commandsMu      sync.RWMutex
+	harnessCommands map[string][]domain.AgentCommand
+
+	setupMu        sync.Mutex
+	worktreeSetups map[string]bool
+
 	wg sync.WaitGroup
 }
 
@@ -194,6 +200,8 @@ func NewService(opts ServiceOptions) (*Service, error) {
 	svc.threadLocks = make(map[string]*sync.Mutex)
 	svc.probeCache = make(map[string]domain.ProbeResult)
 	svc.probeCachePath = strings.TrimSpace(opts.ProbeCachePath)
+	svc.harnessCommands = make(map[string][]domain.AgentCommand)
+	svc.worktreeSetups = make(map[string]bool)
 	svc.broker = harness.NewInteractionBroker(opts.Store, func(inter domain.Interaction) {
 		svc.publish(domain.LiveEvent{
 			Kind:      "change",
@@ -348,6 +356,42 @@ func (s *Service) pruneStaleProbeCache() {
 			delete(s.probeCache, id)
 		}
 	}
+	s.commandsMu.Lock()
+	for id := range s.harnessCommands {
+		if _, ok := active[id]; !ok {
+			delete(s.harnessCommands, id)
+		}
+	}
+	s.commandsMu.Unlock()
+}
+
+// setHarnessCommands stores the latest ephemeral command list reported by a
+// harness session. It is never persisted to the database.
+func (s *Service) setHarnessCommands(harnessID string, commands []domain.AgentCommand) {
+	if harnessID == "" {
+		return
+	}
+	s.commandsMu.Lock()
+	if len(commands) == 0 {
+		delete(s.harnessCommands, harnessID)
+	} else {
+		s.harnessCommands[harnessID] = append([]domain.AgentCommand(nil), commands...)
+	}
+	s.commandsMu.Unlock()
+	s.publish(domain.LiveEvent{Kind: "change", EventType: "harness.commands_updated"})
+}
+
+func (s *Service) harnessCommandsSnapshot() map[string][]domain.AgentCommand {
+	s.commandsMu.RLock()
+	defer s.commandsMu.RUnlock()
+	if len(s.harnessCommands) == 0 {
+		return nil
+	}
+	out := make(map[string][]domain.AgentCommand, len(s.harnessCommands))
+	for id, commands := range s.harnessCommands {
+		out[id] = append([]domain.AgentCommand(nil), commands...)
+	}
+	return out
 }
 
 func (s *Service) ListHarnesses(_ context.Context) ([]domain.HarnessProfile, error) {

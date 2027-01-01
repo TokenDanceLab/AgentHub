@@ -28,6 +28,7 @@ AgentHub 不强制要求任何语言或固定测试命令。你可以在项目�
 ```json
 {
   "defaultEnvMode": "worktree",
+  "worktree_setup": "pnpm install",
   "checks": [
     { "name": "test", "command": ["pnpm", "test"] },
     { "name": "lint", "command": ["pnpm", "lint"] }
@@ -37,7 +38,9 @@ AgentHub 不强制要求任何语言或固定测试命令。你可以在项目�
 
 `command` 使用字符串数组声明，第一项为可执行文件、其余为参数，逐项传给执行器而不经过 shell 拼接。
 
-安全边界：来自仓库文件的命令以你的本机用户权限运行。首次执行某条命令前，工作台会展示完整命令文本，须由你点击 **Approve & run** 明确批准；命令文本发生任何变化都会自动失效并要求重新确认。
+`worktree_setup` 为可选字符串，仅在新建 `Worktree` 会话的第一个 Agent 轮次前执行一次，用于安装依赖或生成代码。它按引号规则拆分为参数数组直接启动，不经过 shell，因此 `|`、`&`、`;`、`<`、`>`、`$`、反引号、括号、换行与空字符都会被拒绝，超过 4,096 字节或 64 个参数也不接受；命令最长运行 5 分钟，过程与结果以提示项显示在会话中。若命令非法或执行失败，Agent 不会启动，该轮以 `WORKTREE_SETUP_FAILED` 失败并展示退出原因与输出摘要，修复后可重试。
+
+安全边界：来自仓库文件的命令以你的本机用户权限运行。首次执行某条命令前，须由你明确批准：检查命令在 **Checks & Ship** 面板展示完整命令文本并点击 **Approve & run** 批准；`worktree_setup` 可在 **Settings → Project** 一键批准，或通过 `POST /v2/projects/{id}/approve-command` 发送与配置一致的 `command` 文本批准（参见[本机 API](../reference/local-api.md)），未批准时不会执行。命令文本发生任何变化都会自动失效并要求重新确认；交互权限卡片中的 **Always allow in project**（仅 T1 命令请求）也只为完全相同的命令建立项目级批准。
 
 ## 一键交付分支与安全清理
 

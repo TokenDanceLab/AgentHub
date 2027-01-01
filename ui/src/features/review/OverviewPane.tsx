@@ -1,13 +1,21 @@
 import { useId } from 'react'
 import { Folder, FolderGit2, Folders, GitBranch, Laptop, LayoutList } from 'lucide-react'
-import { ModelIcon } from '@/components/HarnessIcon'
+import { HarnessIcon, ModelIcon } from '@/components/HarnessIcon'
 import { CopyButton } from '@/components/ai-elements/Message'
 import { useI18n } from '@/i18n'
-import type { Project, ThreadDetail } from '@/lib/api'
+import type { Harness, Project, ThreadDetail } from '@/lib/api'
 import { formatEffortName, formatModelName } from '@/lib/modelFormat'
 import './overview.css'
 
-export function OverviewPane({ detail, project }: { detail: ThreadDetail; project?: Project }) {
+export function OverviewPane({
+  detail,
+  project,
+  harnesses,
+}: {
+  detail: ThreadDetail
+  project?: Project
+  harnesses?: Harness[]
+}) {
   const { t } = useI18n()
   const id = useId()
   const { thread } = detail
@@ -16,6 +24,9 @@ export function OverviewPane({ detail, project }: { detail: ThreadDetail; projec
   const latestRun = agentRuns.find(run => run.resource_state !== 'quiescent') ?? agentRuns.at(-1)
   const model = latestRun?.model || thread.model || ''
   const modelLabel = model ? formatModelName(model) : ''
+  const harnessId = latestRun?.harness_id || ''
+  const harness = harnessId ? harnesses?.find(item => item.id === harnessId) : undefined
+  const harnessLabel = (harness?.display_name || harnessId).replace(/ \(ACP\)$/, '')
   const effort = latestRun?.reasoning_effort || thread.reasoning_effort || ''
   const effortLabel = effort && effort !== 'default' ? formatEffortName(effort) : ''
   const isWorktree = thread.env_mode === 'worktree'
@@ -47,8 +58,14 @@ export function OverviewPane({ detail, project }: { detail: ThreadDetail; projec
             <dd className="overview-agent">
               {modelLabel ? (
                 <>
-                  <ModelIcon modelId={model} modelName={modelLabel} harnessId={latestRun?.harness_id} size={15}/>
+                  <ModelIcon modelId={model} modelName={modelLabel} harnessId={harness?.id ?? harnessId} size={15}/>
                   <span className="overview-agent-name" title={modelLabel}>{modelLabel}</span>
+                  {effortLabel && <span className="overview-agent-effort">{effortLabel}</span>}
+                </>
+              ) : harnessLabel ? (
+                <>
+                  <HarnessIcon id={harness?.id ?? harnessId} size={15}/>
+                  <span className="overview-agent-name" title={harnessLabel}>{harnessLabel}</span>
                   {effortLabel && <span className="overview-agent-effort">{effortLabel}</span>}
                 </>
               ) : (

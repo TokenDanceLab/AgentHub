@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Check, FolderOpen, GitBranch, Terminal } from 'lucide-react'
+import { Check, FolderOpen, GitBranch, ShieldCheck, Terminal } from 'lucide-react'
 import { Badge, Button, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui'
 import { api, type EnvMode, type EnvironmentSettings, type Project, type RuntimeMode } from '@/lib/api'
 import { pickDirectory } from '@/lib/host'
@@ -31,6 +31,8 @@ export function ProjectSettings({
   const [projBranchPrefix, setProjBranchPrefix] = useState(project.settings?.branch_prefix ?? '')
   const [projDefaultBranch, setProjDefaultBranch] = useState(project.settings?.default_branch ?? '')
   const [saved, setSaved] = useState(false)
+  const worktreeSetup = project.config?.worktree_setup ?? ''
+  const worktreeSetupApproved = !!project.config?.worktree_setup_approved
 
   useEffect(() => {
     setProjName(project.name)
@@ -198,6 +200,36 @@ export function ProjectSettings({
                 onChange={e => setProjDefaultBranch(e.target.value)}
                 placeholder={project.vcs.default_branch || t('settings.project.autoDetect')}
               />
+            </div>
+          )}
+
+          {worktreeSetup.trim() && (
+            <div className="settings-card-row settings-card-row-stack">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="settings-row-title">{t('settings.project.worktreeSetup')}</span>
+                <Badge variant={worktreeSetupApproved ? 'success' : 'warning'}>
+                  {worktreeSetupApproved
+                    ? t('settings.project.worktreeSetupApproved')
+                    : t('settings.project.worktreeSetupNeedsApproval')}
+                </Badge>
+              </div>
+              <div className="agent-setup-strip">
+                <code className="min-w-0 flex-1 truncate" title={worktreeSetup}>{worktreeSetup}</code>
+              </div>
+              <p className="text-xs text-muted-foreground">{t('settings.project.worktreeSetupDesc')}</p>
+              {!worktreeSetupApproved && (
+                <div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    disabled={locked || !online}
+                    onClick={() => void submit(() => api.approveProjectCommand(project.project_id, worktreeSetup))}
+                  >
+                    <ShieldCheck size={13}/> {t('settings.project.approveWorktreeSetup')}
+                  </Button>
+                </div>
+              )}
             </div>
           )}
         </div>

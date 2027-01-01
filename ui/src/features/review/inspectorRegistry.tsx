@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { FileDiff, FolderOpen, LayoutList } from 'lucide-react'
 import type { MessageKey } from '@/i18n'
-import type { Project, ThreadDetail } from '@/lib/api'
+import type { Harness, Project, ThreadDetail } from '@/lib/api'
 import { FilesPane } from '../files/FilesPane'
 import { Diff } from './Diff'
 import { OverviewPane } from './OverviewPane'
@@ -11,11 +11,13 @@ export type TranslateFn = (key: MessageKey, vars?: Record<string, string | numbe
 export type InspectorTabContext = {
   detail: ThreadDetail
   project?: Project
+  harnesses?: Harness[]
   seq?: number
   supportsDiff: boolean
   hasProjectChecks: boolean
   isWorktree: boolean
   requestedFilePath?: string
+  onPreviewFile?: (path: string) => void
 }
 
 export type InspectorTabDefinition = {
@@ -48,7 +50,7 @@ registerInspectorTab({
   label: (_ctx, t) => t('nav.overview'),
   icon: <LayoutList size={14}/>,
   isVisible: () => true,
-  render: ctx => <OverviewPane detail={ctx.detail} project={ctx.project}/>,
+  render: ctx => <OverviewPane detail={ctx.detail} project={ctx.project} harnesses={ctx.harnesses}/>,
 })
 
 registerInspectorTab({
@@ -57,7 +59,7 @@ registerInspectorTab({
   label: (_ctx, t) => t('nav.changes'),
   icon: <FileDiff size={14}/>,
   isVisible: ctx => ctx.supportsDiff,
-  render: ctx => <Diff thread={ctx.detail.thread} project={ctx.project} seq={ctx.seq}/>,
+  render: ctx => <Diff thread={ctx.detail.thread} project={ctx.project} seq={ctx.seq} onPreviewFile={ctx.onPreviewFile}/>,
 })
 
 registerInspectorTab({
@@ -66,5 +68,5 @@ registerInspectorTab({
   label: (_ctx, t) => t('nav.files'),
   icon: <FolderOpen size={14}/>,
   isVisible: () => true,
-  render: ctx => <FilesPane thread={ctx.detail.thread} seq={ctx.seq} requestedPath={ctx.requestedFilePath}/>,
+  render: ctx => <FilesPane thread={ctx.detail.thread} project={ctx.project} seq={ctx.seq} requestedPath={ctx.requestedFilePath}/>,
 })

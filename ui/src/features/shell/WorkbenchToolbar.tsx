@@ -7,6 +7,7 @@ import { Button } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import type { Project, ThreadDetail } from '@/lib/api'
 import { desktopWindow } from '@/lib/host'
+import { modKeyLabel } from '@/lib/platform'
 import { projectName } from '@/features/projects/ProjectsRail'
 import type { LiveDiffSummary } from '@/types/workbench'
 
@@ -48,6 +49,10 @@ export function WorkbenchToolbar({
   onToggleReview: () => void
 }) {
   const { t } = useI18n()
+  const mod = modKeyLabel()
+  const inspectorLabel = supportsDiff
+    ? t('nav.toggleChangesInspector')
+    : t('nav.toggleFilesInspector')
   const CrumbIcon = activeProject?.is_scratch
     ? Sparkles
     : activeProject?.vcs.kind === 'git'
@@ -60,7 +65,14 @@ export function WorkbenchToolbar({
     <header className="ah-toolbar app-drag">
       <div className="compact-nav">
         {railToggle}
-        <Button size="icon-xs" variant="ghost" aria-label={t('nav.search')} onClick={onSearch}>
+        <Button
+          size="icon-xs"
+          variant="ghost"
+          aria-label={t('nav.search')}
+          aria-keyshortcuts="Control+K Meta+K"
+          title={`${t('nav.search')} (${mod} K)`}
+          onClick={onSearch}
+        >
           <Search size={15}/>
         </Button>
       </div>
@@ -110,8 +122,10 @@ export function WorkbenchToolbar({
         <button
           type="button"
           aria-pressed={reviewVisible}
-          aria-label={supportsDiff ? 'Toggle changes inspector' : 'Toggle files inspector'}
+          aria-label={inspectorLabel}
+          aria-keyshortcuts="Control+Shift+D Meta+Shift+D"
           aria-controls="changes"
+          title={`${inspectorLabel} (${mod} Shift+D)`}
           className="changes-toggle"
           onClick={onToggleReview}
         >
@@ -128,13 +142,13 @@ export function WorkbenchToolbar({
 
       {desktop && (
         <div className="ah-window app-no-drag">
-          <Button size="icon-xs" variant="ghost" aria-label="Minimize" onClick={desktopWindow.minimize}>
+          <Button size="icon-xs" variant="ghost" aria-label={t('window.minimize')} title={t('window.minimize')} onClick={desktopWindow.minimize}>
             <Minus size={14}/>
           </Button>
-          <Button size="icon-xs" variant="ghost" aria-label="Maximize" onClick={desktopWindow.toggleMaximize}>
+          <Button size="icon-xs" variant="ghost" aria-label={t('window.maximize')} title={t('window.maximize')} onClick={desktopWindow.toggleMaximize}>
             <Square size={11}/>
           </Button>
-          <Button size="icon-xs" variant="ghost" aria-label="Close window" onClick={desktopWindow.close}>
+          <Button size="icon-xs" variant="ghost" aria-label={t('window.close')} title={t('window.close')} onClick={desktopWindow.close}>
             <X size={14}/>
           </Button>
         </div>

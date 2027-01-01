@@ -13,25 +13,14 @@ import { api, ApiError, type Project, type Thread } from '@/lib/api'
 import { useI18n, type MessageKey } from '@/i18n'
 import { formatModelName } from '@/lib/modelFormat'
 import { modKeyLabel } from '@/lib/platform'
+import { useNow } from '@/lib/useNow'
 import { useControls } from '../shell/controls'
+import { formatRelativeTime } from './relativeTime'
 
 type Translate = (key: MessageKey, vars?: Record<string, string | number>) => string
 
 export function projectName(project: Project) {
   return project.name?.trim() || project.workspace_root.split(/[\\/]/).filter(Boolean).at(-1) || project.workspace_root
-}
-
-function relativeTime(ms: number | undefined, t: Translate) {
-  if (!ms) return ''
-  const sec = Math.max(0, Math.floor((Date.now() - ms) / 1000))
-  if (sec < 60) return t('rail.time.now')
-  const min = Math.floor(sec / 60)
-  if (min < 60) return t('rail.time.m', { n: min })
-  const hr = Math.floor(min / 60)
-  if (hr < 24) return t('rail.time.h', { n: hr })
-  const day = Math.floor(hr / 24)
-  if (day < 30) return t('rail.time.d', { n: day })
-  return t('rail.time.mo', { n: Math.floor(day / 30) })
 }
 
 const statusLabelKeys: Record<string, MessageKey> = {
@@ -110,6 +99,7 @@ export function ProjectsRail({
 }) {
   const { snapshot, locked, submit, draftProjectID, select } = useControls()
   const { t } = useI18n()
+  const now = useNow()
   const projects = (snapshot?.projects ?? [])
     .filter(p => p.state !== 'archived')
     .map((project, index) => ({ project, index }))
@@ -382,7 +372,7 @@ export function ProjectsRail({
                                 <span className="truncate flex-1">{thread.title}</span>
                                 {unread && <span className="thread-unread-dot" aria-hidden="true"/>}
                                 <span className="thread-meta">
-                                  <span>{relativeTime(thread.updated_at, t)}</span>
+                                  <span>{formatRelativeTime(thread.updated_at, t, now)}</span>
                                 </span>
                               </div>
                               {(thread.model || thread.env_mode === 'worktree') && (

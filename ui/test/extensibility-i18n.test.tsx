@@ -76,6 +76,7 @@ test('CommandRegistry localizes commands and supports dynamic plugin command pro
     demo: false,
     canExitDemo: false,
     locked: false,
+    waitingThreadCount: 0,
     threads: [{ thread_id: 'th-1', title: 'Audit', state: 'active' }],
     actions: {
       newThread: noop,
@@ -88,6 +89,8 @@ test('CommandRegistry localizes commands and supports dynamic plugin command pro
       openSettings: noop,
       toggleTheme: noop,
       chooseThread: noop,
+      jumpToNextWaiting: noop,
+      findInConversation: noop,
     },
   })
 

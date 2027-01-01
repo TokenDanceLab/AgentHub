@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Check, ChevronDown, ChevronRight, CornerDownRight, FileDiff, FolderOpen, GitBranch, Laptop,
-  LoaderCircle, PencilLine, Play, Terminal, Trash2,
+  Check, ChevronDown, ChevronRight, ChevronUp, CornerDownRight, FileDiff, FolderOpen, GitBranch, Laptop,
+  LoaderCircle, PencilLine, Play, Search, Terminal, Trash2, X,
 } from 'lucide-react'
 import { HarnessIcon, ModelIcon } from '@/components/HarnessIcon'
 import { ApprovalCard } from '@/components/ai-elements/ApprovalCard'
@@ -16,6 +16,11 @@ import { api, type QueuedTurn, type Run, type RuntimeMode, type Thread } from '@
 import { formatEffortName, formatModelName } from '@/lib/modelFormat'
 import type { ExecutionPaneProps } from '@/types/workbench'
 import { RunOutput } from './RunOutput'
+import {
+  applyFindHighlights, clampFindIndex, clearFindHighlights, collectThreadFindMatches, MAX_FIND_MATCHES,
+  prefersReducedMotion, sameFindMatches, scrollToFindMatch, stepFindIndex, THREAD_FIND_QUERY_LIMIT,
+  type ThreadFindMatch,
+} from './threadFind'
 import './thread.css'
 
 export function ExecutionPane({
@@ -24,6 +29,7 @@ export function ExecutionPane({
   enabledHarnessIds,
   harnessInstalled,
   harnessStatus,
+  harnessCommands,
   probingHarnessId,
   favorites,
   defaultHarnessId,
@@ -44,6 +50,9 @@ export function ExecutionPane({
   onOpenDirectory,
   onOpenTerminal,
   onPreviewFile,
+  onOpenExternal,
+  findRequest,
+  findShortcutEnabled,
 }: ExecutionPaneProps) {
   const { t } = useI18n()
   const { thread, interactions, allowed_actions } = detail
@@ -62,6 +71,15 @@ export function ExecutionPane({
   const canQueue = online && !busy && !!harnesses.length && !!activeRun
   const composer = usePromptDraft(thread.thread_id)
   const input = useRef<HTMLTextAreaElement>(null)
+  const conversationRef = useRef<HTMLElement>(null)
+  const [findMatches, setFindMatches] = useState<ThreadFindMatch[]>([])
+  const [findTruncated, setFindTruncated] = useState(false)
+  const [findOpen, setFindOpen] = useState(false)
+  const [findQuery, setFindQuery] = useState('')
+  const [findIndex, setFindIndex] = useState(0)
+  const findInputRef = useRef<HTMLInputElement>(null)
+  const findReturnFocus = useRef<HTMLElement | null>(null)
+  const findRequestRef = useRef(findRequest)
 
   useEffect(() => {
     const active = document.activeElement
@@ -70,6 +88,57 @@ export function ExecutionPane({
       input.current?.focus({ preventScroll: true })
     }
   }, [thread.thread_id])
+
+  const openFind = useCallback(() => {
+    if (!findOpen) {
+      const active = document.activeElement
+      findReturnFocus.current = active instanceof HTMLElement && active !== document.body ? active : null
+      setFindOpen(true)
+      return
+    }
+    findInputRef.current?.focus()
+    findInputRef.current?.select()
+  }, [findOpen])
+
+  const closeFind = useCallback(() => {
+    setFindOpen(false)
+    const target = findReturnFocus.current
+    findReturnFocus.current = null
+    if (target?.isConnected) target.focus()
+    else input.current?.focus()
+  }, [])
+
+  useEffect(() => {
+    if (!findOpen) return
+    findInputRef.current?.focus()
+    findInputRef.current?.select()
+  }, [findOpen])
+
+  useEffect(() => {
+    if (findRequest === undefined || findRequest === findRequestRef.current) return
+    findRequestRef.current = findRequest
+    openFind()
+  }, [findRequest, openFind])
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      const mod = event.ctrlKey || event.metaKey
+      if (mod && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f') {
+        if (findShortcutEnabled === false) return
+        if (document.querySelector('[role="dialog"]')) return
+        event.preventDefault()
+        openFind()
+        return
+      }
+      if (event.key === 'Escape' && findOpen && !event.defaultPrevented) {
+        const target = event.target as Element | null
+        if (target?.closest?.('[role="dialog"], [role="listbox"], [data-radix-popper-content-wrapper]')) return
+        closeFind()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [findShortcutEnabled, findOpen, openFind, closeFind])
 
   function draftAction(text: string, attempt?: number) {
     if (!text?.trim() || !harnesses.length) return null
@@ -194,6 +263,26 @@ export function ExecutionPane({
 
   const hidden = Math.max(0, agents.length - visible)
   const visibleTurns = agents.slice(-visible)
+  const turns = visibleTurns.map((turn, index) => ({
+    turn,
+    prompt: turn.instruction || (!hidden && index === 0 ? thread.goal : ''),
+  }))
+  const findNeedle = findQuery.trim()
+  const findTotal = findMatches.length
+  const findCurrent = clampFindIndex(findIndex, findTotal)
+  const findActiveMatch = findOpen && findTotal > 0 ? findMatches[findCurrent] : undefined
+  const findActiveTurnId = findActiveMatch?.turnId
+  const findMatchedTurns = new Set(findMatches.map(match => match.turnId))
+  const findLabel = t('find.position', {
+    current: findTotal ? findCurrent + 1 : 0,
+    total: findTruncated ? `${MAX_FIND_MATCHES}+` : findTotal,
+  })
+  const findNoResults = !!findNeedle && findTotal === 0
+  const findAnnouncement = findNeedle ? (findTotal ? findLabel : t('find.noMatches')) : ''
+  function stepFind(delta: number) {
+    if (!findTotal) return
+    setFindIndex(stepFindIndex(findCurrent, findTotal, delta))
+  }
   const scrubberItems = useMemo(
     () =>
       visibleTurns.map((turn, idx) => ({
@@ -206,10 +295,128 @@ export function ExecutionPane({
   )
   const jumpToTurn = useCallback((runId: string) => {
     setActiveTurnId(runId)
-    document.getElementById('turn-' + runId)?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
+    document.getElementById('turn-' + runId)?.scrollIntoView?.({
+      behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+      block: 'start',
+    })
   }, [])
+
+  useEffect(() => {
+    if (!findOpen || !findNeedle) {
+      setFindMatches(prev => (prev.length ? [] : prev))
+      setFindTruncated(false)
+      return
+    }
+    const section = conversationRef.current
+    const root = section?.querySelector<HTMLElement>('.thread-body') ?? section
+    if (!root) return
+    const collect = () => {
+      const { matches: next, truncated } = collectThreadFindMatches(root, findQuery)
+      setFindMatches(prev => (sameFindMatches(prev, next) ? prev : next))
+      setFindTruncated(prev => (prev === truncated ? prev : truncated))
+    }
+    collect()
+    let timer = 0
+    const observer = new MutationObserver(() => {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(collect, 80)
+    })
+    observer.observe(root, { childList: true, characterData: true, subtree: true })
+    return () => {
+      observer.disconnect()
+      window.clearTimeout(timer)
+    }
+  }, [findOpen, findNeedle, findQuery, detail, visible])
+
+  useEffect(() => {
+    if (!findOpen || !findTotal) {
+      clearFindHighlights()
+      return
+    }
+    applyFindHighlights(findMatches, findCurrent)
+  }, [findOpen, findMatches, findCurrent, findTotal])
+
+  useEffect(() => () => clearFindHighlights(), [])
+
+  useEffect(() => {
+    if (!findOpen) return
+    scrollToFindMatch(findMatches[findCurrent])
+  }, [findOpen, findMatches, findCurrent])
+
   return (
-    <section aria-label={t('nav.conversation')} className="execution">
+    <section ref={conversationRef} aria-label={t('nav.conversation')} className="execution">
+      {findOpen && (
+        <div className="thread-find" role="search" aria-label={t('find.label')}>
+          <Search size={13} className="thread-find-icon" aria-hidden="true"/>
+          <input
+            ref={findInputRef}
+            type="search"
+            className="thread-find-input"
+            value={findQuery}
+            aria-label={t('find.inputLabel')}
+            placeholder={t('find.placeholder')}
+            maxLength={THREAD_FIND_QUERY_LIMIT}
+            spellCheck={false}
+            autoComplete="off"
+            onChange={event => {
+              setFindQuery(event.target.value)
+              setFindIndex(0)
+            }}
+            onKeyDown={event => {
+              if (event.nativeEvent.isComposing || event.keyCode === 229) return
+              if (event.key === 'Enter') {
+                event.preventDefault()
+                event.stopPropagation()
+                stepFind(event.shiftKey ? -1 : 1)
+              } else if (event.key === 'Escape') {
+                event.preventDefault()
+                event.stopPropagation()
+                closeFind()
+              }
+            }}
+          />
+          <span className="sr-only" aria-live="polite">{findAnnouncement}</span>
+          <span
+            className="thread-find-count"
+            aria-hidden="true"
+            data-empty={findNoResults ? 'true' : undefined}
+          >
+            {findLabel}
+          </span>
+          <Button
+            type="button"
+            size="icon-xs"
+            variant="ghost"
+            disabled={!findTotal}
+            aria-label={t('find.previous')}
+            title={t('find.previous')}
+            onClick={() => stepFind(-1)}
+          >
+            <ChevronUp size={13}/>
+          </Button>
+          <Button
+            type="button"
+            size="icon-xs"
+            variant="ghost"
+            disabled={!findTotal}
+            aria-label={t('find.next')}
+            title={t('find.next')}
+            onClick={() => stepFind(1)}
+          >
+            <ChevronDown size={13}/>
+          </Button>
+          <Button
+            type="button"
+            size="icon-xs"
+            variant="ghost"
+            aria-label={t('find.close')}
+            title={t('find.close')}
+            onClick={closeFind}
+          >
+            <X size={13}/>
+          </Button>
+        </div>
+      )}
       <TurnScrubber
         items={scrubberItems}
         activeId={activeTurnId ?? visibleTurns.at(-1)?.run_id}
@@ -229,11 +436,10 @@ export function ExecutionPane({
               {draftAction(thread.goal ?? '')}
             </div>
           )}
-          {visibleTurns.map((turn, index) => {
+          {turns.map(({ turn, prompt }, index) => {
             const current = turn.run_id === run?.run_id
             const latest = index === visibleTurns.length - 1
             const harness = harnesses.find(h => h.id === turn.harness_id)
-            const prompt = turn.instruction || (!hidden && index === 0 ? thread.goal : '')
             const errorText = turn.error_message ?? ''
             const errorCode = (turn.error_code ?? '').toUpperCase()
             const authLike = !!(errorText && (
@@ -246,8 +452,18 @@ export function ExecutionPane({
             const showAgents = authLike && !!onManageAgents
             const showTerminal = terminalLike && desktop && !!onOpenTerminal
             const showRecovery = !!errorText && (current || latest) && (showAgents || canRetryPrompt || showTerminal)
+            const findState = findOpen && findMatchedTurns.has(turn.run_id)
+              ? (turn.run_id === findActiveTurnId ? 'active' : 'match')
+              : undefined
             return (
-              <article key={turn.run_id} id={'turn-' + turn.run_id} className="turn" aria-label={t('thread.turnLabel', { attempt: turn.attempt })}>
+              <article
+                key={turn.run_id}
+                id={'turn-' + turn.run_id}
+                className="turn"
+                data-turn-id={turn.run_id}
+                data-find-match={findState}
+                aria-label={t('thread.turnLabel', { attempt: turn.attempt })}
+              >
                 {prompt && <UserMessage text={prompt} onPreviewFile={onPreviewFile}/>}
                 <Message from="assistant">
                   <TurnHeader
@@ -262,9 +478,11 @@ export function ExecutionPane({
                       liveDelta={current ? liveDelta : null}
                       previous={!current}
                       onError={onError}
+                      onPreviewFile={onPreviewFile}
+                      onOpenExternal={onOpenExternal}
                     />
                     {turn.error_message && (
-                      <p role={current ? 'alert' : undefined} className="mt-2 text-sm text-destructive">
+                      <p role={current ? 'alert' : undefined} className="mt-2 text-sm text-destructive" data-find-text="">
                         {turn.error_message}
                       </p>
                     )}
@@ -323,8 +541,8 @@ export function ExecutionPane({
                 item={item}
                 boundary={thread.workspace_path}
                 disabled={!allowed('decide_interaction')}
-                decide={(decision, answer) =>
-                  submit('decide_interaction', () => api.decideInteraction(item, decision, answer))
+                decide={(decision, options) =>
+                  submit('decide_interaction', () => api.decideInteraction(item, decision, options))
                 }
               />
             ))}
@@ -415,6 +633,7 @@ export function ExecutionPane({
           searchFiles={online ? searchFiles : undefined}
           onUploadAttachment={online ? uploadAttachment : undefined}
           slashCommands={slashCommands}
+          harnessCommands={harnessCommands}
           canStart={canStart}
           canCancel={allowed('cancel_run')}
           canQueue={canQueue}
@@ -489,7 +708,7 @@ function UserMessage({ text, onPreviewFile }: { text: string; onPreviewFile?: (p
           size="icon-xs"
           className="user-copy"
         />
-        <MessageContent className="user-bubble">
+        <MessageContent className="user-bubble" data-find-text="">
           {parts
             ? parts.map((part, index) =>
                 part.kind === 'mention' ? (
@@ -563,7 +782,17 @@ function TurnHeader({ run, name, waiting }: { run: Run; name: string; waiting: b
       ) : (
         <span className="inline-flex items-center gap-1.5">
           {active && <LoaderCircle size={13} className="motion-safe:animate-spin"/>}
-          {run.state === 'running' ? t('worklog.working') : run.state.replaceAll('_', ' ')}
+          {run.state === 'running'
+            ? t('worklog.working')
+            : run.state === 'queued'
+              ? t('status.queued')
+              : run.state === 'failed'
+                ? t('status.failed')
+                : run.state === 'interrupted'
+                  ? t('status.interrupted')
+                  : run.state === 'cancelled'
+                    ? t('status.stopped')
+                    : run.state.replaceAll('_', ' ')}
         </span>
       )}
       <ElapsedTimer startedAt={run.created_at} finishedAt={run.finished_at} active={active}/>

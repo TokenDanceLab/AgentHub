@@ -1,5 +1,5 @@
 import type { FavoriteModel } from '@/components/ai-elements/ModelPicker'
-import type { Harness, HarnessProbeResult, Project, RunItem, ThreadDetail } from '@/lib/api'
+import type { AgentCommand, Harness, HarnessProbeResult, Project, RunItem, ThreadDetail } from '@/lib/api'
 
 export type DeltaEnvelope = {
   run: string
@@ -23,6 +23,7 @@ export type ExecutionPaneProps = {
   enabledHarnessIds?: string[]
   harnessInstalled?: Record<string, boolean>
   harnessStatus?: Record<string, HarnessProbeResult>
+  harnessCommands?: Record<string, AgentCommand[]>
   probingHarnessId?: string
   favorites?: FavoriteModel[]
   defaultHarnessId: string
@@ -39,6 +40,9 @@ export type ExecutionPaneProps = {
   onOpenChecks?: () => void
   onOpenFiles?: () => void
   onPreviewFile?: (path: string) => void
+  onOpenExternal?: (url: string) => void
+  findRequest?: number
+  findShortcutEnabled?: boolean
   changes?: LiveDiffSummary
   onReview?: () => void
   onOpenDirectory?: (path: string) => void

@@ -24,16 +24,17 @@ type ThreadSummary struct {
 }
 
 type EngineSnapshot struct {
-	Seq              int64                    `json:"seq"`
-	Environment      EnvironmentMeta          `json:"environment"`
-	Projects         []Project                `json:"projects"`
-	Harnesses        []HarnessProfile         `json:"harnesses"`
-	HarnessInstalled map[string]bool          `json:"harness_installed,omitempty"`
-	HarnessStatus    map[string]ProbeResult   `json:"harness_status,omitempty"`
-	CheckTemplates   []string                 `json:"check_templates"`
-	Threads          []Thread                 `json:"threads"`
-	ThreadSummaries  map[string]ThreadSummary `json:"thread_summaries,omitempty"`
-	Selected         *ThreadDetail            `json:"selected,omitempty"`
+	Seq              int64                     `json:"seq"`
+	Environment      EnvironmentMeta           `json:"environment"`
+	Projects         []Project                 `json:"projects"`
+	Harnesses        []HarnessProfile          `json:"harnesses"`
+	HarnessInstalled map[string]bool           `json:"harness_installed,omitempty"`
+	HarnessStatus    map[string]ProbeResult    `json:"harness_status,omitempty"`
+	HarnessCommands  map[string][]AgentCommand `json:"harness_commands,omitempty"`
+	CheckTemplates   []string                  `json:"check_templates"`
+	Threads          []Thread                  `json:"threads"`
+	ThreadSummaries  map[string]ThreadSummary  `json:"thread_summaries,omitempty"`
+	Selected         *ThreadDetail             `json:"selected,omitempty"`
 }
 
 type LiveEvent struct {
@@ -122,10 +123,12 @@ type UpdateQueuedTurnInput struct {
 }
 
 type DecideInteractionInput struct {
-	InteractionID string           `json:"interaction_id"`
-	RunID         string           `json:"run_id"`
-	Decision      InteractionState `json:"decision"`
-	Answer        string           `json:"answer,omitempty"`
+	InteractionID      string           `json:"interaction_id"`
+	RunID              string           `json:"run_id"`
+	Decision           InteractionState `json:"decision"`
+	Answer             string           `json:"answer,omitempty"`
+	Comment            string           `json:"comment,omitempty"`
+	RememberForProject bool             `json:"remember_for_project,omitempty"`
 }
 
 type StartCheckInput struct {

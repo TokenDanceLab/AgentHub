@@ -105,6 +105,8 @@ export function GeneralSettings({
     setBranchPrefix('agenthub/')
     setTextSize('md')
     setLocale('auto')
+    setNotifyMode('attention')
+    setSavedFlag(false)
   }
 
   return (

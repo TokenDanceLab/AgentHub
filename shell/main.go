@@ -5,11 +5,14 @@ import (
 	_ "embed"
 	"errors"
 	"flag"
+	"fmt"
+	"io"
 	"log"
 	"net/url"
 	"os"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/TokenDanceLab/AgentHub/engine/embedded"
 	"github.com/egoist/mygo"
@@ -67,6 +70,42 @@ func fitWindowSize(workWidth, workHeight int) (int, int) {
 	return max(width, windowMinWidth), max(height, windowMinHeight)
 }
 
+func parseFolderArgument(args []string, demo bool) (string, error) {
+	if len(args) > 1 {
+		return "", errors.New("unexpected positional arguments: expected at most one folder")
+	}
+	if len(args) == 0 {
+		return "", nil
+	}
+	if demo {
+		return "", errors.New("--demo cannot be combined with a folder argument")
+	}
+	folder, err := existingDir(args[0])
+	if err != nil {
+		return "", errors.New("folder does not exist or is not a directory")
+	}
+	return folder, nil
+}
+
+var errEngineLocked = errors.New("AgentHub is already running")
+
+func isEngineLocked(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "ENGINE_LOCKED")
+}
+
+const alreadyRunningMessage = "AgentHub is already running. Switch to the existing AgentHub window instead of starting a second copy."
+
+func handleStartError(err error, notify func(title, body string) error, stderr io.Writer) error {
+	if !errors.Is(err, errEngineLocked) {
+		return err
+	}
+	if notify != nil && notify(desktopAppName, alreadyRunningMessage) == nil {
+		return nil
+	}
+	fmt.Fprintln(stderr, alreadyRunningMessage)
+	return nil
+}
+
 func start(ctx context.Context, fs *flag.FlagSet, args []string) (*HostService, error) {
 	demo := fs.Bool("demo", false, "Run an isolated local demo")
 	devURL := fs.String("dev-url", "", "Load UI from a loopback Vite dev server (e.g. http://127.0.0.1:5173)")
@@ -75,8 +114,9 @@ func start(ctx context.Context, fs *flag.FlagSet, args []string) (*HostService, 
 	if err := fs.Parse(args); err != nil {
 		return nil, err
 	}
-	if fs.NArg() != 0 {
-		return nil, errors.New("unexpected positional argument")
+	folder, err := parseFolderArgument(fs.Args(), *demo)
+	if err != nil {
+		return nil, err
 	}
 	if *demo && (opts.DataDir != "" || opts.HarnessConfig != "") {
 		return nil, errors.New("--demo cannot be combined with --data-dir or --harnesses")
@@ -104,6 +144,7 @@ func start(ctx context.Context, fs *flag.FlagSet, args []string) (*HostService, 
 		pick:           pickDirectory,
 		open:           mygo.Shell.OpenExternal,
 		openDir:        openOSDirectory,
+		openFile:       openOSFile,
 		openTerm:       openOSTerminal,
 		notify:         showNativeNotification,
 		demo:           *demo,
@@ -124,7 +165,20 @@ func start(ctx context.Context, fs *flag.FlagSet, args []string) (*HostService, 
 	}
 	inst, err := embedded.Start(ctx, opts)
 	if err != nil {
+		if isEngineLocked(err) {
+			return nil, fmt.Errorf("%w: %v", errEngineLocked, err)
+		}
 		return nil, err
+	}
+	if folder != "" {
+		registerCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		project, err := inst.AllowAndRegisterProject(registerCtx, folder)
+		cancel()
+		if err != nil {
+			_ = inst.Shutdown(nil)
+			return nil, fmt.Errorf("register folder: %w", err)
+		}
+		h.openedFolder = project.WorkspaceRoot
 	}
 	h.engine = inst
 	return h, nil
@@ -139,10 +193,10 @@ func main() {
 func run() (err error) {
 	h, err := start(context.Background(), flag.CommandLine, os.Args[1:])
 	if err != nil {
-		return err
+		return handleStartError(err, showNativeNotification, os.Stderr)
 	}
 	defer func() { err = errors.Join(err, h.Shutdown(nil)) }()
-	mygo.App.SetName("AgentHub")
+	mygo.App.SetName(desktopAppName)
 	if h.dataDir != "" {
 		mygo.App.SetWindowStateStore(newWindowStateStore(h.dataDir))
 	}
@@ -156,9 +210,10 @@ func run() (err error) {
 		workArea := mygo.Screen.PrimaryDisplay().WorkArea
 		width, height := fitWindowSize(workArea.Width, workArea.Height)
 		w := mygo.NewWindow(mygo.WindowOptions{
-			Title: "AgentHub", URL: startURL, Width: width, Height: height, MinWidth: windowMinWidth, MinHeight: windowMinHeight,
+			Title: desktopAppName, URL: startURL, Width: width, Height: height, MinWidth: windowMinWidth, MinHeight: windowMinHeight,
 			Frameless: true, BackgroundColor: "#1a1a20", StateKey: "main",
 		})
+		w.Page().OnPageTitleUpdated(func(e *mygo.TitleEvent) { e.PreventDefault() })
 		w.Page().OnWillNavigate(func(e *mygo.NavigateEvent) {
 			if !h.isTrustedCaller(e.URL) {
 				e.PreventDefault()
@@ -170,12 +225,13 @@ func run() (err error) {
 			}
 			return nil
 		})
-		setupTray(w, watchRenderer(w, startURL))
+		tray := setupTray(w, watchRenderer(w, startURL))
+		h.attachDesktop(w, tray)
 	})
 	return mygo.App.Run()
 }
 
-func setupTray(w *mygo.Window, recovery *renderRecovery) {
+func setupTray(w *mygo.Window, recovery *renderRecovery) *mygo.Tray {
 	show := func() {
 		w.Show()
 		if w.IsMinimized() {
@@ -184,7 +240,7 @@ func setupTray(w *mygo.Window, recovery *renderRecovery) {
 		w.Focus()
 	}
 	tray, err := mygo.NewTray(mygo.TrayOptions{
-		ID: "agenthub", Icon: icon, ToolTip: "AgentHub",
+		ID: "agenthub", Icon: icon, ToolTip: desktopAppName,
 		Menu: mygo.NewMenu([]*mygo.MenuItem{
 			{ID: "show", Label: "Show AgentHub", Click: func(*mygo.MenuItem, *mygo.Window) { show() }},
 			recovery.retry,
@@ -197,8 +253,9 @@ func setupTray(w *mygo.Window, recovery *renderRecovery) {
 	})
 	if err != nil {
 		log.Printf("tray unavailable: %v", err)
-		return
+		return nil
 	}
 	tray.OnClick(show)
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) { tray.Destroy() })
+	return tray
 }

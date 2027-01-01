@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -158,58 +157,22 @@ func writeEngineHTTPError(w io.Writer, status int, raw []byte) {
 }
 
 func callEngine(ctx context.Context, dataDir, method, path string, body any, stdout, stderr io.Writer) int {
-	rt, err := loadRuntime(dataDir)
+	client, err := loadEngineClient(dataDir)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "%v\n", err)
 		return 1
 	}
-	var reqBody io.Reader
-	if body != nil {
-		raw, err := json.Marshal(body)
-		if err != nil {
-			_, _ = fmt.Fprintf(stderr, "encode request: %v\n", err)
-			return 1
-		}
-		reqBody = bytes.NewReader(raw)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, "http://"+rt.Addr+path, reqBody)
+	defer client.close()
+	resp, err := client.do(ctx, method, path, body)
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "build request: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "%v\n", err)
 		return 1
 	}
-	req.Header.Set("Authorization", "Bearer "+rt.Token)
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	client := &http.Client{
-		Timeout: 60 * time.Second,
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
-	}
-	resp, err := client.Do(req) // #nosec G704 -- loopback engine address from private runtime.json.
-	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "request failed: %v\n", err)
+	if !resp.ok() {
+		writeEngineHTTPError(stderr, resp.status, resp.body)
 		return 1
 	}
-	defer func() { _ = resp.Body.Close() }()
-	respBytes, err := io.ReadAll(io.LimitReader(resp.Body, maxCLIResponseBytes+1))
-	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "read response: %v\n", err)
-		return 1
-	}
-	if len(respBytes) > maxCLIResponseBytes {
-		_, _ = fmt.Fprintf(stderr, "engine response exceeded %d MiB\n", maxCLIResponseBytes>>20)
-		return 1
-	}
-	if resp.StatusCode >= http.StatusBadRequest {
-		writeEngineHTTPError(stderr, resp.StatusCode, respBytes)
-		return 1
-	}
-	_, _ = stdout.Write(respBytes)
-	if len(respBytes) > 0 && respBytes[len(respBytes)-1] != '\n' {
-		_, _ = stdout.Write([]byte{'\n'})
-	}
+	writeResponseBody(stdout, resp.body)
 	return 0
 }
 
@@ -289,9 +252,13 @@ func runHarnessCLI(ctx context.Context, args []string, stdout, stderr io.Writer)
 }
 
 func printThreadUsage(w io.Writer) {
-	_, _ = fmt.Fprintln(w, "usage: agenthub thread <create|list> [flags]")
-	_, _ = fmt.Fprintln(w, "  list    print the engine snapshot")
-	_, _ = fmt.Fprintln(w, "  create  create a thread (see `agenthub thread create --help`)")
+	_, _ = fmt.Fprintln(w, "usage: agenthub thread <list|show|create|send|cancel|approve> [flags]")
+	_, _ = fmt.Fprintln(w, "  list     list threads in a table (--json prints the engine snapshot)")
+	_, _ = fmt.Fprintln(w, "  show     show one thread summary (thread show <id> [--json])")
+	_, _ = fmt.Fprintln(w, "  create   create a thread (see `agenthub thread create --help`)")
+	_, _ = fmt.Fprintln(w, "  send     start or queue a follow-up turn (thread send <id> \"<message>\" [--wait])")
+	_, _ = fmt.Fprintln(w, "  cancel   cancel the active run on a thread (thread cancel <id>)")
+	_, _ = fmt.Fprintln(w, "  approve  resolve a pending interaction (thread approve <interaction-id> --run <run-id> [--allow|--allow-run|--deny])")
 }
 
 func runThreadCLI(ctx context.Context, args []string, stdout, stderr io.Writer) int {
@@ -301,15 +268,48 @@ func runThreadCLI(ctx context.Context, args []string, stdout, stderr io.Writer) 
 	}
 	switch args[0] {
 	case "list":
-		fs := newFlagSet("thread list", "thread list [--data-dir <dir>]")
+		fs := newFlagSet("thread list", "thread list [--json] [--data-dir <dir>]")
 		dataDir := fs.String("data-dir", defaultDataDir(), "engine data directory")
+		jsonOut := fs.Bool("json", false, "print the raw engine snapshot JSON")
 		if code, ok := parseFlags(fs, args[1:], stdout, stderr); !ok {
 			return code
 		}
 		if code := rejectPositional("thread list", fs, stderr); code != 0 {
 			return code
 		}
-		return callEngine(ctx, *dataDir, http.MethodGet, "/v2/snapshot", nil, stdout, stderr)
+		if *jsonOut {
+			return callEngine(ctx, *dataDir, http.MethodGet, "/v2/snapshot", nil, stdout, stderr)
+		}
+		client, err := loadEngineClient(*dataDir)
+		if err != nil {
+			_, _ = fmt.Fprintf(stderr, "%v\n", err)
+			return 1
+		}
+		defer client.close()
+		resp, err := client.do(ctx, http.MethodGet, "/v2/snapshot", nil)
+		if err != nil {
+			_, _ = fmt.Fprintf(stderr, "%v\n", err)
+			return 1
+		}
+		if !resp.ok() {
+			writeEngineHTTPError(stderr, resp.status, resp.body)
+			return 1
+		}
+		var snap domain.EngineSnapshot
+		if err := json.Unmarshal(resp.body, &snap); err != nil {
+			_, _ = fmt.Fprintf(stderr, "thread list: decode snapshot: %v\n", err)
+			return 1
+		}
+		printThreadTable(stdout, snap)
+		return 0
+	case "show":
+		return runThreadShowCLI(ctx, args[1:], stdout, stderr)
+	case "send":
+		return runThreadSendCLI(ctx, args[1:], stdout, stderr)
+	case "cancel":
+		return runThreadCancelCLI(ctx, args[1:], stdout, stderr)
+	case "approve":
+		return runThreadApproveCLI(ctx, args[1:], stdout, stderr)
 	case "create":
 		fs := newFlagSet("thread create", "thread create [--project <id>] [--title <text>] [--goal <text>] [--instruction <text>] [--env-mode local|worktree] [--runtime-mode supervised|auto_edit|full_access] [--target <branch>] [--model <id>] [--reasoning-effort <level>] [--harness <id>] [--start] [--data-dir <dir>]")
 		dataDir := fs.String("data-dir", defaultDataDir(), "engine data directory")

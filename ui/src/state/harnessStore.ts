@@ -1,4 +1,5 @@
 import type { FavoriteModel } from '@/components/ai-elements/ModelPicker'
+import { i18nStore, translate } from '@/i18n'
 import { api, ApiError, type Harness, type HarnessProbeResult } from '@/lib/api'
 import { createStore } from '@/lib/store'
 
@@ -65,7 +66,9 @@ export const harnessActions = {
               harness_id: harnessId,
               protocol: h?.protocol ?? '',
               available: false,
-              reason: error instanceof Error ? error.message : 'Probe failed.',
+              reason: error instanceof Error
+                ? error.message
+                : translate(i18nStore.getState().locale, 'settings.agents.probeFailed'),
             },
           },
         }))

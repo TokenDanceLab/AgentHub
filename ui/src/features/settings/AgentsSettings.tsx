@@ -155,6 +155,18 @@ export function AgentsSettings({
     onProbeHarness(activeHarness.id)
   }, [online, activeHarness?.id, activeOnPath, activeProbe, probingHarnessId, onProbeHarness])
   const activeHint = activeHarness ? harnessSetupHint(activeHarness) : {}
+  const mcpSnippets = [
+    {
+      id: 'claude',
+      label: t('settings.agents.mcpClaude'),
+      command: 'claude mcp add agenthub -- agenthub mcp --thread <thread-id>',
+    },
+    {
+      id: 'codex',
+      label: t('settings.agents.mcpCodex'),
+      command: 'codex mcp add agenthub -- agenthub mcp --thread <thread-id>',
+    },
+  ]
   const activeCommand = activeProbe?.auth_required
     ? activeHint.login
     : activeOnPath === false
@@ -569,6 +581,27 @@ export function AgentsSettings({
               ))}
             </div>
           )}
+        </div>
+      </div>
+
+      <div className="settings-group">
+        <div className="settings-group-head">
+          <h2>{t('settings.agents.mcpTitle')}</h2>
+          <p>{t('settings.agents.mcpDesc')}</p>
+        </div>
+        <div className="settings-card">
+          {mcpSnippets.map(snippet => (
+            <div key={snippet.id} className="settings-card-row settings-card-row-stack">
+              <span className="settings-row-title">{snippet.label}</span>
+              <div className="agent-setup-strip">
+                <code className="min-w-0 flex-1 truncate" title={snippet.command}>{snippet.command}</code>
+                <CopyButton
+                  value={snippet.command}
+                  label={t('settings.agents.copyMcpCommand', { name: snippet.label })}
+                />
+              </div>
+            </div>
+          ))}
         </div>
       </div>
     </div>

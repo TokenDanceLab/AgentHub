@@ -40,7 +40,7 @@ AgentHub 把所有 Agent 与 Bot 统一接到同一个对话与权限模型下�
 | **Auto-edit**（默认） | 自动放行 | 自动放行 | 每次询问 | 询问 |
 | **Full access** | 自动放行 | 自动放行 | 自动放行（仍拦截越界路径） | 询问 |
 
-当运行器触发待确认操作时，审批卡片会固定停靠在输入框上方，给出明确的操作目标与决定按钮（**Approve once** / **Approve for run** / **Reject**）。
+当运行器触发待确认操作时，审批卡片会固定停靠在输入框上方，给出明确的操作目标与决定按钮（**Approve once** / **Approve for run** / **Reject**）。对 T1 命令类请求，卡片额外提供 **Always allow in project**，记住该精确命令供同项目后续复用；点击 **Deny with feedback…** 可在拒绝时填写说明，非空说明会写入线程队列，待当前轮次正常结束后作为后续消息派发给 Agent。
 
 ## 排队追问与会话续接
 

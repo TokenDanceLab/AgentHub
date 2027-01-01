@@ -17,7 +17,7 @@
 }
 .review-panel, .review-files, .review-preview {
   scrollbar-width: thin;
-  scrollbar-color: var(--border-strong) transparent;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 .review-panel { flex: 1; min-height: 0; overflow: auto; }
 .review-panel:not([hidden]) { display: flex; flex-direction: column; }
@@ -111,7 +111,8 @@
   line-height: 1.6;
 }
 .review-empty > svg { margin: 0 auto 12px; color: var(--subtle-foreground); stroke-width: 1.5; }
-.review-empty h3 { font-weight: 600; font-size: 14px; color: var(--foreground); margin-bottom: 4px; }
+.review-empty h3 { font-weight: 600; font-size: 14px; color: var(--foreground); margin-bottom: 4px; text-wrap: balance; }
+.review-empty p { text-wrap: pretty; }
 
 /* File navigator and active file */
 .review-changes { display: flex; flex-direction: column; height: 100%; min-height: 0; }

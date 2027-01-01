@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/url"
 	"strings"
 	"sync"
@@ -12,6 +13,8 @@ import (
 	"github.com/TokenDanceLab/AgentHub/engine/embedded"
 	"github.com/egoist/mygo"
 )
+
+const desktopAppName = "AgentHub"
 
 type HostService struct {
 	mu             sync.Mutex
@@ -23,15 +26,22 @@ type HostService struct {
 	launchURL      string
 	appVersion     string
 	dataDir        string
+	openedFolder   string
 	demo           bool
 	threadID       string
 	caller         func(context.Context) string
 	pick           func(title string) ([]string, error)
 	open           func(string) error
 	openDir        func(string) error
+	openFile       func(string) error
 	openTerm       func(string) error
 	notify         func(title, body string) error
 	input          workbenchMemory
+
+	uiMu      sync.Mutex
+	window    *mygo.Window
+	tray      *mygo.Tray
+	attention int
 }
 
 type BootstrapInfo struct {
@@ -42,6 +52,7 @@ type BootstrapInfo struct {
 	CanExitDemo  bool   `json:"can_exit_demo,omitempty"`
 	AppVersion   string `json:"app_version,omitempty"`
 	DataDir      string `json:"data_dir,omitempty"`
+	OpenedFolder string `json:"opened_folder,omitempty"`
 }
 
 var (
@@ -92,6 +103,7 @@ func (h *HostService) bootstrapLocked() BootstrapInfo {
 			CanExitDemo:  h.engine != nil,
 			AppVersion:   h.appVersion,
 			DataDir:      h.dataDir,
+			OpenedFolder: h.openedFolder,
 		}
 	}
 	if h.engine == nil {
@@ -104,6 +116,7 @@ func (h *HostService) bootstrapLocked() BootstrapInfo {
 		DemoThreadID: h.threadID,
 		AppVersion:   h.appVersion,
 		DataDir:      h.dataDir,
+		OpenedFolder: h.openedFolder,
 	}
 }
 
@@ -282,6 +295,41 @@ func (h *HostService) OpenDirectory(ctx context.Context, targetPath string) erro
 	return h.openDir(targetPath)
 }
 
+func (h *HostService) OpenFile(ctx context.Context, targetPath string) error {
+	if !h.isTrustedCaller(h.caller(ctx)) {
+		return errCaller
+	}
+	h.mu.Lock()
+	closed := h.closed
+	demo := h.demo || h.demoEngine != nil
+	engine := h.engine
+	if h.demoEngine != nil {
+		engine = h.demoEngine.Instance
+	}
+	openFile := h.openFile
+	h.mu.Unlock()
+	if closed {
+		return errShutdown
+	}
+	if demo {
+		return errors.New("opening files is disabled in demo mode")
+	}
+	if engine == nil {
+		return errShutdown
+	}
+	clean, err := existingFile(targetPath)
+	if err != nil {
+		return err
+	}
+	if !engine.IsAuthorizedPath(clean) {
+		return errors.New("path outside authorized workspace")
+	}
+	if openFile == nil {
+		return errors.New("opening files is unavailable")
+	}
+	return openFile(clean)
+}
+
 func (h *HostService) OpenDataDir(ctx context.Context) error {
 	if !h.isTrustedCaller(h.caller(ctx)) {
 		return errCaller
@@ -304,6 +352,68 @@ func (h *HostService) OpenDataDir(ctx context.Context) error {
 		return errors.New("opening directories is unavailable")
 	}
 	return h.openDir(dataDir)
+}
+
+func attentionTitle(count int) string {
+	if count <= 0 {
+		return desktopAppName
+	}
+	return fmt.Sprintf("(%d) %s", count, desktopAppName)
+}
+
+func (h *HostService) attachDesktop(w *mygo.Window, tray *mygo.Tray) {
+	h.uiMu.Lock()
+	defer h.uiMu.Unlock()
+	h.window = w
+	h.tray = tray
+	h.applyAttentionLocked()
+}
+
+func (h *HostService) applyAttentionLocked() {
+	if !mygo.App.IsReady() {
+		return
+	}
+	title := attentionTitle(h.attention)
+	count := h.attention
+	w := h.window
+	tray := h.tray
+	// Queue on MyGo's UI thread without blocking the caller while holding uiMu,
+	// so title, tooltip and badge always land in the order they were set.
+	mygo.App.WhenReady(func() {
+		if w != nil && !w.IsDestroyed() {
+			w.SetTitle(title)
+		}
+		if tray != nil {
+			tray.SetToolTip(title)
+		}
+		mygo.App.SetBadgeCount(count)
+	})
+}
+
+func (h *HostService) SetAttentionCount(ctx context.Context, count int) error {
+	if !h.isTrustedCaller(h.caller(ctx)) {
+		return errCaller
+	}
+	h.mu.Lock()
+	closed := h.closed
+	h.mu.Unlock()
+	if closed {
+		return errShutdown
+	}
+	if count < 0 {
+		count = 0
+	}
+	h.uiMu.Lock()
+	defer h.uiMu.Unlock()
+	h.attention = count
+	h.applyAttentionLocked()
+	return nil
+}
+
+func (h *HostService) attentionCount() int {
+	h.uiMu.Lock()
+	defer h.uiMu.Unlock()
+	return h.attention
 }
 
 const (
@@ -368,7 +478,7 @@ func (h *HostService) Notify(ctx context.Context, title, body string) error {
 		return errors.New("notification title or body is required")
 	}
 	if title == "" {
-		title = "AgentHub"
+		title = desktopAppName
 	}
 	if notify == nil {
 		notify = showNativeNotification

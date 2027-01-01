@@ -24,6 +24,26 @@ func existingDir(dir string) (string, error) {
 	return abs, nil
 }
 
+func existingFile(file string) (string, error) {
+	if strings.TrimSpace(file) == "" {
+		return "", errors.New("file path is required")
+	}
+	abs, err := filepath.Abs(filepath.Clean(file))
+	if err != nil {
+		return "", errors.New("file does not exist")
+	}
+	real, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return "", errors.New("file does not exist")
+	}
+	real = filepath.Clean(real)
+	info, err := os.Stat(real)
+	if err != nil || !info.Mode().IsRegular() {
+		return "", errors.New("file does not exist or is not a regular file")
+	}
+	return real, nil
+}
+
 func startDetached(cmd *exec.Cmd) error {
 	if err := cmd.Start(); err != nil {
 		return err
@@ -57,6 +77,32 @@ func directoryCommand(goos, dir string) (*exec.Cmd, error) {
 	default:
 		// #nosec G204 -- dir is verified against the engine's authorized workspace allowlist.
 		return exec.Command("xdg-open", dir), nil
+	}
+}
+
+func openOSFile(file string) error {
+	clean, err := existingFile(file)
+	if err != nil {
+		return err
+	}
+	cmd, err := fileCommand(runtime.GOOS, clean)
+	if err != nil {
+		return err
+	}
+	return startDetached(cmd)
+}
+
+func fileCommand(goos, file string) (*exec.Cmd, error) {
+	switch goos {
+	case "windows":
+		// #nosec G204 -- file is a canonicalized regular file inside the engine's authorized workspace allowlist; rundll32 is launched directly without a shell.
+		return exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", file), nil
+	case "darwin":
+		// #nosec G204 -- file is a canonicalized regular file inside the engine's authorized workspace allowlist.
+		return exec.Command("open", file), nil
+	default:
+		// #nosec G204 -- file is a canonicalized regular file inside the engine's authorized workspace allowlist.
+		return exec.Command("xdg-open", file), nil
 	}
 }
 

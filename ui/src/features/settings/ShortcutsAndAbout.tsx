@@ -17,6 +17,7 @@ type ShortcutGroup = typeof shortcutGroups[number]
 
 const shortcuts: { group: ShortcutGroup; keys: string[]; labelKey: MessageKey }[] = [
   { group: 'settings.shortcuts.group.navigation', keys: ['Mod', 'K'], labelKey: 'settings.shortcuts.openPalette' },
+  { group: 'settings.shortcuts.group.navigation', keys: ['Mod', 'F'], labelKey: 'settings.shortcuts.findInConversation' },
   { group: 'settings.shortcuts.group.navigation', keys: ['Mod', ','], labelKey: 'settings.shortcuts.openSettings' },
   { group: 'settings.shortcuts.group.navigation', keys: ['Mod', 'B'], labelKey: 'settings.shortcuts.toggleSidebar' },
   { group: 'settings.shortcuts.group.navigation', keys: ['Mod', 'N'], labelKey: 'settings.shortcuts.newThread' },

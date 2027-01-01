@@ -330,6 +330,18 @@ func (a *agent) Prompt(ctx context.Context, p sdk.PromptRequest) (sdk.PromptResp
 		}
 	}
 	send(sdk.UpdateAgentMessageText(mode))
+	if mode == "native-signals" {
+		send(sdk.SessionUpdate{Plan: &sdk.SessionUpdatePlan{Entries: []sdk.PlanEntry{
+			{Content: "Inspect", Priority: sdk.PlanEntryPriorityHigh, Status: sdk.PlanEntryStatusInProgress},
+			{Content: "Edit", Priority: sdk.PlanEntryPriorityMedium, Status: sdk.PlanEntryStatusPending},
+		}}})
+		send(sdk.SessionUpdate{AvailableCommandsUpdate: &sdk.SessionAvailableCommandsUpdate{AvailableCommands: []sdk.AvailableCommand{
+			{Name: "compact", Description: "Compact the conversation", Input: &sdk.AvailableCommandInput{Unstructured: &sdk.UnstructuredCommandInput{Hint: "focus area"}}},
+			{Name: "plan", Description: "Toggle plan mode"},
+		}}})
+		send(sdk.SessionUpdate{UsageUpdate: &sdk.SessionUsageUpdate{Size: 200000, Used: 1234, Cost: &sdk.Cost{Amount: 0.25, Currency: "USD"}}})
+		return sdk.PromptResponse{StopReason: sdk.StopReasonEndTurn}, nil
+	}
 	if mode == "cooperative" || mode == "ignore-cancel" {
 		if mode == "cooperative" {
 			<-a.cancelled
@@ -349,6 +361,11 @@ func (a *agent) Prompt(ctx context.Context, p sdk.PromptRequest) (sdk.PromptResp
 		ToolCallId: "call", Kind: sdk.Ptr(sdk.ToolKindEdit), Title: sdk.Ptr("edit"), RawInput: map[string]any{"file_path": "src/new.txt"}},
 		Options: []sdk.PermissionOption{{Kind: sdk.PermissionOptionKindAllowAlways, Name: "Always", OptionId: "always"}, {Kind: sdk.PermissionOptionKindAllowOnce, Name: "Once", OptionId: "once"}}}
 	switch mode {
+	case "t1-command":
+		permission.ToolCall.ToolCallId = "call-t1"
+		permission.ToolCall.Title = sdk.Ptr("Run project tests")
+		permission.ToolCall.Kind = sdk.Ptr(sdk.ToolKindExecute)
+		permission.ToolCall.RawInput = map[string]any{"command": "go   test   ./..."}
 	case "metadata":
 		permission.ToolCall.ToolCallId = "call-fixture-secret"
 		permission.ToolCall.Title = sdk.Ptr("show fixture-secret")
@@ -671,6 +688,90 @@ func TestCancelPendingPermission(t *testing.T) {
 	}
 	if err := <-done; !errors.Is(err, context.Canceled) || !supervisor.notified.Load() || !result.Quiescent {
 		t.Fatalf("cancel: %v, notified %v, quiescent %v", err, supervisor.notified.Load(), result.Quiescent)
+	}
+}
+
+func TestNativeSessionSignals(t *testing.T) {
+	d, p, req, s, _ := fixture(t, "codex-acp", "native-signals")
+	res, err := d.RunTurn(t.Context(), p, req, s)
+	if err != nil || !res.Quiescent || res.StopReason != "end_turn" {
+		t.Fatal(res, err)
+	}
+	var plan, commands, usage *domain.TurnEvent
+	for i := range s.events {
+		switch s.events[i].Kind {
+		case "plan":
+			plan = &s.events[i]
+		case "available_commands":
+			commands = &s.events[i]
+		case "usage":
+			usage = &s.events[i]
+		}
+	}
+	if plan == nil || !reflect.DeepEqual(plan.PlanEntries, []domain.PlanEntry{
+		{Content: "Inspect", Priority: "high", Status: "in_progress"},
+		{Content: "Edit", Priority: "medium", Status: "pending"},
+	}) {
+		t.Fatalf("plan event = %+v", plan)
+	}
+	if commands == nil || !reflect.DeepEqual(commands.Commands, []domain.AgentCommand{
+		{Name: "compact", Description: "Compact the conversation", InputHint: "focus area"},
+		{Name: "plan", Description: "Toggle plan mode"},
+	}) {
+		t.Fatalf("available_commands event = %+v", commands)
+	}
+	if usage == nil || usage.Usage == nil || usage.Usage.Used != 1234 || usage.Usage.Size != 200000 ||
+		usage.Usage.CostAmount != 0.25 || usage.Usage.CostCurrency != "USD" {
+		t.Fatalf("usage event = %+v", usage)
+	}
+	if len(s.requests) != 0 {
+		t.Fatalf("signals unexpectedly requested permission: %v", s.requests)
+	}
+}
+
+func TestAvailableCommandsBeforeBindingForNewSession(t *testing.T) {
+	_, _, req, s, _ := fixture(t, "codex-acp", "allow")
+	c := &client{req: req, sink: s, ctx: t.Context()}
+	update := sdk.SessionUpdate{AvailableCommandsUpdate: &sdk.SessionAvailableCommandsUpdate{AvailableCommands: []sdk.AvailableCommand{
+		{Name: "compact", Description: "Compact the conversation"},
+	}}}
+	if err := c.SessionUpdate(t.Context(), sdk.SessionNotification{SessionId: "session", Update: update}); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.events) != 1 || s.events[0].Kind != "available_commands" || s.events[0].SessionID != "session" ||
+		!reflect.DeepEqual(s.events[0].Commands, []domain.AgentCommand{{Name: "compact", Description: "Compact the conversation"}}) {
+		t.Fatalf("pre-bind commands = %+v", s.events)
+	}
+	// Replayed updates while resuming stay dropped, matching history replay rules.
+	req.ResumeSessionID = "session"
+	c2 := &client{req: req, sink: s, ctx: t.Context()}
+	if err := c2.SessionUpdate(t.Context(), sdk.SessionNotification{SessionId: "session", Update: update}); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.events) != 1 {
+		t.Fatalf("resumed replay leaked commands: %+v", s.events)
+	}
+}
+
+func TestPermissionRequestCarriesExactCommandIdentity(t *testing.T) {
+	d, p, req, s, _ := fixture(t, "codex-acp", "t1-command")
+	req.ProjectID = "proj-1"
+	if _, err := d.RunTurn(t.Context(), p, req, s); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.requests) != 1 {
+		t.Fatal("missing permission request")
+	}
+	r := <-s.requests
+	wantHash := harness.CommandHash("go   test   ./...")
+	if r.Tier != domain.PermissionTierT1 || r.ScopeKey != "command:test" || r.ProjectID != "proj-1" {
+		t.Fatalf("permission identity = %+v", r)
+	}
+	if r.CommandHash != wantHash || r.CommandHash != harness.CommandHash("go test ./...") || r.CommandText != "go test ./..." {
+		t.Fatalf("command hash/text = %q/%q, want %q/%q", r.CommandHash, r.CommandText, wantHash, "go test ./...")
+	}
+	if r.CommandHash == harness.CommandHash("go test ./... -v") {
+		t.Fatal("argument change kept the same command hash")
 	}
 }
 

@@ -43,6 +43,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return runHarnessCLI(ctx, args[1:], stdout, stderr)
 	case "thread":
 		return runThreadCLI(ctx, args[1:], stdout, stderr)
+	case "run":
+		return runRunCLI(ctx, args[1:], stdout, stderr)
 	case "deliver":
 		return runDeliverCLI(ctx, args[1:], stdout, stderr)
 	case "open":
@@ -156,10 +158,11 @@ func printUsage(w io.Writer) {
 	_, _ = fmt.Fprintln(w, "  demo     run an isolated offline demo and open a one-time login URL")
 	_, _ = fmt.Fprintln(w, "  serve    start the local engine and web UI until interrupted")
 	_, _ = fmt.Fprintln(w, "  open     print or open a one-time login URL for a running engine")
+	_, _ = fmt.Fprintln(w, "  run      start a new thread with a prompt and wait for its result")
 	_, _ = fmt.Fprintln(w, "  mcp      serve scoped MCP tools for one thread over stdio")
 	_, _ = fmt.Fprintln(w, "  submit   capture a revision of a thread's worktree")
 	_, _ = fmt.Fprintln(w, "  deliver  deliver a checked revision to a branch or the local target")
-	_, _ = fmt.Fprintln(w, "  thread   create or list threads (thread <create|list>)")
+	_, _ = fmt.Fprintln(w, "  thread   list, show, create, message, cancel or approve threads")
 	_, _ = fmt.Fprintln(w, "  harness  list or probe harnesses (harness <list|probe>)")
 	_, _ = fmt.Fprintln(w, "  recover  reconcile a stopped engine data directory and print a JSON report")
 	_, _ = fmt.Fprintln(w, "  version  print engine version")

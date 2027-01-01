@@ -1,7 +1,7 @@
 // Framework-agnostic, instantiable EngineClient supporting single-machine
 // and future multi-environment connections without global transport lock-in.
 import type {
-  Check, CreateThreadInput, Delivery, EngineSnapshot, EnvironmentMeta,
+  Check, CreateThreadInput, DecideInteractionOptions, Delivery, EngineSnapshot, EnvironmentMeta,
   EnvironmentSettings, HarnessProbeResult, HealthStatus, Interaction, InteractionDecision,
   LiveDiffResult, Mode, Project, QueuedTurn, Revision, RevisionDiff, Run, RunOutputPage,
   RuntimeMode, Thread, UpdateProjectInput, UpdateThreadInput, WorkspaceAttachment,
@@ -246,10 +246,26 @@ export function createEngineClient(getConfig: () => Readonly<TransportConfig>) {
         'runs/' + enc(runId) + '/output' + (cursor ? '?cursor=' + enc(cursor) : ''),
         { signal },
       ),
-    decideInteraction: (item: Interaction, decision: InteractionDecision, answer?: string) =>
-      request<{ ok: boolean }>('interactions/' + enc(item.interaction_id) + '/decide', {
-        body: { run_id: item.run_id, decision, answer },
-      }),
+    decideInteraction: (
+      item: Interaction,
+      decision: InteractionDecision,
+      answerOrOptions?: string | DecideInteractionOptions,
+      extra?: DecideInteractionOptions,
+    ) => {
+      const options: DecideInteractionOptions = typeof answerOrOptions === 'string'
+        ? { ...extra, answer: answerOrOptions }
+        : { ...answerOrOptions, ...extra }
+      const comment = options.comment?.trim()
+      return request<{ ok: boolean }>('interactions/' + enc(item.interaction_id) + '/decide', {
+        body: {
+          run_id: item.run_id,
+          decision,
+          ...(options.answer !== undefined ? { answer: options.answer } : {}),
+          ...(comment ? { comment } : {}),
+          ...(options.rememberForProject ? { remember_for_project: true } : {}),
+        },
+      })
+    },
     revisionDiff: (revisionId: string, digest: string, cursor = '', signal?: AbortSignal) =>
       request<RevisionDiff>(
         'revisions/' + enc(revisionId) + '/diff?content_digest=' + enc(digest) + (cursor ? '&cursor=' + enc(cursor) : ''),

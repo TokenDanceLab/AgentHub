@@ -16,6 +16,7 @@ import pi from '@lobehub/icons-static-svg/icons/pi.svg?no-inline'
 import qwen from '@lobehub/icons-static-svg/icons/qwen-color.svg?no-inline'
 import zhipu from '@lobehub/icons-static-svg/icons/zhipu-color.svg?no-inline'
 import logo from '@/assets/agenthub-icon.svg'
+import { useI18n } from '@/i18n'
 import type { Harness, HarnessProbeResult, HarnessSetupHints } from '@/lib/api'
 import { detectModelVendor } from '@/lib/modelFormat'
 import { cn } from '@/lib/utils'
@@ -126,13 +127,16 @@ export function harnessSetupHint(target: Harness | string): HarnessSetupHints {
 }
 
 export function HarnessProbeInfo({ result }: { result: HarnessProbeResult }) {
-  if (result.available !== true) return <>Unavailable. {result.reason || 'Check your installation.'}</>
-  if (result.auth_required) return <>Sign in required. {result.reason || 'Authenticate this agent before starting a turn.'}</>
+  const { t } = useI18n()
+  if (result.available !== true) return <>{t('harness.unavailable')} {result.reason || t('harness.unavailableFallback')}</>
+  if (result.auth_required) return <>{t('harness.signInRequired')} {result.reason || t('harness.signInFallback')}</>
+  const modelCount = result.models?.length ?? 0
+  const levelCount = result.thought_levels?.length ?? 0
   const parts = [
     result.protocol?.toUpperCase(),
     result.version,
-    result.models?.length ? `${result.models.length} ${result.models.length === 1 ? 'model' : 'models'}` : '',
-    result.thought_levels?.length ? `${result.thought_levels.length} thinking levels` : '',
+    modelCount ? (modelCount === 1 ? t('harness.modelOne') : t('harness.modelMany', { count: modelCount })) : '',
+    levelCount ? (levelCount === 1 ? t('harness.thinkingOne') : t('harness.thinkingMany', { count: levelCount })) : '',
     result.session_resume === true
       ? result.session_resume_method === 'resume'
         ? 'session/resume'
@@ -143,7 +147,7 @@ export function HarnessProbeInfo({ result }: { result: HarnessProbeResult }) {
   ].filter(Boolean)
   return (
     <>
-      <span>{result.protocol === 'cli' ? 'CLI ready.' : 'Ready.'}</span>{' '}
+      <span>{result.protocol === 'cli' ? t('harness.cliReady') : t('harness.ready')}</span>{' '}
       {parts.join(' · ')}
       {result.reason ? <> — {result.reason}</> : null}
     </>

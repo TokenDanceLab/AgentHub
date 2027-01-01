@@ -9,6 +9,18 @@ import (
 	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
 )
 
+// NormalizeCommand collapses whitespace to the exact form used both for
+// classification allowlists and project-level command approval hashes.
+func NormalizeCommand(raw string) string {
+	return strings.Join(strings.Fields(raw), " ")
+}
+
+// CommandHash returns the canonical hash of the exact normalized command.
+// Any argument change produces a different hash; prefix matching is never used.
+func CommandHash(raw string) string {
+	return domain.CommandHash(NormalizeCommand(raw))
+}
+
 // ClassifyAction only grants reusable scopes to known operations. Never infer
 // safe shell commands by prefix or by a friendly display title over raw input.
 func ClassifyAction(worktreeRoot, kind, title, targetPath string, rawInput map[string]any) (domain.PermissionTier, string, bool) {
@@ -84,7 +96,7 @@ func ClassifyActionWithReadRoots(worktreeRoot string, readOnlyRoots []string, ki
 		if strings.ContainsAny(cmd, "\r\n") {
 			return high, "", true
 		}
-		switch strings.Join(strings.Fields(cmd), " ") {
+		switch NormalizeCommand(cmd) {
 		case "git status", "git diff", "git status --short", "git diff --stat":
 			return domain.PermissionTierT0, "", true
 		case "go test", "go test ./...", "pnpm test", "npm test", "pytest", "cargo test":

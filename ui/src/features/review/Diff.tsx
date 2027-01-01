@@ -1,6 +1,6 @@
 import { memo, useEffect, useId, useRef, useState } from 'react'
 import {
-  ChevronDown, ChevronLeft, ChevronRight, Columns2, FileDiff, FileMinus2, FilePenLine, FilePlus2,
+  ChevronDown, ChevronLeft, ChevronRight, Columns2, Eye, FileDiff, FileMinus2, FilePenLine, FilePlus2,
   FoldVertical, RefreshCw, Rows3, UnfoldVertical,
 } from 'lucide-react'
 import { CopyButton } from '@/components/ai-elements/Message'
@@ -137,7 +137,17 @@ function FilePath({ file }: { file: DiffFile }) {
   </>
 }
 
-export function Diff({ thread, project, seq }: { thread: Thread; project?: Project; seq?: number }) {
+export function Diff({
+  thread,
+  project,
+  seq,
+  onPreviewFile,
+}: {
+  thread: Thread
+  project?: Project
+  seq?: number
+  onPreviewFile?: (path: string) => void
+}) {
   const { report } = useControls()
   const { t } = useI18n()
   const childRepos = project?.vcs.kind === 'multi_repo' ? (project.vcs.repositories ?? []) : []
@@ -307,6 +317,17 @@ export function Diff({ thread, project, seq }: { thread: Thread; project?: Proje
                     </button>
                   </h3>
                   <CopyButton value={file.path} label={t('diff.copyFilePath')}/>
+                  {onPreviewFile && file.change !== 'deleted' && (
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label={t('diff.previewFile')}
+                      title={t('diff.previewFile')}
+                      onClick={() => onPreviewFile(activeRepo ? `${activeRepo}/${file.path}` : file.path)}
+                    >
+                      <Eye size={14}/>
+                    </Button>
+                  )}
                   {multiple && !listOpen && !file.binary && <Counts {...file}/>}
                   {expanded && !file.binary && file.patch?.includes('\n ') && (
                     <Button variant="ghost" size="xs" aria-label={contextLabel} title={contextLabel} aria-expanded={context}

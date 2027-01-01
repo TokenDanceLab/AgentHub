@@ -14,7 +14,9 @@
 | `GET /auth/callback?code=…` | 单个一次性码，1 分钟有效。兑换后设置 `ah_session`（HttpOnly、SameSite=Strict、Path=/），302 到 `/`。HEAD 不消耗码。 |
 | `POST /v2/pair` | 同源 Origin，正文 `{"code":"…"}`。兑换同一种码并设置 Cookie，200 返回 `{"ok":true}`。 |
 
-常规请求用本次引擎的 Bearer 或浏览器会话。浏览器用 Cookie 执行 `POST` / `PATCH` / `DELETE` 时须带同源 Origin 和单个 `X-AgentHub-CSRF: 1`。引擎重启后重新配对。
+常规请求用本次引擎的 Bearer 或浏览器会话。浏览器用 Cookie 执行 `POST` / `PATCH` / `DELETE` 时须带同源 Origin 和单个 `X-AgentHub-CSRF: 1`。
+
+浏览器会话由 `ah_session` Cookie 承载（HttpOnly、SameSite=Strict、Path=/，30 天 TTL）。非演示引擎在 `<data_dir>/session.key` 原子创建并复用 32 字节随机 HMAC-SHA256 密钥（`0600`；文件已存在但长度不符时拒绝启动）。Cookie 载荷含过期时间、绑定当前 `environment_id` 的环境标签与截断 HMAC-SHA256 签名：同一数据目录重启引擎后已配对浏览器继续有效；更换 `environment_id`、删除或轮换 `session.key` 后旧 Cookie 一律返回 401。演示模式使用进程内临时密钥，重启或跨实例即失效。Bearer 令牌每次引擎启动重新生成。
 
 GET 不带正文。JSON 正文最多 1 MiB，提交单个对象，拒绝未知字段和尾随内容。仅路径参数的动作接受空正文或 `{}`。正文若重复提供路径中的 ID，必须一致。
 
@@ -23,12 +25,12 @@ GET 不带正文。JSON 正文最多 1 MiB，提交单个对象，拒绝未知�
 | 路径 | 说明 |
 |---|---|
 | `GET /v2/health` | 轻量级存活性与新鲜度探针，返回 `{"ok":true,"environment_id":"…","epoch":1,"seq":…}`，供前端连接监督器切回前台或网络恢复时探活。 |
-| `GET /v2/snapshot` | 返回 `seq`、`environment`、`projects`、`threads`、`thread_summaries`、`harnesses`、`harness_installed`（无子进程 `PATH` 检测）、`harness_status`（按需探测缓存）和 `check_templates`。追加 `?thread_id=…` 获取 `selected`，未知线程返回 404。 |
+| `GET /v2/snapshot` | 返回 `seq`、`environment`、`projects`、`threads`、`thread_summaries`、`harnesses`、`harness_installed`（无子进程 `PATH` 检测）、`harness_status`（按需探测缓存）、`harness_commands`（按运行器 ID 存放的内存级 ACP 斜杠命令，见[输出项与运行器命令](#run-items)）和 `check_templates`。追加 `?thread_id=…` 获取 `selected`，未知线程返回 404。 |
 | `PATCH /v2/environment/settings` | 更新本机默认设置（`default_env_mode`、`worktree_root`、`branch_prefix`、`default_runtime_mode`、`enabled_harnesses`、`custom_harnesses`），热重载自定义运行器，200 返回 `EnvironmentMeta`。 |
 | `GET /v2/harnesses` | `{"harnesses":[…]}`，列出[运行器配置](harnesses.md)。 |
 | `GET /v2/threads/{id}/diff` | 实时计算工作区 Diff（含未跟踪文件）。多仓项目支持 `?repo=<rel_path>`，分页支持 `?cursor=…`。200 返回 `LiveDiffResult`。 |
 | `GET /v2/threads/{id}/files` | 列出并模糊筛选线程工作区内的相对文件路径（`?q=…&limit=…`，Git 仓库自动遵循 `.gitignore`），用于 `@file` 引用与工作区文件浏览器。 |
-| `GET /v2/threads/{id}/file` | 读取并预览线程工作区内受 `pathguard` 保护的文件（`?path=…` 返回结构化 JSON 预览，支持 Markdown、交互式 HTML、代码、CSV/TSV、`.docx`/`.xlsx`/`.pptx`、PDF 与图片元信息；追加 `&raw=1` 或访问 `/v2/threads/{id}/files/raw?path=…` 以 `nosniff` + `sandbox` CSP 安全返回原始字节流；对 `.html`/`.htm` 追加 `&preview=html` 时下发 `sandbox allow-scripts` CSP 以在独立 opaque origin 沙箱内允许内联脚本与样式）。 |
+| `GET /v2/threads/{id}/file` | 读取并预览线程工作区内受 `pathguard` 保护的文件（`?path=…` 返回结构化 JSON 预览，支持 Markdown、交互式 HTML、代码、CSV/TSV、`.docx`/`.xlsx`/`.pptx`、PDF 与图片元信息；追加 `&raw=1` 或访问 `/v2/{threads,projects}/{id}/files/raw?path=…` 以 `nosniff` + `sandbox` CSP 安全返回原始字节流；对 `.html`/`.htm` 追加 `&preview=html` 时下发 `sandbox allow-scripts` CSP 以在独立 opaque origin 沙箱内允许内联脚本与样式）。原始字节流追加 `&download=1` 时附加 `Content-Disposition: attachment; filename="<文件名>"`（文件名仅保留 basename，引号、反斜杠、斜杠与控制字符替换为 `_`，空值或 `.`/`..` 回退为 `download`），同时保持 `nosniff`、`sandbox` CSP 与 `no-store`；该参数仅在 `download=1` 精确匹配且未命中 `preview=html` 时生效，HTML 预览优先。 |
 | `POST /v2/threads/{id}/attachments` | 通过 `multipart/form-data`（字段名 `file`，单文件上限 16 MiB）上传图片或文件附件至引擎独立附件库 `<data_dir>/attachments/<scope_id>/`（不修改用户工作目录，运行轮次自动授予 T0 只读权限），201 返回 `WorkspaceAttachment`（含 `path` 与 `storage_name`）。 |
 | `GET /v2/threads/{id}/attachments/{name}` | 以 `nosniff` + `sandbox` CSP 安全读取该会话已上传的附件原始字节流。 |
 | `GET /v2/projects/{id}/files` | 列出并模糊筛选项目根目录内的相对文件路径（`?q=…&limit=…`），用于新建草稿线程时的 `@file` 引用。 |
@@ -59,13 +61,29 @@ GET 不带正文。JSON 正文最多 1 MiB，提交单个对象，拒绝未知�
 | `PATCH /v2/threads/{id}/queue/{qid}` | `instruction?`、`harness_id?`、`model?`、`reasoning_effort?`、`runtime_mode?` | 200 `QueuedTurn` |
 | `DELETE /v2/threads/{id}/queue/{qid}` | 空 | 200 `{"ok":true}` |
 | `POST /v2/runs/{id}/cancel` | 空 | 202 `{"ok":true}` |
-| `POST /v2/interactions/{id}/decide` | `run_id`、`decision`（`approved_once` / `approved_for_run` / `rejected` / `answered`）、`answer?` | 200 `{"ok":true}` |
+| `POST /v2/interactions/{id}/decide` | `run_id`、`decision`（`approved_once` / `approved_for_run` / `rejected` / `answered`）、`answer?`、`comment?`、`remember_for_project?` | 200 `{"ok":true}` |
 | `POST /v2/threads/{id}/revisions` | 空，显式捕获不可变修订 | 201 `Revision` |
 | `POST /v2/threads/{id}/sync-base` | 空，将 Worktree rebase 至本地目标分支最新提交 | 201 `Revision` |
 | `POST /v2/checks` | `thread_id`、`check_name`、`revision_id?`、`expected_revision_digest?` | 202 `Check` |
 | `POST /v2/decisions` | `thread_id`、`revision_id`、`expected_revision_digest`、`verdict`、`mode?`、`comment?`、`target_digest?` | 201 `Decision` |
 
 新建线程并立即启动失败时，错误的 `details.created_thread_id` 指向已创建的线程，先打开它再重发消息，避免重复创建 Worktree。
+
+### 交互决定语义
+
+- `comment` 仅在 `decision` 为 `rejected` 时生效。去除首尾空白后非空时写入决定载荷的 `comment`，并在落盘决定前向该线程队列追加一条以该 `comment` 为指令的后续轮次：沿用该 Run 的 `harness_id`、`model`、`reasoning_effort` 与线程当前 `runtime_mode`，仅当该 Run 绑定了可续接会话时设置 `resume_session`。决定失败会回滚已入队的队列项；空白 `comment` 不写入载荷也不排队。
+- `remember_for_project: true` 只能配合 `approved_once` 或 `approved_for_run`，且仅适用于 T1 命令类权限请求（`scope_key` 以 `command:` 开头并带非空精确命令哈希）。决定成功后把该命令的精确哈希与文本写入项目的 `project_command_approvals`；同一项目后续遇到哈希完全一致的命令自动放行且不再生成交互，任一参数变化都会重新询问。与 `rejected` 组合或用于非 T1 请求返回 400 `INVALID_REQUEST`。`answer` 仅用于 `answered`。
+
+<a id="run-items"></a>
+### 输出项与运行器命令
+
+`GET /v2/runs/{id}/output` 与 `delta` 事件中的 `items` 除 `reasoning`、`tool`、`message` 外，还包含以下结构化类型（均经输出脱敏，不混入 `content` 文本）：
+
+- `plan`：`item_id` 为 `plan`（带 ACP 计划 ID 时为 `plan:<id>`），`plan_entries` 列出 `content`、`priority?`、`status`；同一 ID 的后续更新原地覆盖，最多保留 64 项，每项正文截断至 2,048 字符，空计划忽略。
+- `usage`：`item_id` 为 `usage`，`usage` 给出最新上下文窗口 `used` / `size` 及可选 `cost_amount` / `cost_currency`（货币代码截断至 8 字符，负值归零，全零报告忽略）；后续用量报告原地覆盖。
+- `notice`：引擎生成的提示项，`item_id` 为 `notice:<n>`，正文在 `text`，用于 Worktree 初始化进度与失败原因等。
+
+`EngineSnapshot.harness_commands` 按运行器 ID 提供 ACP 会话经 `AvailableCommandsUpdate` 声明的临时斜杠命令（`AgentCommand`：`name`、`description?`、`input_hint?`），去除前导 `/`、按名称去重并截断至 128 条，内容同样经过脱敏。它们只存在于引擎进程内存，不写入数据库或 Run 输出；收到空列表时清除，运行器配置被移除时回收，更新时广播 `change` 事件 `harness.commands_updated`。
 
 <a id="delivery"></a>
 ## 交付与核验
@@ -96,4 +114,4 @@ GET 不带正文。JSON 正文最多 1 MiB，提交单个对象，拒绝未知�
 
 ## 错误处理
 
-[错误响应](../../engine/internal/server/errors.go)包含 `code`、`message` 和可空 `details`。程序按 `code` 分支：400 检查输入，401 重新配对，403 核对来源/路径/CSRF，404 核对 ID，409 常见于 `THREAD_BUSY`、`WORKSPACE_DIRTY`、`STALE_REVISION`、`TARGET_MOVED`、`IDEMPOTENCY_KEY_CONFLICT`、`COMMAND_APPROVAL_REQUIRED`，413 为超限，422 常见于 `GIT_REQUIRED` 或不支持快照，429 表示 `RATE_LIMITED`，503 表示存储/运行器/需登录（`AUTH_REQUIRED`）/进程资源暂不可用。
+[错误响应](../../engine/internal/server/errors.go)包含 `code`、`message` 和可空 `details`。程序按 `code` 分支：400 检查输入，401 重新配对，403 核对来源/路径/CSRF，404 核对 ID，409 常见于 `THREAD_BUSY`、`WORKSPACE_DIRTY`、`STALE_REVISION`、`TARGET_MOVED`、`IDEMPOTENCY_KEY_CONFLICT`、`INTERACTION_CLOSED`、`COMMAND_APPROVAL_REQUIRED`，413 为超限，422 常见于 `GIT_REQUIRED` 或不支持快照，429 表示 `RATE_LIMITED`，503 表示存储/运行器/需登录（`AUTH_REQUIRED`）/进程资源暂不可用。Run 异步失败时以 `error_code` 记录原因，例如 `WORKTREE_SETUP_FAILED`（未批准的 `worktree_setup` 不会执行，已批准命令失败或非法时在首个 Agent 轮次前终止并可在修复后重试）。

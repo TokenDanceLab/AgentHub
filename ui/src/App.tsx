@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, Cpu, Moon, PanelLeft, Settings, Sun } from 'lucide-react'
 import { PromptDrafts } from '@/components/ai-elements/PromptDrafts'
 import { Button, Dialog, DialogContent, DialogTitle } from '@/components/ui'
 import { api, type HarnessProbeResult, type Project } from '@/lib/api'
 import {
-  bootstrapHost, exitDesktopDemo, openDirectory, openTerminal,
-  pickProjectDirectory, startDesktopDemo, type HostBootstrap,
+  bootstrapHost, exitDesktopDemo, openDirectory, openExternalUrl, openTerminal,
+  pickProjectDirectory, setDesktopAttentionCount, startDesktopDemo, type HostBootstrap,
 } from '@/lib/host'
 import { formatShortcut } from '@/lib/platform'
 import { useI18n } from '@/i18n'
@@ -141,7 +141,7 @@ function Workbench({
   onSetDark: (dark: boolean) => void
   toggle: () => void
 }) {
-  const engine = useEngine(host.demoThreadID || '', unauthorized, host.recovery?.state.thread_id)
+  const engine = useEngine(host.demoThreadID || '', unauthorized, host.recovery?.state.thread_id, host.openedFolder)
   const { snapshot, online, reconnecting, locked, submit, select, startDraft, draftProjectID, refresh, report, liveDelta, notice, dismiss } = engine
   const { t } = useI18n()
   const modal = useStore(workbenchStore, s => s.modal)
@@ -155,6 +155,7 @@ function Workbench({
   const shellRef = useRef<HTMLElement>(null)
   const inspector = useRef<HTMLElement>(null)
   const [requestedFilePath, setRequestedFilePath] = useState<string | undefined>()
+  const [findRequest, setFindRequest] = useState(0)
   const [navHistory, setNavHistory] = useState<{ ids: string[]; index: number }>({ ids: [], index: -1 })
   const desktop = host.mode === 'desktop'
   const detail = draftProjectID ? undefined : snapshot?.selected
@@ -229,6 +230,33 @@ function Workbench({
     onToggleInspector: review.toggle,
   })
 
+  const waitingThreadIds = useMemo(() => {
+    const summaries = snapshot?.thread_summaries ?? {}
+    const threads = snapshot?.threads ?? []
+    const archived = new Set(threads.filter(t => t.state === 'archived').map(t => t.thread_id))
+    const ids: string[] = []
+    const seen = new Set<string>()
+    for (const thread of threads) {
+      if (!archived.has(thread.thread_id) && summaries[thread.thread_id]?.badge === 'waiting_interaction') {
+        ids.push(thread.thread_id)
+        seen.add(thread.thread_id)
+      }
+    }
+    for (const [id, summary] of Object.entries(summaries)) {
+      if (summary.badge === 'waiting_interaction' && !seen.has(id) && !archived.has(id)) {
+        ids.push(id)
+        seen.add(id)
+      }
+    }
+    return ids
+  }, [snapshot?.thread_summaries, snapshot?.threads])
+  const attentionCount = waitingThreadIds.length
+
+  useEffect(() => {
+    document.title = attentionCount > 0 ? `(${attentionCount}) AgentHub` : 'AgentHub'
+    setDesktopAttentionCount(attentionCount)
+  }, [attentionCount])
+
   const selectedThreadId = detail?.thread.thread_id
   useEffect(() => {
     if (!selectedThreadId) return
@@ -283,6 +311,25 @@ function Workbench({
     review.show('files')
   }, [review])
 
+  const openExternal = useCallback((url: string) => {
+    void openExternalUrl(url).catch(report)
+  }, [report])
+
+  const jumpToNextWaiting = useCallback(() => {
+    if (!waitingThreadIds.length) return
+    const currentId = detail?.thread.thread_id
+    const currentIndex = currentId ? waitingThreadIds.indexOf(currentId) : -1
+    const nextId = waitingThreadIds[(currentIndex + 1) % waitingThreadIds.length]
+    if (nextId) choose(nextId)
+  }, [waitingThreadIds, detail?.thread.thread_id, choose])
+
+  const findInConversation = useCallback(() => {
+    workbenchActions.setModal(undefined)
+    workbenchActions.closeSettings()
+    if (!detail) return
+    setFindRequest(n => n + 1)
+  }, [detail])
+
   function registered(project: Project) {
     workbenchActions.setModal(undefined)
     workbenchActions.closeSettings()
@@ -306,7 +353,7 @@ function Workbench({
         startDraft(existing.project_id)
         return
       }
-      const { thread } = await api.createThread({ title: 'Scratch thread', start_run: false })
+      const { thread } = await api.createThread({ title: t('nav.scratchThread'), start_run: false })
       choose(thread.thread_id)
     })
   }
@@ -336,6 +383,7 @@ function Workbench({
     demo,
     canExitDemo: !!host.canExitDemo,
     locked,
+    waitingThreadCount: attentionCount,
     threads: snapshot?.threads ?? [],
     actions: {
       newThread,
@@ -348,6 +396,8 @@ function Workbench({
       openSettings: section => openSettings(section),
       toggleTheme: () => { toggle(); workbenchActions.setModal(undefined) },
       chooseThread: choose,
+      jumpToNextWaiting,
+      findInConversation,
     },
   })
 
@@ -481,6 +531,7 @@ function Workbench({
                     enabledHarnessIds={enabledHarnessIds}
                     harnessInstalled={harnessInstalled}
                     harnessStatus={harnessStatus}
+                    harnessCommands={snapshot?.harness_commands}
                     probingHarnessId={probingHarnessId}
                     favorites={favorites}
                     defaultHarnessId={defaultHarness}
@@ -497,6 +548,9 @@ function Workbench({
                     onOpenChecks={review.supportsDiff ? () => review.show('checks') : undefined}
                     onOpenFiles={() => review.show('files')}
                     onPreviewFile={openFileInInspector}
+                    onOpenExternal={openExternal}
+                    findRequest={findRequest}
+                    findShortcutEnabled={!settingsView}
                     changes={review.changes}
                     onReview={review.supportsDiff ? () => review.show('diff') : undefined}
                     onOpenDirectory={desktop ? safeOpenDirectory : undefined}
@@ -510,6 +564,7 @@ function Workbench({
                     harnesses={harnesses}
                     harnessInstalled={harnessInstalled}
                     harnessStatus={harnessStatus}
+                    harnessCommands={snapshot?.harness_commands}
                     probingHarnessId={probingHarnessId}
                     favorites={favorites}
                     defaultHarnessId={defaultHarness}
@@ -554,9 +609,11 @@ function Workbench({
                   key={detail.thread.thread_id}
                   detail={detail}
                   project={activeProject}
+                  harnesses={harnesses}
                   seq={snapshot?.seq}
                   tab={review.tab}
                   requestedFilePath={requestedFilePath}
+                  onPreviewFile={openFileInInspector}
                   onTab={tab => review.show(tab === 'overview' ? 'overview' : tab === 'checks' ? 'checks' : tab === 'files' ? 'files' : 'diff')}
                 />
               )}

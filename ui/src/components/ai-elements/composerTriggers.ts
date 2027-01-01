@@ -8,6 +8,9 @@ export type SlashAction = {
   label: string
   description: string
   run: () => void
+  source?: 'workbench' | 'agent'
+  hint?: string
+  insert?: string
 }
 
 export function detectMentionTrigger(text: string, cursor: number): MentionTrigger | null {
@@ -46,7 +49,11 @@ export function filterSlashCommands(commands: SlashAction[], query: string): Sla
   const q = query.trim().toLowerCase()
   if (!q) return commands
   return commands.filter(
-    cmd => cmd.id.toLowerCase().includes(q) || cmd.label.toLowerCase().includes(q) || cmd.description.toLowerCase().includes(q),
+    cmd =>
+      cmd.id.toLowerCase().includes(q) ||
+      cmd.label.toLowerCase().includes(q) ||
+      cmd.description.toLowerCase().includes(q) ||
+      (cmd.hint?.toLowerCase().includes(q) ?? false),
   )
 }
 

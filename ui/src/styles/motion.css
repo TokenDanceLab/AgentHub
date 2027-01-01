@@ -166,6 +166,11 @@
   animation: ah-popover-in 130ms var(--ease-out) both;
 }
 
+.thread-find {
+  transform-origin: top right;
+  animation: ah-popover-in 140ms var(--ease-out) both;
+}
+
 /* Subtle loading skeleton for on-demand model discovery */
 .ah-skeleton-stack {
   display: grid;
@@ -221,6 +226,10 @@
   .agents-detail-body,
   .settings-container > *,
   .composer-menu,
+  .thread-find,
+  .connection-gate-card,
+  .connection-gate-spin,
+  .files-search-bar [data-loading="true"] svg,
   .ah-skeleton,
   .worklog-item,
   .ah-live-shine,

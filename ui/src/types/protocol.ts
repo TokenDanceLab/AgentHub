@@ -191,9 +191,28 @@ export type Run = {
   error_message?: string
 }
 
-export type RunItemKind = 'reasoning' | 'tool' | 'message' | 'notice'
+export type RunItemKind = 'reasoning' | 'tool' | 'message' | 'notice' | 'plan' | 'usage'
 export type ToolKind = 'read' | 'edit' | 'execute' | 'search' | 'other'
 export type ToolStatus = 'running' | 'completed' | 'failed'
+
+export type PlanEntry = {
+  content: string
+  priority?: string
+  status: 'pending' | 'in_progress' | 'completed' | string
+}
+
+export type TokenUsage = {
+  used: number
+  size: number
+  cost_amount?: number
+  cost_currency?: string
+}
+
+export type AgentCommand = {
+  name: string
+  description?: string
+  input_hint?: string
+}
 
 export type RunItem = {
   run_id?: string
@@ -207,6 +226,8 @@ export type RunItem = {
   status?: ToolStatus
   text?: string
   output_preview?: string
+  plan_entries?: PlanEntry[]
+  usage?: TokenUsage
   started_at?: number
   finished_at?: number
 }
@@ -404,6 +425,7 @@ export type EngineSnapshot = {
   harnesses: Harness[] | null
   harness_installed?: Record<string, boolean>
   harness_status?: Record<string, HarnessProbeResult>
+  harness_commands?: Record<string, AgentCommand[]>
   check_templates: string[] | null
   selected?: ThreadDetail
 }
@@ -438,6 +460,12 @@ export type UpdateThreadInput = {
 }
 
 export type InteractionDecision = 'approved_once' | 'approved_for_run' | 'rejected' | 'answered'
+
+export type DecideInteractionOptions = {
+  answer?: string
+  comment?: string
+  rememberForProject?: boolean
+}
 
 export type StreamDeltaEvent = {
   run_id: string

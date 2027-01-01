@@ -8,7 +8,7 @@ import {
   Tabs, TabsContent, TabsList, TabsTrigger,
 } from '@/components/ui'
 import { useI18n } from '@/i18n'
-import { api, type Check as CheckResult, type Project, type Run, type ThreadDetail } from '@/lib/api'
+import { api, type Check as CheckResult, type Harness, type Project, type Run, type ThreadDetail } from '@/lib/api'
 import { useControls } from '../shell/controls'
 import {
   listInspectorTabs, registerInspectorTab, type InspectorTabContext,
@@ -39,6 +39,15 @@ function CheckRow({ check, stale, active }: { check: CheckResult; stale: boolean
   const runId = active?.run_id
   const storageError = active?.error_code === 'CHECK_RESULT_UNAVAILABLE'
   const stopping = requested && !!runId && !storageError
+  const statusLabel = check.status === 'passed'
+    ? t('review.checkPassed')
+    : check.status === 'failed'
+      ? t('review.checkFailed')
+      : check.status === 'queued'
+        ? t('review.checkQueued')
+        : check.status === 'running'
+          ? t('review.checkRunning')
+          : check.status.replaceAll('_', ' ')
 
   async function stop() {
     if (!runId || locked || stopping) return
@@ -60,7 +69,7 @@ function CheckRow({ check, stale, active }: { check: CheckResult; stale: boolean
                 ? 'text-diff-del-text'
                 : 'text-warning'
           }>
-            {check.status}
+            {statusLabel}
           </span>
           {stale && <span className="text-muted-foreground">{t('review.older')}</span>}
         </summary>
@@ -275,23 +284,37 @@ registerInspectorTab({
 export function Review({
   detail,
   project,
+  harnesses,
   seq,
   tab,
   onTab,
   requestedFilePath,
+  onPreviewFile,
 }: {
   detail: ThreadDetail
   project?: Project
+  harnesses?: Harness[]
   seq?: number
   tab: string
   onTab: (value: string) => void
   requestedFilePath?: string
+  onPreviewFile?: (path: string) => void
 }) {
   const { t } = useI18n()
   const supportsDiff = !!project && (project.vcs.kind === 'git' || project.vcs.kind === 'multi_repo')
   const hasProjectChecks = (project?.config?.checks?.length ?? 0) > 0
   const isWorktree = detail.thread.env_mode === 'worktree'
-  const ctx: InspectorTabContext = { detail, project, seq, supportsDiff, hasProjectChecks, isWorktree, requestedFilePath }
+  const ctx: InspectorTabContext = {
+    detail,
+    project,
+    harnesses,
+    seq,
+    supportsDiff,
+    hasProjectChecks,
+    isWorktree,
+    requestedFilePath,
+    onPreviewFile,
+  }
   const tabs = listInspectorTabs(ctx)
   const activeTab = tabs.some(item => item.id === tab) ? tab : (tabs[0]?.id ?? '')
 

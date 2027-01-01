@@ -3,6 +3,7 @@ package harness
 import (
 	"cmp"
 	"context"
+	"strings"
 	"sync"
 	"time"
 
@@ -46,6 +47,15 @@ func (b *InteractionBroker) RequestPermission(ctx context.Context, req domain.Pe
 		}
 		if req.ScopeKey == "" {
 			return domain.InteractionOutcome{}, domain.NewError(domain.ErrCodeInvalidRequest, "T1 requires a scope")
+		}
+		if projectCommand(req) {
+			approvals, err := b.store.ListProjectCommandApprovals(ctx, req.ProjectID)
+			if err != nil {
+				return domain.InteractionOutcome{}, err
+			}
+			if approvals[req.CommandHash] && ctx.Err() == nil && !expired(req) {
+				return domain.InteractionOutcome{Allow: true, State: domain.InteractionStateApprovedOnce}, nil
+			}
 		}
 		granted, err := b.store.HasRunGrant(ctx, req.Owner.RunID, req.ScopeKey)
 		if err != nil {
@@ -105,8 +115,27 @@ func expired(req domain.PermissionRequest) bool {
 	return !req.ExpiresAt.IsZero() && !time.Now().Before(req.ExpiresAt)
 }
 
+// projectCommand reports whether a request identifies one exact T1 command
+// approval eligible for project-level reuse.
+func projectCommand(req domain.PermissionRequest) bool {
+	return req.Tier == domain.PermissionTierT1 && strings.HasPrefix(req.ScopeKey, "command:") &&
+		req.ProjectID != "" && req.CommandHash != ""
+}
+
+type decideOptions struct {
+	rememberForProject bool
+}
+
+// DecideOption configures a permission decision.
+type DecideOption func(*decideOptions)
+
+// WithRememberForProject persists an exact T1 command approval for the project.
+func WithRememberForProject(remember bool) DecideOption {
+	return func(o *decideOptions) { o.rememberForProject = remember }
+}
+
 // Decide only publishes terminal decisions after the store's pending-state CAS commits.
-func (b *InteractionBroker) Decide(ctx context.Context, id, runID string, state domain.InteractionState, decisionJSON string) error {
+func (b *InteractionBroker) Decide(ctx context.Context, id, runID string, state domain.InteractionState, decisionJSON string, opts ...DecideOption) error {
 	value, ok := b.waiters.Load(id)
 	if !ok {
 		return domain.NewError(domain.ErrCodeInteractionClosed, "no live permission request")
@@ -124,9 +153,28 @@ func (b *InteractionBroker) Decide(ctx context.Context, id, runID string, state 
 	default:
 		return domain.NewError(domain.ErrCodeInvalidRequest, "invalid permission decision")
 	}
+	var o decideOptions
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&o)
+		}
+	}
+	remember := o.rememberForProject
+	if remember {
+		approved := state == domain.InteractionStateApprovedOnce || state == domain.InteractionStateApprovedForRun
+		if !approved || !projectCommand(w.req) || strings.TrimSpace(w.req.CommandText) == "" {
+			return domain.NewError(domain.ErrCodeInvalidRequest, "remember_for_project requires an approved T1 command request")
+		}
+	}
 	if err := b.store.DecideInteraction(ctx, id, runID, state, cmp.Or(decisionJSON, "{}"), time.Now().UnixMilli()); err != nil {
 		return err
 	}
+	var rememberErr error
+	if remember {
+		if err := b.store.ApproveProjectCommand(ctx, w.req.ProjectID, w.req.CommandHash, w.req.CommandText, time.Now().UnixMilli()); err != nil {
+			rememberErr = domain.WrapError(domain.ErrCodeStoreBusy, "permission decided, but the project approval could not be saved", err)
+		}
+	}
 	w.decision <- state
-	return nil
+	return rememberErr
 }

@@ -88,6 +88,7 @@ func (s *Service) GetSnapshot(ctx context.Context, selectedThreadID string) (dom
 	}
 	snap.HarnessInstalled = installed
 	snap.HarnessStatus = s.cachedProbeStatus()
+	snap.HarnessCommands = s.harnessCommandsSnapshot()
 	snap.CheckTemplates = slices.Sorted(maps.Keys(s.checks))
 	if snap.Selected != nil {
 		for i := range snap.Selected.Runs {

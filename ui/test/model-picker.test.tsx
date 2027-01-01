@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { ModelPicker, type FavoriteModel } from '@/components/ai-elements/ModelPicker'
@@ -93,6 +93,39 @@ describe('ModelPicker', () => {
       harnessId: 'claude-acp',
       model: 'opus',
       reasoningEffort: 'high',
+    })
+  })
+
+  test('custom model Enter ignores IME composition and submits on a real Enter', async () => {
+    const user = userEvent.setup()
+    const onSelect = vi.fn()
+    render(
+      <ModelPicker
+        harnesses={harnesses}
+        harnessInstalled={{ 'claude-acp': true }}
+        harnessStatus={{ 'claude-acp': claudeProbe }}
+        selectedHarnessId="claude-acp"
+        selectedModel="opus"
+        selectedEffort="medium"
+        favorites={[]}
+        onSelect={onSelect}
+        onToggleFavorite={vi.fn()}
+        onProbeHarness={vi.fn()}
+      />,
+    )
+    await user.click(screen.getByRole('button', { name: 'Agent and model' }))
+    const input = screen.getByLabelText('Custom model ID') as HTMLInputElement
+    fireEvent.change(input, { target: { value: 'my-custom-model' } })
+
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true })
+    fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 })
+    expect(onSelect).not.toHaveBeenCalled()
+
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(onSelect).toHaveBeenCalledWith({
+      harnessId: 'claude-acp',
+      model: 'my-custom-model',
+      reasoningEffort: 'medium',
     })
   })
 })

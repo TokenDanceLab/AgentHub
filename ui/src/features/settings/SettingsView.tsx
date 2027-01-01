@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { Cpu, FolderGit2, Info, Keyboard, Search, Sliders, X } from 'lucide-react'
+import { Fragment, useEffect, useRef, useState } from 'react'
+import { Cpu, FolderGit2, Info, Keyboard, Search, SearchX, Sliders, X } from 'lucide-react'
 import { Button } from '@/components/ui'
 import type { FavoriteModel } from '@/components/ai-elements/ModelPicker'
 import type { EnvironmentSettings, HarnessProbeResult, Project } from '@/lib/api'
@@ -7,6 +7,7 @@ import type { HostBootstrap } from '@/lib/host'
 import type { SettingsSection } from '@/state/workbenchStore'
 import { projectName } from '@/features/projects/ProjectsRail'
 import { useControls } from '@/features/shell/controls'
+import { highlightQuerySegments, tokenizeQuery } from '@/features/shell/paletteSearch'
 import { useI18n } from '@/i18n'
 import { AgentsSettings } from './AgentsSettings'
 import { GeneralSettings } from './GeneralSettings'
@@ -28,6 +29,19 @@ type NavGroup = {
   id: string
   label: string
   items: NavItem[]
+}
+
+function NavLabel({ text, query }: { text: string; query: string }) {
+  if (!query) return <>{text}</>
+  return (
+    <>
+      {highlightQuerySegments(text, query).map((segment, index) => (
+        <Fragment key={index}>
+          {segment.match ? <mark className="settings-nav-match">{segment.text}</mark> : segment.text}
+        </Fragment>
+      ))}
+    </>
+  )
 }
 
 type Props = {
@@ -117,7 +131,13 @@ export function SettingsView({
             id: 'project',
             label: sectionLabels.project,
             icon: FolderGit2,
-            keywords: [t('rail.projectSettings')],
+            keywords: [
+              t('rail.projectSettings'),
+              t('settings.project.chooseWorktreeDir'),
+              t('settings.project.branchPrefixOverride'),
+              t('settings.project.defaultBaseBranch'),
+              t('settings.gitWorktrees'),
+            ],
           },
         ],
       }
@@ -128,39 +148,89 @@ export function SettingsView({
       id: 'workbench',
       label: t('settings.group.workbench'),
       items: [
-        { id: 'general', label: sectionLabels.general, icon: Sliders },
-        { id: 'shortcuts', label: sectionLabels.shortcuts, icon: Keyboard, keywords: [t('settings.shortcuts.title')] },
+        {
+          id: 'general',
+          label: sectionLabels.general,
+          icon: Sliders,
+          keywords: [
+            t('settings.general.interface'),
+            t('settings.language'),
+            t('settings.appearance'),
+            t('settings.textSize'),
+            t('settings.notifications'),
+            t('settings.defaultMode'),
+            t('settings.defaultAutonomy'),
+            t('settings.gitWorktrees'),
+            t('settings.storage'),
+          ],
+        },
+        {
+          id: 'shortcuts',
+          label: sectionLabels.shortcuts,
+          icon: Keyboard,
+          keywords: [
+            t('settings.shortcuts.title'),
+            t('settings.shortcuts.group.navigation'),
+            t('settings.shortcuts.group.models'),
+            t('settings.shortcuts.group.composer'),
+          ],
+        },
       ],
     },
     {
       id: 'agents',
       label: t('settings.group.agents'),
-      items: [{ id: 'agents', label: sectionLabels.agents, icon: Cpu, badge: String(harnesses.length) }],
+      items: [
+        {
+          id: 'agents',
+          label: sectionLabels.agents,
+          icon: Cpu,
+          badge: String(harnesses.length),
+          keywords: [
+            t('settings.agentsDesc'),
+            t('settings.agents.discoveredModels'),
+            t('settings.agents.addCustom'),
+            t('settings.agents.pinnedFavorites'),
+            t('settings.agents.mcpTitle'),
+          ],
+        },
+      ],
     },
     ...(workspaceGroup ? [workspaceGroup] : []),
     {
       id: 'system',
       label: t('settings.group.system'),
-      items: [{ id: 'about', label: sectionLabels.about, icon: Info }],
+      items: [
+        {
+          id: 'about',
+          label: sectionLabels.about,
+          icon: Info,
+          keywords: [t('settings.about.desc'), t('settings.about.diagnostics'), t('settings.about.demoTitle')],
+        },
+      ],
     },
   ]
 
-  const normalizedQuery = query.trim().toLowerCase()
-  const visibleGroups = normalizedQuery
+  const queryTokens = tokenizeQuery(query)
+  const normalizedQuery = query.trim()
+  const visibleGroups = queryTokens.length
     ? groups
-        .map(group => {
-          const groupMatches = group.label.toLowerCase().includes(normalizedQuery)
-          return {
-            ...group,
-            items: groupMatches
-              ? group.items
-              : group.items.filter(item =>
-                  item.label.toLowerCase().includes(normalizedQuery) ||
-                  (item.keywords ?? []).some(keyword => keyword.toLowerCase().includes(normalizedQuery))),
-          }
-        })
+        .map(group => ({
+          ...group,
+          items: group.items.filter(item => {
+            const haystack = [group.label, item.label, ...(item.keywords ?? [])].join(' ').toLowerCase()
+            return queryTokens.every(token => haystack.includes(token))
+          }),
+        }))
         .filter(group => group.items.length > 0)
     : groups
+  const matchCount = visibleGroups.reduce((total, group) => total + group.items.length, 0)
+  const firstMatch = visibleGroups[0]?.items[0]?.id
+
+  function clearSearch() {
+    setQuery('')
+    searchRef.current?.focus()
+  }
 
   return (
     <div
@@ -180,35 +250,81 @@ export function SettingsView({
               placeholder={t('settings.searchPlaceholder')}
               value={query}
               onChange={e => setQuery(e.target.value)}
+              onKeyDown={e => {
+                if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
+                if (e.key === 'Escape' && query) {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  clearSearch()
+                  return
+                }
+                if (e.key === 'Enter' && queryTokens.length > 0 && firstMatch) {
+                  e.preventDefault()
+                  onSectionChange(firstMatch)
+                }
+              }}
               autoComplete="off"
               spellCheck={false}
             />
-            {!query && <kbd className="settings-search-kbd" aria-hidden="true">/</kbd>}
+            {query ? (
+              <button
+                type="button"
+                className="settings-search-clear"
+                aria-label={t('settings.clearSearch')}
+                title={t('settings.clearSearch')}
+                onClick={clearSearch}
+              >
+                <X size={13} aria-hidden="true"/>
+              </button>
+            ) : (
+              <kbd className="settings-search-kbd" aria-hidden="true">/</kbd>
+            )}
           </div>
+          <span className="sr-only" role="status" aria-live="polite">
+            {queryTokens.length > 0
+              ? matchCount === 1
+                ? t('settings.searchResultsOne')
+                : t('settings.searchResultsMany', { count: matchCount })
+              : ''}
+          </span>
 
-          <div className="settings-nav-groups">
-            {visibleGroups.map(group => (
-              <div key={group.id} className="settings-nav-group">
-                <div className="settings-nav-group-label">{group.label}</div>
-                {group.items.map(item => {
-                  const Icon = item.icon
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      className="settings-nav-item"
-                      aria-current={section === item.id ? 'page' : undefined}
-                      onClick={() => onSectionChange(item.id)}
-                    >
-                      <Icon size={15}/>
-                      <span className="truncate flex-1">{item.label}</span>
-                      {item.badge && <span className="settings-nav-badge">{item.badge}</span>}
-                    </button>
-                  )
-                })}
-              </div>
-            ))}
-          </div>
+          {queryTokens.length > 0 && visibleGroups.length === 0 ? (
+            <div className="settings-nav-empty">
+              <SearchX size={20} aria-hidden="true"/>
+              <p>{t('settings.noMatch', { query: normalizedQuery })}</p>
+              <Button type="button" size="xs" variant="secondary" onClick={clearSearch}>
+                {t('settings.clearSearch')}
+              </Button>
+            </div>
+          ) : (
+            <div className="settings-nav-groups">
+              {visibleGroups.map(group => (
+                <div key={group.id} className="settings-nav-group">
+                  <div className="settings-nav-group-label">
+                    <NavLabel text={group.label} query={normalizedQuery}/>
+                  </div>
+                  {group.items.map(item => {
+                    const Icon = item.icon
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className="settings-nav-item"
+                        aria-current={section === item.id ? 'page' : undefined}
+                        onClick={() => onSectionChange(item.id)}
+                      >
+                        <Icon size={15}/>
+                        <span className="truncate flex-1">
+                          <NavLabel text={item.label} query={normalizedQuery}/>
+                        </span>
+                        {item.badge && <span className="settings-nav-badge">{item.badge}</span>}
+                      </button>
+                    )
+                  })}
+                </div>
+              ))}
+            </div>
+          )}
         </nav>
 
         <div className="settings-main">
