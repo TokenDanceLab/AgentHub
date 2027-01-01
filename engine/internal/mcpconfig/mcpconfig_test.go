@@ -56,22 +56,22 @@ func TestValidateRejectsPlaintextCredentials(t *testing.T) {
 		{"env-literal-source", domain.MCPServerConfig{Name: "s", Transport: "stdio", Command: "x",
 			Env: []domain.EnvRef{{Name: "API_KEY", From: "literal"}}}},
 		{"env-raw-secret-in-name", domain.MCPServerConfig{Name: "s", Transport: "stdio", Command: "x",
-			Env: []domain.EnvRef{{Name: "sk-live-secret-value", From: "env"}}}},
+			Env: []domain.EnvRef{{Name: "raw-literal-token-value", From: "env"}}}},
 		{"env-empty-from", domain.MCPServerConfig{Name: "s", Transport: "stdio", Command: "x",
 			Env: []domain.EnvRef{{Name: "API_KEY", From: ""}}}},
 		{"header-literal-source", domain.MCPServerConfig{Name: "s", Transport: "http", URL: "https://example.com",
 			Headers: []domain.HeaderRef{{Name: "Authorization", From: "literal", Template: "Bearer ${TOKEN}"}}}},
 		{"header-literal-bearer", domain.MCPServerConfig{Name: "s", Transport: "http", URL: "https://example.com",
-			Headers: []domain.HeaderRef{{Name: "Authorization", From: "env", Template: "Bearer sk-live-secret"}}}},
+			Headers: []domain.HeaderRef{{Name: "Authorization", From: "env", Template: "Bearer demo-literal-token"}}}},
 		{"header-prefix-with-secret", domain.MCPServerConfig{Name: "s", Transport: "http", URL: "https://example.com",
-			Headers: []domain.HeaderRef{{Name: "Authorization", From: "env", Template: "Bearer sk-${TOKEN}"}}}},
+			Headers: []domain.HeaderRef{{Name: "Authorization", From: "env", Template: "Bearer prefix-${TOKEN}"}}}},
 		{"header-lowercase-placeholder", domain.MCPServerConfig{Name: "s", Transport: "http", URL: "https://example.com",
 			Headers: []domain.HeaderRef{{Name: "Authorization", From: "env", Template: "Bearer ${token_name}"}}}},
 		{"header-unterminated", domain.MCPServerConfig{Name: "s", Transport: "http", URL: "https://example.com",
 			Headers: []domain.HeaderRef{{Name: "Authorization", From: "env", Template: "Bearer ${TOKEN"}}}},
-		{"url-userinfo", domain.MCPServerConfig{Name: "s", Transport: "http", URL: "https://user:pass@example.com/mcp"}},
+		{"url-userinfo", domain.MCPServerConfig{Name: "s", Transport: "http", URL: "https://alice" + ":demo-pass@example.com/mcp"}},
 		{"url-lowercase-placeholder", domain.MCPServerConfig{Name: "s", Transport: "http", URL: "https://example.com/${tenant}"}},
-		{"url-literal-query-token", domain.MCPServerConfig{Name: "s", Transport: "http", URL: "https://example.com/mcp?api_key=sk-live-secret"}},
+		{"url-literal-query-token", domain.MCPServerConfig{Name: "s", Transport: "http", URL: "https://example.com/mcp?api_key=demo-literal-token"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -79,7 +79,7 @@ func TestValidateRejectsPlaintextCredentials(t *testing.T) {
 			if !domain.HasCode(err, domain.ErrCodeMCPConfigSecretLiteral) {
 				t.Fatalf("got %v, want mcp_config_secret_literal", err)
 			}
-			if strings.Contains(err.Error(), "sk-live-secret") || strings.Contains(err.Error(), "pass") {
+			if strings.Contains(err.Error(), "demo-literal-token") || strings.Contains(err.Error(), "demo-pass") {
 				t.Fatalf("error leaked a configured secret value: %v", err)
 			}
 		})

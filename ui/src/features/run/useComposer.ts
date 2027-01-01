@@ -204,7 +204,7 @@ export function useComposer({
           onChanged()
         }
       } catch (error) {
-        if (runtimeRequest.current === seq) {
+        if (runtimeRequest.current === seq && editingQueuedIdRef.current === null) {
           setRuntimeMode(confirmedModeRef.current)
         }
         onError(error)
