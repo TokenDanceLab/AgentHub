@@ -109,27 +109,31 @@ func (s *runSink) Emit(ctx context.Context, ev domain.TurnEvent) error {
 		return nil
 	}
 	item := s.recordItemLocked(ev)
-	text := ev.Delta
-	if ev.Kind == "thinking" && text != "" {
+	text := ""
+	switch {
+	case ev.Kind == "thinking" && ev.Delta != "":
 		// Redact the raw delta before formatting so a secret split between
-		// thinking chunks cannot be broken apart by injected line breaks.
-		raw := s.thinkingFilter.Chunk(ev.Delta, false)
-		text = ""
-		if raw != "" {
+		// thinking chunks cannot be broken apart by injected line breaks,
+		// and append directly without disturbing s.filter's pending text buffer.
+		if raw := s.thinkingFilter.Chunk(ev.Delta, false); raw != "" {
 			text = "[thinking] " + strings.ReplaceAll(strings.TrimSpace(raw), "\n", " ") + "\n"
 			if s.needsBreak {
 				text = "\n" + text
 			}
 		}
-	} else if text == "" && ev.Summary != "" && ev.Kind != "tool_update" {
-		text = "[" + ev.Kind + "] " + ev.Summary + "\n"
+	case ev.Delta != "":
+		text = s.filter.Chunk(ev.Delta, false)
+	case ev.Summary != "" && ev.Kind != "tool_update":
+		// Redact summary statelessly so interleaved tool_call/tool_result summaries
+		// never flush a pending half-secret buffered inside s.filter.
+		text = "[" + ev.Kind + "] " + s.filter.Text(ev.Summary) + "\n"
 		if s.needsBreak {
 			text = "\n" + text
 		}
 	}
 	if text != "" {
 		s.needsBreak = !strings.HasSuffix(text, "\n")
-		s.append(s.filter.Chunk(text, false), ev, item)
+		s.append(text, ev, item)
 	} else if item != nil {
 		// Structured tool_update with no text delta still publishes an item upsert frame.
 		s.seq++

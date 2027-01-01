@@ -53,7 +53,7 @@ AgentHub 是运行在本机用户会话内的单用户引擎，不是多租户�
 ## 5. 密钥与进程环境隔离
 
 - **进程环境白名单**：[SanitizeEnv](../../engine/internal/proc/env.go) 只保留系统变量与当前 Profile 的 `auth_env_keys`，拒绝 `AGENTHUB_*`、`AWS_*`、`GCP_*`、`SESSION_*` 前缀及 `SSH_AUTH_SOCK`、`GIT_ASKPASS`、`GOOGLE_APPLICATION_CREDENTIALS`、`COOKIE`；检查进程传入空的授权键集合，不继承运行器凭据。
-- **输出脱敏**：[OutputFilter](../../engine/internal/proc/env.go) 以传给该子进程的精确环境值为词表，遮盖流式输出、结构化运行项、命令列表、路径与错误信息；运行器回显的会话引用一旦命中脱敏词表即丢弃该绑定。文本流与结构化 `message` / `reasoning` 流共享同一份脱敏词表并各自维护跨帧待定状态，非文本元数据事件（如 `usage`、`plan`）不会提前释放未决前缀，直至 Run 结束再统一刷新。
+- **输出脱敏**：[OutputFilter](../../engine/internal/proc/env.go) 以传给该子进程的精确环境值为词表，遮盖流式输出、结构化运行项、命令列表、路径与错误信息；运行器回显的会话引用一旦命中脱敏词表即丢弃该绑定。纯文本增量流、思考流与结构化 `message` / `reasoning` 流共享同一份脱敏词表并各自独立维护跨帧待定状态，插入的 `usage`、`plan` 与带摘要的工具事件不会提前释放未决前缀，直至 Run 结束再统一刷新。
 - **不出现在持久化数据中**：密钥值不写入 SQLite、快照、事件、审批展示、运行项或导出文本；[探测缓存](../../engine/internal/harness/cache.go)只保存模型、思考强度、版本与时间等非密元数据。
 - **出向 MCP 配置**：只允许 `${ENV_NAME}` 变量引用。启动会话时从宿主环境物化，并登记进该 Run 的 `OutputFilter` 脱敏词表；变量缺失或为空时整台 server 跳过并记录脱敏提示；判断会话陈旧只用非密指纹。校验规则与错误码见[本机 HTTP 与 SSE API](../reference/local-api.md#mcp-config)。
 - **Skills**：`SKILL.md` 只作为不可信文本进入上下文，不执行其中的命令。数据目录与用户目录的 Skill 默认启用；仓库内 `.agents/skills` 与 `.claude/skills` 默认禁用，需要用户在项目范围内按内容哈希显式批准（见 [Skills、MCP 与会话记录](../user/skills-and-mcp.md)）。

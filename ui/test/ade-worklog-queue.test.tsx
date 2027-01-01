@@ -239,9 +239,47 @@ describe('ExecutionPane active composer & engine queue', () => {
       instruction: 'Only text changed',
       created_at: 1001,
     })
-    const detail = queuedDetail()
-    detail.thread.runtime_mode = 'full_access'
-    detail.queue![0].runtime_mode = 'supervised'
+    const detail: ThreadDetail = {
+      thread: {
+        thread_id: 't1',
+        project_id: 'p1',
+        title: 'Refactor',
+        env_mode: 'local',
+        runtime_mode: 'full_access',
+        workspace_path: '/repo',
+        state: 'active',
+        created_at: 1000,
+        updated_at: 1000,
+      },
+      runs: [{
+        run_id: 'r1',
+        thread_id: 't1',
+        attempt: 1,
+        kind: 'agent',
+        harness_id: 'claude-acp',
+        state: 'running',
+        resource_state: 'active',
+        instruction: 'active',
+        created_at: 1000,
+      }],
+      queue: [{
+        queue_id: 'q0',
+        thread_id: 't1',
+        position: 1,
+        harness_id: 'claude-acp',
+        runtime_mode: 'supervised',
+        resume_session: true,
+        instruction: 'Existing queued step',
+        created_at: 1001,
+      }],
+      interactions: [],
+      revisions: [],
+      checks: [],
+      decisions: [],
+      deliveries: [],
+      allowed_actions: ['start_run'],
+      blockers: [],
+    }
 
     render(
       <PromptDrafts>
@@ -321,8 +359,11 @@ function RuntimeModeHarness({
   return (
     <div>
       <span data-testid="runtime-mode">{composer.runtimeMode}</span>
+      <button type="button" onClick={() => void composer.changeRuntimeMode('supervised')}>to-supervised</button>
       <button type="button" onClick={() => void composer.changeRuntimeMode('full_access')}>to-full</button>
       <button type="button" onClick={() => void composer.changeRuntimeMode('auto_edit')}>to-auto</button>
+      <button type="button" onClick={() => detail.queue?.[0] && composer.editQueuedItem(detail.queue[0])}>edit-q0</button>
+      <button type="button" onClick={() => void composer.enqueue('claude-acp', 'updated text', false, composer.runtimeMode)}>save-q0</button>
     </div>
   )
 }
@@ -437,6 +478,138 @@ describe('useComposer runtime mode', () => {
     expect(screen.getByTestId('runtime-mode').textContent).toBe('supervised')
     expect(onError).toHaveBeenCalled()
     expect(onChanged).not.toHaveBeenCalled()
+  })
+
+  test('ignores out-of-order stale updateThread success when rolling back a later failure', async () => {
+    vi.spyOn(api, 'listSkills').mockResolvedValue({ skills: [] })
+    const resolvers: Array<(v: Thread) => void> = []
+    const rejecters: Array<(r?: unknown) => void> = []
+    const baseThread: Thread = {
+      thread_id: 't1',
+      project_id: 'p1',
+      title: 'Refactor',
+      env_mode: 'local',
+      runtime_mode: 'supervised',
+      workspace_path: '/repo',
+      state: 'active',
+      created_at: 1000,
+      updated_at: 1000,
+    }
+    vi.spyOn(api, 'updateThread').mockImplementation(
+      () => new Promise<Thread>((resolve, reject) => {
+        resolvers.push(resolve)
+        rejecters.push(reject)
+      }),
+    )
+    const detail: ThreadDetail = {
+      thread: baseThread,
+      runs: [],
+      queue: [],
+      interactions: [],
+      revisions: [],
+      checks: [],
+      decisions: [],
+      deliveries: [],
+      allowed_actions: ['start_run'],
+      blockers: [],
+    }
+    render(
+      <PromptDrafts>
+        <RuntimeModeHarness detail={detail} onChanged={() => {}} onError={() => {}}/>
+      </PromptDrafts>,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'to-full' }))
+    fireEvent.click(screen.getByRole('button', { name: 'to-auto' }))
+    // Newer request (#2: auto_edit) resolves first, then stale request (#1: full_access) arrives late.
+    await act(async () => {
+      resolvers[1]({ ...baseThread, runtime_mode: 'auto_edit' })
+    })
+    await act(async () => {
+      resolvers[0]({ ...baseThread, runtime_mode: 'full_access' })
+    })
+    // A subsequent failed update must roll back to auto_edit, NOT the stale full_access.
+    fireEvent.click(screen.getByRole('button', { name: 'to-supervised' }))
+    await act(async () => {
+      rejecters[2](new Error('write failed'))
+    })
+    expect(screen.getByTestId('runtime-mode').textContent).toBe('auto_edit')
+  })
+
+  test('changing mode while editing a queued turn isolates it from the wider thread mode and never calls updateThread', async () => {
+    vi.spyOn(api, 'listSkills').mockResolvedValue({ skills: [] })
+    const threadSpy = vi.spyOn(api, 'updateThread').mockRejectedValue(new Error('should not be called'))
+    const queueSpy = vi.spyOn(api, 'updateQueuedTurn').mockResolvedValue({
+      queue_id: 'q0',
+      thread_id: 't1',
+      position: 1,
+      harness_id: 'claude-acp',
+      runtime_mode: 'auto_edit',
+      resume_session: true,
+      instruction: 'updated text',
+      created_at: 1001,
+    })
+    const detail: ThreadDetail = {
+      thread: {
+        thread_id: 't1',
+        project_id: 'p1',
+        title: 'Refactor',
+        env_mode: 'local',
+        runtime_mode: 'full_access',
+        workspace_path: '/repo',
+        state: 'active',
+        created_at: 1000,
+        updated_at: 1000,
+      },
+      runs: [{
+        run_id: 'r1',
+        thread_id: 't1',
+        attempt: 1,
+        kind: 'agent',
+        harness_id: 'claude-acp',
+        state: 'running',
+        resource_state: 'active',
+        instruction: 'active',
+        created_at: 1000,
+      }],
+      queue: [{
+        queue_id: 'q0',
+        thread_id: 't1',
+        position: 1,
+        harness_id: 'claude-acp',
+        runtime_mode: 'supervised',
+        resume_session: true,
+        instruction: 'Existing queued step',
+        created_at: 1001,
+      }],
+      interactions: [],
+      revisions: [],
+      checks: [],
+      decisions: [],
+      deliveries: [],
+      allowed_actions: ['start_run'],
+      blockers: [],
+    }
+
+    render(
+      <PromptDrafts>
+        <RuntimeModeHarness detail={detail} onChanged={() => {}} onError={() => {}}/>
+      </PromptDrafts>,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'edit-q0' }))
+    expect(screen.getByTestId('runtime-mode').textContent).toBe('supervised')
+
+    fireEvent.click(screen.getByRole('button', { name: 'to-auto' }))
+    expect(threadSpy).not.toHaveBeenCalled()
+    expect(screen.getByTestId('runtime-mode').textContent).toBe('auto_edit')
+
+    fireEvent.click(screen.getByRole('button', { name: 'save-q0' }))
+    await waitFor(() => expect(queueSpy).toHaveBeenCalledWith('t1', 'q0', expect.objectContaining({
+      instruction: 'updated text',
+      runtime_mode: 'auto_edit',
+    })))
+    expect(screen.getByTestId('runtime-mode').textContent).toBe('full_access')
   })
 })
 

@@ -99,6 +99,11 @@ export function useComposer({
     editingQueuedModeRef.current = queuedMode
     editingModeTouchedRef.current = false
     setEditingQueuedId(id)
+    if (id !== null) {
+      setRuntimeMode(queuedMode ?? confirmedModeRef.current)
+    } else {
+      setRuntimeMode(confirmedModeRef.current)
+    }
   }
 
   useEffect(() => {
@@ -183,15 +188,21 @@ export function useComposer({
 
   async function changeRuntimeMode(next: RuntimeMode) {
     if (editingQueuedIdRef.current !== null) {
+      // While editing a queued turn, adjust only the queued turn's local mode
+      // so we never mutate the active thread or fall back to a wider thread mode.
       editingModeTouchedRef.current = next !== editingQueuedModeRef.current
+      setRuntimeMode(next)
+      return
     }
     setRuntimeMode(next)
     if (online && next !== confirmedModeRef.current) {
       const seq = ++runtimeRequest.current
       try {
         await api.updateThread(thread.thread_id, { runtime_mode: next })
-        confirmedModeRef.current = next
-        if (runtimeRequest.current === seq) onChanged()
+        if (runtimeRequest.current === seq) {
+          confirmedModeRef.current = next
+          onChanged()
+        }
       } catch (error) {
         if (runtimeRequest.current === seq) {
           setRuntimeMode(confirmedModeRef.current)

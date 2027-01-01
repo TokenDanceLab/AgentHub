@@ -883,9 +883,12 @@ func (*splitSecretUsageDriver) RunTurn(ctx context.Context, _ domain.HarnessProf
 	for _, ev := range []domain.TurnEvent{
 		{Kind: "text_delta", Delta: "message token=" + secret[:mid]},
 		{Kind: "usage", Usage: &domain.TokenUsage{Used: 10, Size: 20}},
+		{Kind: "tool_call", CallID: "tc-1", Summary: "Inspecting workspace"},
+		{Kind: "tool_result", CallID: "tc-1", Summary: "Done inspecting"},
 		{Kind: "text_delta", Delta: secret[mid:] + " end\n"},
 		{Kind: "thinking", Delta: "reasoning token=" + secret[:mid]},
 		{Kind: "usage", Usage: &domain.TokenUsage{Used: 30, Size: 40}},
+		{Kind: "tool_call", CallID: "tc-2", Summary: "Checking tests"},
 		{Kind: "thinking", Delta: secret[mid:] + " done\n"},
 	} {
 		if err := sink.Emit(ctx, ev); err != nil {

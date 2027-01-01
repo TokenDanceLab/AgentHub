@@ -211,9 +211,12 @@ func (*sqliteSplitUsageDriver) RunTurn(ctx context.Context, _ domain.HarnessProf
 	for _, ev := range []domain.TurnEvent{
 		{Kind: "text_delta", Delta: "message token=" + secret[:mid]},
 		{Kind: "usage", Usage: &domain.TokenUsage{Used: 1, Size: 2}},
+		{Kind: "tool_call", CallID: "tc-1", Summary: "Running inspect"},
+		{Kind: "tool_result", CallID: "tc-1", Summary: "Finished inspect"},
 		{Kind: "text_delta", Delta: secret[mid:] + " end\n"},
 		{Kind: "thinking", Delta: "reasoning token=" + secret[:mid]},
 		{Kind: "usage", Usage: &domain.TokenUsage{Used: 3, Size: 4}},
+		{Kind: "tool_call", CallID: "tc-2", Summary: "Checking logs"},
 		{Kind: "thinking", Delta: secret[mid:] + " done\n"},
 	} {
 		if err := sink.Emit(ctx, ev); err != nil {
