@@ -137,7 +137,7 @@ describe('FilesPane universal document & media preview', () => {
     await waitFor(() => {
       const iframe = screen.getByTitle('HTML preview: dashboard.html') as HTMLIFrameElement
       expect(iframe.getAttribute('sandbox')).toBe('allow-scripts')
-      expect(iframe.getAttribute('src')).toBe('/v2/threads/t-work/files/raw?path=dashboard.html&preview=html')
+      expect(iframe.getAttribute('src')).toBe('/api/v1/threads/t-work/files/raw?path=dashboard.html&preview=html')
       expect(iframe.getAttribute('srcdoc')).toBeNull()
     })
 

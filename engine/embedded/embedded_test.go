@@ -82,7 +82,7 @@ func TestEmbeddedStartAllowRepoAndCORS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	denied, err := http.NewRequestWithContext(ctx, http.MethodPost, inst.URL()+"/v2/projects", bytes.NewReader(body))
+	denied, err := http.NewRequestWithContext(ctx, http.MethodPost, inst.URL()+"/api/v1/projects", bytes.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +108,7 @@ func TestEmbeddedStartAllowRepoAndCORS(t *testing.T) {
 	}
 
 	// Verify MyGo-origin Bearer snapshot works cleanly.
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, inst.URL()+"/v2/snapshot", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, inst.URL()+"/api/v1/snapshot", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

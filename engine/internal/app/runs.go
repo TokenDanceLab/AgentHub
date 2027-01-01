@@ -85,6 +85,7 @@ func (s *Service) executeAgentRun(ctx context.Context, thread domain.Thread, run
 	if run.HarnessSessionRef != nil {
 		resumeID = *run.HarnessSessionRef
 	}
+	profile, _ := s.harnesses.Get(run.HarnessID)
 	req := domain.TurnRequest{
 		Owner:           domain.RunIdentity{ThreadID: thread.ThreadID, RunID: run.RunID, Attempt: run.Attempt},
 		ProjectID:       thread.ProjectID,
@@ -98,10 +99,15 @@ func (s *Service) executeAgentRun(ctx context.Context, thread domain.Thread, run
 	}
 	var res domain.TurnResult
 	var err error
-	if setupErr := s.maybeRunWorktreeSetup(ctx, thread, run, sink); setupErr != nil {
+	spec, specErr := s.buildSessionSpec(ctx, thread, profile, runtimeMode, run.Instruction, sink)
+	if specErr != nil {
+		err = specErr
+		res = domain.TurnResult{Quiescent: true}
+	} else if setupErr := s.maybeRunWorktreeSetup(ctx, thread, run, sink); setupErr != nil {
 		err = setupErr
 		res = domain.TurnResult{Quiescent: true}
 	} else {
+		req.Session = spec
 		res, err = s.harnesses.RunTurn(ctx, run.HarnessID, req, sink)
 	}
 	output := sink.finish(err != nil || ctx.Err() != nil)

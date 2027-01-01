@@ -28,6 +28,12 @@ type runSink struct {
 
 	mu                sync.Mutex
 	filter            proc.OutputFilter
+	messageFilter     proc.OutputFilter
+	reasoningFilter   proc.OutputFilter
+	thinkingFilter    proc.OutputFilter
+	messageItemID     string
+	reasoningItemID   string
+	extraSecrets      []string
 	tail              []byte
 	sizes             []int
 	items             []domain.RunItem
@@ -45,8 +51,28 @@ func (s *runSink) configure(env []string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	filter.AddSecrets(s.extraSecrets...)
 	s.filter = filter
+	s.messageFilter = filter.Clone()
+	s.reasoningFilter = filter.Clone()
+	s.thinkingFilter = filter.Clone()
 	return nil
+}
+
+// addSecrets registers run-scoped secret values such as resolved outbound MCP
+// credentials with every output stream filter. Values survive a later
+// configure call.
+func (s *runSink) addSecrets(secrets []string) {
+	if len(secrets) == 0 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.extraSecrets = append(s.extraSecrets, secrets...)
+	s.filter.AddSecrets(secrets...)
+	s.messageFilter.AddSecrets(secrets...)
+	s.reasoningFilter.AddSecrets(secrets...)
+	s.thinkingFilter.AddSecrets(secrets...)
 }
 
 func (s *runSink) Redact(text string) string { return s.filter.Text(text) }
@@ -83,21 +109,31 @@ func (s *runSink) Emit(ctx context.Context, ev domain.TurnEvent) error {
 		return nil
 	}
 	item := s.recordItemLocked(ev)
-	text := ev.Delta
-	if ev.Kind == "thinking" && text != "" {
-		text = "[thinking] " + strings.ReplaceAll(strings.TrimSpace(text), "\n", " ") + "\n"
-		if s.needsBreak {
-			text = "\n" + text
+	text := ""
+	switch {
+	case ev.Kind == "thinking" && ev.Delta != "":
+		// Redact the raw delta before formatting so a secret split between
+		// thinking chunks cannot be broken apart by injected line breaks,
+		// and append directly without disturbing s.filter's pending text buffer.
+		if raw := s.thinkingFilter.Chunk(ev.Delta, false); raw != "" {
+			text = "[thinking] " + strings.ReplaceAll(strings.TrimSpace(raw), "\n", " ") + "\n"
+			if s.needsBreak {
+				text = "\n" + text
+			}
 		}
-	} else if text == "" && ev.Summary != "" && ev.Kind != "tool_update" {
-		text = "[" + ev.Kind + "] " + ev.Summary + "\n"
+	case ev.Delta != "":
+		text = s.filter.Chunk(ev.Delta, false)
+	case ev.Summary != "" && ev.Kind != "tool_update":
+		// Redact summary statelessly so interleaved tool_call/tool_result summaries
+		// never flush a pending half-secret buffered inside s.filter.
+		text = "[" + ev.Kind + "] " + s.filter.Text(ev.Summary) + "\n"
 		if s.needsBreak {
 			text = "\n" + text
 		}
 	}
 	if text != "" {
 		s.needsBreak = !strings.HasSuffix(text, "\n")
-		s.append(s.filter.Chunk(text, false), ev, item)
+		s.append(text, ev, item)
 	} else if item != nil {
 		// Structured tool_update with no text delta still publishes an item upsert frame.
 		s.seq++
@@ -202,6 +238,49 @@ func (s *runSink) redactPaths(in []string) []string {
 	return out
 }
 
+func (s *runSink) publishItemUpdateLocked(item *domain.RunItem, eventType string) {
+	if s.svc == nil || item == nil {
+		return
+	}
+	s.seq++
+	s.sizes = append(s.sizes, 0)
+	if len(s.sizes) > maxFrameSizes {
+		s.sizes = s.sizes[1:]
+	}
+	item.Seq = s.seq
+	if idx, ok := s.itemIdx[item.ItemID]; ok && idx < len(s.items) {
+		s.items[idx].Seq = s.seq
+	}
+	copyItem := cloneRunItem(*item)
+	s.svc.publish(domain.LiveEvent{
+		Kind: "delta", Seq: s.seq, EventType: eventType,
+		ThreadID: s.threadID, RunID: s.runID, Item: &copyItem,
+	})
+}
+
+// flushItemStreamLocked emits the final held suffix of a stream filter at run
+// termination. Mid-run metadata events must never finalize a filter: a held
+// prefix may be one half of a secret split across later chunks.
+func (s *runSink) flushItemStreamLocked(stream *proc.OutputFilter, itemID *string, now int64, eventType string) {
+	id := *itemID
+	*itemID = ""
+	if id == "" {
+		_ = stream.Chunk("", true)
+		return
+	}
+	rest := stream.Chunk("", true)
+	if rest == "" {
+		return
+	}
+	idx, ok := s.itemIdx[id]
+	if !ok || idx >= len(s.items) {
+		return
+	}
+	s.items[idx].Text += rest
+	s.items[idx].FinishedAt = now
+	s.publishItemUpdateLocked(&s.items[idx], eventType)
+}
+
 func (s *runSink) recordItemLocked(ev domain.TurnEvent) *domain.RunItem {
 	now := domain.NowMillis()
 	if s.itemIdx == nil {
@@ -209,28 +288,40 @@ func (s *runSink) recordItemLocked(ev domain.TurnEvent) *domain.RunItem {
 	}
 	switch ev.Kind {
 	case "", "text_delta":
-		delta := s.filter.Text(ev.Delta)
-		if delta == "" {
+		if ev.Delta == "" {
 			return nil
 		}
-		if len(s.items) > 0 && s.items[len(s.items)-1].Kind == domain.RunItemKindMessage {
+		if len(s.items) > 0 && s.items[len(s.items)-1].Kind == domain.RunItemKindMessage &&
+			s.messageItemID == s.items[len(s.items)-1].ItemID {
+			delta := s.messageFilter.Chunk(ev.Delta, false)
+			if delta == "" {
+				return nil
+			}
 			last := &s.items[len(s.items)-1]
 			last.Text += delta
 			last.FinishedAt = now
 			return last
 		}
+		delta := s.messageFilter.Chunk(ev.Delta, false)
 		s.itemCounter++
 		item := domain.RunItem{
 			RunID: s.runID, ItemID: "msg:" + strconv.Itoa(s.itemCounter),
 			Kind: domain.RunItemKindMessage, Text: delta, StartedAt: now, FinishedAt: now,
 		}
-		return s.pushItemLocked(item)
+		pushed := s.pushItemLocked(item)
+		s.messageItemID = pushed.ItemID
+		return pushed
 	case "thinking", "reasoning":
-		chunk := s.filter.Text(cmp.Or(ev.Delta, ev.Summary))
-		if chunk == "" {
+		chunkText := cmp.Or(ev.Delta, ev.Summary)
+		if chunkText == "" {
 			return nil
 		}
-		if len(s.items) > 0 && s.items[len(s.items)-1].Kind == domain.RunItemKindReasoning {
+		if len(s.items) > 0 && s.items[len(s.items)-1].Kind == domain.RunItemKindReasoning &&
+			s.reasoningItemID == s.items[len(s.items)-1].ItemID {
+			chunk := s.reasoningFilter.Chunk(chunkText, false)
+			if chunk == "" {
+				return nil
+			}
 			last := &s.items[len(s.items)-1]
 			if ev.Delta != "" {
 				last.Text += chunk
@@ -240,12 +331,15 @@ func (s *runSink) recordItemLocked(ev domain.TurnEvent) *domain.RunItem {
 			last.FinishedAt = now
 			return last
 		}
+		chunk := s.reasoningFilter.Chunk(chunkText, false)
 		s.itemCounter++
 		item := domain.RunItem{
 			RunID: s.runID, ItemID: "reason:" + strconv.Itoa(s.itemCounter),
 			Kind: domain.RunItemKindReasoning, Text: chunk, StartedAt: now, FinishedAt: now,
 		}
-		return s.pushItemLocked(item)
+		pushed := s.pushItemLocked(item)
+		s.reasoningItemID = pushed.ItemID
+		return pushed
 	case "tool_call", "tool_update", "tool_result":
 		itemID := ""
 		if ev.CallID != "" {
@@ -439,8 +533,13 @@ func (s *runSink) finish(failed bool) domain.RunOutputPage {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.closed = true
-	s.append(s.filter.Chunk("", true), domain.TurnEvent{Kind: "text_delta"}, nil)
 	now := domain.NowMillis()
+	s.flushItemStreamLocked(&s.messageFilter, &s.messageItemID, now, "run.text_delta")
+	s.flushItemStreamLocked(&s.reasoningFilter, &s.reasoningItemID, now, "run.thinking")
+	if rest := s.thinkingFilter.Chunk("", true); rest != "" {
+		s.append("[thinking] "+strings.ReplaceAll(strings.TrimSpace(rest), "\n", " ")+"\n", domain.TurnEvent{Kind: "thinking"}, nil)
+	}
+	s.append(s.filter.Chunk("", true), domain.TurnEvent{Kind: "text_delta"}, nil)
 	for i := range s.items {
 		if s.items[i].Kind == domain.RunItemKindTool && s.items[i].Status == domain.ToolStatusRunning {
 			if failed {

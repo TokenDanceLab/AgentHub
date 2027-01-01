@@ -13,6 +13,7 @@ import (
 	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
 	"github.com/TokenDanceLab/AgentHub/engine/internal/eventbus"
 	"github.com/TokenDanceLab/AgentHub/engine/internal/harness"
+	"github.com/TokenDanceLab/AgentHub/engine/internal/mcpconfig"
 	"github.com/TokenDanceLab/AgentHub/engine/internal/proc"
 )
 
@@ -52,6 +53,8 @@ type ServiceOptions struct {
 	ExtraDrivers    []domain.HarnessDriver
 	ScratchRoot     string
 	ProbeCachePath  string
+	DataDir         string
+	UserHome        string
 }
 
 type scopeProvider interface {
@@ -125,6 +128,8 @@ type Service struct {
 	supervisors domain.SupervisorFactory
 	checks      map[string]CheckTemplate
 	scratchRoot string
+	dataDir     string
+	userHome    string
 
 	threadMu    sync.Mutex
 	threadLocks map[string]*sync.Mutex
@@ -141,6 +146,11 @@ type Service struct {
 
 	setupMu        sync.Mutex
 	worktreeSetups map[string]bool
+
+	// Serialize the read-modify-write of persisted settings so concurrent
+	// PATCHes cannot drop each other's fields.
+	envSettingsMu     sync.Mutex
+	projectSettingsMu sync.Mutex
 
 	wg sync.WaitGroup
 }
@@ -159,6 +169,11 @@ func NewService(opts ServiceOptions) (*Service, error) {
 		store:       opts.Store,
 		runs:        make(map[string]activeRun),
 		scratchRoot: strings.TrimSpace(opts.ScratchRoot),
+		dataDir:     strings.TrimSpace(opts.DataDir),
+		userHome:    strings.TrimSpace(opts.UserHome),
+	}
+	if svc.userHome == "" {
+		svc.userHome, _ = os.UserHomeDir()
 	}
 	trackedFactory := func() domain.ProcessSupervisor {
 		return &scopedSupervisor{inner: baseFactory(), svc: svc}
@@ -290,30 +305,50 @@ func (s *Service) SubscribeEvents(ctx context.Context) (<-chan domain.LiveEvent,
 	return s.events.Subscribe(ctx)
 }
 
-func (s *Service) UpdateEnvironmentSettings(ctx context.Context, in domain.EnvironmentSettings) (domain.EnvironmentMeta, error) {
-	settings := domain.DefaultEnvironmentSettings()
-	if in.DefaultEnvMode == domain.EnvModeLocal || in.DefaultEnvMode == domain.EnvModeWorktree {
-		settings.DefaultEnvMode = in.DefaultEnvMode
-	} else if in.DefaultEnvMode != "" {
-		return domain.EnvironmentMeta{}, domain.NewError(domain.ErrCodeInvalidRequest, "default_env_mode must be local or worktree")
+func (s *Service) UpdateEnvironmentSettings(ctx context.Context, in domain.EnvironmentSettingsPatch) (domain.EnvironmentMeta, error) {
+	s.envSettingsMu.Lock()
+	defer s.envSettingsMu.Unlock()
+	current, err := s.store.GetEnvironment(ctx)
+	if err != nil {
+		if !domain.HasCode(err, domain.ErrCodeNotFound) {
+			return domain.EnvironmentMeta{}, err
+		}
+		current = domain.EnvironmentMeta{Settings: domain.DefaultEnvironmentSettings()}
+	} else if current.Settings.DefaultEnvMode == "" && current.Settings.BranchPrefix == "" && current.Settings.DefaultRuntimeMode == "" {
+		current.Settings = domain.DefaultEnvironmentSettings()
 	}
-	if in.DefaultRuntimeMode == domain.RuntimeModeSupervised ||
-		in.DefaultRuntimeMode == domain.RuntimeModeAutoEdit ||
-		in.DefaultRuntimeMode == domain.RuntimeModeFullAccess {
-		settings.DefaultRuntimeMode = in.DefaultRuntimeMode
-	} else if in.DefaultRuntimeMode != "" {
-		return domain.EnvironmentMeta{}, domain.NewError(domain.ErrCodeInvalidRequest, "invalid default_runtime_mode")
+	settings := current.Settings
+	if in.DefaultEnvMode != nil {
+		mode := *in.DefaultEnvMode
+		if mode != domain.EnvModeLocal && mode != domain.EnvModeWorktree {
+			return domain.EnvironmentMeta{}, domain.NewError(domain.ErrCodeInvalidRequest, "default_env_mode must be local or worktree")
+		}
+		settings.DefaultEnvMode = mode
 	}
-	settings.WorktreeRoot = strings.TrimSpace(in.WorktreeRoot)
-	if prefix := strings.TrimSpace(in.BranchPrefix); prefix != "" {
+	if in.DefaultRuntimeMode != nil {
+		mode := *in.DefaultRuntimeMode
+		if mode != domain.RuntimeModeSupervised && mode != domain.RuntimeModeAutoEdit && mode != domain.RuntimeModeFullAccess {
+			return domain.EnvironmentMeta{}, domain.NewError(domain.ErrCodeInvalidRequest, "invalid default_runtime_mode")
+		}
+		settings.DefaultRuntimeMode = mode
+	}
+	if in.WorktreeRoot != nil {
+		settings.WorktreeRoot = strings.TrimSpace(*in.WorktreeRoot)
+	}
+	if in.BranchPrefix != nil {
+		prefix := strings.TrimSpace(*in.BranchPrefix)
+		if prefix == "" {
+			prefix = "agenthub/"
+		}
 		if strings.HasPrefix(prefix, "-") || strings.Contains(prefix, "..") || strings.ContainsAny(prefix, " \t\r\n\\:~^?*[]") {
 			return domain.EnvironmentMeta{}, domain.NewError(domain.ErrCodeInvalidRequest, "invalid branch_prefix")
 		}
 		settings.BranchPrefix = prefix
 	}
-	if len(in.EnabledHarnesses) > 0 {
-		seen := make(map[string]struct{}, len(in.EnabledHarnesses))
-		for _, raw := range in.EnabledHarnesses {
+	if in.EnabledHarnesses != nil {
+		enabled := make([]string, 0, len(*in.EnabledHarnesses))
+		seen := make(map[string]struct{}, len(*in.EnabledHarnesses))
+		for _, raw := range *in.EnabledHarnesses {
 			id := strings.TrimSpace(raw)
 			if id == "" {
 				continue
@@ -322,15 +357,25 @@ func (s *Service) UpdateEnvironmentSettings(ctx context.Context, in domain.Envir
 				continue
 			}
 			seen[id] = struct{}{}
-			settings.EnabledHarnesses = append(settings.EnabledHarnesses, id)
+			enabled = append(enabled, id)
 		}
+		settings.EnabledHarnesses = enabled
 	}
-	if len(in.CustomHarnesses) > 0 {
-		normalized, err := s.harnesses.ValidateCustomProfiles(in.CustomHarnesses)
+	if in.CustomHarnesses != nil {
+		normalized, err := s.harnesses.ValidateCustomProfiles(*in.CustomHarnesses)
 		if err != nil {
 			return domain.EnvironmentMeta{}, err
 		}
 		settings.CustomHarnesses = normalized
+	}
+	if in.MCPServers != nil {
+		if err := mcpconfig.ValidateServers(*in.MCPServers); err != nil {
+			return domain.EnvironmentMeta{}, err
+		}
+		settings.MCPServers = append([]domain.MCPServerConfig{}, (*in.MCPServers)...)
+	}
+	if in.DisabledSkills != nil {
+		settings.DisabledSkills = normalizeSkillNames(*in.DisabledSkills)
 	}
 	meta, err := s.store.UpdateEnvironmentSettings(ctx, settings, domain.NowMillis())
 	if err != nil {

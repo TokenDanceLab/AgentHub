@@ -210,6 +210,27 @@ function Workbench({
     select(threadId, message)
   }, [review, select])
 
+  const duplicateThread = useCallback(() => {
+    if (!detail) return
+    workbenchActions.setModal(undefined)
+    workbenchActions.closeSettings()
+    const latestRun = detail.runs?.filter(run => run.kind === 'agent').at(-1)
+    void submit(async () => {
+      const { thread } = await api.createThread({
+        project_id: detail.thread.project_id,
+        title: detail.thread.title,
+        env_mode: detail.thread.env_mode,
+        runtime_mode: detail.thread.runtime_mode,
+        model: latestRun?.model || detail.thread.model || undefined,
+        reasoning_effort: latestRun?.reasoning_effort || detail.thread.reasoning_effort || undefined,
+        target_branch: detail.thread.target_branch || undefined,
+        harness_id: latestRun?.harness_id || undefined,
+        start_run: false,
+      })
+      choose(thread.thread_id)
+    })
+  }, [detail, submit, choose])
+
   useUnreadThreadTracker(
     snapshot?.thread_summaries,
     snapshot?.selected?.thread.thread_id,
@@ -538,6 +559,7 @@ function Workbench({
                     online={online}
                     desktop={desktop}
                     liveDelta={liveDelta}
+                    refreshKey={snapshot?.seq}
                     onChanged={refresh}
                     onError={report}
                     onToggleFavorite={toggleFavorite}
@@ -570,6 +592,7 @@ function Workbench({
                     defaultHarnessId={defaultHarness}
                     online={online}
                     locked={locked}
+                    refreshKey={snapshot?.seq}
                     onCreated={choose}
                     onInitGit={() => void submit(() => api.initProjectGit(activeProject.project_id))}
                     onError={report}
@@ -614,6 +637,7 @@ function Workbench({
                   tab={review.tab}
                   requestedFilePath={requestedFilePath}
                   onPreviewFile={openFileInInspector}
+                  onDuplicateThread={duplicateThread}
                   onTab={tab => review.show(tab === 'overview' ? 'overview' : tab === 'checks' ? 'checks' : tab === 'files' ? 'files' : 'diff')}
                 />
               )}

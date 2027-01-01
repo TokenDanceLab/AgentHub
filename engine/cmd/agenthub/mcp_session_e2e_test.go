@@ -21,7 +21,7 @@ import (
 	"github.com/TokenDanceLab/AgentHub/engine/internal/store"
 )
 
-func TestM2E2E_MCP_And_OpenCookieSession(t *testing.T) {
+func TestMCPE2E_ScopedToolsAndOpenCookieSession(t *testing.T) {
 	repoDir := initTempGitRepo(t)
 	dataDir := t.TempDir()
 	st, err := store.Open(dataDir)
@@ -43,7 +43,7 @@ func TestM2E2E_MCP_And_OpenCookieSession(t *testing.T) {
 		Adapter:     adapter,
 		Supervisors: proc.NewSupervisor,
 		Checks: map[string]checkTemplate{
-			"smoke": {Name: "smoke", Executable: testBin, Args: []string{"-test.run=^TestM1CheckVerifier$", "-ah-m1-check"}, Timeout: 10 * time.Second},
+			"smoke": {Name: "smoke", Executable: testBin, Args: []string{"-test.run=^TestDeliveryCheckVerifier$", "-ah-check"}, Timeout: 10 * time.Second},
 		},
 	})
 	if err != nil {
@@ -88,7 +88,7 @@ func TestM2E2E_MCP_And_OpenCookieSession(t *testing.T) {
 		t.Fatalf("expected 302 -> / 200, got %d at %s", resp.StatusCode, resp.Request.URL.String())
 	}
 	// Simulated F5 refresh using cookie alone succeeds without re-pairing!
-	snapResp, err := browser.Get("http://" + srv.Addr() + "/v2/snapshot")
+	snapResp, err := browser.Get("http://" + srv.Addr() + "/api/v1/snapshot")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,8 +97,8 @@ func TestM2E2E_MCP_And_OpenCookieSession(t *testing.T) {
 	if snapResp.StatusCode != http.StatusOK {
 		t.Fatalf("F5 snapshot with cookie returned %d", snapResp.StatusCode)
 	}
-	// Cookie MUST be refused on CLI-only POST /v2/pair-code!
-	pairReq, _ := http.NewRequest(http.MethodPost, "http://"+srv.Addr()+"/v2/pair-code", strings.NewReader("{}"))
+	// Cookie MUST be refused on CLI-only POST /api/v1/pair-code!
+	pairReq, _ := http.NewRequest(http.MethodPost, "http://"+srv.Addr()+"/api/v1/pair-code", strings.NewReader("{}"))
 	pairReq.Header.Set("Origin", "http://"+srv.Addr())
 	pairReq.Header.Set("X-AgentHub-CSRF", "1")
 	pairResp, err := browser.Do(pairReq)
@@ -108,14 +108,14 @@ func TestM2E2E_MCP_And_OpenCookieSession(t *testing.T) {
 	_, _ = io.Copy(io.Discard, pairResp.Body)
 	_ = pairResp.Body.Close()
 	if pairResp.StatusCode != http.StatusForbidden {
-		t.Fatalf("cookie on /v2/pair-code expected 403, got %d", pairResp.StatusCode)
+		t.Fatalf("cookie on /api/v1/pair-code expected 403, got %d", pairResp.StatusCode)
 	}
 
 	// 2. Create repo + work + edit file in worktree, then drive live engine through `agenthub mcp --work <id>` over stdio!
-	_, raw := apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/v2/projects", domain.RegisterProjectInput{WorkspaceRoot: repoDir})
+	_, raw := apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/api/v1/projects", domain.RegisterProjectInput{WorkspaceRoot: repoDir})
 	var repo domain.Project
 	_ = json.Unmarshal(raw, &repo)
-	_, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/v2/threads", domain.CreateThreadInput{ProjectID: repo.ProjectID, Title: "MCP E2E", Goal: "test mcp", EnvMode: domain.EnvModeWorktree})
+	_, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/api/v1/threads", domain.CreateThreadInput{ProjectID: repo.ProjectID, Title: "MCP E2E", Goal: "test mcp", EnvMode: domain.EnvModeWorktree})
 	var created struct {
 		Work domain.Thread `json:"thread"`
 	}

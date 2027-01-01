@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
+	"github.com/TokenDanceLab/AgentHub/engine/internal/mcpconfig"
 )
 
 func (s *Service) hydrateProject(ctx context.Context, p domain.Project) domain.Project {
@@ -69,13 +70,21 @@ func (s *Service) RegisterProject(ctx context.Context, in domain.RegisterProject
 	if name == "" {
 		name = defaultProjectName(root)
 	}
+	settings := in.Settings
+	if len(settings.MCPServers) > 0 {
+		if err := mcpconfig.ValidateServers(settings.MCPServers); err != nil {
+			return domain.Project{}, err
+		}
+	}
+	settings.DisabledSkills = normalizeSkillNames(settings.DisabledSkills)
+	settings.ApprovedSkills = normalizeApprovedSkills(settings.ApprovedSkills)
 	now := domain.NowMillis()
 	project := domain.Project{
 		ProjectID:     domain.NewUUIDv7(),
 		Name:          name,
 		WorkspaceRoot: root,
 		State:         domain.ProjectStateActive,
-		Settings:      in.Settings,
+		Settings:      settings,
 		CreatedAt:     now,
 		UpdatedAt:     now,
 	}
@@ -95,6 +104,8 @@ func (s *Service) UpdateProject(ctx context.Context, in domain.UpdateProjectInpu
 	if strings.TrimSpace(in.ProjectID) == "" {
 		return domain.Project{}, domain.NewError(domain.ErrCodeInvalidRequest, "project_id is required")
 	}
+	s.projectSettingsMu.Lock()
+	defer s.projectSettingsMu.Unlock()
 	p, err := s.store.GetProject(ctx, in.ProjectID)
 	if err != nil {
 		return domain.Project{}, err
@@ -116,9 +127,45 @@ func (s *Service) UpdateProject(ctx context.Context, in domain.UpdateProjectInpu
 		p.State = *in.State
 	}
 	if in.Settings != nil {
-		next := *in.Settings
-		if next.IgnoreRepositories == nil {
-			next.IgnoreRepositories = p.Settings.IgnoreRepositories
+		patch := in.Settings
+		next := p.Settings
+		if patch.DefaultEnvMode != nil {
+			mode := *patch.DefaultEnvMode
+			if mode != "" && mode != domain.EnvModeLocal && mode != domain.EnvModeWorktree {
+				return domain.Project{}, domain.NewError(domain.ErrCodeInvalidRequest, "default_env_mode must be local or worktree")
+			}
+			next.DefaultEnvMode = mode
+		}
+		if patch.DefaultRuntimeMode != nil {
+			mode := *patch.DefaultRuntimeMode
+			if mode != "" && mode != domain.RuntimeModeSupervised && mode != domain.RuntimeModeAutoEdit && mode != domain.RuntimeModeFullAccess {
+				return domain.Project{}, domain.NewError(domain.ErrCodeInvalidRequest, "invalid default_runtime_mode")
+			}
+			next.DefaultRuntimeMode = mode
+		}
+		if patch.WorktreeRoot != nil {
+			next.WorktreeRoot = strings.TrimSpace(*patch.WorktreeRoot)
+		}
+		if patch.BranchPrefix != nil {
+			next.BranchPrefix = strings.TrimSpace(*patch.BranchPrefix)
+		}
+		if patch.DefaultBranch != nil {
+			next.DefaultBranch = strings.TrimSpace(*patch.DefaultBranch)
+		}
+		if patch.IgnoreRepositories != nil {
+			next.IgnoreRepositories = append([]string{}, (*patch.IgnoreRepositories)...)
+		}
+		if patch.MCPServers != nil {
+			if err := mcpconfig.ValidateServers(*patch.MCPServers); err != nil {
+				return domain.Project{}, err
+			}
+			next.MCPServers = append([]domain.MCPServerConfig{}, (*patch.MCPServers)...)
+		}
+		if patch.DisabledSkills != nil {
+			next.DisabledSkills = normalizeSkillNames(*patch.DisabledSkills)
+		}
+		if patch.ApprovedSkills != nil {
+			next.ApprovedSkills = normalizeApprovedSkills(*patch.ApprovedSkills)
 		}
 		p.Settings = next
 	}

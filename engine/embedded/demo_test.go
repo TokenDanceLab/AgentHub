@@ -52,7 +52,7 @@ func (c demoClient) api(t *testing.T, path string, in any, status int, out any) 
 			t.Fatal(err)
 		}
 	}
-	req, err := http.NewRequestWithContext(t.Context(), method, c.URL()+"/v2/"+path, &body)
+	req, err := http.NewRequestWithContext(t.Context(), method, c.URL()+"/api/v1/"+path, &body)
 	if err != nil {
 		t.Fatal(err)
 	}

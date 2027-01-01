@@ -19,7 +19,7 @@ export default defineConfig({
     port: 5175,
     cors: false,
     proxy: {
-      '^/(v2/|auth/callback)': {
+      '^/(api/v1/|auth/callback)': {
         target: engine,
         changeOrigin: true,
         bypass(req) {

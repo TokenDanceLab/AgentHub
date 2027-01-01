@@ -23,6 +23,8 @@ func TestProbeCacheRoundTripAndSanitization(t *testing.T) {
 			AuthRequired:         true,
 			Version:              "1.2.3",
 			Reason:               "ok",
+			MCPStdio:             true,
+			MCPHTTP:              true,
 			SessionResume:        true,
 			SessionResumeMethod:  "load",
 			AuthMethods:          []domain.HarnessAuthMethod{{ID: "oauth", Name: "OAuth"}},
@@ -54,6 +56,7 @@ func TestProbeCacheRoundTripAndSanitization(t *testing.T) {
 		"models": true, "current_model": true, "model_config_id": true,
 		"thought_levels": true, "current_thought_level": true, "thought_level_config_id": true,
 		"probed_at": true, "reason": true, "auth_required": true,
+		"mcp_stdio": true, "mcp_http": true, "mcp_sse": true,
 	}
 	for key := range rawMap["claude-acp"] {
 		if !allowed[key] {
@@ -88,6 +91,9 @@ func TestProbeCacheRoundTripAndSanitization(t *testing.T) {
 	}
 	if res.AuthMethods != nil || res.SessionResume {
 		t.Fatalf("non-allowlisted fields survived load: %+v", res)
+	}
+	if !res.MCPStdio || !res.MCPHTTP || res.MCPSse {
+		t.Fatalf("MCP capabilities did not round-trip: %+v", res)
 	}
 }
 

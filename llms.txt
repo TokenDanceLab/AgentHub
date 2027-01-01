@@ -1,11 +1,11 @@
 # AgentHub
 
-> The open-source Hub for Agents, Bots, and Agent IM — starting as a personal multi-agent workbench (ADE) and evolving into cross-device and multiplayer `@Agent` IM. These links describe the source tree; use the matching release tag for an installed build.
+> AgentHub is a local-first desktop and browser workbench for coding agents. Run Claude Code, Codex, and other ACP/CLI agents across any folder, queue follow-up turns while they run, and review files and diffs in one place. These links describe the source tree; use the matching release tag for an installed build.
 
 ## Start here
 
 - [Product overview (English)](README_EN.md)
-- [产品与愿景（中文）](README.md)
+- [产品与路线图（中文）](README.md)
 - [Documentation index](docs/README.md)
 - [Developer quickstart (English)](docs/developer-quickstart.en.md)
 - [开发快速上手（中文）](docs/developer-quickstart.md)
@@ -18,10 +18,16 @@
 - [Connect agents and bots](docs/user/agents-and-bots.md)
 - [Workspaces and file preview](docs/user/workspaces-and-files.md)
 - [Git worktrees and delivery](docs/user/git-and-delivery.md)
+- [Skills, MCP and transcript export](docs/user/skills-and-mcp.md)
+
+## Core concepts
+
+- [Core glossary: Environment, Project, Workspace, Thread, Turn, Run, Attempt, Session Ref, Harness, Agent, Skill, MCP Server](docs/concepts/glossary.md)
 
 ## Current architecture & contracts
 
 - [Architecture and ownership](docs/architecture.md)
+- [Security model and trust boundaries](docs/architecture/security.md)
 - [SQLite v3, physical workspace lock and recovery](docs/architecture/storage.md)
 - [Workspaces, file preview, checks and Git delivery](docs/architecture/delivery.md)
 - [Browser and desktop hosts](docs/architecture/desktop.md)
@@ -36,3 +42,4 @@
 - [RFC lifecycle](docs/rfcs/README.md)
 - [Remote access, relay and Agent IM](docs/rfcs/005-remote-access-and-evolution.md)
 - [Harness ecosystem and built-in agent](docs/rfcs/006-harness-ecosystem-and-builtin-agent.md)
+- [Session primitives, open skills and dual MCP](docs/rfcs/008-session-primitives-open-skills-dual-mcp.md)

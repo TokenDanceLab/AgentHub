@@ -216,7 +216,7 @@ test('boundary checks reject negative fixtures with actionable fix hints', () =>
     expect.stringContaining('presentational component has runtime import "@/lib/api"'),
   ])
   expect(auditTsSource('components/Good.tsx', 'import type { Repo } from "@/lib/api"\nexport type P = Repo')).toEqual([])
-  expect(auditTsSource('components/BadFetch.tsx', 'export const f = () => fetch("/v2/snapshot")')).toEqual([
+  expect(auditTsSource('components/BadFetch.tsx', 'export const f = () => fetch("/api/v1/snapshot")')).toEqual([
     expect.stringContaining('direct fetch() inside ui/src/components/'),
   ])
   expect(auditTsSource('features/BadHost.tsx', 'export const x = (window as any).mygo')).toEqual([

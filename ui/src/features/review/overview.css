@@ -118,6 +118,41 @@
   color: var(--subtle-foreground);
 }
 
+.overview-row dd.overview-id-row {
+  gap: 2px;
+  max-width: 68%;
+}
+
+.overview-id {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted-foreground);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.5;
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: all;
+}
+
+.overview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--border);
+}
+
+.overview-action-error {
+  margin: 0;
+  padding: 0 12px 10px;
+  color: var(--destructive);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
 .overview-row dd.overview-mode {
   flex-wrap: wrap;
   gap: 6px;
@@ -270,6 +305,14 @@
 
   .overview-path-row {
     margin-inline: 10px;
+  }
+
+  .overview-actions {
+    padding-inline: 10px;
+  }
+
+  .overview-action-error {
+    padding-inline: 10px;
   }
 
   .overview-vcs {

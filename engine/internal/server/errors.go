@@ -28,6 +28,7 @@ func statusFor(code domain.ErrorCode) int {
 		return http.StatusRequestEntityTooLarge
 	case domain.ErrCodeUnsupportedSnapshot, domain.ErrCodeEmptyDelivery,
 		domain.ErrCodeInvalidTarget, domain.ErrCodeEnvDenied,
+		domain.ErrCodeMCPConfigInvalid, domain.ErrCodeMCPConfigSecretLiteral,
 		domain.ErrCodeGitRequired, domain.ErrCodeCommandApprovalRequired:
 		return http.StatusUnprocessableEntity
 	case domain.ErrCodeRateLimited:

@@ -30,6 +30,7 @@ export type ExecutionPaneProps = {
   online: boolean
   desktop: boolean
   liveDelta: DeltaEnvelope | null
+  refreshKey?: number
   onChanged: () => void
   onError: (error: unknown) => void
   onToggleFavorite?: (harnessId: string, modelId: string, label?: string) => void

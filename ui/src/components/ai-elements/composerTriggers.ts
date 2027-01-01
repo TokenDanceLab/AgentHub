@@ -1,3 +1,5 @@
+import type { SkillSummary } from '@/types/protocol'
+
 export type MentionTrigger = {
   start: number
   query: string
@@ -34,6 +36,45 @@ export function applyMentionInsert(
   const insertion = `@${filePath} `
   const nextText = before + insertion + after
   return { text: nextText, cursor: before.length + insertion.length }
+}
+
+export function detectSkillTrigger(text: string, cursor: number): MentionTrigger | null {
+  const safeCursor = Math.max(0, Math.min(cursor, text.length))
+  const before = text.slice(0, safeCursor)
+  const match = /(?:^|\s)\$([a-z][a-z0-9-]*)?$/.exec(before)
+  if (!match) return null
+  const query = match[1] ?? ''
+  const start = safeCursor - query.length - 1
+  return { start, query }
+}
+
+export function applySkillInsert(
+  text: string,
+  start: number,
+  cursor: number,
+  name: string,
+): { text: string; cursor: number } {
+  const before = text.slice(0, start)
+  const after = text.slice(cursor)
+  const insertion = `$${name} `
+  const nextText = before + insertion + after
+  return { text: nextText, cursor: before.length + insertion.length }
+}
+
+export function filterSkills(skills: SkillSummary[], query: string): SkillSummary[] {
+  const eligible = skills.filter(
+    skill => !skill.disabled && skill.user_invocable !== false && !(skill.approval_required === true && skill.approved !== true),
+  )
+  const q = query.trim().toLowerCase()
+  if (!q) return eligible
+  const prefix: SkillSummary[] = []
+  const rest: SkillSummary[] = []
+  for (const skill of eligible) {
+    const name = skill.name.toLowerCase()
+    if (name.startsWith(q)) prefix.push(skill)
+    else if (name.includes(q) || (skill.description?.toLowerCase().includes(q) ?? false)) rest.push(skill)
+  }
+  return [...prefix, ...rest]
 }
 
 export function detectSlashTrigger(text: string, cursor: number): string | null {

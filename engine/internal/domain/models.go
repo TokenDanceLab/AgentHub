@@ -173,12 +173,14 @@ const (
 // Core entities persisted in SQLite v3.
 
 type EnvironmentSettings struct {
-	DefaultEnvMode     EnvMode          `json:"default_env_mode"`
-	WorktreeRoot       string           `json:"worktree_root"`
-	BranchPrefix       string           `json:"branch_prefix"`
-	DefaultRuntimeMode RuntimeMode      `json:"default_runtime_mode"`
-	EnabledHarnesses   []string         `json:"enabled_harnesses,omitempty"`
-	CustomHarnesses    []HarnessProfile `json:"custom_harnesses,omitempty"`
+	DefaultEnvMode     EnvMode           `json:"default_env_mode"`
+	WorktreeRoot       string            `json:"worktree_root"`
+	BranchPrefix       string            `json:"branch_prefix"`
+	DefaultRuntimeMode RuntimeMode       `json:"default_runtime_mode"`
+	EnabledHarnesses   []string          `json:"enabled_harnesses,omitempty"`
+	CustomHarnesses    []HarnessProfile  `json:"custom_harnesses,omitempty"`
+	MCPServers         []MCPServerConfig `json:"mcp_servers,omitempty"`
+	DisabledSkills     []string          `json:"disabled_skills,omitempty"`
 }
 
 func DefaultEnvironmentSettings() EnvironmentSettings {
@@ -199,12 +201,80 @@ type EnvironmentMeta struct {
 }
 
 type ProjectSettings struct {
-	DefaultEnvMode     EnvMode     `json:"default_env_mode,omitempty"`
-	WorktreeRoot       string      `json:"worktree_root,omitempty"`
-	BranchPrefix       string      `json:"branch_prefix,omitempty"`
-	DefaultRuntimeMode RuntimeMode `json:"default_runtime_mode,omitempty"`
-	DefaultBranch      string      `json:"default_branch,omitempty"`
-	IgnoreRepositories []string    `json:"ignore_repositories,omitempty"`
+	DefaultEnvMode     EnvMode           `json:"default_env_mode,omitempty"`
+	WorktreeRoot       string            `json:"worktree_root,omitempty"`
+	BranchPrefix       string            `json:"branch_prefix,omitempty"`
+	DefaultRuntimeMode RuntimeMode       `json:"default_runtime_mode,omitempty"`
+	DefaultBranch      string            `json:"default_branch,omitempty"`
+	IgnoreRepositories []string          `json:"ignore_repositories,omitempty"`
+	MCPServers         []MCPServerConfig `json:"mcp_servers,omitempty"`
+	DisabledSkills     []string          `json:"disabled_skills,omitempty"`
+	// ApprovedSkills binds an explicit project-skill approval to the exact
+	// SHA-256 content hash (lowercase skill name -> content_hash). Any SKILL.md
+	// edit invalidates the approval.
+	ApprovedSkills map[string]string `json:"approved_skills,omitempty"`
+}
+
+// EnvRef references a host environment variable by name. Configured MCP
+// servers never carry literal credential values.
+type EnvRef struct {
+	Name string `json:"name"`
+	From string `json:"from"`
+}
+
+// HeaderRef builds an HTTP header value from an env-referencing template such
+// as "Bearer ${API_TOKEN}".
+type HeaderRef struct {
+	Name     string `json:"name"`
+	From     string `json:"from"`
+	Template string `json:"template"`
+}
+
+// MCPServerConfig is the persisted, secret-free description of an outbound
+// MCP server.
+type MCPServerConfig struct {
+	Name      string      `json:"name"`
+	Transport string      `json:"transport"`
+	Command   string      `json:"command,omitempty"`
+	Args      []string    `json:"args,omitempty"`
+	URL       string      `json:"url,omitempty"`
+	Env       []EnvRef    `json:"env,omitempty"`
+	Headers   []HeaderRef `json:"headers,omitempty"`
+	Enabled   *bool       `json:"enabled,omitempty"`
+}
+
+// MaterializedMCPServer carries resolved secret values for a single run. It is
+// runtime-only and must never be persisted or serialized into snapshots.
+type MaterializedMCPServer struct {
+	Name      string            `json:"-"`
+	Transport string            `json:"-"`
+	Command   string            `json:"-"`
+	Args      []string          `json:"-"`
+	URL       string            `json:"-"`
+	Env       map[string]string `json:"-"`
+	Headers   map[string]string `json:"-"`
+}
+
+// SkillSummary is the public, secret-free view of a discovered SKILL.md.
+type SkillSummary struct {
+	Name             string `json:"name"`
+	Description      string `json:"description"`
+	Source           string `json:"source"`
+	Path             string `json:"path"`
+	UserInvocable    bool   `json:"user_invocable"`
+	Disabled         bool   `json:"disabled"`
+	ContentHash      string `json:"content_hash,omitempty"`
+	ApprovalRequired bool   `json:"approval_required,omitempty"`
+	Approved         bool   `json:"approved,omitempty"`
+	DisabledBy       string `json:"disabled_by,omitempty"`
+}
+
+// SessionSpec is the per-run, runtime-only execution context materialized by
+// app and consumed by drivers. Drivers never read storage.
+type SessionSpec struct {
+	MCPServers        []MaterializedMCPServer `json:"-"`
+	SkillPromptPrefix string                  `json:"-"`
+	ModeCeiling       RuntimeMode             `json:"-"`
 }
 
 type ChildRepo struct {
@@ -512,6 +582,11 @@ type HarnessCapabilities struct {
 	Streaming              bool `json:"streaming"`
 	SessionResume          bool `json:"session_resume"`
 	InteractivePermissions bool `json:"interactive_permissions"`
+	MCPStdio               bool `json:"mcp_stdio,omitempty"`
+	MCPHTTP                bool `json:"mcp_http,omitempty"`
+	NativeSkills           bool `json:"native_skills,omitempty"`
+	SessionFork            bool `json:"session_fork,omitempty"`
+	Steer                  bool `json:"steer,omitempty"`
 }
 
 type HarnessSetupHints struct {
@@ -565,6 +640,9 @@ type ProbeResult struct {
 	Reason               string                `json:"reason,omitempty"`
 	SessionResume        bool                  `json:"session_resume,omitempty"`
 	SessionResumeMethod  string                `json:"session_resume_method,omitempty"` // "resume" | "load"
+	MCPStdio             bool                  `json:"mcp_stdio,omitempty"`
+	MCPHTTP              bool                  `json:"mcp_http,omitempty"`
+	MCPSse               bool                  `json:"mcp_sse,omitempty"`
 	AuthMethods          []HarnessAuthMethod   `json:"auth_methods,omitempty"`
 	Models               []HarnessOptionChoice `json:"models,omitempty"`
 	CurrentModel         string                `json:"current_model,omitempty"`
@@ -585,6 +663,7 @@ type TurnRequest struct {
 	RuntimeMode     RuntimeMode
 	Model           string
 	ReasoningEffort string
+	Session         *SessionSpec
 }
 
 type TurnEvent struct {

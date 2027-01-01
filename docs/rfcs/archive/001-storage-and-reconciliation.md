@@ -1,6 +1,6 @@
 # RFC-001 · 本地存储、并发边界与崩溃对账
 
-> **Implemented · 历史定稿快照**　本文已冻结，不再随代码更新。现行契约见[本地数据与崩溃恢复](../architecture/storage.md)。
+> **Implemented · 历史定稿快照**　本文已冻结，不再随代码更新。现行契约见[本地数据与崩溃恢复](../../architecture/storage.md)。
 
 - **核心模块**：`engine/internal/store`、`engine/internal/reconcile`、`engine/internal/domain`
 

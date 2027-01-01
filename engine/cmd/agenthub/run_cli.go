@@ -89,7 +89,7 @@ func (c *engineClient) do(ctx context.Context, method, path string, body any) (e
 }
 
 func (c *engineClient) snapshot(ctx context.Context, threadID string) (domain.EngineSnapshot, engineResponse, error) {
-	path := "/v2/snapshot"
+	path := "/api/v1/snapshot"
 	if threadID != "" {
 		query := url.Values{}
 		query.Set("thread_id", threadID)
@@ -107,7 +107,7 @@ func (c *engineClient) snapshot(ctx context.Context, threadID string) (domain.En
 }
 
 func (c *engineClient) runOutput(ctx context.Context, runID, cursor string) (domain.RunOutputPage, error) {
-	path := "/v2/runs/" + url.PathEscape(runID) + "/output"
+	path := "/api/v1/runs/" + url.PathEscape(runID) + "/output"
 	if cursor != "" {
 		path += "?cursor=" + url.QueryEscape(cursor)
 	}
@@ -321,7 +321,7 @@ func runRunCLI(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	defer client.close()
 
 	if dir != "" {
-		resp, err := client.do(ctx, http.MethodPost, "/v2/projects", domain.RegisterProjectInput{WorkspaceRoot: dir})
+		resp, err := client.do(ctx, http.MethodPost, "/api/v1/projects", domain.RegisterProjectInput{WorkspaceRoot: dir})
 		if err != nil {
 			_, _ = fmt.Fprintf(stderr, "%v\n", err)
 			return 1
@@ -354,7 +354,7 @@ func runRunCLI(ctx context.Context, args []string, stdout, stderr io.Writer) int
 			return 2
 		}
 	}
-	resp, err := client.do(ctx, http.MethodPost, "/v2/threads", domain.CreateThreadInput{
+	resp, err := client.do(ctx, http.MethodPost, "/api/v1/threads", domain.CreateThreadInput{
 		ProjectID:       projectValue,
 		Title:           *title,
 		Instruction:     promptValue,
@@ -492,7 +492,7 @@ func runThreadSendCLI(ctx context.Context, args []string, stdout, stderr io.Writ
 		return 2
 	}
 	modelValue, effortValue := strings.TrimSpace(*model), strings.TrimSpace(*effort)
-	resp, err = client.do(ctx, http.MethodPost, "/v2/threads/"+url.PathEscape(threadID)+"/runs", domain.StartRunInput{
+	resp, err = client.do(ctx, http.MethodPost, "/api/v1/threads/"+url.PathEscape(threadID)+"/runs", domain.StartRunInput{
 		HarnessID: harnessValue, Model: modelValue, ReasoningEffort: effortValue, Instruction: message,
 	})
 	if err != nil {
@@ -522,7 +522,7 @@ func runThreadSendCLI(ctx context.Context, args []string, stdout, stderr io.Writ
 		writeEngineHTTPError(stderr, resp.status, resp.body)
 		return 1
 	}
-	resp, err = client.do(ctx, http.MethodPost, "/v2/threads/"+url.PathEscape(threadID)+"/queue", domain.EnqueueTurnInput{
+	resp, err = client.do(ctx, http.MethodPost, "/api/v1/threads/"+url.PathEscape(threadID)+"/queue", domain.EnqueueTurnInput{
 		HarnessID: harnessValue, Model: modelValue, ReasoningEffort: effortValue, Instruction: message,
 	})
 	if err != nil {
@@ -581,7 +581,7 @@ func runThreadShowCLI(ctx context.Context, args []string, stdout, stderr io.Writ
 	defer client.close()
 	query := url.Values{}
 	query.Set("thread_id", threadID)
-	resp, err := client.do(ctx, http.MethodGet, "/v2/snapshot?"+query.Encode(), nil)
+	resp, err := client.do(ctx, http.MethodGet, "/api/v1/snapshot?"+query.Encode(), nil)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "%v\n", err)
 		return 1
@@ -611,7 +611,7 @@ func runThreadShowCLI(ctx context.Context, args []string, stdout, stderr io.Writ
 		return 1
 	}
 	changed, diffKnown := 0, false
-	diffResp, err := client.do(ctx, http.MethodGet, "/v2/threads/"+url.PathEscape(threadID)+"/diff", nil)
+	diffResp, err := client.do(ctx, http.MethodGet, "/api/v1/threads/"+url.PathEscape(threadID)+"/diff", nil)
 	if err == nil && diffResp.ok() {
 		var live domain.LiveDiffResult
 		if json.Unmarshal(diffResp.body, &live) == nil {
@@ -760,7 +760,7 @@ func runThreadCancelCLI(ctx context.Context, args []string, stdout, stderr io.Wr
 		_, _ = fmt.Fprintf(stderr, "thread cancel: thread %s has no active run\n", threadID)
 		return 1
 	}
-	resp, err = client.do(ctx, http.MethodPost, "/v2/runs/"+url.PathEscape(run.RunID)+"/cancel", map[string]any{})
+	resp, err = client.do(ctx, http.MethodPost, "/api/v1/runs/"+url.PathEscape(run.RunID)+"/cancel", map[string]any{})
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "%v\n", err)
 		return 1
@@ -841,7 +841,7 @@ func runThreadApproveCLI(ctx context.Context, args []string, stdout, stderr io.W
 		return 1
 	}
 	defer client.close()
-	resp, err := client.do(ctx, http.MethodPost, "/v2/interactions/"+url.PathEscape(interactionID)+"/decide", domain.DecideInteractionInput{
+	resp, err := client.do(ctx, http.MethodPost, "/api/v1/interactions/"+url.PathEscape(interactionID)+"/decide", domain.DecideInteractionInput{
 		InteractionID:      interactionID,
 		RunID:              runValue,
 		Decision:           decision,

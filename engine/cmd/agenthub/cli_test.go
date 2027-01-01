@@ -172,7 +172,7 @@ func TestCallEngineEscapesIDsAndReportsErrors(t *testing.T) {
 			t.Fatalf("submit exit=%d stderr=%q", code, errOut.String())
 		}
 		req := <-recorded
-		if req.method != http.MethodPost || req.uri != "/v2/threads/a%2Fb%3Fc/revisions" || req.auth != "Bearer test-token" {
+		if req.method != http.MethodPost || req.uri != "/api/v1/threads/a%2Fb%3Fc/revisions" || req.auth != "Bearer test-token" {
 			t.Fatalf("unexpected request: %+v", req)
 		}
 		if got := strings.TrimSpace(out.String()); got != `{"revision_id":"rev1"}` {
@@ -185,7 +185,7 @@ func TestCallEngineEscapesIDsAndReportsErrors(t *testing.T) {
 			t.Fatalf("probe exit=%d stderr=%q", code, errOut.String())
 		}
 		req = <-recorded
-		if req.method != http.MethodPost || req.uri != "/v2/harnesses/h%2F1/probe" {
+		if req.method != http.MethodPost || req.uri != "/api/v1/harnesses/h%2F1/probe" {
 			t.Fatalf("unexpected probe request: %+v", req)
 		}
 	})
@@ -266,7 +266,7 @@ func TestThreadCreateAndDeliverRequestPayloads(t *testing.T) {
 		t.Fatalf("thread create exit=%d stderr=%q", code, errOut.String())
 	}
 	req := <-requests
-	if req.method != http.MethodPost || req.uri != "/v2/threads" {
+	if req.method != http.MethodPost || req.uri != "/api/v1/threads" {
 		t.Fatalf("unexpected request: %s %s", req.method, req.uri)
 	}
 	var create domain.CreateThreadInput
@@ -293,7 +293,7 @@ func TestThreadCreateAndDeliverRequestPayloads(t *testing.T) {
 		t.Fatalf("deliver exit=%d stderr=%q", code, errOut.String())
 	}
 	req = <-requests
-	if req.method != http.MethodPost || req.uri != "/v2/deliveries" {
+	if req.method != http.MethodPost || req.uri != "/api/v1/deliveries" {
 		t.Fatalf("unexpected request: %s %s", req.method, req.uri)
 	}
 	var deliver domain.DeliverInput
@@ -320,7 +320,7 @@ func TestDemoCancelledBeforeStartExitsCleanly(t *testing.T) {
 
 func TestOpenPairErrorsAndBrowserGuard(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/v2/pair-code" || r.Header.Get("Authorization") != "Bearer test-token" {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/pair-code" || r.Header.Get("Authorization") != "Bearer test-token" {
 			http.Error(w, "unexpected request", http.StatusBadRequest)
 			return
 		}

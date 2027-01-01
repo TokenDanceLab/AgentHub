@@ -239,7 +239,7 @@ func TestUpdateProjectPreservesIgnoreRepositoriesWhenOmitted(t *testing.T) {
 	got, err := svc.UpdateProject(t.Context(), domain.UpdateProjectInput{
 		ProjectID: "p1",
 		Name:      &name,
-		Settings:  &domain.ProjectSettings{DefaultEnvMode: domain.EnvModeWorktree},
+		Settings:  &domain.ProjectSettingsPatch{DefaultEnvMode: new(domain.EnvModeWorktree)},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -256,7 +256,7 @@ func TestUpdateProjectPreservesIgnoreRepositoriesWhenOmitted(t *testing.T) {
 
 	got, err = svc.UpdateProject(t.Context(), domain.UpdateProjectInput{
 		ProjectID: "p1",
-		Settings:  &domain.ProjectSettings{IgnoreRepositories: []string{}},
+		Settings:  &domain.ProjectSettingsPatch{IgnoreRepositories: &[]string{}},
 	})
 	if err != nil {
 		t.Fatal(err)

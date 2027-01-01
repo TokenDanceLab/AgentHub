@@ -17,7 +17,7 @@ AgentHub 用 Profile 描述如何启动本机运行器，用驱动处理协议�
 | `tdagent-acp` | `tdagent acp` | ACP |
 | `pi` | `pi -p --mode json {{prompt}}` | CLI，stream-json |
 
-自定义或实验性 CLI/ACP 运行器可通过两种方式注册：启动参数 `--harnesses <file>`，或通过设置页 / `PATCH /v2/environment/settings` 写入 `custom_harnesses` 即时热生效（无需重启引擎，且不可覆盖内置 ID）。
+自定义或实验性 CLI/ACP 运行器可通过两种方式注册：启动参数 `--harnesses <file>`，或通过设置页 / `PATCH /api/v1/environment/settings` 写入 `custom_harnesses` 即时热生效（无需重启引擎，且不可覆盖内置 ID）。
 
 配置文件接受 JSON 数组或 `{"profiles":[…]}`。按顺序合并同 ID 的配置，省略的字段通常沿用已有值，数组整体替换，`[]` 清空该字段。顶层空列表保留内置项。单个 Profile 的未知字段会报错。下面的配置把 TokenDance Agent 切换到离线模式，并清空它的认证变量列表。安装与运行见[快速上手](../developer-quickstart.md#试用-tokendance-agent)。
 
@@ -40,7 +40,7 @@ AgentHub 用 Profile 描述如何启动本机运行器，用驱动处理协议�
 | `prompt_mode`、`output_format` | ACP 可都填 `acp`。CLI 默认 `arg`、`text`，也支持 `stdin`、`stream-json`。 |
 | `auth_env_keys` | 允许传入该进程的环境变量名称列表。只写名称，凭据由启动环境提供。 |
 | `config_paths` | 字符串数组形式的配置元数据。需要传给程序的配置路径应按其参数格式写入 `args`。 |
-| `capabilities` | 布尔字段 `streaming`、`interactive_permissions`、`session_resume`。新 ACP 配置默认允许协商续接。CLI 会关闭交互授权和会话续接。 |
+| `capabilities` | 布尔字段 `streaming`、`interactive_permissions`、`session_resume`、`mcp_stdio`、`mcp_http`、`native_skills`、`session_fork`、`steer`（JSON 字段同名，false 省略）。新 ACP 配置默认允许协商续接并开启 `mcp_stdio`；CLI 强制关闭交互授权、会话续接与全部 MCP 能力，经设置接口创建的自定义 CLI 固定为 `streaming` 加可配置的 `native_skills`。内置 ACP Profile 声明 `mcp_stdio: true`、`mcp_http: false`、`native_skills: false`；`session_fork` 与 `steer` 目前只是预留能力位，驱动尚未消费。 |
 
 [命令解析](../../engine/internal/harness/registry.go)在切换工作目录前确定可执行文件。Windows 支持原生程序和可识别的标准 npm Node 启动脚本。CLI 的 `arg` 模式替换参数中的 `{{prompt}}`，未设置占位符时追加一个参数。`stdin` 模式从标准输入传入指令。`stream-json` 逐行解析，最后一次助手终态可以在进程正常退出时仍指示请求失败。
 
@@ -48,9 +48,9 @@ AgentHub 用 Profile 描述如何启动本机运行器，用驱动处理协议�
 
 ## 按需探测、模型发现与续接
 
-引擎启动时不主动拉起任何运行器子进程。`GET /v2/snapshot` 仅做无进程派生的 `PATH` 可执行文件检查（`harness_installed`），并即时从本地配置文件（如 `~/.codex/config.toml`、`~/.claude/settings.json`、`~/.config/opencode/opencode.json`、`~/.pi/agent/models.json`）与数据目录磁盘缓存 `harness-probe-cache.json` 回填 `harness_status`（只保存模型、思考强度、版本、探测时间等非密目录字段），配合 `environment.settings.enabled_harnesses` 让用户按需接入和启用运行器。
+引擎启动时不主动拉起任何运行器子进程。`GET /api/v1/snapshot` 仅做无进程派生的 `PATH` 可执行文件检查（`harness_installed`），并即时从本地配置文件（如 `~/.codex/config.toml`、`~/.claude/settings.json`、`~/.config/opencode/opencode.json`、`~/.pi/agent/models.json`）与数据目录磁盘缓存 `harness-probe-cache.json` 回填 `harness_status`（只保存模型、思考强度、版本、探测时间等非密目录字段），配合 `environment.settings.enabled_harnesses` 让用户按需接入和启用运行器。
 
-查看或选中单个已安装运行器时，前端自动对它调用一次 `POST /v2/harnesses/{id}/probe`：在 Agents 面板打开或切换当前查看的运行器时按单个运行器触发，在模型选择器中点选某个运行器时同理，从不批量探测未查看的兄弟运行器；面板中的「检查 / 重新检查」可随时手动重探。引擎经 [ProviderAdapter](../../engine/internal/harness/provider.go) 汇总本地配置回退与进程发现，并统一归一化为驼峰模型显示名与厂商标识（`vendor`），缓存至内存、持久化到 `harness-probe-cache.json` 且随快照返回（`harness_status`）。命中本地配置或磁盘缓存的条目会标出「已从本地配置加载」或「已缓存 · {age}」，无需先等待子进程：
+查看或选中单个已安装运行器时，前端自动对它调用一次 `POST /api/v1/harnesses/{id}/probe`：在 Agents 面板打开或切换当前查看的运行器时按单个运行器触发，在模型选择器中点选某个运行器时同理，从不批量探测未查看的兄弟运行器；面板中的「检查 / 重新检查」可随时手动重探。引擎经 [ProviderAdapter](../../engine/internal/harness/provider.go) 汇总本地配置回退与进程发现，并统一归一化为驼峰模型显示名与厂商标识（`vendor`），缓存至内存、持久化到 `harness-probe-cache.json` 且随快照返回（`harness_status`）。命中本地配置或磁盘缓存的条目会标出「已从本地配置加载」或「已缓存 · {age}」，无需先等待子进程：
 
 - **CLI 探测**：只解析可执行文件；对 `pi` 由 [内置适配器](../../engine/internal/harness/providers_builtin.go) 读取本地 `settings.json` / `models.json` 并暴露思考强度等级（`off` / `minimal` / `low` / `medium` / `high` / `xhigh`），运行轮次时通过 `--model` 与 `--thinking` 透传。
 - **ACP 探测与模型发现**：在临时目录启动单次进程（带该 Profile 显式声明的 `auth_env_keys`），执行 `initialize` 协商能力，并尝试打开临时会话（若返回 JSON-RPC `-32000` 且对端声明 `authMethods`，尝试非交互 `authenticate` 后重试一次）以解析 `configOptions` 中的模型列表（`category="model"`）与思考强度（`category="thought_level"` / `"thinking"`）；若对端声明 `sessionCapabilities.close`，随即关闭临时会话释放资源。若仍需登录，`available` 为 `true` 且 `auth_required` 为 `true`，提示用户先在终端完成对应登录（如 `claude login`、`codex login`、`agy acp --login`）。
@@ -64,6 +64,14 @@ AgentHub 用 Profile 描述如何启动本机运行器，用驱动处理协议�
 | 配置禁用或均未声明 | 省略 | 不能续接，需用户主动新建会话 |
 
 创建续接运行时先保留已确认的引用。会话绑定成功后，引擎先保存可恢复引用，再发送 `session/prompt`。绑定失败直接结束，不切换方法、不新建会话、不发送指令。取消时停止接收新决定，为 `session/cancel` 和当前请求收尾预留最多 250 毫秒，再由宿主确认[进程树静默](../architecture/storage.md)。
+
+## 出向 MCP、Skills 与探测能力位
+
+每轮 Agent 启动前，[应用层会话装配](../../engine/internal/app/session.go)按线程、项目与环境生成仅存在于内存的 `SessionSpec`；密钥值不落库也不写入快照。驱动只消费该结构，不读取存储。
+
+- **出向 MCP 注入**：环境与项目的 `mcp_servers` 按 `name` 合并（项目同名项整体覆盖环境项，含 `enabled: false`）。[mcpconfig](../../engine/internal/mcpconfig) 在 Run 启动时只解析 `${ENV}` 占位符；变量缺失或为空则整台 server 跳过并在本轮产生 `notice`（`mcp_server_skipped_missing_env`），解析出的值同步登记进该 Run 的 `OutputFilter` 脱敏词表。ACP 驱动在 `session/new`、`session/load`、`session/resume` 三条路径都携带过滤后的 `mcpServers`：stdio 由 Profile 的 `mcp_stdio` 放行（ACP 协议下对端视为支持）；HTTP 必须同时满足 Profile `mcp_http: true` 与对端 `initialize` 返回的 `mcpCapabilities.http`，否则剔除并发出脱敏 `notice`。未声明 MCP 能力的 Profile（含全部 CLI Profile）不注入，也不以提示词伪装 MCP；`session/fork` 尚未接入。
+- **Skills 注入与透传**：Profile 未声明 `native_skills` 时，引擎只读扫描数据目录、用户目录与项目目录的 `SKILL.md`（优先级 `data > user > project`；仓库来源需在项目内按内容哈希批准），把指令中显式 `$skill` 命中的有效技能拼成有界、带有 `<agenthub-skills>` 边界的不可信上下文前缀（单技能 4,000 token、整轮 12,000 token，按 4 字节/token 估算），由 `PromptInstruction` 加到本轮指令前；声明 `native_skills` 时原样透传用户指令与 `$skill` token，届时由运行器原生发现与加载。技能正文只作为不可信文本，不执行命令、不改变权限或工具集合。发现根、批准与禁用规则见 [Skills、MCP 与会话记录](../user/skills-and-mcp.md)。
+- **探测能力位**：ACP `Probe` 在 `initialize` 握手后填充 `ProbeResult` 的 `mcp_stdio`、`mcp_http`、`mcp_sse`（`mcp_stdio` 恒为 true，HTTP / SSE 取对端 `mcpCapabilities`），并随其他非密元数据缓存到 `harness-probe-cache.json`、在快照 `harness_status` 中返回。探测不启动任何 MCP Server，也不发起真实工具调用；CLI 探测不产生这些字段。`mcp_http` 只表示对端能力，实际注入仍受 Profile 的 `mcp_http` 位约束。
 
 ## 运行中的权限请求
 

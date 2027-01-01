@@ -49,17 +49,18 @@ func (d *Driver) RunTurn(ctx context.Context, p domain.HarnessProfile, req domai
 	}
 	p.Args = slices.Clone(p.Args)
 	harness.ApplyProviderTurnOptions(req, &p)
+	instruction := harness.PromptInstruction(p.Capabilities, req)
 	switch p.PromptMode {
 	case "arg":
 		found := false
 		for i, arg := range p.Args {
 			if strings.Contains(arg, "{{prompt}}") {
 				found = true
-				p.Args[i] = strings.ReplaceAll(arg, "{{prompt}}", req.Instruction)
+				p.Args[i] = strings.ReplaceAll(arg, "{{prompt}}", instruction)
 			}
 		}
 		if !found {
-			p.Args = append(p.Args, req.Instruction)
+			p.Args = append(p.Args, instruction)
 		}
 	case "stdin":
 	default:
@@ -72,7 +73,7 @@ func (d *Driver) RunTurn(ctx context.Context, p domain.HarnessProfile, req domai
 		go func() {
 			var err error
 			if p.PromptMode == "stdin" {
-				_, err = io.WriteString(streams.Stdin, req.Instruction)
+				_, err = io.WriteString(streams.Stdin, instruction)
 			}
 			closeErr := streams.Stdin.Close()
 			if err == nil {

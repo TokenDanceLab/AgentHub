@@ -1,24 +1,32 @@
-import { FileCode2, Slash } from 'lucide-react'
+import { FileCode2, Slash, Sparkles } from 'lucide-react'
 import { useI18n } from '@/i18n'
+import { skillSourceKey } from '@/lib/skills'
+import type { SkillSummary } from '@/types/protocol'
 import type { SlashAction } from './composerTriggers'
 
 export function ComposerMenus({
   showMentionMenu,
   mentionLoading,
   mentionFiles,
+  showSkillMenu,
+  matchedSkills,
   showSlashMenu,
   matchedSlash,
   menuIndex,
   onSelectMention,
+  onSelectSkill,
   onSelectSlash,
 }: {
   showMentionMenu: boolean
   mentionLoading: boolean
   mentionFiles: string[]
+  showSkillMenu: boolean
+  matchedSkills: SkillSummary[]
   showSlashMenu: boolean
   matchedSlash: SlashAction[]
   menuIndex: number
   onSelectMention: (filePath: string) => void
+  onSelectSkill: (name: string) => void
   onSelectSlash: (cmd: SlashAction) => void
 }) {
   const { t } = useI18n()
@@ -47,6 +55,32 @@ export function ComposerMenus({
               </button>
             ))
           )}
+        </div>
+      )}
+
+      {showSkillMenu && (
+        <div className="composer-menu" role="listbox" aria-label={t('composer.skillMenuLabel')}>
+          {matchedSkills.map((skill, idx) => (
+            <button
+              key={`${skill.source}:${skill.name}`}
+              type="button"
+              role="option"
+              aria-selected={idx === menuIndex}
+              className="composer-menu-item"
+              data-active={idx === menuIndex}
+              onMouseDown={e => {
+                e.preventDefault()
+                onSelectSkill(skill.name)
+              }}
+            >
+              <Sparkles size={13} className="shrink-0 text-subtle-foreground"/>
+              <strong className="font-mono text-xs shrink-0">{`$${skill.name}`}</strong>
+              <span className="composer-menu-badge shrink-0">{t(skillSourceKey(skill.source))}</span>
+              {skill.description && (
+                <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{skill.description}</span>
+              )}
+            </button>
+          ))}
         </div>
       )}
 

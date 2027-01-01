@@ -16,7 +16,7 @@ import (
 	"github.com/TokenDanceLab/AgentHub/engine/internal/store"
 )
 
-func TestPhase1ADE_PlainFolderLocalThread_GitInit_LiveDiff_OneClickDelivery(t *testing.T) {
+func TestADE_PlainFolderLocalThread_GitInit_LiveDiff_OneClickDelivery(t *testing.T) {
 	plainDir := t.TempDir()
 	dataDir := t.TempDir()
 	st, err := store.Open(dataDir)
@@ -41,7 +41,7 @@ func TestPhase1ADE_PlainFolderLocalThread_GitInit_LiveDiff_OneClickDelivery(t *t
 	t.Cleanup(func() { _ = srv.Shutdown(context.Background()) })
 
 	// 1. Register a plain non-Git directory: succeeds with vcs.kind="none".
-	status, raw := apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/v2/projects", domain.RegisterProjectInput{
+	status, raw := apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/api/v1/projects", domain.RegisterProjectInput{
 		WorkspaceRoot: plainDir,
 	})
 	if status != http.StatusCreated {
@@ -54,14 +54,14 @@ func TestPhase1ADE_PlainFolderLocalThread_GitInit_LiveDiff_OneClickDelivery(t *t
 	}
 
 	// 2. Creating a local thread in the plain folder succeeds; explicit worktree fails with GIT_REQUIRED.
-	status, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/v2/threads", domain.CreateThreadInput{
+	status, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/api/v1/threads", domain.CreateThreadInput{
 		ProjectID: proj.ProjectID, EnvMode: domain.EnvModeWorktree, Instruction: "should fail",
 	})
 	if status != http.StatusUnprocessableEntity && status != http.StatusConflict && !strings.Contains(string(raw), string(domain.ErrCodeGitRequired)) {
 		t.Fatalf("expected GIT_REQUIRED for worktree on plain folder, got HTTP %d: %s", status, raw)
 	}
 
-	status, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/v2/threads", domain.CreateThreadInput{
+	status, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/api/v1/threads", domain.CreateThreadInput{
 		ProjectID: proj.ProjectID, Instruction: "Draft notes in plain folder",
 	})
 	if status != http.StatusCreated {
@@ -75,8 +75,8 @@ func TestPhase1ADE_PlainFolderLocalThread_GitInit_LiveDiff_OneClickDelivery(t *t
 		t.Fatalf("unexpected local thread: %+v", created.Thread)
 	}
 
-	// 3. Upgrade the plain folder to Git via POST /v2/projects/{id}/git-init and inspect live diff.
-	status, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/v2/projects/"+proj.ProjectID+"/git-init", nil)
+	// 3. Upgrade the plain folder to Git via POST /api/v1/projects/{id}/git-init and inspect live diff.
+	status, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/api/v1/projects/"+proj.ProjectID+"/git-init", nil)
 	if status != http.StatusOK {
 		t.Fatalf("git-init HTTP %d: %s", status, raw)
 	}
@@ -86,7 +86,7 @@ func TestPhase1ADE_PlainFolderLocalThread_GitInit_LiveDiff_OneClickDelivery(t *t
 		t.Fatalf("after git-init vcs.kind = %q, want git", upgraded.Vcs.Kind)
 	}
 	requireOK(t, os.WriteFile(filepath.Join(plainDir, "notes.md"), []byte("# Hello ADE\n"), 0o600))
-	status, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodGet, "/v2/threads/"+created.Thread.ThreadID+"/diff", nil)
+	status, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodGet, "/api/v1/threads/"+created.Thread.ThreadID+"/diff", nil)
 	if status != http.StatusOK {
 		t.Fatalf("live diff HTTP %d: %s", status, raw)
 	}
@@ -100,7 +100,7 @@ func TestPhase1ADE_PlainFolderLocalThread_GitInit_LiveDiff_OneClickDelivery(t *t
 	gitDir := initTempGitRepo(t)
 	_, err = adapter.AddAllowRoot(context.Background(), gitDir)
 	requireOK(t, err)
-	status, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/v2/projects", domain.RegisterProjectInput{
+	status, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/api/v1/projects", domain.RegisterProjectInput{
 		WorkspaceRoot: gitDir,
 	})
 	if status != http.StatusCreated {
@@ -108,7 +108,7 @@ func TestPhase1ADE_PlainFolderLocalThread_GitInit_LiveDiff_OneClickDelivery(t *t
 	}
 	var gitProj domain.Project
 	requireOK(t, json.Unmarshal(raw, &gitProj))
-	status, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/v2/threads", domain.CreateThreadInput{
+	status, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/api/v1/threads", domain.CreateThreadInput{
 		ProjectID: gitProj.ProjectID, EnvMode: domain.EnvModeWorktree, Title: "One-click ship",
 	})
 	if status != http.StatusCreated {
@@ -120,7 +120,7 @@ func TestPhase1ADE_PlainFolderLocalThread_GitInit_LiveDiff_OneClickDelivery(t *t
 	requireOK(t, json.Unmarshal(raw, &wtCreated))
 	requireOK(t, os.WriteFile(filepath.Join(wtCreated.Thread.WorkspacePath, "hello.txt"), []byte("one-click\n"), 0o600))
 
-	status, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/v2/deliveries", domain.DeliverInput{
+	status, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/api/v1/deliveries", domain.DeliverInput{
 		Op: "deliver", Mode: domain.DeliveryModeBranch, ThreadID: wtCreated.Thread.ThreadID,
 	})
 	if status != http.StatusAccepted {

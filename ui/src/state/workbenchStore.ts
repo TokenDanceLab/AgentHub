@@ -1,6 +1,6 @@
 import { createStore } from '@/lib/store'
 
-export type SettingsSection = 'general' | 'agents' | 'shortcuts' | 'about' | 'project'
+export type SettingsSection = 'general' | 'agents' | 'skills' | 'shortcuts' | 'about' | 'project'
 
 export type SettingsState = {
   section: SettingsSection

@@ -56,15 +56,19 @@ func decisionTarget(t domain.Thread, r domain.Revision, in domain.RecordDecision
 }
 
 func (s *Service) GetHealth(ctx context.Context) (domain.HealthStatus, error) {
-	snap, err := s.store.ReadSnapshot(ctx, "")
+	env, err := s.store.GetEnvironment(ctx)
+	if err != nil {
+		return domain.HealthStatus{}, err
+	}
+	seq, err := s.store.LatestEventSeq(ctx)
 	if err != nil {
 		return domain.HealthStatus{}, err
 	}
 	return domain.HealthStatus{
 		OK:            true,
-		EnvironmentID: snap.Environment.EnvironmentID,
-		Epoch:         snap.Environment.Epoch,
-		Seq:           snap.Seq,
+		EnvironmentID: env.EnvironmentID,
+		Epoch:         env.Epoch,
+		Seq:           seq,
 	}, nil
 }
 
@@ -91,20 +95,7 @@ func (s *Service) GetSnapshot(ctx context.Context, selectedThreadID string) (dom
 	snap.HarnessCommands = s.harnessCommandsSnapshot()
 	snap.CheckTemplates = slices.Sorted(maps.Keys(s.checks))
 	if snap.Selected != nil {
-		for i := range snap.Selected.Runs {
-			r := &snap.Selected.Runs[i]
-			if r.State.IsTerminal() {
-				continue
-			}
-			if pending := s.activeRun(r.RunID).pending; pending != nil {
-				r.ErrorCode = pending.run.ErrorCode
-				r.ErrorMessage = new("The agent stopped but storage is unavailable. Restore storage and click Stop to finish.")
-				if pending.check != nil {
-					r.ErrorMessage = new("The check stopped but storage is unavailable. Restore storage and click Stop next to the check to finish.")
-				}
-			}
-		}
-		projectReview(snap.Selected)
+		s.decorateThreadDetail(snap.Selected)
 	}
 	return snap, nil
 }

@@ -166,6 +166,24 @@ func (f *OutputFilter) Chunk(text string, final bool) string {
 	return clean
 }
 
+// AddSecrets registers additional literal values to redact, such as resolved
+// outbound MCP credentials that are not part of the child process environment.
+// Callers must serialize calls with concurrent Chunk/Text use.
+func (f *OutputFilter) AddSecrets(values ...string) {
+	for _, value := range values {
+		if value == "" || slices.Contains(f.secrets, value) {
+			continue
+		}
+		f.secrets = append(f.secrets, value)
+	}
+}
+
+// Clone returns an independent filter sharing the same secret dictionary and
+// an empty pending buffer, for parallel output streams.
+func (f OutputFilter) Clone() OutputFilter {
+	return OutputFilter{secrets: slices.Clone(f.secrets)}
+}
+
 // Text filters a standalone field without changing the streaming cursor.
 func (f *OutputFilter) Text(text string) string {
 	return Redact(text, f.secrets)

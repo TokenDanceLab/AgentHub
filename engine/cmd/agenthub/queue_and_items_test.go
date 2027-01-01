@@ -148,11 +148,11 @@ func TestStructuredRunItemsAndQueueAutoDispatch(t *testing.T) {
 		t.Fatalf("unexpected structured items: %+v", page.Items)
 	}
 
-	_, err = svc.UpdateEnvironmentSettings(ctx, domain.EnvironmentSettings{
-		DefaultEnvMode:     domain.EnvModeLocal,
-		DefaultRuntimeMode: domain.RuntimeModeAutoEdit,
-		BranchPrefix:       "agenthub/",
-		CustomHarnesses: []domain.HarnessProfile{
+	_, err = svc.UpdateEnvironmentSettings(ctx, domain.EnvironmentSettingsPatch{
+		DefaultEnvMode:     new(domain.EnvModeLocal),
+		DefaultRuntimeMode: new(domain.RuntimeModeAutoEdit),
+		BranchPrefix:       new("agenthub/"),
+		CustomHarnesses: &[]domain.HarnessProfile{
 			{ID: "my-custom", DisplayName: "My Custom", Protocol: "acp", Executable: "custom-agent", Args: []string{"acp"}},
 		},
 	})

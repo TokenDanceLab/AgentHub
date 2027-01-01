@@ -33,6 +33,8 @@ const (
 	ErrCodeEmptyDelivery           ErrorCode = "EMPTY_DELIVERY"
 	ErrCodeInvalidTarget           ErrorCode = "INVALID_TARGET"
 	ErrCodeEnvDenied               ErrorCode = "ENV_DENIED"
+	ErrCodeMCPConfigInvalid        ErrorCode = "mcp_config_invalid"
+	ErrCodeMCPConfigSecretLiteral  ErrorCode = "mcp_config_secret_literal" // #nosec G101 -- stable error code name, not a credential.
 	ErrCodeGitRequired             ErrorCode = "GIT_REQUIRED"
 	ErrCodeCommandApprovalRequired ErrorCode = "COMMAND_APPROVAL_REQUIRED"
 

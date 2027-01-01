@@ -85,6 +85,7 @@ func LoadProfiles(configPath string) ([]domain.HarnessProfile, error) {
 		}
 		if key.Protocol == "acp" && p.Protocol != "acp" {
 			p.Capabilities.SessionResume = true
+			p.Capabilities.MCPStdio = true
 		}
 		dec := json.NewDecoder(bytes.NewReader(raw))
 		dec.DisallowUnknownFields()
@@ -97,6 +98,8 @@ func LoadProfiles(configPath string) ([]domain.HarnessProfile, error) {
 		if p.Protocol == "cli" {
 			p.Capabilities.InteractivePermissions = false
 			p.Capabilities.SessionResume = false
+			p.Capabilities.MCPStdio = false
+			p.Capabilities.MCPHTTP = false
 			if p.PromptMode == "" {
 				p.PromptMode = "arg"
 			}

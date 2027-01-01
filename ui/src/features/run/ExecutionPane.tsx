@@ -7,20 +7,17 @@ import { HarnessIcon, ModelIcon } from '@/components/HarnessIcon'
 import { ApprovalCard } from '@/components/ai-elements/ApprovalCard'
 import { Conversation, ConversationContent, ConversationScrollButton } from '@/components/ai-elements/Conversation'
 import { CopyButton, Message, MessageContent } from '@/components/ai-elements/Message'
-import { usePromptDraft } from '@/components/ai-elements/PromptDrafts'
 import { isStoppedTurn, PromptInput } from '@/components/ai-elements/PromptInput'
 import { TurnScrubber } from '@/components/ai-elements/TurnScrubber'
 import { Button, Popover, PopoverContent, PopoverTrigger } from '@/components/ui'
 import { useI18n } from '@/i18n'
-import { api, type QueuedTurn, type Run, type RuntimeMode, type Thread } from '@/lib/api'
+import { api, type Run, type Thread } from '@/lib/api'
 import { formatEffortName, formatModelName } from '@/lib/modelFormat'
 import type { ExecutionPaneProps } from '@/types/workbench'
 import { RunOutput } from './RunOutput'
-import {
-  applyFindHighlights, clampFindIndex, clearFindHighlights, collectThreadFindMatches, MAX_FIND_MATCHES,
-  prefersReducedMotion, sameFindMatches, scrollToFindMatch, stepFindIndex, THREAD_FIND_QUERY_LIMIT,
-  type ThreadFindMatch,
-} from './threadFind'
+import { prefersReducedMotion, THREAD_FIND_QUERY_LIMIT } from './threadFind'
+import { useComposer } from './useComposer'
+import { useThreadFind } from './useThreadFind'
 import './thread.css'
 
 export function ExecutionPane({
@@ -36,6 +33,7 @@ export function ExecutionPane({
   online,
   desktop,
   liveDelta,
+  refreshKey,
   onChanged,
   onError,
   onToggleFavorite,
@@ -55,31 +53,39 @@ export function ExecutionPane({
   findShortcutEnabled,
 }: ExecutionPaneProps) {
   const { t } = useI18n()
-  const { thread, interactions, allowed_actions } = detail
+  const { thread, interactions } = detail
   const queue = detail.queue ?? []
   const agents = detail.runs?.filter(r => r.kind === 'agent' && (r.thread_id === undefined || r.thread_id === thread.thread_id)) ?? []
   const [visible, setVisible] = useState(4)
   const [activeTurnId, setActiveTurnId] = useState<string | undefined>()
-  const [runtimeMode, setRuntimeMode] = useState<RuntimeMode>(thread.runtime_mode || 'auto_edit')
   const run = agents.find(r => r.resource_state !== 'quiescent') ?? agents.at(-1)
-  const activeRun = run && run.resource_state !== 'quiescent'
   const pending = interactions?.filter(i => i.state === 'pending' && i.run_id === run?.run_id)
-  const [busy, setBusy] = useState(false)
-  const lock = useRef(false)
-  const allowed = (action: string) => online && !busy && !!allowed_actions?.includes(action)
-  const canStart = allowed('start_run') && !!harnesses.length && !activeRun
-  const canQueue = online && !busy && !!harnesses.length && !!activeRun
-  const composer = usePromptDraft(thread.thread_id)
   const input = useRef<HTMLTextAreaElement>(null)
   const conversationRef = useRef<HTMLElement>(null)
-  const [findMatches, setFindMatches] = useState<ThreadFindMatch[]>([])
-  const [findTruncated, setFindTruncated] = useState(false)
-  const [findOpen, setFindOpen] = useState(false)
-  const [findQuery, setFindQuery] = useState('')
-  const [findIndex, setFindIndex] = useState(0)
-  const findInputRef = useRef<HTMLInputElement>(null)
-  const findReturnFocus = useRef<HTMLElement | null>(null)
-  const findRequestRef = useRef(findRequest)
+  const composer = useComposer({
+    detail,
+    run,
+    harnesses,
+    online,
+    inputRef: input,
+    skillsRefreshKey: refreshKey,
+    onChanged,
+    onError,
+    onReview,
+    onOpenFiles,
+    onOpenChecks,
+    onNewThread,
+    onManageAgents,
+    onOpenSettings,
+  })
+  const findResetKey = useMemo(() => ({ detail, visible }), [detail, visible])
+  const find = useThreadFind({
+    containerRef: conversationRef,
+    fallbackFocusRef: input,
+    findRequest,
+    shortcutEnabled: findShortcutEnabled,
+    resetKey: findResetKey,
+  })
 
   useEffect(() => {
     const active = document.activeElement
@@ -89,177 +95,24 @@ export function ExecutionPane({
     }
   }, [thread.thread_id])
 
-  const openFind = useCallback(() => {
-    if (!findOpen) {
-      const active = document.activeElement
-      findReturnFocus.current = active instanceof HTMLElement && active !== document.body ? active : null
-      setFindOpen(true)
-      return
-    }
-    findInputRef.current?.focus()
-    findInputRef.current?.select()
-  }, [findOpen])
-
-  const closeFind = useCallback(() => {
-    setFindOpen(false)
-    const target = findReturnFocus.current
-    findReturnFocus.current = null
-    if (target?.isConnected) target.focus()
-    else input.current?.focus()
-  }, [])
-
-  useEffect(() => {
-    if (!findOpen) return
-    findInputRef.current?.focus()
-    findInputRef.current?.select()
-  }, [findOpen])
-
-  useEffect(() => {
-    if (findRequest === undefined || findRequest === findRequestRef.current) return
-    findRequestRef.current = findRequest
-    openFind()
-  }, [findRequest, openFind])
-
-  useEffect(() => {
-    function onKey(event: KeyboardEvent) {
-      const mod = event.ctrlKey || event.metaKey
-      if (mod && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f') {
-        if (findShortcutEnabled === false) return
-        if (document.querySelector('[role="dialog"]')) return
-        event.preventDefault()
-        openFind()
-        return
-      }
-      if (event.key === 'Escape' && findOpen && !event.defaultPrevented) {
-        const target = event.target as Element | null
-        if (target?.closest?.('[role="dialog"], [role="listbox"], [data-radix-popper-content-wrapper]')) return
-        closeFind()
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [findShortcutEnabled, findOpen, openFind, closeFind])
-
   function draftAction(text: string, attempt?: number) {
     if (!text?.trim() || !harnesses.length) return null
-    const occupied = !!composer.draft.text
+    const occupied = !!composer.prompt.draft.text
     return (
       <Button
         type="button"
         variant="ghost"
         size="xs"
         className="mt-2"
-        disabled={!canStart || occupied || !!composer.draft.sending}
+        disabled={!composer.canStart || occupied || !!composer.prompt.draft.sending}
         aria-label={attempt === undefined ? t('thread.editPrompt') : t('thread.reusePromptFromTurn', { attempt })}
         title={occupied ? t('thread.clearComposerFirst') : t('thread.editAndResend')}
-        onClick={() => {
-          composer.edit({ text })
-          input.current?.focus()
-        }}
+        onClick={() => composer.reusePrompt(text)}
       >
         <PencilLine size={13}/> {t('thread.reusePrompt')}
       </Button>
     )
   }
-
-  async function submit(action: string, command: () => Promise<unknown>) {
-    if (!allowed(action) || lock.current) return false
-    lock.current = true
-    setBusy(true)
-    try {
-      await command()
-      onChanged()
-      return true
-    } catch (error) {
-      onError(error)
-      return false
-    } finally {
-      lock.current = false
-      setBusy(false)
-    }
-  }
-
-  async function enqueueAction(command: () => Promise<unknown>) {
-    if (!online || busy || lock.current) return false
-    lock.current = true
-    setBusy(true)
-    try {
-      await command()
-      onChanged()
-      return true
-    } catch (error) {
-      onError(error)
-      return false
-    } finally {
-      lock.current = false
-      setBusy(false)
-    }
-  }
-
-  function editQueuedItem(item: QueuedTurn) {
-    if (composer.draft.text.trim()) return
-    void enqueueAction(async () => {
-      await api.deleteQueuedTurn(thread.thread_id, item.queue_id)
-      composer.edit({
-        text: item.instruction,
-        selection: item.harness_id,
-        model: item.model,
-        reasoningEffort: item.reasoning_effort,
-      })
-      input.current?.focus()
-    })
-  }
-
-  function sendQueuedNow(item: QueuedTurn) {
-    void enqueueAction(async () => {
-      await api.startRun(thread.thread_id, item.harness_id, item.instruction, item.resume_session, item.runtime_mode, {
-        model: item.model || undefined,
-        reasoning_effort: item.reasoning_effort || undefined,
-      })
-      await api.deleteQueuedTurn(thread.thread_id, item.queue_id)
-    })
-  }
-
-  async function handleRuntimeChange(next: RuntimeMode) {
-    setRuntimeMode(next)
-    if (online && next !== thread.runtime_mode) {
-      try {
-        await api.updateThread(thread.thread_id, { runtime_mode: next })
-        onChanged()
-      } catch (error) {
-        onError(error)
-      }
-    }
-  }
-
-  const searchFiles = useCallback(
-    (q: string, signal?: AbortSignal) => api.listFiles('thread', thread.thread_id, q, 25, signal).then(r => r.files),
-    [thread.thread_id],
-  )
-  const uploadAttachment = useCallback(
-    async (file: File) => {
-      try {
-        const res = await api.uploadAttachment('thread', thread.thread_id, file)
-        return { path: res.path, name: res.name, mimeType: res.mime_type, size: res.size }
-      } catch (error) {
-        onError(error)
-        return null
-      }
-    },
-    [thread.thread_id, onError],
-  )
-
-  const slashCommands = useMemo(() => [
-    ...(onReview ? [{ id: 'diff', label: t('nav.changes'), description: t('composer.slash.diffDesc'), run: onReview }] : []),
-    ...(onOpenFiles ? [{ id: 'files', label: t('nav.files'), description: t('composer.slash.filesDesc'), run: onOpenFiles }] : []),
-    ...(onOpenChecks ? [{ id: 'checks', label: t('nav.checks'), description: t('composer.slash.checksDesc'), run: onOpenChecks }] : []),
-    ...(onNewThread ? [{ id: 'new', label: t('nav.newThread'), description: t('composer.slash.newDesc'), run: onNewThread }] : []),
-    ...(onManageAgents ? [{ id: 'agents', label: t('nav.agents'), description: t('composer.slash.agentsDesc'), run: onManageAgents }] : []),
-    ...(onOpenSettings ? [{ id: 'settings', label: t('nav.settings'), description: t('composer.slash.settingsDesc'), run: onOpenSettings }] : []),
-    ...(activeRun && run && allowed('cancel_run')
-      ? [{ id: 'stop', label: t('composer.stop'), description: t('composer.slash.stopDesc'), run: () => { void submit('cancel_run', () => api.cancelRun(run.run_id)) } }]
-      : []),
-  ], [onReview, onOpenFiles, onOpenChecks, onNewThread, onManageAgents, onOpenSettings, activeRun, run, online, busy, allowed_actions, t])
 
   const hidden = Math.max(0, agents.length - visible)
   const visibleTurns = agents.slice(-visible)
@@ -267,22 +120,6 @@ export function ExecutionPane({
     turn,
     prompt: turn.instruction || (!hidden && index === 0 ? thread.goal : ''),
   }))
-  const findNeedle = findQuery.trim()
-  const findTotal = findMatches.length
-  const findCurrent = clampFindIndex(findIndex, findTotal)
-  const findActiveMatch = findOpen && findTotal > 0 ? findMatches[findCurrent] : undefined
-  const findActiveTurnId = findActiveMatch?.turnId
-  const findMatchedTurns = new Set(findMatches.map(match => match.turnId))
-  const findLabel = t('find.position', {
-    current: findTotal ? findCurrent + 1 : 0,
-    total: findTruncated ? `${MAX_FIND_MATCHES}+` : findTotal,
-  })
-  const findNoResults = !!findNeedle && findTotal === 0
-  const findAnnouncement = findNeedle ? (findTotal ? findLabel : t('find.noMatches')) : ''
-  function stepFind(delta: number) {
-    if (!findTotal) return
-    setFindIndex(stepFindIndex(findCurrent, findTotal, delta))
-  }
   const scrubberItems = useMemo(
     () =>
       visibleTurns.map((turn, idx) => ({
@@ -301,96 +138,40 @@ export function ExecutionPane({
     })
   }, [])
 
-  useEffect(() => {
-    if (!findOpen || !findNeedle) {
-      setFindMatches(prev => (prev.length ? [] : prev))
-      setFindTruncated(false)
-      return
-    }
-    const section = conversationRef.current
-    const root = section?.querySelector<HTMLElement>('.thread-body') ?? section
-    if (!root) return
-    const collect = () => {
-      const { matches: next, truncated } = collectThreadFindMatches(root, findQuery)
-      setFindMatches(prev => (sameFindMatches(prev, next) ? prev : next))
-      setFindTruncated(prev => (prev === truncated ? prev : truncated))
-    }
-    collect()
-    let timer = 0
-    const observer = new MutationObserver(() => {
-      window.clearTimeout(timer)
-      timer = window.setTimeout(collect, 80)
-    })
-    observer.observe(root, { childList: true, characterData: true, subtree: true })
-    return () => {
-      observer.disconnect()
-      window.clearTimeout(timer)
-    }
-  }, [findOpen, findNeedle, findQuery, detail, visible])
-
-  useEffect(() => {
-    if (!findOpen || !findTotal) {
-      clearFindHighlights()
-      return
-    }
-    applyFindHighlights(findMatches, findCurrent)
-  }, [findOpen, findMatches, findCurrent, findTotal])
-
-  useEffect(() => () => clearFindHighlights(), [])
-
-  useEffect(() => {
-    if (!findOpen) return
-    scrollToFindMatch(findMatches[findCurrent])
-  }, [findOpen, findMatches, findCurrent])
-
   return (
     <section ref={conversationRef} aria-label={t('nav.conversation')} className="execution">
-      {findOpen && (
+      {find.open && (
         <div className="thread-find" role="search" aria-label={t('find.label')}>
           <Search size={13} className="thread-find-icon" aria-hidden="true"/>
           <input
-            ref={findInputRef}
+            ref={find.inputRef}
             type="search"
             className="thread-find-input"
-            value={findQuery}
+            value={find.query}
             aria-label={t('find.inputLabel')}
             placeholder={t('find.placeholder')}
             maxLength={THREAD_FIND_QUERY_LIMIT}
             spellCheck={false}
             autoComplete="off"
-            onChange={event => {
-              setFindQuery(event.target.value)
-              setFindIndex(0)
-            }}
-            onKeyDown={event => {
-              if (event.nativeEvent.isComposing || event.keyCode === 229) return
-              if (event.key === 'Enter') {
-                event.preventDefault()
-                event.stopPropagation()
-                stepFind(event.shiftKey ? -1 : 1)
-              } else if (event.key === 'Escape') {
-                event.preventDefault()
-                event.stopPropagation()
-                closeFind()
-              }
-            }}
+            onChange={event => find.setQuery(event.target.value)}
+            onKeyDown={find.onInputKeyDown}
           />
-          <span className="sr-only" aria-live="polite">{findAnnouncement}</span>
+          <span className="sr-only" aria-live="polite">{find.announcement}</span>
           <span
             className="thread-find-count"
             aria-hidden="true"
-            data-empty={findNoResults ? 'true' : undefined}
+            data-empty={find.noResults ? 'true' : undefined}
           >
-            {findLabel}
+            {find.label}
           </span>
           <Button
             type="button"
             size="icon-xs"
             variant="ghost"
-            disabled={!findTotal}
+            disabled={!find.total}
             aria-label={t('find.previous')}
             title={t('find.previous')}
-            onClick={() => stepFind(-1)}
+            onClick={() => find.step(-1)}
           >
             <ChevronUp size={13}/>
           </Button>
@@ -398,10 +179,10 @@ export function ExecutionPane({
             type="button"
             size="icon-xs"
             variant="ghost"
-            disabled={!findTotal}
+            disabled={!find.total}
             aria-label={t('find.next')}
             title={t('find.next')}
-            onClick={() => stepFind(1)}
+            onClick={() => find.step(1)}
           >
             <ChevronDown size={13}/>
           </Button>
@@ -411,7 +192,7 @@ export function ExecutionPane({
             variant="ghost"
             aria-label={t('find.close')}
             title={t('find.close')}
-            onClick={closeFind}
+            onClick={find.closeFind}
           >
             <X size={13}/>
           </Button>
@@ -448,13 +229,11 @@ export function ExecutionPane({
             ))
             const terminalLike = !!errorText && /git|worktree|merge|conflict|command/i.test(errorText)
             const stopped = isStoppedTurn(turn)
-            const canRetryPrompt = !!errorText && !stopped && !!turn.instruction?.trim() && canStart && !composer.draft.text
+            const canRetryPrompt = !!errorText && !stopped && !!turn.instruction?.trim() && composer.canStart && !composer.prompt.draft.text
             const showAgents = authLike && !!onManageAgents
             const showTerminal = terminalLike && desktop && !!onOpenTerminal
             const showRecovery = !!errorText && (current || latest) && (showAgents || canRetryPrompt || showTerminal)
-            const findState = findOpen && findMatchedTurns.has(turn.run_id)
-              ? (turn.run_id === findActiveTurnId ? 'active' : 'match')
-              : undefined
+            const findState = find.stateForTurn(turn.run_id)
             return (
               <article
                 key={turn.run_id}
@@ -497,10 +276,7 @@ export function ExecutionPane({
                           <Button
                             size="xs"
                             variant="secondary"
-                            onClick={() => {
-                              composer.edit({ text: turn.instruction })
-                              input.current?.focus()
-                            }}
+                            onClick={() => composer.reusePrompt(turn.instruction)}
                           >
                             {t('error.retryPrompt')}
                           </Button>
@@ -540,9 +316,9 @@ export function ExecutionPane({
                 key={item.interaction_id}
                 item={item}
                 boundary={thread.workspace_path}
-                disabled={!allowed('decide_interaction')}
+                disabled={!composer.allowed('decide_interaction')}
                 decide={(decision, options) =>
-                  submit('decide_interaction', () => api.decideInteraction(item, decision, options))
+                  composer.submit('decide_interaction', () => api.decideInteraction(item, decision, options))
                 }
               />
             ))}
@@ -558,19 +334,22 @@ export function ExecutionPane({
             {queue.map(item => (
               <div key={item.queue_id} className="queue-row">
                 <span className="queue-row-text" title={item.instruction}>{item.instruction}</span>
+                {composer.editingQueuedId === item.queue_id && (
+                  <span className="queue-row-model">{t('composer.editingQueued')}</span>
+                )}
                 {item.model && (
                   <span className="queue-row-model">{formatModelName(item.model)}</span>
                 )}
                 <div className="queue-row-actions">
-                  {!activeRun && canStart && (
+                  {!composer.activeRun && composer.canStart && (
                     <Button
                       type="button"
                       size="icon-xs"
                       variant="ghost"
                       aria-label={t('composer.sendQueuedNow')}
                       title={t('composer.sendNow')}
-                      disabled={busy}
-                      onClick={() => sendQueuedNow(item)}
+                      disabled={composer.busy}
+                      onClick={() => composer.sendQueuedNow(item)}
                     >
                       <Play size={11}/>
                     </Button>
@@ -580,9 +359,9 @@ export function ExecutionPane({
                     size="icon-xs"
                     variant="ghost"
                     aria-label={t('composer.editQueued')}
-                    title={composer.draft.text.trim() ? t('composer.clearComposerToEdit') : t('composer.moveToComposerToEdit')}
-                    disabled={busy || !!composer.draft.text.trim()}
-                    onClick={() => editQueuedItem(item)}
+                    title={composer.prompt.draft.text.trim() ? t('composer.clearComposerToEdit') : t('composer.moveToComposerToEdit')}
+                    disabled={composer.busy || !!composer.prompt.draft.text.trim()}
+                    onClick={() => composer.editQueuedItem(item)}
                   >
                     <PencilLine size={11}/>
                   </Button>
@@ -592,8 +371,8 @@ export function ExecutionPane({
                     variant="ghost"
                     aria-label={t('composer.removeQueued')}
                     title={t('composer.removeFromQueue')}
-                    disabled={busy}
-                    onClick={() => void enqueueAction(() => api.deleteQueuedTurn(thread.thread_id, item.queue_id))}
+                    disabled={composer.busy}
+                    onClick={() => composer.removeQueuedItem(item)}
                   >
                     <Trash2 size={11}/>
                   </Button>
@@ -604,7 +383,7 @@ export function ExecutionPane({
         )}
 
         <PromptInput
-          prompt={composer}
+          prompt={composer.prompt}
           inputRef={input}
           run={run}
           history={agents}
@@ -617,48 +396,24 @@ export function ExecutionPane({
           defaultHarnessId={defaultHarnessId}
           defaultModel={thread.model}
           defaultEffort={thread.reasoning_effort}
-          runtimeMode={runtimeMode}
-          onRuntimeModeChange={handleRuntimeChange}
-          onModelChange={next => {
-            if (online && (next.model !== (thread.model ?? '') || next.reasoningEffort !== (thread.reasoning_effort ?? ''))) {
-              void api.updateThread(thread.thread_id, {
-                model: next.model,
-                reasoning_effort: next.reasoningEffort,
-              }).then(onChanged).catch(onError)
-            }
-          }}
+          runtimeMode={composer.runtimeMode}
+          onRuntimeModeChange={composer.changeRuntimeMode}
+          onModelChange={composer.changeModel}
           onToggleFavorite={onToggleFavorite}
           onProbeHarness={onProbeHarness}
           onManageAgents={onManageAgents}
-          searchFiles={online ? searchFiles : undefined}
-          onUploadAttachment={online ? uploadAttachment : undefined}
-          slashCommands={slashCommands}
+          searchFiles={online ? composer.searchFiles : undefined}
+          onUploadAttachment={online ? composer.uploadAttachment : undefined}
+          slashCommands={composer.slashCommands}
+          skills={composer.skills}
           harnessCommands={harnessCommands}
-          canStart={canStart}
-          canCancel={allowed('cancel_run')}
-          canQueue={canQueue}
+          canStart={composer.canStart}
+          canCancel={composer.allowed('cancel_run')}
+          canQueue={composer.canQueue}
           online={online}
-          start={(id, instruction, resume, mode, options) =>
-            submit('start_run', () =>
-              options?.model || options?.reasoningEffort
-                ? api.startRun(thread.thread_id, id, instruction, resume, mode, {
-                    model: options.model,
-                    reasoning_effort: options.reasoningEffort,
-                  })
-                : api.startRun(thread.thread_id, id, instruction, resume, mode),
-            )
-          }
-          enqueue={(id, instruction, resume, mode, options) =>
-            enqueueAction(() =>
-              api.enqueueTurn(thread.thread_id, id, instruction, resume, mode, {
-                model: options?.model,
-                reasoning_effort: options?.reasoningEffort,
-              }),
-            )
-          }
-          cancel={() => {
-            if (run) void submit('cancel_run', () => api.cancelRun(run.run_id))
-          }}
+          start={composer.start}
+          enqueue={composer.enqueue}
+          cancel={composer.cancel}
           extraTools={
             <WorkspaceInfo
               thread={thread}

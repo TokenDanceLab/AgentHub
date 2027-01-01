@@ -5,17 +5,26 @@ import "context"
 // Application service facade consumed by internal/server, MCP, CLI, and future Relay/IM transports.
 
 type ThreadDetail struct {
-	Review         *ReviewState  `json:"review,omitempty"`
-	Thread         Thread        `json:"thread"`
-	Runs           []Run         `json:"runs"`
-	Queue          []QueuedTurn  `json:"queue,omitempty"`
-	Interactions   []Interaction `json:"interactions"`
-	Revisions      []Revision    `json:"revisions"`
-	Checks         []Check       `json:"checks"`
-	Decisions      []Decision    `json:"decisions"`
-	Deliveries     []Delivery    `json:"deliveries"`
-	AllowedActions []string      `json:"allowed_actions"`
-	Blockers       []string      `json:"blockers"`
+	Review           *ReviewState  `json:"review,omitempty"`
+	Thread           Thread        `json:"thread"`
+	ActiveSessionRef string        `json:"active_session_ref,omitempty"`
+	Runs             []Run         `json:"runs"`
+	Queue            []QueuedTurn  `json:"queue,omitempty"`
+	Interactions     []Interaction `json:"interactions"`
+	Revisions        []Revision    `json:"revisions"`
+	Checks           []Check       `json:"checks"`
+	Decisions        []Decision    `json:"decisions"`
+	Deliveries       []Delivery    `json:"deliveries"`
+	AllowedActions   []string      `json:"allowed_actions"`
+	Blockers         []string      `json:"blockers"`
+}
+
+// ThreadExport is a rendered, secret-free transcript of one thread.
+type ThreadExport struct {
+	Format      string
+	ContentType string
+	Filename    string
+	Body        []byte
 }
 
 type ThreadSummary struct {
@@ -54,12 +63,39 @@ type RegisterProjectInput struct {
 	Settings      ProjectSettings `json:"settings,omitempty"`
 }
 
+// EnvironmentSettingsPatch is a partial PATCH body. Nil fields are omitted and
+// must preserve the current persisted value.
+type EnvironmentSettingsPatch struct {
+	DefaultEnvMode     *EnvMode           `json:"default_env_mode,omitempty"`
+	WorktreeRoot       *string            `json:"worktree_root,omitempty"`
+	BranchPrefix       *string            `json:"branch_prefix,omitempty"`
+	DefaultRuntimeMode *RuntimeMode       `json:"default_runtime_mode,omitempty"`
+	EnabledHarnesses   *[]string          `json:"enabled_harnesses,omitempty"`
+	CustomHarnesses    *[]HarnessProfile  `json:"custom_harnesses,omitempty"`
+	MCPServers         *[]MCPServerConfig `json:"mcp_servers,omitempty"`
+	DisabledSkills     *[]string          `json:"disabled_skills,omitempty"`
+}
+
+// ProjectSettingsPatch is a partial PATCH body for persisted project settings.
+// Nil fields are omitted and must preserve the current persisted value.
+type ProjectSettingsPatch struct {
+	DefaultEnvMode     *EnvMode           `json:"default_env_mode,omitempty"`
+	WorktreeRoot       *string            `json:"worktree_root,omitempty"`
+	BranchPrefix       *string            `json:"branch_prefix,omitempty"`
+	DefaultRuntimeMode *RuntimeMode       `json:"default_runtime_mode,omitempty"`
+	DefaultBranch      *string            `json:"default_branch,omitempty"`
+	IgnoreRepositories *[]string          `json:"ignore_repositories,omitempty"`
+	MCPServers         *[]MCPServerConfig `json:"mcp_servers,omitempty"`
+	DisabledSkills     *[]string          `json:"disabled_skills,omitempty"`
+	ApprovedSkills     *map[string]string `json:"approved_skills,omitempty"`
+}
+
 type UpdateProjectInput struct {
-	ProjectID string           `json:"project_id,omitempty"`
-	Name      *string          `json:"name,omitempty"`
-	Pinned    *bool            `json:"pinned,omitempty"`
-	State     *ProjectState    `json:"state,omitempty"`
-	Settings  *ProjectSettings `json:"settings,omitempty"`
+	ProjectID string                `json:"project_id,omitempty"`
+	Name      *string               `json:"name,omitempty"`
+	Pinned    *bool                 `json:"pinned,omitempty"`
+	State     *ProjectState         `json:"state,omitempty"`
+	Settings  *ProjectSettingsPatch `json:"settings,omitempty"`
 }
 
 type ApproveCommandInput struct {
@@ -173,7 +209,10 @@ type RunOutputPage struct {
 type EngineService interface {
 	GetHealth(ctx context.Context) (HealthStatus, error)
 	GetSnapshot(ctx context.Context, selectedThreadID string) (EngineSnapshot, error)
-	UpdateEnvironmentSettings(ctx context.Context, settings EnvironmentSettings) (EnvironmentMeta, error)
+	GetThreadDetail(ctx context.Context, threadID string) (ThreadDetail, error)
+	ListSkills(ctx context.Context, projectID string) ([]SkillSummary, error)
+	ExportThread(ctx context.Context, threadID, format string) (ThreadExport, error)
+	UpdateEnvironmentSettings(ctx context.Context, settings EnvironmentSettingsPatch) (EnvironmentMeta, error)
 	RegisterProject(ctx context.Context, in RegisterProjectInput) (Project, error)
 	UpdateProject(ctx context.Context, in UpdateProjectInput) (Project, error)
 	DeleteProject(ctx context.Context, projectID string) error

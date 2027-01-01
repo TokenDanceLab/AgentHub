@@ -1,6 +1,6 @@
 # RFC-004 · 共用工作台 UI 与 MyGo 桌面宿主
 
-> **Implemented · 历史定稿快照**　本文已冻结，不再随代码更新。现行契约见[浏览器与桌面宿主](../architecture/desktop.md)。
+> **Implemented · 历史定稿快照**　本文已冻结，不再随代码更新。现行契约见[浏览器与桌面宿主](../../architecture/desktop.md)。
 
 - **核心模块**：`ui/`、`shell/`、`engine/embedded`
 

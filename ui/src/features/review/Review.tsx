@@ -290,6 +290,7 @@ export function Review({
   onTab,
   requestedFilePath,
   onPreviewFile,
+  onDuplicateThread,
 }: {
   detail: ThreadDetail
   project?: Project
@@ -299,6 +300,7 @@ export function Review({
   onTab: (value: string) => void
   requestedFilePath?: string
   onPreviewFile?: (path: string) => void
+  onDuplicateThread?: () => void
 }) {
   const { t } = useI18n()
   const supportsDiff = !!project && (project.vcs.kind === 'git' || project.vcs.kind === 'multi_repo')
@@ -314,6 +316,7 @@ export function Review({
     isWorktree,
     requestedFilePath,
     onPreviewFile,
+    onDuplicateThread,
   }
   const tabs = listInspectorTabs(ctx)
   const activeTab = tabs.some(item => item.id === tab) ? tab : (tabs[0]?.id ?? '')

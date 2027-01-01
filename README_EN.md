@@ -3,9 +3,9 @@
 
   # AgentHub
 
-  **The open-source Hub for Agents, Bots, and Agent IM.**
+  **Run multiple coding agents from one desktop app or browser tab.**
 
-  Bring Claude Code, Codex, Antigravity, Pi, TokenDance Agent, and any custom ACP or CLI agent or bot into one workspace. Run multiple agents in parallel across code, documents, research, data, and creative work today — and grow along the same architecture into cross-device threads and multiplayer `@Agent` IM.
+  Open a folder, start a task, and review files and code changes. Works with Claude Code, Codex, Antigravity, Pi, TokenDance Agent, and custom [ACP / CLI agents](docs/user/agents-and-bots.md).
 
   [Live Workbench](https://hub.tokendancelab.com/#preview) · [Download](https://github.com/TokenDanceLab/agenthub/releases) · [User Guide](docs/user/getting-started.md) · [Developer Quickstart](docs/developer-quickstart.en.md) · [Docs](docs/README.md) · [中文](README.md)
 
@@ -18,37 +18,31 @@
 
 ![AgentHub workbench](docs/releases/workbench.png)
 
-## One hub for all your agents and bots
+## Run your agents from one workbench
 
-Drive every agent and bot from a single desktop app or browser tab instead of juggling separate terminals and web UIs. Switch freely across Claude Code, Codex, Antigravity, Pi, TokenDance Agent, or any custom [ACP / CLI agent](docs/user/agents-and-bots.md) on a per-thread or per-turn basis.
+Drive coding agents installed on your machine from a single desktop app or browser tab instead of juggling terminals and web UIs. Each thread picks its own agent, model, reasoning effort, and autonomy level.
 
-- **Queue follow-ups while running**: Keep typing while an agent works. Queued turns persist in the engine and dispatch automatically after a clean finish.
-- **Structured work log**: Tool calls, file edits, and reasoning collapse into a compact, scrollable activity card so the conversation stays focused on outcomes.
-- **Per-thread autonomy**: Pick `Supervised`, `Auto-edit`, or `Full access`. Routine reads and workspace edits move fast while guardrails pause out-of-scope or high-risk actions for explicit confirmation.
+- **Queue follow-ups while an agent runs**: Keep typing during a run. Follow-up messages go into a persistent queue and dispatch in order after the current turn finishes cleanly.
+- **Structured work log**: Tool calls, file edits, and reasoning fold into scrollable activity cards, leaving conclusions and key artifacts in the conversation.
+- **Per-thread autonomy**: Choose `Supervised`, `Auto-edit`, or `Full access`. `Supervised` asks before in-workspace writes, and `Auto-edit` allows in-workspace reads and writes. `Full access` auto-approves high-risk requests; only out-of-scope paths are still rejected.
 
-## Built for real workspaces and artifacts, not only code
+## Any folder, not just code
 
-Open any folder and start immediately — a Git repository, a multi-repo directory, a research or writing folder, a dataset directory, or the built-in Scratch space. No Git setup or upfront configuration form is required.
+Open any authorized directory: a Git repository, a multi-repo workspace, a research or writing folder, a dataset directory, or the built-in Scratch space. No Git setup is required up front.
 
-- **Built-in file and artifact preview**: Browse the workspace tree and inspect Markdown, code, PDF, Word (`.docx`), Excel (`.xlsx`), PowerPoint (`.pptx`), CSV/TSV tables, and images directly in the right-hand inspector. See [Workspaces and Files](docs/user/workspaces-and-files.md).
-- **On-demand Git engineering workflow**: When a folder is a Git repository, AgentHub unlocks in-place `Local` vs. isolated `Worktree` execution, live working-tree diffs, optional `agenthub.json` checks, and one-click branch delivery. See [Git Worktrees and Delivery](docs/user/git-and-delivery.md).
+- **File browsing and artifact preview**: The right-hand inspector renders Markdown, code, PDF, Word (`.docx`), Excel (`.xlsx`), PowerPoint (`.pptx`), CSV/TSV tables, and images. See [Workspaces and Files](docs/user/workspaces-and-files.md).
+- **Git workflows when a repository is detected**: Switch between `Local` and `Worktree`, review live working-tree diffs, run `agenthub.json` checks, and deliver branches. See [Git Worktrees and Delivery](docs/user/git-and-delivery.md).
 
 [Try the live workbench](https://hub.tokendancelab.com/#preview) · [3-minute User Guide](docs/user/getting-started.md) · [Build from source](docs/developer-quickstart.en.md#workbench-demo)
 
-## From personal workbench to multiplayer Agent IM
+## Roadmap
 
-AgentHub starts as a personal multi-agent desktop environment and evolves in six stages toward a collaborative hub where people and bots work together:
-
-1. **Personal multi-agent workbench (current)**: Run multiple agents and bots in parallel on your machine with zero cloud dependency.
-2. **Multi-device & multi-environment**: Track threads and respond to approvals from a phone, tablet, or browser, and switch across personal machines and remote servers.
-3. **Team conversations & `@Agent` IM**: Connect teammates and agents through Connect pairing and a stateless end-to-end encrypted Relay. Invoke `@Agent` or `@Bot` directly in shared conversations while the target engine enforces permissions and shares only authorized outputs.
-
-Read the [Roadmap](ROADMAP.md) for current milestones and [RFC-005](docs/rfcs/005-remote-access-and-evolution.md) for protocol and security boundaries.
+The current focus is the single-machine multi-agent workbench. Later stages for multi-device access, team collaboration, and `@Agent` IM are tracked in the [Roadmap](ROADMAP.md) and [RFC-005](docs/rfcs/005-remote-access-and-evolution.md).
 
 ## Documentation & Contributing
 
 - **Users**: Start with the [User Guide](docs/user/getting-started.md) or browse the [Documentation Index](docs/README.md).
-- **Contributors & coding agents**: Use the [architecture map](docs/architecture.md), [developer quickstart](docs/developer-quickstart.en.md), [contribution guide](CONTRIBUTING.md), and [repository rules](AGENTS.md) (machine index: [llms.txt](llms.txt)). See [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) and [SECURITY.md](SECURITY.md) for community and security policies.
+- **Contributors & coding agents**: Read the [architecture map](docs/architecture.md), [developer quickstart](docs/developer-quickstart.en.md), [contribution guide](CONTRIBUTING.md), and [repository rules](AGENTS.md) (machine index: [llms.txt](llms.txt)). See [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) and [SECURITY.md](SECURITY.md) for community and security policies.
 
 Thanks to everyone who has worked on AgentHub, including two early contributors:
 
