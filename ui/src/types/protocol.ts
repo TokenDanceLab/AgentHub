@@ -541,6 +541,26 @@ export type UpdateThreadInput = {
   reasoning_effort?: string
 }
 
+export type ForkThreadInput = {
+  after_run_id?: string
+  title?: string
+  env_mode?: EnvMode
+  target_branch?: string
+  model?: string
+  reasoning_effort?: string
+  runtime_mode?: RuntimeMode
+}
+
+export type MergeBackInput = {
+  target_thread_id?: string
+  run_id?: string
+}
+
+export type MergeBackResult = {
+  target_thread_id: string
+  context_ref: ContextRef
+}
+
 export type InteractionDecision = 'approved_once' | 'approved_for_run' | 'rejected' | 'answered'
 
 export type DecideInteractionOptions = {

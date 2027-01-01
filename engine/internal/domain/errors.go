@@ -39,6 +39,7 @@ const (
 	ErrCodeCommandApprovalRequired ErrorCode = "COMMAND_APPROVAL_REQUIRED"
 
 	// Concurrency, staleness & delivery gate errors (HTTP 409)
+	ErrCodeConflict            ErrorCode = "CONFLICT"
 	ErrCodeThreadBusy          ErrorCode = "THREAD_BUSY"
 	ErrCodeWorkspaceDirty      ErrorCode = "WORKSPACE_DIRTY"
 	ErrCodeInteractionClosed   ErrorCode = "INTERACTION_CLOSED"

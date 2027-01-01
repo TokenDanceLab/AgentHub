@@ -103,14 +103,19 @@ func (s *transcriptStore) addThread(thr domain.Thread) domain.Thread {
 }
 
 func (s *transcriptStore) addCompletedRun(thr domain.Thread, attempt int, instruction string, items []domain.RunItem) domain.Run {
+	return s.addRunWith(thr, "prompt-capture", attempt, instruction, domain.RunStateCompleted, nil, items)
+}
+
+func (s *transcriptStore) addRunWith(thr domain.Thread, harnessID string, attempt int, instruction string, state domain.RunState, sessionRef *string, items []domain.RunItem) domain.Run {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	finished := int64(1000 + attempt)
 	r := domain.Run{
 		RunID: domain.NewUUIDv7(), ThreadID: thr.ThreadID, WorkspacePath: thr.WorkspacePath,
-		Attempt: attempt, Kind: domain.RunKindAgent, HarnessID: "prompt-capture",
-		Instruction: instruction, State: domain.RunStateCompleted, ResourceState: domain.ResourceStateQuiescent,
-		CreatedAt: int64(100 + attempt), FinishedAt: &finished,
+		Attempt: attempt, Kind: domain.RunKindAgent, HarnessID: harnessID,
+		Instruction: instruction, State: state, ResourceState: domain.ResourceStateQuiescent,
+		HarnessSessionRef: sessionRef,
+		CreatedAt:         int64(100 + attempt), FinishedAt: &finished,
 	}
 	s.runs[r.RunID] = r
 	if len(items) > 0 {
@@ -201,7 +206,36 @@ func (s *transcriptStore) CreateRun(_ context.Context, r domain.Run) (domain.Run
 }
 
 func (s *transcriptStore) CreateResumedRun(ctx context.Context, r domain.Run) (domain.Run, error) {
+	s.mu.Lock()
+	var ref *string
+	runs := s.runsByThreadLocked(r.ThreadID)
+	for i := len(runs) - 1; i >= 0; i-- {
+		run := runs[i]
+		if run.Kind != domain.RunKindAgent || run.HarnessID != r.HarnessID {
+			continue
+		}
+		if run.HarnessSessionRef != nil && strings.TrimSpace(*run.HarnessSessionRef) != "" {
+			v := *run.HarnessSessionRef
+			ref = &v
+		}
+		break
+	}
+	s.mu.Unlock()
+	if ref == nil {
+		return domain.Run{}, domain.NewError(domain.ErrCodeInvalidRequest, "no resumable session for this thread and runner; start a new session")
+	}
+	r.HarnessSessionRef = ref
 	return s.CreateRun(ctx, r)
+}
+
+func (s *transcriptStore) CreateThread(_ context.Context, thr domain.Thread) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if thr.OriginKind == "" {
+		thr.OriginKind = "root"
+	}
+	s.threads[thr.ThreadID] = thr
+	return nil
 }
 
 func (s *transcriptStore) BindRunSession(context.Context, string, string, string) error { return nil }
@@ -543,13 +577,16 @@ func TestContextRefsInjectBoundedPromptAndKeepStoredInstructionClean(t *testing.
 		`<referenced_thread id="ref-thread" kind="thread">`,
 		"Title: Refactor parser", "Workspace mode: local",
 		"Selected excerpt:", "[REDACTED]",
-		"Original goal:", "Fix the parser bug in internal/parser.go",
-		"First conclusion: parser fixed.", "Second conclusion: tests added.",
+		"Turn instruction:", "Fix the parser bug in internal/parser.go",
+		"Turn conclusion:", "First conclusion: parser fixed.",
 		"Touched paths:", "internal/parser.go", "internal/parser_test.go",
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("runner prompt missing %q:\n%s", want, prompt)
 		}
+	}
+	if strings.Contains(prompt, "Second conclusion: tests added.") {
+		t.Fatalf("turn-scoped context ref leaked a later turn:\n%s", prompt)
 	}
 	if !strings.HasSuffix(strings.TrimSpace(prompt), "please continue") {
 		t.Fatalf("runner prompt must end with the user instruction:\n%s", prompt)

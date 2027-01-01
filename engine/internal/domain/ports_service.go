@@ -151,13 +151,36 @@ type EnqueueTurnInput struct {
 }
 
 type UpdateQueuedTurnInput struct {
-	ThreadID        string       `json:"thread_id,omitempty"`
-	QueueID         string       `json:"queue_id,omitempty"`
-	HarnessID       *string      `json:"harness_id,omitempty"`
-	Model           *string      `json:"model,omitempty"`
-	ReasoningEffort *string      `json:"reasoning_effort,omitempty"`
-	RuntimeMode     *RuntimeMode `json:"runtime_mode,omitempty"`
-	Instruction     *string      `json:"instruction,omitempty"`
+	ThreadID        string        `json:"thread_id,omitempty"`
+	QueueID         string        `json:"queue_id,omitempty"`
+	HarnessID       *string       `json:"harness_id,omitempty"`
+	Model           *string       `json:"model,omitempty"`
+	ReasoningEffort *string       `json:"reasoning_effort,omitempty"`
+	RuntimeMode     *RuntimeMode  `json:"runtime_mode,omitempty"`
+	Instruction     *string       `json:"instruction,omitempty"`
+	ContextRefs     *[]ContextRef `json:"context_refs,omitempty"`
+}
+
+type ForkThreadInput struct {
+	SourceThreadID  string      `json:"source_thread_id,omitempty"`
+	AfterRunID      string      `json:"after_run_id,omitempty"`
+	Title           string      `json:"title,omitempty"`
+	EnvMode         EnvMode     `json:"env_mode,omitempty"`
+	TargetBranch    string      `json:"target_branch,omitempty"`
+	Model           string      `json:"model,omitempty"`
+	ReasoningEffort string      `json:"reasoning_effort,omitempty"`
+	RuntimeMode     RuntimeMode `json:"runtime_mode,omitempty"`
+}
+
+type MergeBackInput struct {
+	SourceThreadID string `json:"source_thread_id,omitempty"`
+	TargetThreadID string `json:"target_thread_id,omitempty"`
+	RunID          string `json:"run_id,omitempty"`
+}
+
+type MergeBackResult struct {
+	TargetThreadID string     `json:"target_thread_id"`
+	ContextRef     ContextRef `json:"context_ref"`
 }
 
 type DecideInteractionInput struct {
@@ -224,6 +247,8 @@ type EngineService interface {
 	CreateThread(ctx context.Context, in CreateThreadInput) (Thread, *Run, error)
 	UpdateThread(ctx context.Context, in UpdateThreadInput) (Thread, error)
 	DeleteThread(ctx context.Context, threadID string, force bool) error
+	ForkThread(ctx context.Context, in ForkThreadInput) (Thread, error)
+	MergeBackContext(ctx context.Context, in MergeBackInput) (MergeBackResult, error)
 	StartRun(ctx context.Context, in StartRunInput) (Run, error)
 	EnqueueTurn(ctx context.Context, in EnqueueTurnInput) (QueuedTurn, error)
 	UpdateQueuedTurn(ctx context.Context, in UpdateQueuedTurnInput) (QueuedTurn, error)

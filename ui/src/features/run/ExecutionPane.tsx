@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ChevronDown, ChevronRight, ChevronUp, CornerDownRight, FileDiff, FolderOpen, Forward, GitBranch, Laptop,
-  LoaderCircle, MessageSquare, PencilLine, Play, Search, ShieldAlert, Terminal, Trash2, TriangleAlert, X,
+  ChevronDown, ChevronRight, ChevronUp, CornerDownRight, FileDiff, FolderOpen, Forward, GitBranch, GitFork, Laptop,
+  LoaderCircle, Merge, MessageSquare, PencilLine, Play, Search, ShieldAlert, Terminal, Trash2, TriangleAlert, X,
 } from 'lucide-react'
 import { HarnessIcon, ModelIcon } from '@/components/HarnessIcon'
 import { ApprovalCard } from '@/components/ai-elements/ApprovalCard'
@@ -29,6 +29,8 @@ export function ExecutionPane({
   harnesses,
   threads = [],
   onSendToThread,
+  onForkTurn,
+  onChooseThread,
   enabledHarnessIds,
   harnessInstalled,
   harnessStatus,
@@ -60,13 +62,21 @@ export function ExecutionPane({
 }: ExecutionPaneProps & {
   threads?: Thread[]
   onSendToThread?: (threadId: string) => void
+  onForkTurn?: (runId: string) => void
+  onChooseThread?: (threadId: string) => void
 }) {
   const { t } = useI18n()
   const { thread, interactions } = detail
   const queue = detail.queue ?? []
   const agents = detail.runs?.filter(r => r.kind === 'agent' && (r.thread_id === undefined || r.thread_id === thread.thread_id)) ?? []
+  const parentThread = thread.parent_thread_id
+    ? threads.find(item => item.thread_id === thread.parent_thread_id)
+    : undefined
+  const parentTitle = parentThread?.title.trim() || t('thread.parentThread')
+  const canMergeBack = !!parentThread && parentThread.state !== 'archived' && agents.some(item => item.state === 'completed')
   const [visible, setVisible] = useState(4)
   const [queueExpanded, setQueueExpanded] = useState(false)
+  const [mergingBack, setMergingBack] = useState(false)
   const [activeTurnId, setActiveTurnId] = useState<string | undefined>()
   const run = agents.find(r => r.resource_state !== 'quiescent') ?? agents.at(-1)
   const pending = interactions?.filter(i => i.state === 'pending' && i.run_id === run?.run_id)
@@ -153,6 +163,20 @@ export function ExecutionPane({
     })
   }, [])
 
+  async function mergeBack() {
+    if (!thread.parent_thread_id || mergingBack) return
+    setMergingBack(true)
+    try {
+      const result = await api.mergeBackThread(thread.thread_id)
+      handoff(result.target_thread_id, result.context_ref)
+      onChooseThread?.(result.target_thread_id)
+    } catch (error) {
+      onError(error)
+    } finally {
+      setMergingBack(false)
+    }
+  }
+
   return (
     <section ref={conversationRef} aria-label={t('nav.conversation')} className="execution">
       {find.open && (
@@ -220,6 +244,33 @@ export function ExecutionPane({
       />
       <Conversation>
         <ConversationContent>
+          {thread.parent_thread_id && (
+            <div className="fork-provenance" data-parent-thread-id={thread.parent_thread_id}>
+              <button
+                type="button"
+                className="fork-provenance-link"
+                title={t('thread.forkedFrom', { title: parentTitle })}
+                onClick={() => onChooseThread?.(thread.parent_thread_id!)}
+              >
+                <span className="fork-provenance-arrow" aria-hidden="true">↳</span>
+                <span className="truncate">{t('thread.forkedFrom', { title: parentTitle })}</span>
+              </button>
+              {canMergeBack && (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="ghost"
+                  className="fork-merge-button"
+                  disabled={mergingBack}
+                  aria-label={t('thread.mergeBack')}
+                  title={t('thread.mergeBack')}
+                  onClick={() => void mergeBack()}
+                >
+                  <Merge size={12}/> {t('thread.mergeBack')}
+                </Button>
+              )}
+            </div>
+          )}
           {hidden > 0 && (
             <Button size="sm" variant="ghost" className="self-center" onClick={() => setVisible(n => n + 4)}>
               {t('thread.showEarlierTurns', { count: hidden })}
@@ -236,6 +287,10 @@ export function ExecutionPane({
             const current = turn.run_id === run?.run_id
             const latest = index === visibleTurns.length - 1
             const harness = harnesses.find(h => h.id === turn.harness_id)
+            const rawName = harness?.display_name || turn.harness_id
+            const agentName = turn.harness_id === 'demo' ? 'AgentHub' : rawName.replace(/ \(ACP\)$/, '')
+            const handoffLabel = t('thread.handoffDivider', { agent: agentName })
+            const harnessChanged = !!previous && previous.harness_id !== turn.harness_id
             const errorText = turn.error_message ?? ''
             const errorCode = (turn.error_code ?? '').toUpperCase()
             const authLike = !!(errorText && (
@@ -250,19 +305,27 @@ export function ExecutionPane({
             const showRecovery = !!errorText && (current || latest) && (showAgents || canRetryPrompt || showTerminal)
             const findState = find.stateForTurn(turn.run_id)
             return (
-              <article
-                key={turn.run_id}
-                id={'turn-' + turn.run_id}
-                className="turn"
-                data-turn-id={turn.run_id}
-                data-find-match={findState}
-                aria-label={t('thread.turnLabel', { attempt: turn.attempt })}
-              >
+              <Fragment key={turn.run_id}>
+                {harnessChanged && (
+                  <div className="turn-handoff" role="separator" aria-label={handoffLabel}>
+                    <span className="turn-handoff-label">
+                      <HarnessIcon id={turn.harness_id} size={12}/>
+                      <span>{handoffLabel}</span>
+                    </span>
+                  </div>
+                )}
+                <article
+                  id={'turn-' + turn.run_id}
+                  className="turn"
+                  data-turn-id={turn.run_id}
+                  data-find-match={findState}
+                  aria-label={t('thread.turnLabel', { attempt: turn.attempt })}
+                >
                 {prompt && <UserMessage text={prompt} onPreviewFile={onPreviewFile}/>}
                 <Message from="assistant">
                   <TurnHeader
                     run={turn}
-                    name={harness?.display_name || turn.harness_id}
+                    name={rawName}
                     waiting={current && !!pending?.length}
                     showModel={!!previous && (previous.model ?? '') !== (turn.model ?? '')}
                   />
@@ -305,18 +368,20 @@ export function ExecutionPane({
                       </div>
                     )}
                     {stopped && draftAction(turn.instruction, turn.attempt)}
-                    {turn.resource_state === 'quiescent' && onSendToThread && (
+                    {turn.resource_state === 'quiescent' && (onSendToThread || (onForkTurn && turn.state === 'completed')) && (
                       <TurnActions
                         thread={thread}
                         run={turn}
                         threads={threads}
                         onSendToThread={onSendToThread}
+                        onFork={turn.state === 'completed' && onForkTurn ? () => onForkTurn(turn.run_id) : undefined}
                         handoff={handoff}
                       />
                     )}
                   </MessageContent>
                 </Message>
-              </article>
+                </article>
+              </Fragment>
             )
           })}
           {changes && changes.files > 0 && onReview && (
@@ -648,12 +713,14 @@ function TurnActions({
   run,
   threads,
   onSendToThread,
+  onFork,
   handoff,
 }: {
   thread: Thread
   run: Run
   threads: Thread[]
-  onSendToThread: (threadId: string) => void
+  onSendToThread?: (threadId: string) => void
+  onFork?: () => void
   handoff: (threadId: string, ref: ContextRef) => void
 }) {
   const { t } = useI18n()
@@ -674,7 +741,7 @@ function TurnActions({
   }, [query, open])
 
   async function sendTo(target: Thread) {
-    if (sending) return
+    if (sending || !onSendToThread) return
     setSending(true)
     try {
       let excerpt = selectionRef.current
@@ -709,6 +776,20 @@ function TurnActions({
 
   return (
     <div className="turn-actions">
+      {onFork && (
+        <Button
+          type="button"
+          size="icon-xs"
+          variant="ghost"
+          className="turn-action-button"
+          aria-label={t('thread.forkFromHere')}
+          title={t('thread.forkFromHere')}
+          onClick={onFork}
+        >
+          <GitFork size={13}/>
+        </Button>
+      )}
+      {onSendToThread && (
       <Popover
         open={open}
         onOpenChange={next => {
@@ -789,6 +870,7 @@ function TurnActions({
           </div>
         </PopoverContent>
       </Popover>
+      )}
     </div>
   )
 }

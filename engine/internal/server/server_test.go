@@ -43,6 +43,12 @@ type fakeService struct {
 	transcriptLimit  int
 	startRunInput    *domain.StartRunInput
 	enqueueInput     *domain.EnqueueTurnInput
+	forkInput        *domain.ForkThreadInput
+	forkErr          error
+	mergeBackInput   *domain.MergeBackInput
+	mergeBackErr     error
+	mergeBackResult  *domain.MergeBackResult
+	updateQueueInput *domain.UpdateQueuedTurnInput
 }
 
 func (f *fakeService) GetThreadTranscript(_ context.Context, id string, beforeAttempt, limit int) (domain.ThreadTranscript, error) {
@@ -166,6 +172,35 @@ func (*fakeService) UpdateThread(_ context.Context, in domain.UpdateThreadInput)
 
 func (*fakeService) DeleteThread(_ context.Context, _ string, _ bool) error { return nil }
 
+func (f *fakeService) ForkThread(_ context.Context, in domain.ForkThreadInput) (domain.Thread, error) {
+	if f.forkInput != nil {
+		*f.forkInput = in
+	}
+	if f.forkErr != nil {
+		return domain.Thread{}, f.forkErr
+	}
+	return domain.Thread{
+		ThreadID: "forked-thread", ProjectID: "p1", Title: in.Title,
+		ParentThreadID: in.SourceThreadID, OriginKind: "fork", ForkAfterRunID: in.AfterRunID,
+	}, nil
+}
+
+func (f *fakeService) MergeBackContext(_ context.Context, in domain.MergeBackInput) (domain.MergeBackResult, error) {
+	if f.mergeBackInput != nil {
+		*f.mergeBackInput = in
+	}
+	if f.mergeBackErr != nil {
+		return domain.MergeBackResult{}, f.mergeBackErr
+	}
+	if f.mergeBackResult != nil {
+		return *f.mergeBackResult, nil
+	}
+	return domain.MergeBackResult{
+		TargetThreadID: "parent-thread",
+		ContextRef:     domain.ContextRef{Kind: "thread", ThreadID: in.SourceThreadID, Title: "Source", Excerpt: "summary"},
+	}, nil
+}
+
 func (*fakeService) GetLiveDiff(_ context.Context, threadID, repoRelPath, cursor string) (domain.LiveDiffResult, error) {
 	return domain.LiveDiffResult{ThreadID: threadID, RepoRelPath: repoRelPath, NextCursor: cursor, Files: []domain.DiffFile{}}, nil
 }
@@ -207,12 +242,19 @@ func (f *fakeService) EnqueueTurn(_ context.Context, in domain.EnqueueTurnInput)
 	return domain.QueuedTurn{QueueID: "q1", ThreadID: in.ThreadID, HarnessID: in.HarnessID, Instruction: in.Instruction, ContextRefs: in.ContextRefs}, nil
 }
 
-func (*fakeService) UpdateQueuedTurn(_ context.Context, in domain.UpdateQueuedTurnInput) (domain.QueuedTurn, error) {
+func (f *fakeService) UpdateQueuedTurn(_ context.Context, in domain.UpdateQueuedTurnInput) (domain.QueuedTurn, error) {
+	if f.updateQueueInput != nil {
+		*f.updateQueueInput = in
+	}
 	inst := ""
 	if in.Instruction != nil {
 		inst = *in.Instruction
 	}
-	return domain.QueuedTurn{QueueID: in.QueueID, ThreadID: in.ThreadID, Instruction: inst}, nil
+	var refs []domain.ContextRef
+	if in.ContextRefs != nil {
+		refs = append([]domain.ContextRef(nil), (*in.ContextRefs)...)
+	}
+	return domain.QueuedTurn{QueueID: in.QueueID, ThreadID: in.ThreadID, Instruction: inst, ContextRefs: refs}, nil
 }
 
 func (*fakeService) DeleteQueuedTurn(_ context.Context, _, _ string) error { return nil }

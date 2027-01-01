@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import {
-  Check, ChevronRight, CircleDashed, Copy, Ellipsis, Folder, FolderGit2, FolderOpen,
+  Check, ChevronRight, CircleDashed, Copy, CornerDownRight, Ellipsis, Folder, FolderGit2, FolderOpen,
   FolderPlus, Folders, GitBranch, ListFilter, LoaderCircle, PencilLine, Pin, PinOff, Plus, Search, Settings2,
   ShieldAlert, Sparkles, Terminal, Trash2, TriangleAlert,
 } from 'lucide-react'
@@ -22,6 +22,37 @@ type Translate = (key: MessageKey, vars?: Record<string, string | number>) => st
 
 export function projectName(project: Project) {
   return project.name?.trim() || project.workspace_root.split(/[\\/]/).filter(Boolean).at(-1) || project.workspace_root
+}
+
+export type RailThreadEntry = { thread: Thread; child: boolean }
+
+export function orderRailThreads(items: Thread[]): RailThreadEntry[] {
+  const visible = new Set(items.map(item => item.thread_id))
+  const childrenByParent = new Map<string, Thread[]>()
+  const roots: Thread[] = []
+  for (const thread of items) {
+    const parentId = thread.parent_thread_id
+    if (parentId && parentId !== thread.thread_id && visible.has(parentId)) {
+      const siblings = childrenByParent.get(parentId)
+      if (siblings) siblings.push(thread)
+      else childrenByParent.set(parentId, [thread])
+    } else {
+      roots.push(thread)
+    }
+  }
+  const ordered: RailThreadEntry[] = []
+  const visited = new Set<string>()
+  const visit = (thread: Thread, child: boolean) => {
+    if (visited.has(thread.thread_id)) return
+    visited.add(thread.thread_id)
+    ordered.push({ thread, child })
+    for (const kid of childrenByParent.get(thread.thread_id) ?? []) visit(kid, true)
+  }
+  for (const root of roots) visit(root, false)
+  for (const thread of items) {
+    if (!visited.has(thread.thread_id)) visit(thread, false)
+  }
+  return ordered
 }
 
 const statusLabelKeys: Record<string, MessageKey> = {
@@ -272,6 +303,7 @@ export function ProjectsRail({
         {projects.map(project => {
           const projectThreads = threads.filter(item => item.project_id === project.project_id)
           const items = projectThreads.filter(matchesFilter)
+          const orderedItems = orderRailThreads(items)
           if (filterMode !== 'all' && !items.length) return null
           const expanded = !closed.has(project.project_id)
           const isDraftingHere = draftProjectID === project.project_id
@@ -369,7 +401,7 @@ export function ProjectsRail({
                       <Plus size={12}/> {t('nav.newThread')}
                     </button>
                   )}
-                  {items.map(thread => {
+                  {orderedItems.map(({ thread, child }) => {
                     const summary = snapshot?.thread_summaries?.[thread.thread_id]
                     const state = summary?.badge || thread.state
                     const statusText = statusLabel(state, t)
@@ -389,7 +421,12 @@ export function ProjectsRail({
                       branchText,
                     ].filter(Boolean).join(', ')
                     return (
-                      <div key={thread.thread_id} className="thread-row-wrap" data-selected={selected}>
+                      <div
+                        key={thread.thread_id}
+                        className="thread-row-wrap"
+                        data-selected={selected}
+                        data-child={child ? 'true' : undefined}
+                      >
                         {isRenaming ? (
                           <form
                             className="thread-rename-form"
@@ -419,6 +456,7 @@ export function ProjectsRail({
                               type="button"
                               className="thread-row"
                               data-density={railDensity}
+                              data-child={child ? 'true' : undefined}
                               onClick={() => choose(thread.thread_id)}
                               onDoubleClick={() => { if (!demo && !locked) startRename(thread) }}
                               aria-label={rowAriaLabel}
@@ -426,6 +464,7 @@ export function ProjectsRail({
                               aria-current={selected ? 'true' : undefined}
                             >
                               <div className="thread-row-line">
+                                {child && <CornerDownRight size={11} className="thread-child-icon" aria-hidden="true"/>}
                                 <ThreadStatus state={state}/>
                                 <span className="truncate flex-1">{thread.title}</span>
                                 {unread && <span className="thread-unread-dot" aria-hidden="true"/>}

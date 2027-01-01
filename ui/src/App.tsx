@@ -231,6 +231,16 @@ function Workbench({
     })
   }, [detail, submit, choose])
 
+  const forkTurn = useCallback((runId: string) => {
+    if (!detail) return
+    workbenchActions.setModal(undefined)
+    workbenchActions.closeSettings()
+    void submit(async () => {
+      const { thread } = await api.forkThread(detail.thread.thread_id, { after_run_id: runId })
+      choose(thread.thread_id)
+    })
+  }, [detail, submit, choose])
+
   useUnreadThreadTracker(
     snapshot?.thread_summaries,
     snapshot?.selected?.thread.thread_id,
@@ -550,6 +560,8 @@ function Workbench({
                     project={activeProject}
                     threads={(snapshot?.threads ?? []).filter(thread => thread.project_id === detail.thread.project_id)}
                     onSendToThread={choose}
+                    onForkTurn={forkTurn}
+                    onChooseThread={choose}
                     harnesses={harnesses}
                     enabledHarnessIds={enabledHarnessIds}
                     harnessInstalled={harnessInstalled}

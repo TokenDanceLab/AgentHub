@@ -100,3 +100,69 @@ func TestEnqueueTurnDefaultsZeroCreatedAt(t *testing.T) {
 		t.Fatalf("stored queue = %+v", list)
 	}
 }
+
+func TestUpdateQueuedTurnPersistsContextRefs(t *testing.T) {
+	ctx := t.Context()
+	s := open(t, t.TempDir())
+	p := project(t, s)
+	thr := thread(t, s, p)
+	refs := []domain.ContextRef{{Kind: "thread", ThreadID: "other", Excerpt: "first"}}
+	item, err := s.EnqueueTurn(ctx, domain.QueuedTurn{
+		QueueID: "q-refs-update", ThreadID: thr.ThreadID, HarnessID: "h", RuntimeMode: domain.RuntimeModeAutoEdit,
+		Instruction: "first", ContextRefs: refs, CreatedAt: 10,
+	})
+	must(t, err)
+
+	replacement := []domain.ContextRef{{Kind: "turn", ThreadID: "other", RunID: "run-9", Excerpt: "second"}}
+	item.ContextRefs = replacement
+	updated, err := s.UpdateQueuedTurn(ctx, item)
+	must(t, err)
+	if len(updated.ContextRefs) != 1 || updated.ContextRefs[0].Kind != "turn" ||
+		updated.ContextRefs[0].RunID != "run-9" || updated.ContextRefs[0].Excerpt != "second" {
+		t.Fatalf("updated refs = %+v", updated.ContextRefs)
+	}
+	list, err := s.ListThreadQueue(ctx, thr.ThreadID)
+	must(t, err)
+	if len(list) != 1 || len(list[0].ContextRefs) != 1 || list[0].ContextRefs[0].RunID != "run-9" {
+		t.Fatalf("persisted replacement refs = %+v", list)
+	}
+
+	list[0].ContextRefs = nil
+	cleared, err := s.UpdateQueuedTurn(ctx, list[0])
+	must(t, err)
+	if len(cleared.ContextRefs) != 0 {
+		t.Fatalf("cleared refs = %+v", cleared.ContextRefs)
+	}
+	list, err = s.ListThreadQueue(ctx, thr.ThreadID)
+	must(t, err)
+	if len(list) != 1 || len(list[0].ContextRefs) != 0 {
+		t.Fatalf("persisted cleared refs = %+v", list)
+	}
+}
+
+func TestCreateThreadPersistsLineageColumns(t *testing.T) {
+	ctx := t.Context()
+	s := open(t, t.TempDir())
+	p := project(t, s)
+	parent := thread(t, s, p)
+	child := domain.Thread{
+		ThreadID:       domain.NewUUIDv7(),
+		ProjectID:      p.ProjectID,
+		Title:          "forked",
+		EnvMode:        domain.EnvModeLocal,
+		WorkspacePath:  p.WorkspaceRoot,
+		RuntimeMode:    domain.RuntimeModeAutoEdit,
+		ParentThreadID: parent.ThreadID,
+		OriginKind:     "fork",
+		ForkAfterRunID: "run-boundary",
+		State:          domain.ThreadStateActive,
+		CreatedAt:      3,
+		UpdatedAt:      3,
+	}
+	must(t, s.CreateThread(ctx, child))
+	stored, err := s.GetThread(ctx, child.ThreadID)
+	must(t, err)
+	if stored.ParentThreadID != parent.ThreadID || stored.OriginKind != "fork" || stored.ForkAfterRunID != "run-boundary" {
+		t.Fatalf("thread lineage = %+v", stored)
+	}
+}

@@ -2,10 +2,10 @@
 // and future multi-environment connections without global transport lock-in.
 import type {
   Check, ContextRef, CreateThreadInput, DecideInteractionOptions, Delivery, EngineSnapshot, EnvironmentMeta,
-  EnvironmentSettings, HarnessProbeResult, HealthStatus, Interaction, InteractionDecision,
-  LiveDiffResult, Mode, Project, QueuedTurn, Revision, RevisionDiff, Run, RunOutputPage,
-  RuntimeMode, SkillSummary, Thread, ThreadDetail, ThreadTranscript, UpdateProjectInput, UpdateThreadInput,
-  WorkspaceAttachment, WorkspaceFilePreview, WorkspaceFilesResult,
+  EnvironmentSettings, ForkThreadInput, HarnessProbeResult, HealthStatus, Interaction, InteractionDecision,
+  LiveDiffResult, MergeBackInput, MergeBackResult, Mode, Project, QueuedTurn, Revision, RevisionDiff, Run,
+  RunOutputPage, RuntimeMode, SkillSummary, Thread, ThreadDetail, ThreadTranscript, UpdateProjectInput,
+  UpdateThreadInput, WorkspaceAttachment, WorkspaceFilePreview, WorkspaceFilesResult,
 } from '@/types/protocol'
 
 export type TransportConfig = {
@@ -157,6 +157,10 @@ export function createEngineClient(getConfig: () => Readonly<TransportConfig>) {
       request<{ thread: Thread; run: Run | null }>('threads', { body: input }),
     updateThread: (threadId: string, input: UpdateThreadInput) =>
       request<Thread>('threads/' + enc(threadId), { method: 'PATCH', body: input }),
+    forkThread: (threadId: string, input?: ForkThreadInput) =>
+      request<{ thread: Thread }>('threads/' + enc(threadId) + '/fork', { body: input ?? {} }),
+    mergeBackThread: (threadId: string, input?: MergeBackInput) =>
+      request<MergeBackResult>('threads/' + enc(threadId) + '/merge-back', { body: input ?? {} }),
     deleteThread: (threadId: string, force = false) =>
       request<{ ok: boolean }>('threads/' + enc(threadId) + (force ? '?force=true' : ''), { method: 'DELETE' }),
     startRun: (
@@ -207,6 +211,7 @@ export function createEngineClient(getConfig: () => Readonly<TransportConfig>) {
         model?: string
         reasoning_effort?: string
         runtime_mode?: RuntimeMode
+        context_refs?: ContextRef[]
       },
     ) =>
       request<QueuedTurn>('threads/' + enc(threadId) + '/queue/' + enc(queueId), {
