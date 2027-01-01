@@ -5,8 +5,11 @@ Enforces the documentation invariants stated in AGENTS.md:
 
 - AGENTS.md is the only root rule surface and stays within 80 lines;
 - README.md links the developer entry points and llms.txt indexes tracked contracts;
-- living contracts and user guides under docs/user/, docs/architecture/, and docs/reference/ declare a one-line
-  routing header ('> 何时读：...' or '> When to read: ...');
+- living contracts and user guides under docs/user/, docs/architecture/, docs/concepts/, and docs/reference/
+  declare a one-line routing header ('> 何时读：...' or '> When to read: ...');
+- every tracked contract doc is linked from docs/README.md;
+- every tracked RFC is listed in docs/rfcs/README.md without duplicate numbers, active RFCs are linked from
+  llms.txt, and implemented/frozen RFCs are not;
 - paths named in AGENTS.md exist;
 - backticked repo paths in tracked docs exist on disk;
 - docs/governance/verifier-map.md is owned by AGENTS.md and points at real scripts;
@@ -16,6 +19,7 @@ Enforces the documentation invariants stated in AGENTS.md:
 """
 
 import os
+import posixpath
 import re
 import subprocess
 import sys
@@ -35,9 +39,16 @@ LLMS_ENTRYPOINTS = {
     *README_ENTRYPOINTS, "README.md", "README_EN.md", "CONTRIBUTING.md",
     "docs/developer-quickstart.en.md", "docs/rfcs/README.md",
 }
-CONTRACT_PREFIXES = ("docs/user/", "docs/architecture/", "docs/reference/")
+CONTRACT_PREFIXES = ("docs/user/", "docs/architecture/", "docs/concepts/", "docs/reference/")
 ROUTING_HEADER = re.compile(r"^>\s*(?:何时读：|When to read:)\s*\S")
 VERIFIER_MAP = "docs/governance/verifier-map.md"
+RFC_README = "docs/rfcs/README.md"
+RFC_FILE = re.compile(r"^docs/rfcs/(\d{3})-[^/]+\.md$")
+HISTORICAL_SECTION = re.compile(r"历史|history|historical|frozen|implemented|archive", re.IGNORECASE)
+STATUS_HEADER = re.compile(r"^(?:状态|Status)$", re.IGNORECASE)
+IMPLEMENTED = re.compile(r"\bImplemented\b")
+SEPARATOR_CELL = re.compile(r":?-{3,}:?")
+SECTION_HEADING = re.compile(r"^##\s+(.+?)\s*$")
 LINK = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
 SECTION_REFERENCE = re.compile(r"AGENTS\.md[^\n]{0,80}§\s*\d", re.IGNORECASE)
 PATH_TOKEN_PREFIXES = (
@@ -143,6 +154,122 @@ def check_contract_routing_headers(stats: dict[str, int]) -> None:
     stats["contracts"] = checked
 
 
+def local_link_targets(content: str) -> list[str]:
+    targets = []
+    for raw in LINK.findall(content):
+        target = raw.strip()
+        if not target or target.startswith(("#", "<")) or re.match(r"^[a-z]+://", target) or target.startswith("mailto:"):
+            continue
+        path_part = target.split("#", 1)[0]
+        if path_part:
+            targets.append(path_part)
+    return targets
+
+
+def check_readme_contracts(stats: dict[str, int]) -> None:
+    docs = set(tracked_docs())
+    if "docs/README.md" not in docs:
+        fail("docs/README.md must exist and be tracked")
+    linked = {
+        posixpath.normpath(posixpath.join("docs", target))
+        for target in local_link_targets(read("docs/README.md"))
+    }
+    contracts = sorted(path for path in docs if path.startswith(CONTRACT_PREFIXES))
+    missing = [path for path in contracts if path not in linked]
+    if missing:
+        fail(
+            f"docs/README.md is missing links to contract docs: {missing}; "
+            "link every tracked doc under docs/user/, docs/architecture/, docs/concepts/ or docs/reference/ "
+            "by its path relative to docs/"
+        )
+    stats["readme_contracts"] = len(contracts)
+
+
+def rfc_sections(content: str) -> list[tuple[str, list[str]]]:
+    sections: list[tuple[str, list[str]]] = [("", [])]
+    for line in content.splitlines():
+        heading = SECTION_HEADING.match(line)
+        if heading:
+            sections.append((heading.group(1), []))
+        else:
+            sections[-1][1].append(line)
+    return sections
+
+
+def check_rfc_registry(stats: dict[str, int]) -> None:
+    docs = set(tracked_docs())
+    if RFC_README not in docs:
+        fail(f"{RFC_README} must exist and be tracked")
+    if "llms.txt" not in docs:
+        fail("llms.txt must exist and be tracked")
+
+    rfc_files = sorted(path for path in docs if RFC_FILE.match(path))
+    by_number: dict[str, list[str]] = {}
+    for path in rfc_files:
+        match = RFC_FILE.match(path)
+        assert match is not None
+        by_number.setdefault(match.group(1), []).append(path)
+    duplicate_files = {number: paths for number, paths in by_number.items() if len(paths) > 1}
+    if duplicate_files:
+        fail(f"duplicate RFC number in docs/rfcs/: {duplicate_files}; keep one file per 3-digit RFC number")
+
+    readme = read(RFC_README)
+    linked = {
+        posixpath.normpath(posixpath.join("docs/rfcs", target))
+        for target in local_link_targets(readme)
+    }
+    unlisted = [path for path in rfc_files if path not in linked]
+    if unlisted:
+        fail(f"RFC files missing from {RFC_README}: {unlisted}; list every RFC in its status table")
+
+    table_numbers: dict[str, int] = {}
+    entries: list[tuple[str, bool]] = []
+    for heading, lines in rfc_sections(readme):
+        preamble = "\n".join(line for line in lines if not line.lstrip().startswith("|"))
+        historical = bool(HISTORICAL_SECTION.search(heading) or HISTORICAL_SECTION.search(preamble))
+        table_started = False
+        status_index: int | None = None
+        for line in lines:
+            stripped = line.strip()
+            if not stripped.startswith("|"):
+                table_started = False
+                status_index = None
+                continue
+            cells = [cell.strip() for cell in stripped.strip("|").split("|")]
+            if not table_started:
+                table_started = True
+                status_index = next(
+                    (index for index, cell in enumerate(cells) if STATUS_HEADER.match(cell)),
+                    None,
+                )
+                continue
+            if all(SEPARATOR_CELL.fullmatch(cell) for cell in cells):
+                continue
+            for cell in cells:
+                for target in local_link_targets(cell):
+                    resolved = posixpath.normpath(posixpath.join("docs/rfcs", target))
+                    match = RFC_FILE.match(resolved)
+                    if not match:
+                        continue
+                    number = match.group(1)
+                    table_numbers[number] = table_numbers.get(number, 0) + 1
+                    status = cells[status_index] if status_index is not None and status_index < len(cells) else ""
+                    entries.append((resolved, historical or bool(IMPLEMENTED.search(status))))
+
+    repeated = sorted(number for number, count in table_numbers.items() if count > 1)
+    if repeated:
+        fail(f"{RFC_README} tables list duplicate RFC numbers: {repeated}; keep one table row per RFC")
+
+    llms_targets = {posixpath.normpath(target) for target in local_link_targets(read("llms.txt"))}
+    active_missing = sorted({path for path, implemented in entries if not implemented and path not in llms_targets})
+    if active_missing:
+        fail(f"active RFCs missing from llms.txt: {active_missing}; add them to llms.txt")
+    frozen_leaked = sorted({path for path, implemented in entries if implemented and path in llms_targets})
+    if frozen_leaked:
+        fail(f"implemented/frozen RFCs must not be linked from llms.txt: {frozen_leaked}; remove them from llms.txt")
+    stats["rfcs"] = len(rfc_files)
+
+
 def check_agents_paths(stats: dict[str, int]) -> None:
     content = re.sub(r"```[\s\S]*?```", "", read("AGENTS.md"))
     checked = 0
@@ -245,6 +372,8 @@ CHECKS = (
     check_readme_entrypoints,
     check_llms_index,
     check_contract_routing_headers,
+    check_readme_contracts,
+    check_rfc_registry,
     check_agents_paths,
     check_doc_path_tokens,
     check_verifier_map,
@@ -268,6 +397,71 @@ def run_self_test() -> None:
         ("broken-index-link", {"llms.txt": "[API](docs/gone.md)\n"}, check_llms_index, "tracked documents"),
         ("missing-routing-header", {"docs/reference/api.md": "# API\n\nBody.\n"}, check_contract_routing_headers, "routing header"),
         ("missing-user-routing-header", {"docs/user/guide.md": "# Guide\n\nBody.\n"}, check_contract_routing_headers, "routing header"),
+        ("missing-concept-routing-header", {"docs/concepts/glossary.md": "# Glossary\n\nBody.\n"}, check_contract_routing_headers, "routing header"),
+        ("missing-concept-in-index", {**index, "docs/concepts/glossary.md": "> 何时读：术语\n"}, check_llms_index, "docs/concepts/glossary.md"),
+        ("orphan-contract-doc", {"docs/README.md": "# Docs\n", "docs/reference/api.md": "# API\n"}, check_readme_contracts, "docs/reference/api.md"),
+        (
+            "rfc-unlisted",
+            {
+                "docs/rfcs/README.md": "# RFCs\n\n## Active\n\n| Doc | Status | Scope |\n|---|---|---|\n| [RFC-008](008-x.md) | Draft | x |\n",
+                "docs/rfcs/008-x.md": "# RFC-008\n",
+                "docs/rfcs/009-new.md": "# RFC-009\n",
+                "llms.txt": "- [RFC-008](docs/rfcs/008-x.md)\n",
+            },
+            check_rfc_registry,
+            "009-new.md",
+        ),
+        (
+            "rfc-duplicate-file",
+            {
+                "docs/rfcs/README.md": "# RFCs\n",
+                "docs/rfcs/009-first.md": "# RFC-009\n",
+                "docs/rfcs/009-second.md": "# RFC-009\n",
+                "llms.txt": "# AgentHub\n",
+            },
+            check_rfc_registry,
+            "duplicate RFC number",
+        ),
+        (
+            "rfc-duplicate-row",
+            {
+                "docs/rfcs/README.md": (
+                    "# RFCs\n\n## Active\n\n| Doc | Status | Scope |\n|---|---|---|\n"
+                    "| [RFC-009](009-x.md) | Draft | x |\n\n"
+                    "## History\n\n| Old | Current |\n|---|---|\n| [RFC-009](009-x.md) | [arch](../architecture.md) |\n"
+                ),
+                "docs/rfcs/009-x.md": "# RFC-009\n",
+                "llms.txt": "# AgentHub\n",
+            },
+            check_rfc_registry,
+            "duplicate RFC numbers",
+        ),
+        (
+            "rfc-active-missing-llms",
+            {
+                "docs/rfcs/README.md": (
+                    "# RFCs\n\n## 方向与提案\n\n| 文档 | 状态 | 讨论范围 |\n|---|---|---|\n"
+                    "| [RFC-009](009-new.md) | Draft | x |\n"
+                ),
+                "docs/rfcs/009-new.md": "# RFC-009\n",
+                "llms.txt": "# AgentHub\n",
+            },
+            check_rfc_registry,
+            "active RFCs missing from llms.txt",
+        ),
+        (
+            "rfc-frozen-in-llms",
+            {
+                "docs/rfcs/README.md": (
+                    "# RFCs\n\n## 已落地的历史快照\n\n以下均为 **Implemented**。\n\n"
+                    "| 历史设计 | 现行契约 |\n|---|---|\n| [RFC-001](001-old.md) | [arch](../architecture.md) |\n"
+                ),
+                "docs/rfcs/001-old.md": "# RFC-001\n",
+                "llms.txt": "- [RFC-001](docs/rfcs/001-old.md)\n",
+            },
+            check_rfc_registry,
+            "must not be linked from llms.txt",
+        ),
         ("root-rule-file", {"CLAUDE.md": "# duplicate rules\n"}, check_root_rule_surface, "must not exist"),
         ("readme-entrypoint", {"README.md": "# no entry points\n"}, check_readme_entrypoints, "entry point"),
         ("broken-link", {"README.md": "[missing](docs/gone.md)\n"}, check_links, "missing target"),
@@ -316,11 +510,14 @@ def main() -> int:
         print(f"AGENTS.md path check ok ({stats['agents_paths']} paths)")
         print(f"doc path check ok ({stats['doc_paths']} paths)")
         print(f"contract routing header check ok ({stats['contracts']} contracts)")
+        print(f"README contract link check ok ({stats['readme_contracts']} contracts)")
+        print(f"RFC registry check ok ({stats['rfcs']} rfcs)")
         print(f"verifier-map check ok ({stats['verifier_scripts']} script paths)")
     print(
         f"doc SSOT ok (agents={stats['agents_paths']} paths, "
         f"docs={stats['doc_paths']} paths, "
         f"contracts={stats['contracts']}, "
+        f"rfcs={stats['rfcs']}, "
         f"verifiers={stats['verifier_scripts']} scripts)"
     )
     return 0

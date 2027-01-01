@@ -19,9 +19,14 @@
 - [Workspaces and file preview](docs/user/workspaces-and-files.md)
 - [Git worktrees and delivery](docs/user/git-and-delivery.md)
 
+## Core concepts
+
+- [Core glossary: Environment, Project, Thread, Turn/Run, Session Ref, Fork, Delegation, Skill, MCP](docs/concepts/glossary.md)
+
 ## Current architecture & contracts
 
 - [Architecture and ownership](docs/architecture.md)
+- [Security model and trust boundaries](docs/architecture/security.md)
 - [SQLite v3, physical workspace lock and recovery](docs/architecture/storage.md)
 - [Workspaces, file preview, checks and Git delivery](docs/architecture/delivery.md)
 - [Browser and desktop hosts](docs/architecture/desktop.md)
@@ -36,3 +41,4 @@
 - [RFC lifecycle](docs/rfcs/README.md)
 - [Remote access, relay and Agent IM](docs/rfcs/005-remote-access-and-evolution.md)
 - [Harness ecosystem and built-in agent](docs/rfcs/006-harness-ecosystem-and-builtin-agent.md)
+- [Session primitives, open skills and dual MCP](docs/rfcs/008-session-primitives-open-skills-dual-mcp.md)

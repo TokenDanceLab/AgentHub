@@ -10,6 +10,7 @@
 |---|---|---|
 | [RFC-005](005-remote-access-and-evolution.md) | Active Direction | 多设备、多环境、Connect、无状态 E2EE Relay 与团队协作的边界 |
 | [RFC-006](006-harness-ecosystem-and-builtin-agent.md) | Draft | 内置运行器、ACP 严格规范与多 Harness 适配判据 |
+| [RFC-008](008-session-primitives-open-skills-dual-mcp.md) | Active Direction | 会话原语（谱系 / Fork / Handoff / `run_items`）、开放 `SKILL.md` Skills、双向 MCP、多会话与多 Bot 协作，以及 `v0004` 迁移与三阶段交付 |
 
 ## 已落地的历史快照
 
@@ -27,5 +28,5 @@
 
 1. 在 Issue 中说明用户遇到的问题。涉及多模块边界、协议兼容性或持久化取舍时，再提交带编号的 Draft，写清约束、备选方案、迁移和验证办法。局部修正直接走 PR。
 2. 讨论中更新提案。Active Direction 表示认可演进方向，实际排期和待验目标见[路线图](../../ROADMAP.md)。
-3. 实现落地的 PR 同步更新正式架构、接口参考和受影响的指南，必要时追加[决策记录](../decisions.md)。在提案顶部标记 Implemented，链接到现行契约，移入上方历史表，并从 [llms.txt](../../llms.txt) 的活跃提案中移除。
-4. 冻结后保留原文。新设计另开提案并引用原编号。历史版本的行为查阅对应 Git 标签和发布说明。
+3. 实现落地的 PR 同步更新正式架构、接口参考和受影响的指南，必要时追加[决策记录](../decisions.md)。在提案顶部标记 Implemented，链接到现行契约，移入历史快照表，并从 [llms.txt](../../llms.txt) 的活跃提案中移除。
+4. 冻结后保留原文。**RFC 编号永久不复用**：已撤回、被替代或大幅改写的提案编号也不回收；新设计另取下一个未用编号并引用被替代编号。历史版本的行为查阅对应 Git 标签和发布说明。
