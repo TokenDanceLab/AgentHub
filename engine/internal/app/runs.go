@@ -85,6 +85,7 @@ func (s *Service) executeAgentRun(ctx context.Context, thread domain.Thread, run
 	if run.HarnessSessionRef != nil {
 		resumeID = *run.HarnessSessionRef
 	}
+	profile, _ := s.harnesses.Get(run.HarnessID)
 	req := domain.TurnRequest{
 		Owner:           domain.RunIdentity{ThreadID: thread.ThreadID, RunID: run.RunID, Attempt: run.Attempt},
 		ProjectID:       thread.ProjectID,
@@ -95,6 +96,7 @@ func (s *Service) executeAgentRun(ctx context.Context, thread domain.Thread, run
 		RuntimeMode:     runtimeMode,
 		Model:           run.Model,
 		ReasoningEffort: run.ReasoningEffort,
+		Session:         s.buildSessionSpec(ctx, thread, profile, runtimeMode, run.Instruction, sink),
 	}
 	var res domain.TurnResult
 	var err error

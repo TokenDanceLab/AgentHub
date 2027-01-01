@@ -103,8 +103,35 @@ func (s *Server) routes() *http.ServeMux {
 		out, err := svc.GetSnapshot(r.Context(), r.URL.Query().Get("thread_id"))
 		writeJSON(w, http.StatusOK, out, err)
 	})
+	mux.HandleFunc("GET /v2/skills", func(w http.ResponseWriter, r *http.Request) {
+		list, err := svc.ListSkills(r.Context(), r.URL.Query().Get("project_id"))
+		if list == nil {
+			list = []domain.SkillSummary{}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"skills": list}, err)
+	})
 	mux.HandleFunc("PATCH /v2/environment/settings", command(http.StatusOK, svc.UpdateEnvironmentSettings))
 
+	mux.HandleFunc("GET /v2/threads/{id}", func(w http.ResponseWriter, r *http.Request) {
+		out, err := svc.GetThreadDetail(r.Context(), r.PathValue("id"))
+		writeJSON(w, http.StatusOK, out, err)
+	})
+	mux.HandleFunc("GET /v2/threads/{id}/export", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		out, err := svc.ExportThread(r.Context(), r.PathValue("id"), q.Get("format"))
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, nil, err)
+			return
+		}
+		w.Header().Set("Content-Type", out.ContentType)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Cache-Control", "no-store")
+		if q.Get("download") == "1" {
+			w.Header().Set("Content-Disposition", attachmentDisposition(out.Filename))
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(out.Body)
+	})
 	mux.HandleFunc("GET /v2/threads/{id}/diff", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		out, err := svc.GetLiveDiff(r.Context(), r.PathValue("id"), q.Get("repo"), q.Get("cursor"))

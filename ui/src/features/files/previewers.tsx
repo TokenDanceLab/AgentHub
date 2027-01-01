@@ -5,7 +5,7 @@ import type { ReactNode } from 'react'
 import { File } from 'lucide-react'
 import { MessageResponse } from '@/components/ai-elements/Message'
 import { i18nStore, translate, type MessageKey } from '@/i18n'
-import type { FilePreviewKind, WorkspaceFilePreview } from '@/types/protocol'
+import type { WorkspaceFilePreview } from '@/types/protocol'
 
 export type PreviewRenderContext = {
   preview: WorkspaceFilePreview
@@ -156,32 +156,49 @@ function renderBinary({ preview }: PreviewRenderContext): ReactNode {
   )
 }
 
-const previewRegistry: Record<FilePreviewKind, PreviewRenderer> = {
-  pdf: renderPDF,
-  image: renderImage,
-  html: renderHTML,
-  markdown: renderMarkdown,
-  document: ctx => (
+const builtinPreviewRenderers = new Map<string, PreviewRenderer>([
+  ['pdf', renderPDF],
+  ['image', renderImage],
+  ['html', renderHTML],
+  ['markdown', renderMarkdown],
+  ['document', ctx => (
     <div className="file-doc-prose">
       <MessageResponse text={ctx.preview.text || t('files.emptyDocument')} streaming={false}/>
     </div>
-  ),
-  table: renderTable,
-  slides: renderSlides,
-  code: renderCode,
-  text: renderCode,
-  binary: renderBinary,
+  )],
+  ['table', renderTable],
+  ['slides', renderSlides],
+  ['code', renderCode],
+  ['text', renderCode],
+  ['binary', renderBinary],
+])
+
+// Stacked overrides keep disposal restorative: removing an override reveals the
+// previous renderer (built-in or earlier registration) instead of stranding a gap.
+const customPreviewRenderers = new Map<string, PreviewRenderer[]>()
+
+export function registerPreviewRenderer(kind: string, renderer: PreviewRenderer): () => void {
+  const stack = customPreviewRenderers.get(kind) ?? []
+  stack.push(renderer)
+  customPreviewRenderers.set(kind, stack)
+  let disposed = false
+  return () => {
+    if (disposed) return
+    disposed = true
+    const current = customPreviewRenderers.get(kind)
+    if (!current) return
+    const index = current.lastIndexOf(renderer)
+    if (index >= 0) current.splice(index, 1)
+    if (!current.length) customPreviewRenderers.delete(kind)
+  }
 }
 
-export function registerPreviewRenderer(kind: FilePreviewKind, renderer: PreviewRenderer) {
-  previewRegistry[kind] = renderer
-}
-
-export function supportsSourceToggle(kind: FilePreviewKind): boolean {
+export function supportsSourceToggle(kind: string): boolean {
   return kind === 'markdown' || kind === 'html'
 }
 
 export function renderArtifactPreview(ctx: PreviewRenderContext): ReactNode {
-  const renderer = previewRegistry[ctx.preview.kind] ?? renderBinary
+  const stack = customPreviewRenderers.get(ctx.preview.kind)
+  const renderer = (stack?.length ? stack[stack.length - 1] : builtinPreviewRenderers.get(ctx.preview.kind)) ?? renderBinary
   return renderer(ctx)
 }

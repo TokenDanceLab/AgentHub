@@ -18,6 +18,7 @@ export type InspectorTabContext = {
   isWorktree: boolean
   requestedFilePath?: string
   onPreviewFile?: (path: string) => void
+  onDuplicateThread?: () => void
 }
 
 export type InspectorTabDefinition = {
@@ -50,7 +51,14 @@ registerInspectorTab({
   label: (_ctx, t) => t('nav.overview'),
   icon: <LayoutList size={14}/>,
   isVisible: () => true,
-  render: ctx => <OverviewPane detail={ctx.detail} project={ctx.project} harnesses={ctx.harnesses}/>,
+  render: ctx => (
+    <OverviewPane
+      detail={ctx.detail}
+      project={ctx.project}
+      harnesses={ctx.harnesses}
+      onDuplicateThread={ctx.onDuplicateThread}
+    />
+  ),
 })
 
 registerInspectorTab({

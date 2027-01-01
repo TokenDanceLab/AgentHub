@@ -28,6 +28,7 @@ type runSink struct {
 
 	mu                sync.Mutex
 	filter            proc.OutputFilter
+	extraSecrets      []string
 	tail              []byte
 	sizes             []int
 	items             []domain.RunItem
@@ -45,8 +46,21 @@ func (s *runSink) configure(env []string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	filter.AddSecrets(s.extraSecrets...)
 	s.filter = filter
 	return nil
+}
+
+// addSecrets registers run-scoped secret values such as resolved outbound MCP
+// credentials with the output filter. Values survive a later configure call.
+func (s *runSink) addSecrets(secrets []string) {
+	if len(secrets) == 0 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.extraSecrets = append(s.extraSecrets, secrets...)
+	s.filter.AddSecrets(secrets...)
 }
 
 func (s *runSink) Redact(text string) string { return s.filter.Text(text) }

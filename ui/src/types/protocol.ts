@@ -13,6 +13,41 @@ export type HealthStatus = {
   seq: number
 }
 
+export type EnvRef = {
+  name: string
+  from: 'env'
+}
+
+export type HeaderRef = {
+  name: string
+  from: 'env'
+  template: string
+}
+
+export type MCPServerTransport = 'stdio' | 'http'
+
+export type MCPServerConfig = {
+  name: string
+  transport: MCPServerTransport
+  command?: string
+  args?: string[]
+  url?: string
+  env?: EnvRef[]
+  headers?: HeaderRef[]
+  enabled?: boolean
+}
+
+export type SkillSource = 'project' | 'data' | 'user'
+
+export type SkillSummary = {
+  name: string
+  description?: string
+  source: SkillSource
+  path: string
+  user_invocable: boolean
+  disabled: boolean
+}
+
 export type EnvironmentSettings = {
   default_env_mode: EnvMode
   worktree_root: string
@@ -20,6 +55,8 @@ export type EnvironmentSettings = {
   default_runtime_mode: RuntimeMode
   enabled_harnesses?: string[]
   custom_harnesses?: CustomHarnessProfile[]
+  mcp_servers?: MCPServerConfig[]
+  disabled_skills?: string[]
 }
 
 export type HarnessSetupHints = {
@@ -55,6 +92,8 @@ export type ProjectSettings = {
   default_runtime_mode?: RuntimeMode | ''
   default_branch?: string
   ignore_repositories?: string[]
+  mcp_servers?: MCPServerConfig[]
+  disabled_skills?: string[]
 }
 
 export type ChildRepo = {
@@ -104,6 +143,18 @@ export type Project = {
   updated_at: number
 }
 
+export type HarnessCapabilities = {
+  interactive_permissions: boolean
+  session_resume: boolean
+  structured_stream?: boolean
+  streaming?: boolean
+  mcp_stdio?: boolean
+  mcp_http?: boolean
+  native_skills?: boolean
+  session_fork?: boolean
+  steer?: boolean
+}
+
 export type Harness = {
   id: string
   display_name: string
@@ -113,11 +164,7 @@ export type Harness = {
   auth_env_keys?: string[]
   setup_hints?: HarnessSetupHints
   custom?: boolean
-  capabilities: {
-    interactive_permissions: boolean
-    session_resume: boolean
-    structured_stream?: boolean
-  }
+  capabilities: HarnessCapabilities
 }
 
 export type HarnessOptionChoice = {
@@ -142,6 +189,9 @@ export type HarnessProbeResult = {
   auth_required?: boolean
   session_resume?: boolean
   session_resume_method?: 'resume' | 'load'
+  mcp_stdio?: boolean
+  mcp_http?: boolean
+  mcp_sse?: boolean
   version?: string
   reason?: string
   auth_methods?: HarnessAuthMethod[]
@@ -394,6 +444,7 @@ export type Delivery = {
 
 export type ThreadDetail = {
   thread: Thread
+  active_session_ref?: string
   runs: Run[] | null
   queue?: QueuedTurn[] | null
   interactions: Interaction[] | null

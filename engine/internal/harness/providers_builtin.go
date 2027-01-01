@@ -50,7 +50,7 @@ func (codexAdapter) Profile() domain.HarnessProfile {
 	return domain.HarnessProfile{
 		ID: "codex-acp", DisplayName: "Codex (ACP)", Protocol: "acp", Executable: "codex-acp", PromptMode: "acp", OutputFormat: "acp",
 		AuthEnvKeys:  []string{"OPENAI_API_KEY", "OPENAI_BASE_URL"},
-		Capabilities: domain.HarnessCapabilities{Streaming: true, InteractivePermissions: true, SessionResume: true},
+		Capabilities: domain.HarnessCapabilities{Streaming: true, InteractivePermissions: true, SessionResume: true, MCPStdio: true},
 		SetupHints: &domain.HarnessSetupHints{
 			Install:    "npm i -g @zed-industries/codex-acp",
 			Login:      "codex login",
@@ -146,7 +146,7 @@ func (claudeAdapter) Profile() domain.HarnessProfile {
 	return domain.HarnessProfile{
 		ID: "claude-acp", DisplayName: "Claude Code (ACP)", Protocol: "acp", Executable: "claude-agent-acp", PromptMode: "acp", OutputFormat: "acp",
 		AuthEnvKeys:  []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL"},
-		Capabilities: domain.HarnessCapabilities{Streaming: true, InteractivePermissions: true, SessionResume: true},
+		Capabilities: domain.HarnessCapabilities{Streaming: true, InteractivePermissions: true, SessionResume: true, MCPStdio: true},
 		SetupHints: &domain.HarnessSetupHints{
 			Install:    "npm i -g @agentclientprotocol/claude-agent-acp",
 			Login:      "claude login",
@@ -200,7 +200,7 @@ func (opencodeAdapter) Profile() domain.HarnessProfile {
 	return domain.HarnessProfile{
 		ID: "opencode-acp", DisplayName: "OpenCode (ACP)", Protocol: "acp", Executable: "opencode", Args: []string{"acp"}, PromptMode: "acp", OutputFormat: "acp",
 		AuthEnvKeys:  []string{"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "OPENROUTER_API_KEY", "GEMINI_API_KEY"},
-		Capabilities: domain.HarnessCapabilities{Streaming: true, InteractivePermissions: true, SessionResume: true},
+		Capabilities: domain.HarnessCapabilities{Streaming: true, InteractivePermissions: true, SessionResume: true, MCPStdio: true},
 		SetupHints: &domain.HarnessSetupHints{
 			Install:    "npm i -g opencode-ai",
 			Login:      "opencode auth login",
@@ -255,7 +255,7 @@ func (agyAdapter) Profile() domain.HarnessProfile {
 	return domain.HarnessProfile{
 		ID: "agy", DisplayName: "Antigravity (ACP)", Protocol: "acp", Executable: "agy", Args: []string{"acp"}, PromptMode: "acp", OutputFormat: "acp",
 		AuthEnvKeys:  []string{"GEMINI_API_KEY"},
-		Capabilities: domain.HarnessCapabilities{Streaming: true, InteractivePermissions: true, SessionResume: true},
+		Capabilities: domain.HarnessCapabilities{Streaming: true, InteractivePermissions: true, SessionResume: true, MCPStdio: true},
 		SetupHints: &domain.HarnessSetupHints{
 			Install:    "Install Antigravity CLI (agy)",
 			Login:      "agy auth login",
@@ -275,7 +275,7 @@ func (tdagentAdapter) Profile() domain.HarnessProfile {
 	return domain.HarnessProfile{
 		ID: "tdagent-acp", DisplayName: "TokenDance Agent (ACP)", Protocol: "acp", Executable: "tdagent", Args: []string{"acp"}, PromptMode: "acp", OutputFormat: "acp",
 		AuthEnvKeys:  []string{"AGENT_BASE_URL", "AGENT_MODEL", "AGENT_API_KEY"},
-		Capabilities: domain.HarnessCapabilities{Streaming: true, SessionResume: true},
+		Capabilities: domain.HarnessCapabilities{Streaming: true, SessionResume: true, MCPStdio: true},
 		SetupHints: &domain.HarnessSetupHints{
 			Install: "go install github.com/TokenDanceLab/agent-sdk-go/cmd/tdagent@latest",
 			Login:   "Set AGENT_API_KEY and AGENT_MODEL",

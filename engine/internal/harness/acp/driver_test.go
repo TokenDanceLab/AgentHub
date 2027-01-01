@@ -176,6 +176,25 @@ type agent struct {
 	authenticated bool
 	model         string
 	effort        string
+	mcpSeen       []sdk.McpServer
+}
+
+func (a *agent) mcpMode() bool { return strings.HasPrefix(a.mode, "mcp-") }
+
+func (a *agent) variant(name string) bool {
+	return a.mode == name || strings.HasSuffix(a.mode, "-"+name)
+}
+
+func (a *agent) acceptSession(cwd string, servers []sdk.McpServer, requireList bool) {
+	if a.mcpMode() {
+		dir, err := os.Getwd()
+		if err != nil || os.Getenv("TEST_ACP_CHILD") != "run" || !filepath.IsAbs(cwd) || !strings.EqualFold(dir, cwd) || (requireList && servers == nil) {
+			os.Exit(6)
+		}
+		a.mcpSeen = append([]sdk.McpServer(nil), servers...)
+		return
+	}
+	checkSession(cwd, servers, requireList)
 }
 
 func sampleConfigOptions(currentModel, currentEffort string) []sdk.SessionConfigOption {
@@ -213,9 +232,13 @@ func (a *agent) Initialize(_ context.Context, p sdk.InitializeRequest) (sdk.Init
 	if p.ProtocolVersion != sdk.ProtocolVersionNumber {
 		return sdk.InitializeResponse{}, errors.New("wrong version")
 	}
-	caps := sdk.AgentCapabilities{LoadSession: a.mode != "acp" && a.mode != "resume-only"}
-	if a.mode == "resume-only" || a.mode == "both" {
+	caps := sdk.AgentCapabilities{LoadSession: a.mode != "acp" && !a.variant("resume-only")}
+	if a.variant("resume-only") || a.variant("both") {
 		caps.SessionCapabilities.Resume = &sdk.SessionResumeCapabilities{}
+	}
+	if a.mode == "mcp-http-on" || strings.Contains(a.mode, "mcp-http-on") {
+		caps.McpCapabilities.Http = true
+		caps.McpCapabilities.Sse = true
 	}
 	if a.mode == "config" {
 		caps.SessionCapabilities.Close = &sdk.SessionCloseCapabilities{}
@@ -246,7 +269,7 @@ func checkSession(cwd string, servers []sdk.McpServer, requireList bool) {
 }
 
 func (a *agent) NewSession(_ context.Context, p sdk.NewSessionRequest) (sdk.NewSessionResponse, error) {
-	checkSession(p.Cwd, p.McpServers, true)
+	a.acceptSession(p.Cwd, p.McpServers, true)
 	if (a.mode == "auth-flow" || a.mode == "auth-denied") && !a.authenticated {
 		return sdk.NewSessionResponse{}, sdk.NewAuthRequired("auth required")
 	}
@@ -280,7 +303,7 @@ func (a *agent) CloseSession(_ context.Context, _ sdk.CloseSessionRequest) (sdk.
 	return sdk.CloseSessionResponse{}, nil
 }
 func (a *agent) ResumeSession(_ context.Context, p sdk.ResumeSessionRequest) (sdk.ResumeSessionResponse, error) {
-	checkSession(p.Cwd, p.McpServers, false) // mcpServers is optional for session/resume.
+	a.acceptSession(p.Cwd, p.McpServers, false) // mcpServers is optional for session/resume.
 	switch p.SessionId {
 	case "session":
 		return sdk.ResumeSessionResponse{}, nil
@@ -291,7 +314,7 @@ func (a *agent) ResumeSession(_ context.Context, p sdk.ResumeSessionRequest) (sd
 	}
 }
 func (a *agent) LoadSession(ctx context.Context, p sdk.LoadSessionRequest) (sdk.LoadSessionResponse, error) {
-	checkSession(p.Cwd, p.McpServers, true)
+	a.acceptSession(p.Cwd, p.McpServers, true)
 	if p.SessionId != "session" {
 		return sdk.LoadSessionResponse{}, errors.New("private session details")
 	}
@@ -313,6 +336,15 @@ func (a *agent) Prompt(ctx context.Context, p sdk.PromptRequest) (sdk.PromptResp
 		os.Exit(7)
 	}
 	mode := p.Prompt[0].Text.Text
+	if a.mcpMode() {
+		encoded, _ := json.Marshal(a.mcpSeen)
+		for _, update := range []sdk.SessionUpdate{sdk.UpdateAgentMessageText(string(encoded))} {
+			if err := a.conn.SessionUpdate(ctx, sdk.SessionNotification{SessionId: p.SessionId, Update: update}); err != nil {
+				return sdk.PromptResponse{}, err
+			}
+		}
+		return sdk.PromptResponse{StopReason: sdk.StopReasonEndTurn}, nil
+	}
 	if mode == "prompt-failed" {
 		return sdk.PromptResponse{}, sdk.NewInternalError("private prompt details")
 	}

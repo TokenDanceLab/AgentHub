@@ -12,6 +12,7 @@
 | [接入 Agent 与 Bot](user/agents-and-bots.md) | 内置运行器探测、模型与思考强度、自定义 ACP/CLI Agent、权限护栏与排队续聊 |
 | [工作区与文件预览](user/workspaces-and-files.md) | 普通文件夹、多仓目录、Scratch 临时区、`@file` 引用与多格式产物预览 |
 | [Git 工作树与交付](user/git-and-delivery.md) | 代码仓库的 `Local` / `Worktree` 切换、实时 Diff、`agenthub.json` 检查与分支交付 |
+| [Skills、MCP 与会话记录](user/skills-and-mcp.md) | 放置与调用 `SKILL.md`、禁用 Skill、配置 `${ENV}` 出向 MCP Server 与能力矩阵、复制 Thread ID / Session ID 与导出线程记录 |
 
 ## 2. 核心概念（`concepts/`）
 
@@ -35,7 +36,7 @@
 
 | 文档 | 用途 |
 |---|---|
-| [本机 HTTP 与 SSE API](reference/local-api.md) | 配对鉴权、REST 端点、队列、交互决定、文件与预览、交付回执、运行项与 SSE 游标补读 |
+| [本机 HTTP 与 SSE API](reference/local-api.md) | 配对鉴权、REST 端点、队列、交互决定、文件与预览、技能列表、线程导出、交付回执、运行项与 SSE 游标补读 |
 | [Harness Profile 与 ACP 接入](reference/harnesses.md) | Profile 配置格式、`ProviderAdapter` 模型发现、会话续接、T0/T1/T2 权限分级与 `RuntimeMode` |
 
 ## 5. 演进路线与提案

@@ -25,6 +25,7 @@ type Store interface {
 	ReconcileStore
 
 	ReadSnapshot(ctx context.Context, selectedThreadID string) (EngineSnapshot, error)
+	ReadThreadDetail(ctx context.Context, threadID string) (ThreadDetail, error)
 
 	GetEnvironment(ctx context.Context) (EnvironmentMeta, error)
 	UpdateEnvironmentSettings(ctx context.Context, settings EnvironmentSettings, nowMillis int64) (EnvironmentMeta, error)

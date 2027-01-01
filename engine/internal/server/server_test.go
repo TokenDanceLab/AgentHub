@@ -21,13 +21,43 @@ import (
 )
 
 type fakeService struct {
-	snapshotErr  error
-	events       chan domain.LiveEvent
-	subscribed   chan context.Context
-	subscribeErr error
-	resolve      func(rel string) (string, string, int64, error)
-	approved     *domain.ApproveCommandInput
-	decided      *domain.DecideInteractionInput
+	snapshotErr     error
+	events          chan domain.LiveEvent
+	subscribed      chan context.Context
+	subscribeErr    error
+	resolve         func(rel string) (string, string, int64, error)
+	approved        *domain.ApproveCommandInput
+	decided         *domain.DecideInteractionInput
+	threadDetail    *domain.ThreadDetail
+	threadDetailErr error
+	skills          []domain.SkillSummary
+	skillsErr       error
+	export          *domain.ThreadExport
+	exportErr       error
+}
+
+func (f *fakeService) GetThreadDetail(_ context.Context, id string) (domain.ThreadDetail, error) {
+	if f.threadDetailErr != nil {
+		return domain.ThreadDetail{}, f.threadDetailErr
+	}
+	if f.threadDetail != nil {
+		return *f.threadDetail, nil
+	}
+	return domain.ThreadDetail{Thread: domain.Thread{ThreadID: id}}, nil
+}
+
+func (f *fakeService) ListSkills(_ context.Context, _ string) ([]domain.SkillSummary, error) {
+	return f.skills, f.skillsErr
+}
+
+func (f *fakeService) ExportThread(_ context.Context, threadID, format string) (domain.ThreadExport, error) {
+	if f.exportErr != nil {
+		return domain.ThreadExport{}, f.exportErr
+	}
+	if f.export != nil {
+		return *f.export, nil
+	}
+	return domain.ThreadExport{Format: format, ContentType: "text/markdown; charset=utf-8", Filename: "agenthub-thread.md", Body: []byte("# " + threadID + "\n")}, nil
 }
 
 func (*fakeService) GetHealth(_ context.Context) (domain.HealthStatus, error) {

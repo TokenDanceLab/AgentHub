@@ -4,7 +4,7 @@ import type {
   Check, CreateThreadInput, DecideInteractionOptions, Delivery, EngineSnapshot, EnvironmentMeta,
   EnvironmentSettings, HarnessProbeResult, HealthStatus, Interaction, InteractionDecision,
   LiveDiffResult, Mode, Project, QueuedTurn, Revision, RevisionDiff, Run, RunOutputPage,
-  RuntimeMode, Thread, UpdateProjectInput, UpdateThreadInput, WorkspaceAttachment,
+  RuntimeMode, SkillSummary, Thread, ThreadDetail, UpdateProjectInput, UpdateThreadInput, WorkspaceAttachment,
   WorkspaceFilePreview, WorkspaceFilesResult,
 } from '@/types/protocol'
 
@@ -102,7 +102,35 @@ export function createEngineClient(getConfig: () => Readonly<TransportConfig>) {
     health: (signal?: AbortSignal) => request<HealthStatus>('health', { signal }),
     snapshot: (thread = '', signal?: AbortSignal) =>
       request<EngineSnapshot>('snapshot' + (thread ? '?thread_id=' + enc(thread) : ''), { signal }),
+    getThread: (threadId: string, signal?: AbortSignal) =>
+      request<ThreadDetail>('threads/' + enc(threadId), { signal }),
+    exportThread: async (threadId: string, format: 'md' | 'json'): Promise<string> => {
+      const cfg = getConfig()
+      const base = normalizedBase(cfg)
+      const url = `${base}/v2/threads/${enc(threadId)}/export?format=${enc(format)}`
+      const headers: Record<string, string> = {}
+      if (cfg.bearerToken) {
+        headers['Authorization'] = `Bearer ${cfg.bearerToken}`
+      }
+      const response = await fetch(url, {
+        mode: base ? 'cors' : 'same-origin',
+        redirect: 'error',
+        ...(Object.keys(headers).length > 0 ? { headers } : {}),
+      })
+      if (!response.ok) {
+        const error = await response.json().catch(() => null)
+        throw new ApiError(
+          response.status,
+          error?.code ?? 'HTTP_ERROR',
+          error?.message ?? response.statusText,
+          error?.details ?? null,
+        )
+      }
+      return response.text()
+    },
     pair: (code: string) => request<{ ok: boolean }>('pair', { body: { code } }),
+    listSkills: (projectId?: string, signal?: AbortSignal) =>
+      request<{ skills: SkillSummary[] }>('skills' + (projectId ? '?project_id=' + enc(projectId) : ''), { signal }),
     updateEnvironmentSettings: (settings: EnvironmentSettings) =>
       request<EnvironmentMeta>('environment/settings', { method: 'PATCH', body: settings }),
     probeHarness: (harnessId: string) =>

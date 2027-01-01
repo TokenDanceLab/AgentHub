@@ -20,13 +20,17 @@
 
 GET 不带正文。JSON 正文最多 1 MiB，提交单个对象，拒绝未知字段和尾随内容。仅路径参数的动作接受空正文或 `{}`。正文若重复提供路径中的 ID，必须一致。
 
+<a id="skills-and-export"></a>
 ## 读取与环境设置
 
 | 路径 | 说明 |
 |---|---|
 | `GET /v2/health` | 轻量级存活性与新鲜度探针，返回 `{"ok":true,"environment_id":"…","epoch":1,"seq":…}`，供前端连接监督器切回前台或网络恢复时探活。 |
 | `GET /v2/snapshot` | 返回 `seq`、`environment`、`projects`、`threads`、`thread_summaries`、`harnesses`、`harness_installed`（无子进程 `PATH` 检测）、`harness_status`（按需探测缓存）、`harness_commands`（按运行器 ID 存放的内存级 ACP 斜杠命令，见[输出项与运行器命令](#run-items)）和 `check_templates`。追加 `?thread_id=…` 获取 `selected`，未知线程返回 404。 |
-| `PATCH /v2/environment/settings` | 更新本机默认设置（`default_env_mode`、`worktree_root`、`branch_prefix`、`default_runtime_mode`、`enabled_harnesses`、`custom_harnesses`），热重载自定义运行器，200 返回 `EnvironmentMeta`。 |
+| `GET /v2/threads/{id}` | 返回单个线程的 `ThreadDetail`：`thread`、`active_session_ref`（可选，取该线程各 Run 中最近一个非空 `harness_session_ref`，无则省略）、`runs`、`queue?`、`review?`、`interactions`、`revisions`、`checks`、`decisions`、`deliveries`、`allowed_actions`、`blockers`。不返回全量快照；未知线程返回 404。 |
+| `GET /v2/skills?project_id=…` | 返回 `{"skills":[…]}`，每项为 `SkillSummary`：`name`、`description`、`source`（`project` / `data` / `user`）、`path`、`user_invocable`、`disabled`。带 `project_id` 时合并环境级与项目级 `disabled_skills` 并额外扫描项目根；省略时只扫描数据目录与用户目录且仅应用环境级禁用；无结果为 `[]`；未知项目返回 404。发现顺序与禁用规则见[Skills、MCP 与会话记录](../user/skills-and-mcp.md)。 |
+| `GET /v2/threads/{id}/export` | 导出线程记录。`format` 省略默认 `md`，支持 `md` / `markdown` / `json`，其它值返回 400 `INVALID_REQUEST`；成功 200 返回正文，`Content-Type` 为 `text/markdown; charset=utf-8` 或 `application/json; charset=utf-8`，固定带 `X-Content-Type-Options: nosniff` 与 `Cache-Control: no-store`；追加 `&download=1` 时附加 `Content-Disposition: attachment; filename="agenthub-<slug>-<id8>.<ext>"`（文件名已清洗）。JSON 顶层为 `schema`（固定 `"agenthub.thread_export.v1"`）、`exported_at`、`thread`、`active_session_ref?` 与 `runs[]`（`run_id`、`attempt`、`harness_id`、`model?`、`reasoning_effort?`、`runtime_mode`、`state`、`instruction`、`created_at`、`started_at?`、`finished_at?`、`error_code?`、`error_message?`、`truncated?`、`items[]`）。只包含已脱敏落盘内容，不导出审批载荷与附件；未知线程返回 404。 |
+| `PATCH /v2/environment/settings` | 更新本机默认设置（`default_env_mode`、`worktree_root`、`branch_prefix`、`default_runtime_mode`、`enabled_harnesses`、`custom_harnesses`、`mcp_servers`、`disabled_skills`），热重载自定义运行器，200 返回 `EnvironmentMeta`。`mcp_servers` 与 `disabled_skills` 省略时保留原值、显式传 `[]` 清空；写入前校验 MCP 配置，`disabled_skills` 小写化、去空白并去重。 |
 | `GET /v2/harnesses` | `{"harnesses":[…]}`，列出[运行器配置](harnesses.md)。 |
 | `GET /v2/threads/{id}/diff` | 实时计算工作区 Diff（含未跟踪文件）。多仓项目支持 `?repo=<rel_path>`，分页支持 `?cursor=…`。200 返回 `LiveDiffResult`。 |
 | `GET /v2/threads/{id}/files` | 列出并模糊筛选线程工作区内的相对文件路径（`?q=…&limit=…`，Git 仓库自动遵循 `.gitignore`），用于 `@file` 引用与工作区文件浏览器。 |
@@ -47,9 +51,9 @@ GET 不带正文。JSON 正文最多 1 MiB，提交单个对象，拒绝未知�
 
 | 请求 | 输入 | 成功响应 |
 |---|---|---|
-| `POST /v2/harnesses/{id}/probe` | 空 | 200 `ProbeResult`（含 `auth_required`、`models`、`current_model`、`thought_levels`、`current_thought_level`） |
-| `POST /v2/projects` | `workspace_root`、`name?`、`settings?`。任意已授权目录 | 201 `Project`（重复路径返回已有项目） |
-| `PATCH /v2/projects/{id}` | `name?`、`pinned?`、`state?`、`settings?` | 200 `Project` |
+| `POST /v2/harnesses/{id}/probe` | 空 | 200 `ProbeResult`（含 `auth_required`、`models`、`current_model`、`thought_levels`、`current_thought_level`，以及 ACP 探测的 `mcp_stdio`、`mcp_http`、`mcp_sse`） |
+| `POST /v2/projects` | `workspace_root`、`name?`、`settings?`（含 `mcp_servers?`、`disabled_skills?`，校验与规范化同环境设置）。任意已授权目录 | 201 `Project`（重复路径返回已有项目） |
+| `PATCH /v2/projects/{id}` | `name?`、`pinned?`、`state?`、`settings?`（含 `mcp_servers?`、`disabled_skills?`；省略的数组字段保留原值，`[]` 清空） | 200 `Project` |
 | `DELETE /v2/projects/{id}` | 空 | 200 `{"ok":true}`（软归档，不删磁盘文件） |
 | `POST /v2/projects/{id}/git-init` | 空，将普通文件夹初始化为 Git 仓库 | 200 `Project` |
 | `POST /v2/projects/{id}/approve-command` | `command_parts`（推荐，字符串数组，与 `agenthub.json` 逐项 argv 一致）或 `command` / `command_text`（单字符串兼容），批准 `agenthub.json` 中的检查或 setup 命令 | 200 `Project` |
@@ -68,6 +72,23 @@ GET 不带正文。JSON 正文最多 1 MiB，提交单个对象，拒绝未知�
 | `POST /v2/decisions` | `thread_id`、`revision_id`、`expected_revision_digest`、`verdict`、`mode?`、`comment?`、`target_digest?` | 201 `Decision` |
 
 新建线程并立即启动失败时，错误的 `details.created_thread_id` 指向已创建的线程，先打开它再重发消息，避免重复创建 Worktree。
+
+<a id="mcp-config"></a>
+### 出向 MCP 配置对象与错误
+
+环境设置与项目设置的 `mcp_servers` 数组元素为 `MCPServerConfig`：
+
+| 字段 | 约定 |
+|---|---|
+| `name` | 必填，匹配 `^[a-z][a-z0-9_-]*$` 且 ≤48 字符；`agenthub`、`agenthub-collab`、`agenthub_collab` 为保留名。 |
+| `transport` | `stdio` 或 `http`。 |
+| `command`、`args`、`env` | 仅 `stdio`。`command` 必填（≤1,024 字符，无控制字符）；`args` 最多 64 项、每项 ≤4,096 字节且不含 NUL；`env` 元素为 `{"name":"[A-Z_][A-Z0-9_]*","from":"env"}`，表示从宿主环境取值。 |
+| `url`、`headers` | 仅 `http`。`url` 必填（≤2,048 字符、绝对 `http(s)` URL、不得内嵌用户凭据），可含 `${ENV}` 占位符；`headers` 元素为 `{"name":…,"from":"env","template":"Bearer ${ENV}"}`，`from` 必须为 `env`，模板 ≤1,024 字符且至少引用一个 `${ENV}`。 |
+| `enabled` | 可选布尔；显式 `false` 可在该层禁用 server。项目层同名项整体覆盖环境层，因此项目传 `enabled: false` 可关闭环境级配置。 |
+
+- 持久化配置只接受 `${ENV}` 引用，不接受明文凭据。含字面密钥或占位符越界的配置返回 422 `mcp_config_secret_literal`（例如 `Authorization: Bearer sk-…`、不含 `${ENV}` 的鉴权头、URL 内嵌凭据、敏感查询参数字面值、非法或未闭合占位符、`from` 不是 `env` 的引用）；结构性错误返回 422 `mcp_config_invalid`（名称非法/保留、未知传输、缺少必填字段或混用互斥字段、URL 非绝对 `http(s)`、参数/头部数量或长度越界、控制字符等）。错误消息不会回显配置值。
+- 环境设置与项目设置按 `name` 合并：项目同名定义整体替换环境定义；两层 `mcp_servers` 与 `disabled_skills` 在 PATCH 中省略保持原值、`[]` 清空。
+- 保存时校验通过不代表本轮一定注入：Run 启动时缺失或为空的 `${ENV}` 变量会使整台 server 被跳过并产生 `notice`（`mcp_server_skipped_missing_env`），不会由保存接口返回 422。完整行为与能力矩阵见[Skills、MCP 与会话记录](../user/skills-and-mcp.md)。
 
 ### 交互决定语义
 
@@ -114,4 +135,4 @@ GET 不带正文。JSON 正文最多 1 MiB，提交单个对象，拒绝未知�
 
 ## 错误处理
 
-[错误响应](../../engine/internal/server/errors.go)包含 `code`、`message` 和可空 `details`。程序按 `code` 分支：400 检查输入，401 重新配对，403 核对来源/路径/CSRF，404 核对 ID，409 常见于 `THREAD_BUSY`、`WORKSPACE_DIRTY`、`STALE_REVISION`、`TARGET_MOVED`、`IDEMPOTENCY_KEY_CONFLICT`、`INTERACTION_CLOSED`、`COMMAND_APPROVAL_REQUIRED`，413 为超限，422 常见于 `GIT_REQUIRED` 或不支持快照，429 表示 `RATE_LIMITED`，503 表示存储/运行器/需登录（`AUTH_REQUIRED`）/进程资源暂不可用。Run 异步失败时以 `error_code` 记录原因，例如 `WORKTREE_SETUP_FAILED`（未批准的 `worktree_setup` 不会执行，已批准命令失败或非法时在首个 Agent 轮次前终止并可在修复后重试）。
+[错误响应](../../engine/internal/server/errors.go)包含 `code`、`message` 和可空 `details`。程序按 `code` 分支：400 检查输入，401 重新配对，403 核对来源/路径/CSRF，404 核对 ID，409 常见于 `THREAD_BUSY`、`WORKSPACE_DIRTY`、`STALE_REVISION`、`TARGET_MOVED`、`IDEMPOTENCY_KEY_CONFLICT`、`INTERACTION_CLOSED`、`COMMAND_APPROVAL_REQUIRED`，413 为超限，422 常见于 `GIT_REQUIRED`、不支持快照、`mcp_config_invalid`、`mcp_config_secret_literal`，429 表示 `RATE_LIMITED`，503 表示存储/运行器/需登录（`AUTH_REQUIRED`）/进程资源暂不可用。导出接口的 `format` 非 `md` / `markdown` / `json` 时返回 400 `INVALID_REQUEST`。Run 异步失败时以 `error_code` 记录原因，例如 `WORKTREE_SETUP_FAILED`（未批准的 `worktree_setup` 不会执行，已批准命令失败或非法时在首个 Agent 轮次前终止并可在修复后重试）。

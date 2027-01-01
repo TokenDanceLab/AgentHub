@@ -10,6 +10,7 @@ import {
   type HarnessProbeResult, type Project, type RuntimeMode,
 } from '@/lib/api'
 import { projectName } from '@/features/projects/ProjectsRail'
+import { useProjectSkills } from '@/lib/useProjectSkills'
 
 function defaultEnvModeFor(project: Project, env?: EnvironmentSettings): EnvMode {
   const canWorktree = project.vcs.kind === 'git' && !!project.vcs.has_commits
@@ -41,6 +42,7 @@ export function DraftThreadCanvas({
   defaultHarnessId,
   online,
   locked,
+  refreshKey,
   onCreated,
   onInitGit,
   onError,
@@ -60,6 +62,7 @@ export function DraftThreadCanvas({
   defaultHarnessId: string
   online: boolean
   locked: boolean
+  refreshKey?: number
   onCreated: (threadId: string, notice?: string) => void
   onInitGit: () => void
   onError: (error: unknown) => void
@@ -79,6 +82,7 @@ export function DraftThreadCanvas({
   const [submitting, setSubmitting] = useState(false)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const prompt = usePromptDraft('draft:' + project.project_id)
+  const skills = useProjectSkills(project.project_id, online, refreshKey)
 
   useEffect(() => {
     setEnvMode(defaultEnvModeFor(project, environment))
@@ -204,6 +208,7 @@ export function DraftThreadCanvas({
           searchFiles={online ? searchFiles : undefined}
           onUploadAttachment={online ? uploadAttachment : undefined}
           slashCommands={slashCommands}
+          skills={skills}
           harnessCommands={harnessCommands}
           history={[]}
           canStart={online && !locked && !submitting}

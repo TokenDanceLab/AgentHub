@@ -98,13 +98,14 @@ func (r *Registry) ValidateCustomProfiles(in []domain.HarnessProfile) ([]domain.
 			p.Capabilities.Streaming = true
 			p.Capabilities.InteractivePermissions = true
 			p.Capabilities.SessionResume = true
+			p.Capabilities.MCPStdio = true
 		} else {
 			p.PromptMode = cmp.Or(strings.TrimSpace(raw.PromptMode), "arg")
 			p.OutputFormat = cmp.Or(strings.TrimSpace(raw.OutputFormat), "text")
 			if (p.PromptMode != "arg" && p.PromptMode != "stdin") || (p.OutputFormat != "text" && p.OutputFormat != "stream-json") {
 				return nil, domain.NewError(domain.ErrCodeInvalidRequest, "invalid CLI modes for custom harness "+id)
 			}
-			p.Capabilities = domain.HarnessCapabilities{Streaming: true}
+			p.Capabilities = domain.HarnessCapabilities{Streaming: true, NativeSkills: raw.Capabilities.NativeSkills}
 		}
 		out = append(out, p)
 	}

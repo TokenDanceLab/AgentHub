@@ -28,6 +28,9 @@ type cachedProbe struct {
 	AuthRequired         bool                         `json:"auth_required,omitempty"`
 	Version              string                       `json:"version,omitempty"`
 	Reason               string                       `json:"reason,omitempty"`
+	MCPStdio             bool                         `json:"mcp_stdio,omitempty"`
+	MCPHTTP              bool                         `json:"mcp_http,omitempty"`
+	MCPSse               bool                         `json:"mcp_sse,omitempty"`
 	Models               []domain.HarnessOptionChoice `json:"models,omitempty"`
 	CurrentModel         string                       `json:"current_model,omitempty"`
 	ModelConfigID        string                       `json:"model_config_id,omitempty"`
@@ -45,6 +48,9 @@ func toCachedProbe(res domain.ProbeResult) cachedProbe {
 		AuthRequired:         res.AuthRequired,
 		Version:              res.Version,
 		Reason:               res.Reason,
+		MCPStdio:             res.MCPStdio,
+		MCPHTTP:              res.MCPHTTP,
+		MCPSse:               res.MCPSse,
 		Models:               slices.Clone(res.Models),
 		CurrentModel:         res.CurrentModel,
 		ModelConfigID:        res.ModelConfigID,
@@ -63,6 +69,9 @@ func (c cachedProbe) probeResult(harnessID string) domain.ProbeResult {
 		AuthRequired:         c.AuthRequired,
 		Version:              c.Version,
 		Reason:               c.Reason,
+		MCPStdio:             c.MCPStdio,
+		MCPHTTP:              c.MCPHTTP,
+		MCPSse:               c.MCPSse,
 		Models:               slices.Clone(c.Models),
 		CurrentModel:         c.CurrentModel,
 		ModelConfigID:        c.ModelConfigID,

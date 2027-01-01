@@ -1,0 +1,252 @@
+import { useCallback, useMemo, useRef, useState, type RefObject } from 'react'
+import type { AttachedFile } from '@/components/ai-elements/AttachmentTray'
+import type { SlashAction } from '@/components/ai-elements/composerTriggers'
+import { usePromptDraft } from '@/components/ai-elements/PromptDrafts'
+import { useI18n } from '@/i18n'
+import { api, type Harness, type QueuedTurn, type Run, type RuntimeMode, type SkillSummary, type ThreadDetail } from '@/lib/api'
+import { useProjectSkills } from '@/lib/useProjectSkills'
+
+export type ComposerStart = (
+  harness: string,
+  instruction: string,
+  resume: boolean,
+  runtimeMode: RuntimeMode,
+  options?: { model?: string; reasoningEffort?: string },
+) => Promise<boolean>
+
+export type ModelSelection = { harnessId: string; model: string; reasoningEffort: string }
+
+export type ComposerOptions = {
+  detail: ThreadDetail
+  run?: Run
+  harnesses: Harness[]
+  online: boolean
+  inputRef: RefObject<HTMLTextAreaElement | null>
+  skillsRefreshKey?: number
+  onChanged: () => void
+  onError: (error: unknown) => void
+  onReview?: () => void
+  onOpenFiles?: () => void
+  onOpenChecks?: () => void
+  onNewThread?: () => void
+  onManageAgents?: () => void
+  onOpenSettings?: () => void
+}
+
+export type ComposerController = {
+  prompt: ReturnType<typeof usePromptDraft>
+  runtimeMode: RuntimeMode
+  busy: boolean
+  activeRun: boolean
+  canStart: boolean
+  canQueue: boolean
+  allowed: (action: string) => boolean
+  submit: (action: string, command: () => Promise<unknown>) => Promise<boolean>
+  reusePrompt: (text: string) => void
+  editQueuedItem: (item: QueuedTurn) => void
+  sendQueuedNow: (item: QueuedTurn) => void
+  removeQueuedItem: (item: QueuedTurn) => void
+  changeRuntimeMode: (mode: RuntimeMode) => Promise<void>
+  changeModel: (next: ModelSelection) => void
+  start: ComposerStart
+  enqueue: ComposerStart
+  cancel: () => void
+  searchFiles: (query: string, signal?: AbortSignal) => Promise<string[]>
+  uploadAttachment: (file: File) => Promise<AttachedFile | null>
+  slashCommands: SlashAction[]
+  skills: SkillSummary[]
+}
+
+export function useComposer({
+  detail,
+  run,
+  harnesses,
+  online,
+  inputRef,
+  skillsRefreshKey,
+  onChanged,
+  onError,
+  onReview,
+  onOpenFiles,
+  onOpenChecks,
+  onNewThread,
+  onManageAgents,
+  onOpenSettings,
+}: ComposerOptions): ComposerController {
+  const { t } = useI18n()
+  const { thread, allowed_actions } = detail
+  const activeRun = !!run && run.resource_state !== 'quiescent'
+  const [runtimeMode, setRuntimeMode] = useState<RuntimeMode>(thread.runtime_mode || 'auto_edit')
+  const [busy, setBusy] = useState(false)
+  const lock = useRef(false)
+  const prompt = usePromptDraft(thread.thread_id)
+  const skills = useProjectSkills(thread.project_id, online, skillsRefreshKey)
+
+  const allowed = (action: string) => online && !busy && !!allowed_actions?.includes(action)
+  const canStart = allowed('start_run') && !!harnesses.length && !activeRun
+  const canQueue = online && !busy && !!harnesses.length && !!activeRun
+
+  async function submit(action: string, command: () => Promise<unknown>) {
+    if (!allowed(action) || lock.current) return false
+    lock.current = true
+    setBusy(true)
+    try {
+      await command()
+      onChanged()
+      return true
+    } catch (error) {
+      onError(error)
+      return false
+    } finally {
+      lock.current = false
+      setBusy(false)
+    }
+  }
+
+  async function enqueueAction(command: () => Promise<unknown>) {
+    if (!online || busy || lock.current) return false
+    lock.current = true
+    setBusy(true)
+    try {
+      await command()
+      onChanged()
+      return true
+    } catch (error) {
+      onError(error)
+      return false
+    } finally {
+      lock.current = false
+      setBusy(false)
+    }
+  }
+
+  function reusePrompt(text: string) {
+    prompt.edit({ text })
+    inputRef.current?.focus()
+  }
+
+  function editQueuedItem(item: QueuedTurn) {
+    if (prompt.draft.text.trim()) return
+    void enqueueAction(async () => {
+      await api.deleteQueuedTurn(thread.thread_id, item.queue_id)
+      prompt.edit({
+        text: item.instruction,
+        selection: item.harness_id,
+        model: item.model,
+        reasoningEffort: item.reasoning_effort,
+      })
+      inputRef.current?.focus()
+    })
+  }
+
+  function sendQueuedNow(item: QueuedTurn) {
+    void enqueueAction(async () => {
+      await api.startRun(thread.thread_id, item.harness_id, item.instruction, item.resume_session, item.runtime_mode, {
+        model: item.model || undefined,
+        reasoning_effort: item.reasoning_effort || undefined,
+      })
+      await api.deleteQueuedTurn(thread.thread_id, item.queue_id)
+    })
+  }
+
+  function removeQueuedItem(item: QueuedTurn) {
+    void enqueueAction(() => api.deleteQueuedTurn(thread.thread_id, item.queue_id))
+  }
+
+  async function changeRuntimeMode(next: RuntimeMode) {
+    setRuntimeMode(next)
+    if (online && next !== thread.runtime_mode) {
+      try {
+        await api.updateThread(thread.thread_id, { runtime_mode: next })
+        onChanged()
+      } catch (error) {
+        onError(error)
+      }
+    }
+  }
+
+  function changeModel(next: ModelSelection) {
+    if (online && (next.model !== (thread.model ?? '') || next.reasoningEffort !== (thread.reasoning_effort ?? ''))) {
+      void api.updateThread(thread.thread_id, {
+        model: next.model,
+        reasoning_effort: next.reasoningEffort,
+      }).then(onChanged).catch(onError)
+    }
+  }
+
+  const searchFiles = useCallback(
+    (q: string, signal?: AbortSignal) => api.listFiles('thread', thread.thread_id, q, 25, signal).then(r => r.files),
+    [thread.thread_id],
+  )
+
+  const uploadAttachment = useCallback(
+    async (file: File) => {
+      try {
+        const res = await api.uploadAttachment('thread', thread.thread_id, file)
+        return { path: res.path, name: res.name, mimeType: res.mime_type, size: res.size }
+      } catch (error) {
+        onError(error)
+        return null
+      }
+    },
+    [thread.thread_id, onError],
+  )
+
+  const slashCommands = useMemo<SlashAction[]>(() => [
+    ...(onReview ? [{ id: 'diff', label: t('nav.changes'), description: t('composer.slash.diffDesc'), run: onReview }] : []),
+    ...(onOpenFiles ? [{ id: 'files', label: t('nav.files'), description: t('composer.slash.filesDesc'), run: onOpenFiles }] : []),
+    ...(onOpenChecks ? [{ id: 'checks', label: t('nav.checks'), description: t('composer.slash.checksDesc'), run: onOpenChecks }] : []),
+    ...(onNewThread ? [{ id: 'new', label: t('nav.newThread'), description: t('composer.slash.newDesc'), run: onNewThread }] : []),
+    ...(onManageAgents ? [{ id: 'agents', label: t('nav.agents'), description: t('composer.slash.agentsDesc'), run: onManageAgents }] : []),
+    ...(onOpenSettings ? [{ id: 'settings', label: t('nav.settings'), description: t('composer.slash.settingsDesc'), run: onOpenSettings }] : []),
+    ...(activeRun && run && allowed('cancel_run')
+      ? [{ id: 'stop', label: t('composer.stop'), description: t('composer.slash.stopDesc'), run: () => { void submit('cancel_run', () => api.cancelRun(run.run_id)) } }]
+      : []),
+  ], [onReview, onOpenFiles, onOpenChecks, onNewThread, onManageAgents, onOpenSettings, activeRun, run, online, busy, allowed_actions, t])
+
+  const start: ComposerStart = (id, instruction, resume, mode, options) =>
+    submit('start_run', () =>
+      options?.model || options?.reasoningEffort
+        ? api.startRun(thread.thread_id, id, instruction, resume, mode, {
+            model: options.model,
+            reasoning_effort: options.reasoningEffort,
+          })
+        : api.startRun(thread.thread_id, id, instruction, resume, mode),
+    )
+
+  const enqueue: ComposerStart = (id, instruction, resume, mode, options) =>
+    enqueueAction(() =>
+      api.enqueueTurn(thread.thread_id, id, instruction, resume, mode, {
+        model: options?.model,
+        reasoning_effort: options?.reasoningEffort,
+      }),
+    )
+
+  function cancel() {
+    if (run) void submit('cancel_run', () => api.cancelRun(run.run_id))
+  }
+
+  return {
+    prompt,
+    runtimeMode,
+    busy,
+    activeRun,
+    canStart,
+    canQueue,
+    allowed,
+    submit,
+    reusePrompt,
+    editQueuedItem,
+    sendQueuedNow,
+    removeQueuedItem,
+    changeRuntimeMode,
+    changeModel,
+    start,
+    enqueue,
+    cancel,
+    searchFiles,
+    uploadAttachment,
+    slashCommands,
+    skills,
+  }
+}

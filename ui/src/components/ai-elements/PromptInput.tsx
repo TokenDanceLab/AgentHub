@@ -5,18 +5,20 @@ import { AttachmentTray, type AttachedFile } from '@/components/ai-elements/Atta
 import { ComposerMenus } from '@/components/ai-elements/ComposerMenus'
 import { ModelPicker, type FavoriteModel } from '@/components/ai-elements/ModelPicker'
 import {
-  applyMentionInsert, detectMentionTrigger, detectSlashTrigger, filterSlashCommands,
-  stepPromptHistory, type HistoryNavState, type SlashAction,
+  applyMentionInsert, applySkillInsert, detectMentionTrigger, detectSkillTrigger, detectSlashTrigger,
+  filterSkills, filterSlashCommands, stepPromptHistory, type HistoryNavState, type SlashAction,
 } from '@/components/ai-elements/composerTriggers'
 import { Button, Textarea, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui'
 import { i18nStore, translate, useI18n } from '@/i18n'
 import { cn } from '@/lib/utils'
-import type { AgentCommand, Harness, HarnessProbeResult, Run, RuntimeMode } from '@/types/protocol'
+import type { AgentCommand, Harness, HarnessProbeResult, Run, RuntimeMode, SkillSummary } from '@/types/protocol'
 import type { usePromptDraft } from './PromptDrafts'
 
 export type { AttachedFile, SlashAction }
 
 const EMPTY_SLASH_COMMANDS: SlashAction[] = []
+const EMPTY_SKILLS: SkillSummary[] = []
+const SKILL_MENU_LIMIT = 10
 
 export function composeInstructionWithAttachments(text: string, attachments: AttachedFile[]): string {
   const trimmed = text.trim()
@@ -67,6 +69,7 @@ type Props = {
   onProbeHarness?: (harnessId: string) => void
   onManageAgents?: () => void
   searchFiles?: (query: string, signal?: AbortSignal) => Promise<string[]>
+  skills?: SkillSummary[]
   onUploadAttachment?: (file: File) => Promise<AttachedFile | null>
   slashCommands?: SlashAction[]
   harnessCommands?: Record<string, AgentCommand[]>
@@ -118,6 +121,7 @@ export function PromptInput({
   onProbeHarness,
   onManageAgents,
   searchFiles,
+  skills = EMPTY_SKILLS,
   onUploadAttachment,
   slashCommands = EMPTY_SLASH_COMMANDS,
   harnessCommands,
@@ -189,6 +193,14 @@ export function PromptInput({
   const ready = readyToStart || readyToQueue
 
   const mentionTrigger = !menuDismissed && searchFiles && canEditText ? detectMentionTrigger(draft.text, cursor) : null
+  const skillTrigger = !menuDismissed && !mentionTrigger && skills.length > 0 && canEditText
+    ? detectSkillTrigger(draft.text, cursor)
+    : null
+  const skillQuery = skillTrigger ? skillTrigger.query : null
+  const matchedSkills = useMemo(
+    () => (skillQuery !== null ? filterSkills(skills, skillQuery).slice(0, SKILL_MENU_LIMIT) : []),
+    [skills, skillQuery],
+  )
   const agentSlashCommands = useMemo<SlashAction[]>(() => {
     const list = harness?.id ? harnessCommands?.[harness.id] : undefined
     if (!list?.length) return []
@@ -206,7 +218,7 @@ export function PromptInput({
     () => [...slashCommands, ...agentSlashCommands],
     [slashCommands, agentSlashCommands],
   )
-  const slashQuery = !menuDismissed && !mentionTrigger && allSlashCommands.length > 0 && canEditText
+  const slashQuery = !menuDismissed && !mentionTrigger && !skillTrigger && allSlashCommands.length > 0 && canEditText
     ? detectSlashTrigger(draft.text, cursor)
     : null
   const matchedSlash = useMemo(
@@ -214,9 +226,10 @@ export function PromptInput({
     [allSlashCommands, slashQuery],
   )
   const showMentionMenu = !!mentionTrigger && (mentionLoading || mentionFiles.length > 0)
+  const showSkillMenu = skillQuery !== null && matchedSkills.length > 0
   const showSlashMenu = slashQuery !== null && matchedSlash.length > 0
 
-  useEffect(() => { setMenuIndex(0) }, [mentionTrigger?.query, slashQuery])
+  useEffect(() => { setMenuIndex(0) }, [mentionTrigger?.query, skillQuery, slashQuery])
 
   useEffect(() => {
     if (!mentionTrigger || !searchFiles) {
@@ -296,6 +309,18 @@ export function PromptInput({
     })
   }
 
+  function insertSkill(name: string) {
+    if (!skillTrigger) return
+    const next = applySkillInsert(draft.text, skillTrigger.start, cursor, name)
+    edit({ text: next.text })
+    setCursor(next.cursor)
+    setMenuDismissed(false)
+    requestAnimationFrame(() => {
+      inputRef.current?.focus()
+      inputRef.current?.setSelectionRange(next.cursor, next.cursor)
+    })
+  }
+
   function runSlash(cmd: SlashAction) {
     if (cmd.insert !== undefined) {
       const next = cmd.insert
@@ -338,10 +363,13 @@ export function PromptInput({
         showMentionMenu={showMentionMenu}
         mentionLoading={mentionLoading}
         mentionFiles={mentionFiles}
+        showSkillMenu={showSkillMenu}
+        matchedSkills={matchedSkills}
         showSlashMenu={showSlashMenu}
         matchedSlash={matchedSlash}
         menuIndex={menuIndex}
         onSelectMention={insertMention}
+        onSelectSkill={insertSkill}
         onSelectSlash={runSlash}
       />
 
@@ -434,9 +462,11 @@ export function PromptInput({
 
             const menuCount = showMentionMenu
               ? Math.min(mentionFiles.length, 10)
-              : showSlashMenu
-                ? matchedSlash.length
-                : 0
+              : showSkillMenu
+                ? matchedSkills.length
+                : showSlashMenu
+                  ? matchedSlash.length
+                  : 0
             if (menuCount > 0) {
               if (event.key === 'ArrowDown') {
                 event.preventDefault()
@@ -456,6 +486,7 @@ export function PromptInput({
               if (event.key === 'Enter' || event.key === 'Tab') {
                 event.preventDefault()
                 if (showMentionMenu && mentionFiles[menuIndex]) insertMention(mentionFiles[menuIndex])
+                else if (showSkillMenu && matchedSkills[menuIndex]) insertSkill(matchedSkills[menuIndex].name)
                 else if (showSlashMenu && matchedSlash[menuIndex]) runSlash(matchedSlash[menuIndex])
                 return
               }

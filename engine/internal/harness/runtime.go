@@ -13,6 +13,16 @@ import (
 
 type EnvBuilder func(authKeys []string) ([]string, error)
 
+// PromptInstruction prepends the engine-injected skill context for drivers
+// that do not declare native skill support. Native-skill runners receive the
+// original instruction with its $skill tokens untouched.
+func PromptInstruction(caps domain.HarnessCapabilities, req domain.TurnRequest) string {
+	if caps.NativeSkills || req.Session == nil || req.Session.SkillPromptPrefix == "" {
+		return req.Instruction
+	}
+	return req.Session.SkillPromptPrefix + "\n\n" + req.Instruction
+}
+
 // Runtime handles ownership and cleanup identically for all stdio protocols.
 // Only the injected supervisor starts processes and proves tree quiescence.
 type Runtime struct {

@@ -134,8 +134,8 @@ func authenticateSession(ctx context.Context, conn *sdk.Connection, p domain.Har
 	return err == nil
 }
 
-func openSessionWithAuth(ctx context.Context, conn *sdk.Connection, p domain.HarnessProfile, init sdk.InitializeResponse, cwd string, authBudget time.Duration) (sdk.NewSessionResponse, error) {
-	req := sdk.NewSessionRequest{Cwd: cwd, McpServers: []sdk.McpServer{}}
+func openSessionWithAuth(ctx context.Context, conn *sdk.Connection, p domain.HarnessProfile, init sdk.InitializeResponse, cwd string, mcpServers []sdk.McpServer, authBudget time.Duration) (sdk.NewSessionResponse, error) {
+	req := sdk.NewSessionRequest{Cwd: cwd, McpServers: nonNilMCPServers(mcpServers)}
 	sess, err := sdk.SendRequest[sdk.NewSessionResponse](conn, ctx, sdk.AgentMethodSessionNew, req)
 	if err != nil && isAuthRequired(err) && len(init.AuthMethods) > 0 {
 		authCtx := ctx
@@ -215,6 +215,7 @@ func (d *Driver) Probe(ctx context.Context, p domain.HarnessProfile) (domain.Pro
 			return domain.TurnResult{}, err
 		}
 		method = sessionResumeMethod(p, resp.AgentCapabilities)
+		result.MCPStdio, result.MCPHTTP, result.MCPSse = agentMCPCapabilities(resp.AgentCapabilities)
 		if resp.AgentInfo != nil {
 			result.Version = resp.AgentInfo.Version
 		}
@@ -223,7 +224,7 @@ func (d *Driver) Probe(ctx context.Context, p domain.HarnessProfile) (domain.Pro
 		// Initialize already confirmed the launcher speaks ACP.
 		probeCtx, stopProbe := context.WithTimeout(ctx, 6*time.Second)
 		defer stopProbe()
-		sess, sessErr := openSessionWithAuth(probeCtx, conn, p, resp, req.WorkspacePath, 3*time.Second)
+		sess, sessErr := openSessionWithAuth(probeCtx, conn, p, resp, req.WorkspacePath, nil, 3*time.Second)
 		if sessErr == nil {
 			parsed := parseConfigOptions(sess.ConfigOptions)
 			result.Models = parsed.Models
@@ -278,12 +279,18 @@ func (d *Driver) RunTurn(ctx context.Context, p domain.HarnessProfile, req domai
 			return result, err
 		}
 		method := sessionResumeMethod(p, init.AgentCapabilities)
+		mcpServers, mcpDiagnostics := buildMCPServers(p.Capabilities, init.AgentCapabilities, req.Session)
+		for _, diagnostic := range mcpDiagnostics {
+			if err := sink.Emit(ctx, domain.TurnEvent{Kind: "notice", Summary: diagnostic}); err != nil {
+				return result, err
+			}
+		}
 		id := sdk.SessionId(req.ResumeSessionID)
 		confirmed := id == ""
 		var configOptions []sdk.SessionConfigOption
 		switch {
 		case id == "":
-			sess, err := openSessionWithAuth(ctx, conn, p, init, req.WorkspacePath, 15*time.Second)
+			sess, err := openSessionWithAuth(ctx, conn, p, init, req.WorkspacePath, mcpServers, 15*time.Second)
 			if err != nil || sess.SessionId == "" {
 				return result, protocolError("could not start a session. Check the runner configuration. No prompt was sent.", err)
 			}
@@ -292,11 +299,11 @@ func (d *Driver) RunTurn(ctx context.Context, p domain.HarnessProfile, req domai
 		case method == methodResume:
 			var reply *sdk.ResumeSessionResponse
 			reply, err = sdk.SendRequest[*sdk.ResumeSessionResponse](conn, ctx, sdk.AgentMethodSessionResume, sdk.ResumeSessionRequest{
-				Cwd: req.WorkspacePath, SessionId: id,
+				Cwd: req.WorkspacePath, SessionId: id, McpServers: mcpServers,
 			})
 			if err != nil && isAuthRequired(err) && len(init.AuthMethods) > 0 && authenticateSession(ctx, conn, p, init.AuthMethods) {
 				reply, err = sdk.SendRequest[*sdk.ResumeSessionResponse](conn, ctx, sdk.AgentMethodSessionResume, sdk.ResumeSessionRequest{
-					Cwd: req.WorkspacePath, SessionId: id,
+					Cwd: req.WorkspacePath, SessionId: id, McpServers: mcpServers,
 				})
 			}
 			confirmed = reply != nil
@@ -306,11 +313,11 @@ func (d *Driver) RunTurn(ctx context.Context, p domain.HarnessProfile, req domai
 		case method == methodLoad:
 			var reply *sdk.LoadSessionResponse
 			reply, err = sdk.SendRequest[*sdk.LoadSessionResponse](conn, ctx, sdk.AgentMethodSessionLoad, sdk.LoadSessionRequest{
-				Cwd: req.WorkspacePath, SessionId: id, McpServers: []sdk.McpServer{},
+				Cwd: req.WorkspacePath, SessionId: id, McpServers: nonNilMCPServers(mcpServers),
 			})
 			if err != nil && isAuthRequired(err) && len(init.AuthMethods) > 0 && authenticateSession(ctx, conn, p, init.AuthMethods) {
 				reply, err = sdk.SendRequest[*sdk.LoadSessionResponse](conn, ctx, sdk.AgentMethodSessionLoad, sdk.LoadSessionRequest{
-					Cwd: req.WorkspacePath, SessionId: id, McpServers: []sdk.McpServer{},
+					Cwd: req.WorkspacePath, SessionId: id, McpServers: nonNilMCPServers(mcpServers),
 				})
 			}
 			confirmed = reply != nil
@@ -348,7 +355,7 @@ func (d *Driver) RunTurn(ctx context.Context, p domain.HarnessProfile, req domai
 			return result, err
 		}
 		prompt, err := sdk.SendRequest[sdk.PromptResponse](conn, ctx, sdk.AgentMethodSessionPrompt, sdk.PromptRequest{
-			SessionId: id, Prompt: []sdk.ContentBlock{sdk.TextBlock(req.Instruction)},
+			SessionId: id, Prompt: []sdk.ContentBlock{sdk.TextBlock(harness.PromptInstruction(p.Capabilities, req))},
 		})
 		if ctx.Err() != nil {
 			return result, context.Cause(ctx)

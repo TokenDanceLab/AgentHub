@@ -1,8 +1,8 @@
-import { Fragment, useEffect, useRef, useState } from 'react'
-import { Cpu, FolderGit2, Info, Keyboard, Search, SearchX, Sliders, X } from 'lucide-react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
+import { Blocks, Cpu, FolderGit2, Info, Keyboard, Search, SearchX, Sliders, X } from 'lucide-react'
 import { Button } from '@/components/ui'
 import type { FavoriteModel } from '@/components/ai-elements/ModelPicker'
-import type { EnvironmentSettings, HarnessProbeResult, Project } from '@/lib/api'
+import { api, type EnvironmentSettings, type HarnessProbeResult, type Project } from '@/lib/api'
 import type { HostBootstrap } from '@/lib/host'
 import type { SettingsSection } from '@/state/workbenchStore'
 import { projectName } from '@/features/projects/ProjectsRail'
@@ -13,6 +13,7 @@ import { AgentsSettings } from './AgentsSettings'
 import { GeneralSettings } from './GeneralSettings'
 import { ProjectSettings } from './ProjectSettings'
 import { AboutSettings, ShortcutsSettings } from './ShortcutsAndAbout'
+import { SkillsAndMcpSettings } from './SkillsAndMcpSettings'
 import './settings.css'
 
 export type { SettingsSection }
@@ -87,7 +88,7 @@ export function SettingsView({
   onExitDemo,
   onClose,
 }: Props) {
-  const { snapshot } = useControls()
+  const { snapshot, online, locked, submit, draftProjectID } = useControls()
   const { t } = useI18n()
   const desktop = host.mode === 'desktop'
   const harnesses = snapshot?.harnesses ?? []
@@ -101,6 +102,28 @@ export function SettingsView({
     branch_prefix: 'agenthub/',
     default_runtime_mode: 'auto_edit',
   }
+
+  const projects = (snapshot?.projects ?? []).filter(p => p.state !== 'archived')
+  const selectedProjectID = snapshot?.selected?.thread.project_id
+  const activeProject = project
+    ?? (draftProjectID ? projects.find(p => p.project_id === draftProjectID) : undefined)
+    ?? (selectedProjectID ? projects.find(p => p.project_id === selectedProjectID) : undefined)
+    ?? projects[0]
+
+  const updateEnvironment = useCallback(async (next: EnvironmentSettings): Promise<boolean> => {
+    if (!online || locked) return false
+    let failure: unknown
+    const ok = await submit(async () => {
+      try {
+        await api.updateEnvironmentSettings(next)
+      } catch (error) {
+        failure = error
+        throw error
+      }
+    })
+    if (!ok && failure) throw failure
+    return ok
+  }, [online, locked, submit])
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -117,6 +140,7 @@ export function SettingsView({
   const sectionLabels: Record<SettingsSection, string> = {
     general: t('settings.general'),
     agents: t('settings.agents'),
+    skills: t('settings.skills'),
     shortcuts: t('settings.shortcuts'),
     about: t('settings.about'),
     project: project ? projectName(project) : t('rail.projectSettings'),
@@ -192,6 +216,21 @@ export function SettingsView({
             t('settings.agents.addCustom'),
             t('settings.agents.pinnedFavorites'),
             t('settings.agents.mcpTitle'),
+          ],
+        },
+        {
+          id: 'skills',
+          label: sectionLabels.skills,
+          icon: Blocks,
+          keywords: [
+            t('settings.skillsDesc'),
+            t('settings.skills.title'),
+            t('settings.skills.desc'),
+            t('settings.skills.empty'),
+            t('settings.mcp.title'),
+            t('settings.mcp.desc'),
+            t('settings.mcp.secretNote'),
+            t('settings.mcp.addServer'),
           ],
         },
       ],
@@ -359,6 +398,17 @@ export function SettingsView({
                   favorites={favorites}
                   onProbeHarness={onProbeHarness}
                   onToggleFavorite={onToggleFavorite}
+                />
+              )}
+              {section === 'skills' && (
+                <SkillsAndMcpSettings
+                  envDefaults={envDefaults}
+                  projectId={activeProject?.project_id}
+                  projectLabel={activeProject ? projectName(activeProject) : undefined}
+                  refreshKey={snapshot?.seq}
+                  online={online}
+                  locked={locked}
+                  onUpdateEnvironment={updateEnvironment}
                 />
               )}
               {section === 'shortcuts' && <ShortcutsSettings/>}

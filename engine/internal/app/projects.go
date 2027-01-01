@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
+	"github.com/TokenDanceLab/AgentHub/engine/internal/mcpclient"
 )
 
 func (s *Service) hydrateProject(ctx context.Context, p domain.Project) domain.Project {
@@ -69,13 +70,20 @@ func (s *Service) RegisterProject(ctx context.Context, in domain.RegisterProject
 	if name == "" {
 		name = defaultProjectName(root)
 	}
+	settings := in.Settings
+	if len(settings.MCPServers) > 0 {
+		if err := mcpclient.ValidateServers(settings.MCPServers); err != nil {
+			return domain.Project{}, err
+		}
+	}
+	settings.DisabledSkills = normalizeSkillNames(settings.DisabledSkills)
 	now := domain.NowMillis()
 	project := domain.Project{
 		ProjectID:     domain.NewUUIDv7(),
 		Name:          name,
 		WorkspaceRoot: root,
 		State:         domain.ProjectStateActive,
-		Settings:      in.Settings,
+		Settings:      settings,
 		CreatedAt:     now,
 		UpdatedAt:     now,
 	}
@@ -119,6 +127,16 @@ func (s *Service) UpdateProject(ctx context.Context, in domain.UpdateProjectInpu
 		next := *in.Settings
 		if next.IgnoreRepositories == nil {
 			next.IgnoreRepositories = p.Settings.IgnoreRepositories
+		}
+		if next.MCPServers == nil {
+			next.MCPServers = p.Settings.MCPServers
+		} else if err := mcpclient.ValidateServers(next.MCPServers); err != nil {
+			return domain.Project{}, err
+		}
+		if next.DisabledSkills == nil {
+			next.DisabledSkills = p.Settings.DisabledSkills
+		} else {
+			next.DisabledSkills = normalizeSkillNames(next.DisabledSkills)
 		}
 		p.Settings = next
 	}

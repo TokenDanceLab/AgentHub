@@ -18,6 +18,7 @@
 - [Connect agents and bots](docs/user/agents-and-bots.md)
 - [Workspaces and file preview](docs/user/workspaces-and-files.md)
 - [Git worktrees and delivery](docs/user/git-and-delivery.md)
+- [Skills, MCP and transcript export](docs/user/skills-and-mcp.md)
 
 ## Core concepts
 

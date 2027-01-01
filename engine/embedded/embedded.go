@@ -229,6 +229,7 @@ func startInternal(
 		ExtraDrivers: extraDrivers,
 		Supervisors:  proc.NewSupervisor,
 		ScratchRoot:  scratchRoot,
+		DataDir:      dataDir,
 	})
 	if err != nil {
 		_ = st.Close()

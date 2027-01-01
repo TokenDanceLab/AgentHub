@@ -13,6 +13,7 @@ import (
 	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
 	"github.com/TokenDanceLab/AgentHub/engine/internal/eventbus"
 	"github.com/TokenDanceLab/AgentHub/engine/internal/harness"
+	"github.com/TokenDanceLab/AgentHub/engine/internal/mcpclient"
 	"github.com/TokenDanceLab/AgentHub/engine/internal/proc"
 )
 
@@ -52,6 +53,8 @@ type ServiceOptions struct {
 	ExtraDrivers    []domain.HarnessDriver
 	ScratchRoot     string
 	ProbeCachePath  string
+	DataDir         string
+	UserHome        string
 }
 
 type scopeProvider interface {
@@ -125,6 +128,8 @@ type Service struct {
 	supervisors domain.SupervisorFactory
 	checks      map[string]CheckTemplate
 	scratchRoot string
+	dataDir     string
+	userHome    string
 
 	threadMu    sync.Mutex
 	threadLocks map[string]*sync.Mutex
@@ -159,6 +164,11 @@ func NewService(opts ServiceOptions) (*Service, error) {
 		store:       opts.Store,
 		runs:        make(map[string]activeRun),
 		scratchRoot: strings.TrimSpace(opts.ScratchRoot),
+		dataDir:     strings.TrimSpace(opts.DataDir),
+		userHome:    strings.TrimSpace(opts.UserHome),
+	}
+	if svc.userHome == "" {
+		svc.userHome, _ = os.UserHomeDir()
 	}
 	trackedFactory := func() domain.ProcessSupervisor {
 		return &scopedSupervisor{inner: baseFactory(), svc: svc}
@@ -291,6 +301,7 @@ func (s *Service) SubscribeEvents(ctx context.Context) (<-chan domain.LiveEvent,
 }
 
 func (s *Service) UpdateEnvironmentSettings(ctx context.Context, in domain.EnvironmentSettings) (domain.EnvironmentMeta, error) {
+	current, _ := s.store.GetEnvironment(ctx)
 	settings := domain.DefaultEnvironmentSettings()
 	if in.DefaultEnvMode == domain.EnvModeLocal || in.DefaultEnvMode == domain.EnvModeWorktree {
 		settings.DefaultEnvMode = in.DefaultEnvMode
@@ -331,6 +342,19 @@ func (s *Service) UpdateEnvironmentSettings(ctx context.Context, in domain.Envir
 			return domain.EnvironmentMeta{}, err
 		}
 		settings.CustomHarnesses = normalized
+	}
+	if in.MCPServers != nil {
+		if err := mcpclient.ValidateServers(in.MCPServers); err != nil {
+			return domain.EnvironmentMeta{}, err
+		}
+		settings.MCPServers = in.MCPServers
+	} else {
+		settings.MCPServers = current.Settings.MCPServers
+	}
+	if in.DisabledSkills != nil {
+		settings.DisabledSkills = normalizeSkillNames(in.DisabledSkills)
+	} else {
+		settings.DisabledSkills = current.Settings.DisabledSkills
 	}
 	meta, err := s.store.UpdateEnvironmentSettings(ctx, settings, domain.NowMillis())
 	if err != nil {

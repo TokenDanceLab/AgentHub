@@ -92,6 +92,26 @@ func (s *Store) ReadSnapshot(ctx context.Context, selectedThreadID string) (doma
 	return snap, nil
 }
 
+func (s *Store) ReadThreadDetail(ctx context.Context, threadID string) (domain.ThreadDetail, error) {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return domain.ThreadDetail{}, dbError(err)
+	}
+	defer tx.Rollback()
+	thread, err := scanThread(tx.QueryRowContext(ctx, threadsQuery+" WHERE thread_id=?", threadID))
+	if err != nil {
+		return domain.ThreadDetail{}, err
+	}
+	detail := domain.ThreadDetail{Thread: thread}
+	if err := readThreadDetail(ctx, tx, &detail); err != nil {
+		return domain.ThreadDetail{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return domain.ThreadDetail{}, dbError(err)
+	}
+	return detail, nil
+}
+
 func applyCheckBadges(ctx context.Context, tx *sql.Tx, summaries map[string]domain.ThreadSummary) error {
 	rows, err := tx.QueryContext(ctx, `SELECT r.thread_id,r.revision_id,r.content_digest,
     coalesce(c.check_name,''),coalesce(c.status,''),coalesce(c.stale,0)
@@ -146,6 +166,11 @@ func readThreadDetail(ctx context.Context, tx *sql.Tx, d *domain.ThreadDetail) e
 	d.Runs, err = listRunsByThread(ctx, tx, id)
 	if err != nil {
 		return err
+	}
+	for _, run := range d.Runs {
+		if run.HarnessSessionRef != nil && *run.HarnessSessionRef != "" {
+			d.ActiveSessionRef = *run.HarnessSessionRef
+		}
 	}
 	d.Queue, err = listThreadQueue(ctx, tx, id)
 	if err != nil {

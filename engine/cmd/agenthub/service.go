@@ -34,9 +34,14 @@ func newEngineService(opts engineServiceOptions, dataDir ...string) (*engineServ
 			},
 		}
 	}
-	if opts.ProbeCachePath == "" && len(dataDir) > 0 {
+	if len(dataDir) > 0 {
 		if dir := strings.TrimSpace(dataDir[0]); dir != "" {
-			opts.ProbeCachePath = filepath.Join(dir, harness.ProbeCacheFile)
+			if opts.ProbeCachePath == "" {
+				opts.ProbeCachePath = filepath.Join(dir, harness.ProbeCacheFile)
+			}
+			if opts.DataDir == "" {
+				opts.DataDir = dir
+			}
 		}
 	}
 	return app.NewService(opts)

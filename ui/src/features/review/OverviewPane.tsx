@@ -1,9 +1,10 @@
-import { useId } from 'react'
-import { Folder, FolderGit2, Folders, GitBranch, Laptop, LayoutList } from 'lucide-react'
+import { useId, useState } from 'react'
+import { CopyPlus, Download, Folder, FolderGit2, Folders, GitBranch, Laptop, LayoutList, LoaderCircle } from 'lucide-react'
 import { HarnessIcon, ModelIcon } from '@/components/HarnessIcon'
 import { CopyButton } from '@/components/ai-elements/Message'
+import { Button } from '@/components/ui'
 import { useI18n } from '@/i18n'
-import type { Harness, Project, ThreadDetail } from '@/lib/api'
+import { api, type Harness, type Project, type ThreadDetail } from '@/lib/api'
 import { formatEffortName, formatModelName } from '@/lib/modelFormat'
 import './overview.css'
 
@@ -11,13 +12,17 @@ export function OverviewPane({
   detail,
   project,
   harnesses,
+  onDuplicateThread,
 }: {
   detail: ThreadDetail
   project?: Project
   harnesses?: Harness[]
+  onDuplicateThread?: () => void
 }) {
   const { t } = useI18n()
   const id = useId()
+  const [exporting, setExporting] = useState(false)
+  const [exportError, setExportError] = useState('')
   const { thread } = detail
   const agentRuns = detail.runs?.filter(run => run.kind === 'agent') ?? []
   const queued = detail.queue?.length ?? 0
@@ -34,6 +39,34 @@ export function OverviewPane({
   const defaultBranch = project?.settings?.default_branch || project?.vcs.default_branch || ''
   const childRepos = project?.vcs.kind === 'multi_repo' ? (project.vcs.repositories ?? []) : []
   const autonomy = thread.runtime_mode || 'auto_edit'
+  const sessionId = detail.active_session_ref?.trim()
+    || agentRuns.toReversed().find(run => run.harness_session_ref?.trim())?.harness_session_ref?.trim()
+    || ''
+
+  async function exportMarkdown() {
+    if (exporting) return
+    setExporting(true)
+    setExportError('')
+    try {
+      const markdown = await api.exportThread(thread.thread_id, 'md')
+      const url = URL.createObjectURL(new Blob([markdown], { type: 'text/markdown;charset=utf-8' }))
+      try {
+        const link = document.createElement('a')
+        link.href = url
+        link.download = `${thread.thread_id.replace(/[^a-zA-Z0-9._-]+/g, '-') || 'thread'}.md`
+        link.rel = 'noopener'
+        document.body.appendChild(link)
+        link.click()
+        link.remove()
+      } finally {
+        URL.revokeObjectURL(url)
+      }
+    } catch {
+      setExportError(t('overview.exportFailed'))
+    } finally {
+      setExporting(false)
+    }
+  }
 
   return (
     <div className="overview-pane">
@@ -77,7 +110,36 @@ export function OverviewPane({
             <dt>{t('overview.autonomy')}</dt>
             <dd>{t(`composer.autonomy.${autonomy}`)}</dd>
           </div>
+          <div className="overview-row">
+            <dt>{t('overview.threadId')}</dt>
+            <dd className="overview-id-row">
+              <code className="overview-id" title={thread.thread_id}>{thread.thread_id}</code>
+              <CopyButton value={thread.thread_id} label={t('overview.copyThreadId')} size="icon-xs"/>
+            </dd>
+          </div>
+          {sessionId && (
+            <div className="overview-row">
+              <dt>{t('overview.sessionId')}</dt>
+              <dd className="overview-id-row">
+                <code className="overview-id" title={sessionId}>{sessionId}</code>
+                <CopyButton value={sessionId} label={t('overview.copySessionId')} size="icon-xs"/>
+              </dd>
+            </div>
+          )}
         </dl>
+        <div className="overview-actions">
+          <Button type="button" size="xs" variant="secondary" disabled={exporting} onClick={() => void exportMarkdown()}>
+            {exporting
+              ? <LoaderCircle size={12} className="motion-safe:animate-spin" aria-hidden="true"/>
+              : <Download size={12} aria-hidden="true"/>}
+            {t('overview.exportMarkdown')}
+          </Button>
+          <Button type="button" size="xs" variant="ghost" disabled={!onDuplicateThread} onClick={() => onDuplicateThread?.()}>
+            <CopyPlus size={12} aria-hidden="true"/>
+            {t('overview.duplicateThread')}
+          </Button>
+        </div>
+        {exportError && <p className="overview-action-error" role="alert">{exportError}</p>}
       </section>
 
       <section className="overview-card" aria-labelledby={`${id}-workspace`}>
