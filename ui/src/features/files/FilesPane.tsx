@@ -41,6 +41,9 @@ function fileBadge(path: string): { icon: typeof File; tag?: string } {
     case '.md':
     case '.mdx':
       return { icon: BookOpen }
+    case '.html':
+    case '.htm':
+      return { icon: FileCode2, tag: 'HTML' }
     case '.go':
     case '.ts':
     case '.tsx':
@@ -53,7 +56,6 @@ function fileBadge(path: string): { icon: typeof File; tag?: string } {
     case '.yml':
     case '.toml':
     case '.css':
-    case '.html':
     case '.sql':
       return { icon: FileCode2 }
     default:
@@ -74,7 +76,7 @@ function ArtifactPreview({
   const [blobUrl, setBlobUrl] = useState<string>('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [rawMarkdown, setRawMarkdown] = useState(false)
+  const [showSource, setShowSource] = useState(false)
   const [sheetIdx, setSheetIdx] = useState(0)
 
   useEffect(() => {
@@ -84,7 +86,7 @@ function ArtifactPreview({
     setError('')
     setPreview(null)
     setBlobUrl('')
-    setRawMarkdown(false)
+    setShowSource(false)
     setSheetIdx(0)
 
     api.filePreview('thread', threadId, filePath, controller.signal)
@@ -123,14 +125,14 @@ function ArtifactPreview({
       <div className="file-preview-bar">
         <span className="font-mono text-xs truncate flex-1" title={preview.path}>{preview.path}</span>
         <Badge variant="outline">{formatBytes(preview.size)}</Badge>
-        {preview.kind === 'markdown' && (
+        {(preview.kind === 'markdown' || preview.kind === 'html') && (
           <Button
             type="button"
             size="xs"
             variant="ghost"
-            onClick={() => setRawMarkdown(v => !v)}
+            onClick={() => setShowSource(v => !v)}
           >
-            {rawMarkdown ? <><Eye size={12}/> Rendered</> : <><Code2 size={12}/> Raw</>}
+            {showSource ? <><Eye size={12}/> Preview</> : <><Code2 size={12}/> Source</>}
           </Button>
         )}
         <CopyButton value={`@${preview.path}`} label="Copy @file mention"/>
@@ -155,7 +157,16 @@ function ArtifactPreview({
           </div>
         )}
 
-        {(preview.kind === 'document' || (preview.kind === 'markdown' && !rawMarkdown)) && (
+        {preview.kind === 'html' && !showSource && (
+          <iframe
+            title={`HTML preview: ${preview.path}`}
+            sandbox="allow-scripts"
+            srcDoc={preview.text ?? ''}
+            className="file-html-frame"
+          />
+        )}
+
+        {(preview.kind === 'document' || (preview.kind === 'markdown' && !showSource)) && (
           <div className="file-doc-prose">
             <MessageResponse text={preview.text || '_Empty document._'} streaming={false}/>
           </div>
@@ -230,7 +241,9 @@ function ArtifactPreview({
           </div>
         )}
 
-        {(preview.kind === 'code' || preview.kind === 'text' || (preview.kind === 'markdown' && rawMarkdown)) && (
+        {(preview.kind === 'code' ||
+          preview.kind === 'text' ||
+          ((preview.kind === 'markdown' || preview.kind === 'html') && showSource)) && (
           <pre className="file-code-view"><code>{preview.text ?? ''}</code></pre>
         )}
 
@@ -367,7 +380,7 @@ export function FilesPane({ thread, seq }: { thread: Thread; seq?: number }) {
           <div className="files-empty">
             <FileText size={22}/>
             <h3>Preview workspace files</h3>
-            <p>Select any PDF, Word, Excel, PowerPoint, image, Markdown, or code file to view it here.</p>
+            <p>Select any PDF, Word, Excel, PowerPoint, HTML, image, Markdown, or code file to view it here.</p>
           </div>
         )}
       </div>

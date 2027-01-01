@@ -155,12 +155,13 @@
   flex-direction: column;
 }
 
-.file-pdf-frame {
+.file-pdf-frame,
+.file-html-frame {
   flex: 1;
   width: 100%;
   min-height: 360px;
   border: 0;
-  background: var(--surface-dim);
+  background: var(--surface);
 }
 
 .file-image-stage {

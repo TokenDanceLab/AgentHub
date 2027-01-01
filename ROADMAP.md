@@ -8,7 +8,6 @@
 
 Goal: Make daily work with multiple agents and bots reliable across code, documents, research, data, and creative folders.
 
-- **Rich composer & interactive previews**: Support attaching images and files in the composer, plus sandboxed HTML/chart interactive previews alongside existing PDF, Office, table, and media inspection.
 - **Real-world agent & long-task hardening**: Exercise long, model-backed tasks across real ACP and CLI agents (`claude-acp`, `codex-acp`, `tdagent-acp`, `agy`, `pi`, and custom agents) on both plain folders and Git worktrees, tightening protocol edge cases and session resume reliability.
 - **Cross-platform native desktop builds**: Validate native MyGo desktop packaging and system escape hatches on macOS and Linux alongside Windows.
 - **Agent & Bot ecosystem**: Evaluate optional built-in `tdagent` and deeper runner adapters against proven gaps in [RFC-006](docs/rfcs/006-harness-ecosystem-and-builtin-agent.md).

@@ -146,6 +146,11 @@ func (a *Adapter) ReadFilePreview(ctx context.Context, workspacePath, relPath st
 		base.Kind = domain.FilePreviewMarkdown
 		return base, nil
 	}
+	if ext == ".html" || ext == ".htm" {
+		base.Kind = domain.FilePreviewHTML
+		base.Language = "html"
+		return base, nil
+	}
 	if lang := codeLanguageForExt(ext); lang != "" {
 		base.Kind = domain.FilePreviewCode
 		base.Language = lang
@@ -199,6 +204,8 @@ func detectFileMime(path string) string {
 		return "text/tab-separated-values; charset=utf-8"
 	case ".md", ".mdx", ".markdown":
 		return "text/markdown; charset=utf-8"
+	case ".html", ".htm":
+		return "text/html; charset=utf-8"
 	case ".json":
 		return "application/json; charset=utf-8"
 	default:

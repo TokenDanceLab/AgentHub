@@ -127,6 +127,18 @@ export function DraftThreadCanvas({
     (q: string, signal?: AbortSignal) => api.listFiles('project', project.project_id, q, 25, signal).then(r => r.files),
     [project.project_id],
   )
+  const uploadAttachment = useCallback(
+    async (file: File) => {
+      try {
+        const res = await api.uploadAttachment('project', project.project_id, file)
+        return { path: res.path, name: res.name, mimeType: res.mime_type, size: res.size }
+      } catch (error) {
+        onError(error)
+        return null
+      }
+    },
+    [project.project_id, onError],
+  )
   const slashCommands = useMemo(() => [
     ...(onManageAgents ? [{ id: 'agents', label: 'Agents', description: 'Manage local agents and models', run: onManageAgents }] : []),
     ...(onOpenSettings ? [{ id: 'settings', label: 'Settings', description: 'Open workbench settings', run: onOpenSettings }] : []),
@@ -186,6 +198,7 @@ export function DraftThreadCanvas({
           onProbeHarness={onProbeHarness}
           onManageAgents={onManageAgents}
           searchFiles={online ? searchFiles : undefined}
+          onUploadAttachment={online ? uploadAttachment : undefined}
           slashCommands={slashCommands}
           history={[]}
           canStart={online && !locked && !submitting}

@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
+import { composeInstructionWithAttachments } from '@/components/ai-elements/PromptInput'
 import { FilesPane } from '@/features/files/FilesPane'
 import { Engine } from '@/features/shell/controls'
 import { api, type Thread } from '@/lib/api'
@@ -113,5 +114,43 @@ describe('FilesPane universal document & media preview', () => {
 
     cleanup()
     expect(revokeUrl).toHaveBeenCalledWith('blob:mock-pdf')
+  })
+
+  test('renders sandboxed interactive HTML preview and toggles to source view', async () => {
+    vi.spyOn(api, 'listFiles').mockResolvedValue({
+      files: ['dashboard.html'],
+    })
+    vi.spyOn(api, 'filePreview').mockResolvedValue({
+      path: 'dashboard.html',
+      kind: 'html',
+      language: 'html',
+      mime_type: 'text/html; charset=utf-8',
+      size: 256,
+      text: '<!doctype html><html><body><h1>Chart</h1></body></html>',
+    })
+
+    renderFilesPane()
+    await waitFor(() => expect(screen.getByText('dashboard.html')).toBeTruthy())
+
+    fireEvent.click(screen.getByRole('button', { name: /dashboard\.html/i }))
+    await waitFor(() => {
+      const iframe = screen.getByTitle('HTML preview: dashboard.html') as HTMLIFrameElement
+      expect(iframe.getAttribute('sandbox')).toBe('allow-scripts')
+      expect(iframe.getAttribute('srcdoc')).toContain('<h1>Chart</h1>')
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: /source/i }))
+    expect(screen.getByText(/<h1>Chart<\/h1>/)).toBeTruthy()
+  })
+
+  test('composeInstructionWithAttachments formats text and attachment-only prompts', () => {
+    const att = [{ path: '.agenthub/attachments/1-chart.png', name: 'chart.png', mimeType: 'image/png', size: 1024 }]
+    expect(composeInstructionWithAttachments('Summarize this chart', att)).toBe(
+      'Summarize this chart\n\nAttached files:\n- @.agenthub/attachments/1-chart.png',
+    )
+    expect(composeInstructionWithAttachments('   ', att)).toBe(
+      'Please inspect the attached files:\n- @.agenthub/attachments/1-chart.png',
+    )
+    expect(composeInstructionWithAttachments('Plain prompt', [])).toBe('Plain prompt')
   })
 })

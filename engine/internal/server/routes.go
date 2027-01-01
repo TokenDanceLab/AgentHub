@@ -125,6 +125,47 @@ func (s *Server) routes() *http.ServeMux {
 	}
 	mux.HandleFunc("GET /v2/threads/{id}/file", serveWorkspaceFile("thread"))
 	mux.HandleFunc("GET /v2/projects/{id}/file", serveWorkspaceFile("project"))
+	uploadAttachment := func(scope string) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			mr, err := r.MultipartReader()
+			if err != nil {
+				reject(w, domain.ErrCodeInvalidRequest)
+				return
+			}
+			const maxFileBytes = 16 << 20
+			for {
+				part, err := mr.NextPart()
+				if errors.Is(err, io.EOF) {
+					reject(w, domain.ErrCodeInvalidRequest)
+					return
+				}
+				if err != nil {
+					rejectBody(w, err)
+					return
+				}
+				if part.FormName() != "file" {
+					_ = part.Close()
+					continue
+				}
+				data, readErr := io.ReadAll(io.LimitReader(part, maxFileBytes+1))
+				filename := part.FileName()
+				_ = part.Close()
+				if readErr != nil {
+					rejectBody(w, readErr)
+					return
+				}
+				if len(data) > maxFileBytes {
+					reject(w, domain.ErrCodeRequestTooLarge)
+					return
+				}
+				out, saveErr := svc.SaveAttachment(r.Context(), scope, r.PathValue("id"), filename, data)
+				writeJSON(w, http.StatusCreated, out, saveErr)
+				return
+			}
+		}
+	}
+	mux.HandleFunc("POST /v2/threads/{id}/attachments", uploadAttachment("thread"))
+	mux.HandleFunc("POST /v2/projects/{id}/attachments", uploadAttachment("project"))
 	mux.HandleFunc("GET /v2/revisions/{id}/diff", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		out, err := svc.GetRevisionDiff(r.Context(), domain.DiffRequest{

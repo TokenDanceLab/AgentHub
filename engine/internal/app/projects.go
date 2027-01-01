@@ -252,3 +252,16 @@ func (s *Service) ResolveWorkspaceFile(ctx context.Context, scope, id, relPath s
 	}
 	return s.adapter.OpenWorkspaceFile(ctx, workspacePath, relPath)
 }
+
+func (s *Service) SaveAttachment(ctx context.Context, scope, id, filename string, data []byte) (domain.WorkspaceAttachment, error) {
+	workspacePath, err := s.resolveFileWorkspace(ctx, scope, id)
+	if err != nil {
+		return domain.WorkspaceAttachment{}, err
+	}
+	att, err := s.adapter.SaveAttachment(ctx, workspacePath, filename, data)
+	if err != nil {
+		return domain.WorkspaceAttachment{}, err
+	}
+	s.publish(domain.LiveEvent{Kind: "change", EventType: "workspace.attachment_saved"})
+	return att, nil
+}

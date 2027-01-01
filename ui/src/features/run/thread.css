@@ -715,6 +715,63 @@
 .thinking-row:hover { background: var(--surface-hover); }
 .thinking-row[data-active="true"] { background: var(--surface-selected); font-weight: 550; }
 
+.composer.is-dragover {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary-soft) 45%, var(--surface-elevated));
+}
+.composer-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 2px 2px 8px;
+}
+.attachment-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 240px;
+  padding: 3px 6px 3px 6px;
+  border-radius: 8px;
+  background: var(--surface-hover);
+  color: var(--foreground);
+  font-size: 11.5px;
+}
+.attachment-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+.attachment-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.attachment-size {
+  color: var(--subtle-foreground);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  flex-shrink: 0;
+}
+.attachment-remove {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.attachment-remove:hover {
+  background: var(--surface);
+  color: var(--foreground);
+}
+
 @container thread (max-width: 530px) {
   .thread-body { padding-inline: 12px; }
   .composer { padding: 10px 9px 8px; border-radius: 14px; }

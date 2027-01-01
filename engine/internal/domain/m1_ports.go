@@ -129,6 +129,7 @@ type FilePreviewKind string
 
 const (
 	FilePreviewMarkdown FilePreviewKind = "markdown"
+	FilePreviewHTML     FilePreviewKind = "html"
 	FilePreviewCode     FilePreviewKind = "code"
 	FilePreviewText     FilePreviewKind = "text"
 	FilePreviewTable    FilePreviewKind = "table"
@@ -161,6 +162,13 @@ type WorkspaceFilePreview struct {
 	Language  string             `json:"language,omitempty"`
 	Sheets    []SpreadsheetSheet `json:"sheets,omitempty"`
 	Slides    []SlidePreview     `json:"slides,omitempty"`
+}
+
+type WorkspaceAttachment struct {
+	Path     string `json:"path"`
+	Name     string `json:"name"`
+	MimeType string `json:"mime_type"`
+	Size     int64  `json:"size"`
 }
 
 type DeliveryRequest struct {
@@ -201,6 +209,7 @@ type DomainAdapter interface {
 	ListFiles(ctx context.Context, workspacePath, query string, limit int) (WorkspaceFilesResult, error)
 	ReadFilePreview(ctx context.Context, workspacePath, relPath string) (WorkspaceFilePreview, error)
 	OpenWorkspaceFile(ctx context.Context, workspacePath, relPath string) (absPath, mimeType string, size int64, err error)
+	SaveAttachment(ctx context.Context, workspacePath, filename string, data []byte) (WorkspaceAttachment, error)
 	PlanDelivery(ctx context.Context, req DeliveryRequest) (DeliveryPlan, error)
 	ExecuteDelivery(ctx context.Context, intent DeliveryIntent) (DeliveryObservation, error)
 	ProbeDelivery(ctx context.Context, intent DeliveryIntent) (DeliveryObservation, error)
@@ -391,6 +400,7 @@ type EngineService interface {
 	ListFiles(ctx context.Context, scope, id, query string, limit int) (WorkspaceFilesResult, error)
 	ReadFilePreview(ctx context.Context, scope, id, relPath string) (WorkspaceFilePreview, error)
 	ResolveWorkspaceFile(ctx context.Context, scope, id, relPath string) (absPath, mimeType string, size int64, err error)
+	SaveAttachment(ctx context.Context, scope, id, filename string, data []byte) (WorkspaceAttachment, error)
 	CaptureRevision(ctx context.Context, threadID string) (Revision, error)
 	SyncBase(ctx context.Context, threadID string) (Revision, error)
 	GetRevisionDiff(ctx context.Context, req DiffRequest) (RevisionDiff, error)

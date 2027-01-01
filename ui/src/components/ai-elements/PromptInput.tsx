@@ -1,6 +1,6 @@
 // Adapted from Vercel AI Elements prompt-input. Local changes and Apache-2.0 terms in LICENSE.
 import { useEffect, useId, useMemo, useRef, useState, type ComponentProps, type HTMLAttributes, type ReactNode, type RefObject } from 'react'
-import { ArrowUp, CornerDownRight, FileCode2, RotateCcw, Shield, Slash, Square } from 'lucide-react'
+import { ArrowUp, CornerDownRight, FileCode2, FileText, LoaderCircle, Paperclip, RotateCcw, Shield, Slash, Square, X } from 'lucide-react'
 import { ModelPicker, type FavoriteModel } from '@/components/ai-elements/ModelPicker'
 import {
   applyMentionInsert, detectMentionTrigger, detectSlashTrigger, filterSlashCommands,
@@ -12,6 +12,30 @@ import type { Harness, HarnessProbeResult, Run, RuntimeMode } from '@/lib/api'
 import type { usePromptDraft } from './PromptDrafts'
 
 export type { SlashAction }
+
+export type AttachedFile = {
+  path: string
+  name: string
+  mimeType: string
+  size: number
+  previewUrl?: string
+}
+
+function formatAttachmentBytes(n: number): string {
+  if (n < 1024) return `${n} B`
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`
+}
+
+export function composeInstructionWithAttachments(text: string, attachments: AttachedFile[]): string {
+  const trimmed = text.trim()
+  if (!attachments.length) return trimmed
+  const refs = attachments.map(a => `- @${a.path}`).join('\n')
+  if (!trimmed) {
+    return `Please inspect the attached files:\n${refs}`
+  }
+  return `${trimmed}\n\nAttached files:\n${refs}`
+}
 
 export type PromptInputToolsProps = HTMLAttributes<HTMLDivElement>
 
@@ -66,6 +90,7 @@ type Props = {
   onProbeHarness?: (harnessId: string) => void
   onManageAgents?: () => void
   searchFiles?: (query: string, signal?: AbortSignal) => Promise<string[]>
+  onUploadAttachment?: (file: File) => Promise<AttachedFile | null>
   slashCommands?: SlashAction[]
   run?: Run
   history: Run[]
@@ -115,6 +140,7 @@ export function PromptInput({
   onProbeHarness,
   onManageAgents,
   searchFiles,
+  onUploadAttachment,
   slashCommands = [],
   run,
   history,
@@ -135,7 +161,21 @@ export function PromptInput({
   const [menuIndex, setMenuIndex] = useState(0)
   const [mentionFiles, setMentionFiles] = useState<string[]>([])
   const [mentionLoading, setMentionLoading] = useState(false)
+  const [attachments, setAttachments] = useState<AttachedFile[]>([])
+  const [uploadingCount, setUploadingCount] = useState(0)
+  const [dragOver, setDragOver] = useState(false)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const attachmentsRef = useRef<AttachedFile[]>([])
+  attachmentsRef.current = attachments
   const historyNavRef = useRef<HistoryNavState>({ index: -1, stash: '' })
+
+  useEffect(() => {
+    return () => {
+      for (const att of attachmentsRef.current) {
+        if (att.previewUrl) URL.revokeObjectURL(att.previewUrl)
+      }
+    }
+  }, [])
 
   const harness = [draft.selection, run?.harness_id, defaultHarnessId]
     .map(id => harnesses.find(h => h.id === id))
@@ -162,10 +202,48 @@ export function PromptInput({
     else if (isStoppedTurn(previous)) hint = 'Resume session to continue where it stopped, or uncheck to start fresh.'
   }
 
-  const readyToStart = canStart && !!harness && !draft.sending && !!draft.text.trim()
-  const readyToQueue = !!(active && canQueue && enqueue && harness && !draft.sending && draft.text.trim())
+  const hasContent = !!draft.text.trim() || attachments.length > 0
+  const readyToStart = canStart && !!harness && !draft.sending && uploadingCount === 0 && hasContent
+  const readyToQueue = !!(active && canQueue && enqueue && harness && !draft.sending && uploadingCount === 0 && hasContent)
   const canEditText = online && !!harnesses.length && (canStart || (active && canQueue))
   const ready = readyToStart || readyToQueue
+
+  async function handleAttachFiles(fileList: FileList | File[]) {
+    if (!onUploadAttachment || !canEditText) return
+    const files = Array.from(fileList)
+    if (!files.length) return
+    setUploadingCount(n => n + files.length)
+    try {
+      for (const file of files) {
+        const previewUrl = file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined
+        const uploaded = await onUploadAttachment(file)
+        if (uploaded) {
+          setAttachments(prev => [...prev, { ...uploaded, previewUrl }])
+        } else if (previewUrl) {
+          URL.revokeObjectURL(previewUrl)
+        }
+      }
+    } finally {
+      setUploadingCount(n => Math.max(0, n - files.length))
+    }
+  }
+
+  function removeAttachment(path: string) {
+    setAttachments(prev => {
+      const target = prev.find(a => a.path === path)
+      if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl)
+      return prev.filter(a => a.path !== path)
+    })
+  }
+
+  function clearAttachments() {
+    setAttachments(prev => {
+      for (const att of prev) {
+        if (att.previewUrl) URL.revokeObjectURL(att.previewUrl)
+      }
+      return []
+    })
+  }
 
   const mentionTrigger = !menuDismissed && searchFiles && canEditText ? detectMentionTrigger(draft.text, cursor) : null
   const slashQuery = !menuDismissed && !mentionTrigger && slashCommands.length > 0 && canEditText
@@ -300,28 +378,92 @@ export function PromptInput({
       )}
 
       <form
-        className="composer"
+        className={cn('composer', dragOver && 'is-dragover')}
+        onDragOver={e => {
+          if (!onUploadAttachment || !canEditText) return
+          if (e.dataTransfer.types.includes('Files')) {
+            e.preventDefault()
+            setDragOver(true)
+          }
+        }}
+        onDragLeave={e => {
+          if (e.currentTarget.contains(e.relatedTarget as Node | null)) return
+          setDragOver(false)
+        }}
+        onDrop={e => {
+          setDragOver(false)
+          if (!onUploadAttachment || !canEditText) return
+          if (e.dataTransfer.files?.length) {
+            e.preventDefault()
+            void handleAttachFiles(e.dataTransfer.files)
+          }
+        }}
         onSubmit={async event => {
           event.preventDefault()
-          if (!harness || !draft.text.trim() || draft.sending) return
-          const text = draft.text.trim()
+          if (!harness || !hasContent || draft.sending || uploadingCount > 0) return
+          const text = composeInstructionWithAttachments(draft.text, attachments)
           const opts = {
             model: selectedModel || undefined,
             reasoningEffort: selectedEffort || undefined,
           }
           historyNavRef.current = { index: -1, stash: '' }
+          let sent = false
           if (readyToStart) {
-            await send(harness.id, () => start(harness.id, text, resume, runtimeMode, opts))
+            await send(harness.id, async () => {
+              sent = await start(harness.id, text, resume, runtimeMode, opts)
+              return sent
+            })
           } else if (readyToQueue && enqueue) {
-            await send(harness.id, () => enqueue(harness.id, text, resume, runtimeMode, opts))
+            await send(harness.id, async () => {
+              sent = await enqueue(harness.id, text, resume, runtimeMode, opts)
+              return sent
+            })
           }
+          if (sent) clearAttachments()
         }}
       >
+        {(attachments.length > 0 || uploadingCount > 0) && (
+          <div className="composer-attachments" aria-label="Attached files">
+            {attachments.map(att => (
+              <span key={att.path} className="attachment-chip" title={att.path}>
+                {att.previewUrl ? (
+                  <img src={att.previewUrl} alt={att.name} className="attachment-thumb"/>
+                ) : (
+                  <FileText size={13} className="shrink-0 text-subtle-foreground"/>
+                )}
+                <span className="attachment-name">{att.name}</span>
+                <span className="attachment-size">{formatAttachmentBytes(att.size)}</span>
+                <button
+                  type="button"
+                  className="attachment-remove"
+                  aria-label={`Remove ${att.name}`}
+                  onClick={() => removeAttachment(att.path)}
+                >
+                  <X size={11}/>
+                </button>
+              </span>
+            ))}
+            {uploadingCount > 0 && (
+              <span className="attachment-chip" role="status">
+                <LoaderCircle size={12} className="animate-spin shrink-0"/>
+                <span>Uploading…</span>
+              </span>
+            )}
+          </div>
+        )}
         <Textarea
           ref={inputRef}
           aria-label="Message"
           aria-describedby={hint ? hintId : undefined}
           rows={2}
+          onPaste={event => {
+            if (!onUploadAttachment || !canEditText) return
+            const files = event.clipboardData?.files
+            if (files && files.length > 0) {
+              event.preventDefault()
+              void handleAttachFiles(files)
+            }
+          }}
           placeholder={
             placeholder ??
             (active
@@ -416,6 +558,35 @@ export function PromptInput({
         {hint && <p id={hintId} role="status" className="mt-1 px-1.5 text-xs text-muted-foreground">{hint}</p>}
         <div className="composer-footer">
           <PromptInputTools className="flex-1 flex-wrap gap-1.5">
+            {onUploadAttachment && (
+              <>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  className="sr-only"
+                  aria-hidden="true"
+                  tabIndex={-1}
+                  onChange={e => {
+                    if (e.target.files?.length) {
+                      void handleAttachFiles(e.target.files)
+                    }
+                    e.target.value = ''
+                  }}
+                />
+                <Button
+                  type="button"
+                  size="icon-xs"
+                  variant="ghost"
+                  disabled={!canEditText}
+                  aria-label="Attach files or images"
+                  title="Attach files or images (or paste / drag & drop)"
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <Paperclip size={13}/>
+                </Button>
+              </>
+            )}
             <ModelPicker
               harnesses={harnesses}
               enabledHarnessIds={enabledHarnessIds}

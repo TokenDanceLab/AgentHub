@@ -95,7 +95,14 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	return err
 }
 
-const maxBody = 1 << 20
+const (
+	maxBody           = 1 << 20
+	maxAttachmentBody = 17 << 20 // 16 MiB file + multipart overhead
+)
+
+func isAttachmentUpload(r *http.Request) bool {
+	return r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/v2/") && strings.HasSuffix(r.URL.Path, "/attachments")
+}
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Referrer-Policy", "no-referrer")
@@ -129,11 +136,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if r.ContentLength > maxBody {
+	bodyLimit := int64(maxBody)
+	if isAttachmentUpload(r) {
+		bodyLimit = maxAttachmentBody
+	}
+	if r.ContentLength > bodyLimit {
 		reject(w, domain.ErrCodeRequestTooLarge)
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+	r.Body = http.MaxBytesReader(w, r.Body, bodyLimit)
 	if (r.Method == http.MethodGet || r.Method == http.MethodHead) && r.ContentLength != 0 {
 		// Don't subscribe or redeem a code before checking a chunked body.
 		n, err := io.Copy(io.Discard, r.Body)
@@ -158,7 +169,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s.api.ServeHTTP(w, r)
 		}
 	default:
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-src 'self' blob:; frame-ancestors 'none'")
 		s.static.ServeHTTP(w, r)
 	}
 }

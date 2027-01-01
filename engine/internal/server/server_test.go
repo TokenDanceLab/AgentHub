@@ -2,12 +2,14 @@ package server
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/cookiejar"
 	"reflect"
@@ -87,6 +89,10 @@ func (*fakeService) ReadFilePreview(_ context.Context, _, _, relPath string) (do
 
 func (*fakeService) ResolveWorkspaceFile(_ context.Context, _, _, _ string) (string, string, int64, error) {
 	return "", "", 0, domain.NewError(domain.ErrCodeNotFound, "not found")
+}
+
+func (*fakeService) SaveAttachment(_ context.Context, _, _, filename string, data []byte) (domain.WorkspaceAttachment, error) {
+	return domain.WorkspaceAttachment{Path: ".agenthub/attachments/" + filename, Name: filename, MimeType: "application/octet-stream", Size: int64(len(data))}, nil
 }
 
 func (*fakeService) StartRun(_ context.Context, in domain.StartRunInput) (domain.Run, error) {
@@ -254,7 +260,7 @@ func TestLoopbackOnly(t *testing.T) {
 		_, _ = io.WriteString(w, "mounted")
 	})})
 	res, body := l.do(t, l.request(t, "GET", "/app", ""), 200, "")
-	if body != "mounted" || res.Header.Get("Content-Security-Policy") != "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'" || res.Header.Get("Referrer-Policy") != "no-referrer" {
+	if body != "mounted" || res.Header.Get("Content-Security-Policy") != "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-src 'self' blob:; frame-ancestors 'none'" || res.Header.Get("Referrer-Policy") != "no-referrer" {
 		t.Fatal("missing static handler or browser protection")
 	}
 	l.do(t, l.request(t, "GET", "/v2/unknown", ""), 401, "UNAUTHORIZED")
@@ -706,4 +712,33 @@ func TestPairCodeBearerOnly(t *testing.T) {
 	if out.StatusCode != 403 {
 		t.Fatalf("cookie /v2/pair-code status = %d, want 403", out.StatusCode)
 	}
+}
+
+func TestAttachmentUploadMultipart(t *testing.T) {
+	l := start(t, &fakeService{}, Options{})
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	fw, err := mw.CreateFormFile("file", "diagram.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fw.Write([]byte("png-data")); err != nil {
+		t.Fatal(err)
+	}
+	if err := mw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	req, err := http.NewRequest(http.MethodPost, "http://"+l.Addr()+"/v2/threads/t1/attachments", &body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+l.bearer)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	_, raw := l.do(t, req, 201, "")
+	if !strings.Contains(raw, `"path":".agenthub/attachments/diagram.png"`) {
+		t.Fatalf("unexpected attachment upload response: %s", raw)
+	}
+
+	// Non-multipart body must return 400 INVALID_REQUEST.
+	l.do(t, l.cli(t, http.MethodPost, "/v2/threads/t1/attachments", "{}"), 400, "INVALID_REQUEST")
 }

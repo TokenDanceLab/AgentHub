@@ -9,7 +9,8 @@ AgentHub 把「工作区文件能力」与「Git 工程能力」解耦：所有�
 所有 `Project` 与 `Thread`（包括普通非 Git 文件夹和 Scratch 临时区）均支持通过 `GET /v2/{threads,projects}/{id}/files` 检索文件，并通过 `GET /v2/{threads,projects}/{id}/file` 预览内容：
 
 - **文件索引（[files.go](../../engine/internal/adapter/git/files.go)）**：Git 仓库通过 `git ls-files` 自动尊重 `.gitignore`，普通目录直接遍历工作树并跳过 `.git`、`node_modules` 等常见噪声目录，供输入框 `@file` 模糊补全与右侧 **Files** 浏览器使用。
-- **零外部依赖预览（[file_preview.go](../../engine/internal/adapter/git/file_preview.go)）**：纯 Go 标准库解析 `.docx`、`.xlsx`（多工作表）、`.pptx`（逐页幻灯片）与 `.csv`/`.tsv` 表格，并区分 Markdown、代码/纯文本、PDF 与图片类型；`?raw=1` 用于流式返回 PDF 与图片原始字节。
+- **零外部依赖预览（[file_preview.go](../../engine/internal/adapter/git/file_preview.go)）**：纯 Go 标准库解析 `.docx`、`.xlsx`（多工作表）、`.pptx`（逐页幻灯片）与 `.csv`/`.tsv` 表格，并区分 Markdown、交互式 HTML（前端以无同源权限的 `iframe sandbox="allow-scripts"` 隔离渲染，支持切换源码）、代码/纯文本、PDF 与图片类型；`?raw=1` 用于流式返回 PDF 与图片原始字节。
+- **输入框附件上传（[attachments.go](../../engine/internal/adapter/git/attachments.go)）**：通过 `POST /v2/{threads,projects}/{id}/attachments` 将粘贴、拖拽或选取的图片与文件写入工作区 `.agenthub/attachments/`（单文件上限 16 MiB，文件名剥离穿越字符），Git 仓库自动通过 `git rev-parse --git-path info/exclude` 排除，避免污染 `git status` 或 `.gitignore`。
 - **路径与内容安全边界**：每次读取均经 `pkg/pathguard` 规范化校验，阻止目录穿越和指向工作区外的符号链接；`?raw=1` 强制附带 `X-Content-Type-Options: nosniff` 与 `Content-Security-Policy: sandbox` 响应头，且单文件大小受显式上限保护。
 
 ## 通用 Project 与动态 VCS 探测

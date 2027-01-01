@@ -115,4 +115,58 @@ func TestReadFilePreviewDocumentsPDFAndSecurity(t *testing.T) {
 		pptx.Slides[0].Title != "AgentHub Vision" || !slices.Equal(pptx.Slides[0].Lines, []string{"Code and knowledge work in one ADE"}) {
 		t.Fatalf("unexpected pptx preview: %+v err=%v", pptx, err)
 	}
+
+	// 6. Interactive HTML preview.
+	htmlDoc := "<!doctype html><html><body><canvas id=\"c\"></canvas></body></html>"
+	if err := os.WriteFile(filepath.Join(root, "chart.html"), []byte(htmlDoc), 0600); err != nil {
+		t.Fatal(err)
+	}
+	htmlPrev, err := adapter.ReadFilePreview(ctx, root, "chart.html")
+	if err != nil || htmlPrev.Kind != domain.FilePreviewHTML || htmlPrev.Language != "html" ||
+		htmlPrev.MimeType != "text/html; charset=utf-8" || !strings.Contains(htmlPrev.Text, "<canvas") {
+		t.Fatalf("unexpected html preview: %+v err=%v", htmlPrev, err)
+	}
+}
+
+func TestSaveAttachmentSanitizesAndExcludesInGit(t *testing.T) {
+	ctx := t.Context()
+	repo := t.TempDir()
+	adapter := New(AdapterConfig{Allowlist: []string{repo}})
+	if _, err := adapter.InitGit(ctx, repo); err != nil {
+		t.Fatalf("init git: %v", err)
+	}
+
+	// Empty upload rejected.
+	if _, err := adapter.SaveAttachment(ctx, repo, "empty.png", nil); !domain.HasCode(err, domain.ErrCodeInvalidRequest) {
+		t.Fatalf("expected INVALID_REQUEST for empty upload, got %v", err)
+	}
+
+	// Traversal filename must be flattened safely inside .agenthub/attachments/.
+	pngBytes := []byte("\x89PNG\r\n\x1a\nfake-image-payload")
+	att, err := adapter.SaveAttachment(ctx, repo, "../../My Screenshot (1).png", pngBytes)
+	if err != nil {
+		t.Fatalf("save attachment: %v", err)
+	}
+	if !strings.HasPrefix(att.Path, ".agenthub/attachments/") || strings.Contains(att.Path, "..") {
+		t.Fatalf("unsafe attachment path: %+v", att)
+	}
+	if att.MimeType != "image/png" || att.Size != int64(len(pngBytes)) {
+		t.Fatalf("unexpected attachment metadata: %+v", att)
+	}
+	saved, err := os.ReadFile(filepath.Join(repo, filepath.FromSlash(att.Path)))
+	if err != nil || string(saved) != string(pngBytes) {
+		t.Fatalf("saved bytes mismatch: err=%v len=%d", err, len(saved))
+	}
+
+	// Must not pollute git status or create/modify tracked .gitignore.
+	if _, err := os.Stat(filepath.Join(repo, ".gitignore")); !os.IsNotExist(err) {
+		t.Fatalf("SaveAttachment must not create .gitignore")
+	}
+	statusOut, err := command(ctx, repo, "status", "--porcelain").Output()
+	if err != nil {
+		t.Fatalf("git status: %v", err)
+	}
+	if strings.TrimSpace(string(statusOut)) != "" {
+		t.Fatalf("expected clean git status after attachment upload, got %q", string(statusOut))
+	}
 }

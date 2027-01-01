@@ -287,6 +287,7 @@ export type WorkspaceFilesResult = {
 
 export type FilePreviewKind =
   | 'markdown'
+  | 'html'
   | 'code'
   | 'text'
   | 'table'
@@ -295,6 +296,13 @@ export type FilePreviewKind =
   | 'pdf'
   | 'image'
   | 'binary'
+
+export type WorkspaceAttachment = {
+  path: string
+  name: string
+  mime_type: string
+  size: number
+}
 
 export type SpreadsheetSheet = {
   name: string
@@ -614,6 +622,33 @@ export const api = {
       )
     }
     return response.blob()
+  },
+  uploadAttachment: async (scope: 'project' | 'thread', targetId: string, file: File): Promise<WorkspaceAttachment> => {
+    const prefix = scope === 'project' ? 'projects/' : 'threads/'
+    const url = `${transport.baseURL}/v2/${prefix}${id(targetId)}/attachments`
+    const headers: Record<string, string> = { 'X-AgentHub-CSRF': '1' }
+    if (transport.bearerToken) {
+      headers['Authorization'] = `Bearer ${transport.bearerToken}`
+    }
+    const form = new FormData()
+    form.append('file', file, file.name || 'attachment')
+    const response = await fetch(url, {
+      method: 'POST',
+      mode: transport.baseURL ? 'cors' : 'same-origin',
+      redirect: 'error',
+      headers,
+      body: form,
+    })
+    if (!response.ok) {
+      const error = await response.json().catch(() => null)
+      throw new ApiError(
+        response.status,
+        error?.code ?? 'HTTP_ERROR',
+        error?.message ?? response.statusText,
+        error?.details ?? null,
+      )
+    }
+    return response.json()
   },
   output: (runId: string, cursor = '', signal?: AbortSignal) =>
     request<RunOutputPage>(

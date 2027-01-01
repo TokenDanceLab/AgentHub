@@ -154,6 +154,18 @@ export function ExecutionPane({
     (q: string, signal?: AbortSignal) => api.listFiles('thread', thread.thread_id, q, 25, signal).then(r => r.files),
     [thread.thread_id],
   )
+  const uploadAttachment = useCallback(
+    async (file: File) => {
+      try {
+        const res = await api.uploadAttachment('thread', thread.thread_id, file)
+        return { path: res.path, name: res.name, mimeType: res.mime_type, size: res.size }
+      } catch (error) {
+        onError(error)
+        return null
+      }
+    },
+    [thread.thread_id, onError],
+  )
 
   const slashCommands = useMemo(() => [
     ...(onReview ? [{ id: 'diff', label: 'Changes', description: 'Open live workspace diff', run: onReview }] : []),
@@ -329,6 +341,7 @@ export function ExecutionPane({
           onProbeHarness={onProbeHarness}
           onManageAgents={onManageAgents}
           searchFiles={online ? searchFiles : undefined}
+          onUploadAttachment={online ? uploadAttachment : undefined}
           slashCommands={slashCommands}
           canStart={canStart}
           canCancel={allowed('cancel_run')}
