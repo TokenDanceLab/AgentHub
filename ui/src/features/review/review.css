@@ -22,7 +22,7 @@
 .review-panel { flex: 1; min-height: 0; overflow: auto; }
 .review-panel:not([hidden]) { display: flex; flex-direction: column; }
 .review-header, .review-version, .review-fingerprint, .review-notice,
-.review-summary, .review-layout, .review-current, .review-section-title, .review-section-title h3 {
+.review-summary, .review-layout, .review-current {
   display: flex;
   flex: none;
   align-items: center;
@@ -118,7 +118,7 @@
 .review-changes { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .review-summary {
   min-height: 40px;
-  padding: 6px 12px 6px 16px;
+  padding: 6px 8px 6px 16px;
   justify-content: space-between;
   flex-wrap: wrap;
   row-gap: 4px;
@@ -127,6 +127,18 @@
   font-size: 12.5px;
   font-weight: 600;
 }
+.review-actions {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  min-width: 0;
+}
+.review-actions > button,
+.review-actions [data-slot="button"] { gap: 4px; padding-inline: 6px; font-weight: 500; }
+.review-actions [data-attention="true"] { color: var(--warning); }
 .review-summary button, .review-current h3 button, .review-file, .review-pane summary {
   display: flex;
   align-items: center;
@@ -292,23 +304,51 @@
   border-radius: 3px;
 }
 
-/* Checks and delivery */
-.review-checks { font-size: 12.5px; overflow-wrap: anywhere; }
-.review-checks section { padding: 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
-.review-checks section + section { border-top: 1px solid var(--border); }
-.review-section-title { flex-wrap: wrap; gap: 6px; }
-.review-section-title h3 { font-size: 13px; font-weight: 600; letter-spacing: -0.012em; margin-right: auto; }
-.review-section-title h3 svg, .review-check summary svg { color: var(--muted-foreground); }
-.review-checks button { max-width: 100%; }
-.review-check + .review-check { margin-top: -8px; }
+/* Checks and Git actions inside Changes */
+.review-menu {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  max-height: min(60dvh, 420px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+.review-menu-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
+.review-menu-section + .review-menu-section { padding-top: 10px; border-top: 1px solid var(--border); }
+.review-menu-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 620;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.review-menu-title svg { color: var(--subtle-foreground); }
+.review-menu-templates { display: flex; flex-wrap: wrap; gap: 6px; }
+.review-menu button { max-width: 100%; }
+.review-menu-item code { overflow-wrap: anywhere; }
+.review-check { font-size: 12.5px; }
 .review-check summary { border-radius: 4px; padding: 2px 4px; }
-.review-checks .ah-log { font-size: 12px; }
-.review-target { display: grid; gap: 8px; margin-top: 4px; }
-.review-target :is(label, p) { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; justify-content: space-between; }
-.review-target p { color: var(--muted-foreground); }
-.review-target code { min-width: 0; color: var(--foreground); text-align: right; overflow-wrap: anywhere; }
-.review-target select { width: auto; min-width: 0; max-width: min(65%, 100%); background: var(--surface); padding-block: 5px; }
-.review-target select:disabled { color: var(--foreground); border-color: transparent; padding-right: 0; }
+.review-check summary svg { color: var(--muted-foreground); }
+.review-check .ah-log { margin: 4px 0 0; font-size: 12px; }
+.review-menu .review-check + .review-check { padding-top: 2px; }
+.review-check-strip {
+  flex: none;
+  padding: 4px 12px 4px 16px;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface-dim) 35%, var(--surface));
+  overflow-wrap: anywhere;
+}
+.review-check-strip[data-status="failed"] { box-shadow: inset 2px 0 var(--destructive); }
+.review-check-strip[data-status="passed"] { box-shadow: inset 2px 0 var(--success); }
+.review-check-strip[data-status="queued"],
+.review-check-strip[data-status="running"] { box-shadow: inset 2px 0 var(--warning); }
 
 /* Narrow containers cannot fit two split columns legibly: stack each pair and
  * drop the empty/duplicate context half so the result reads like a unified diff. */
@@ -330,7 +370,7 @@
   .review-summary { padding-inline: 10px; }
   .review-current { padding-inline: 8px 6px; }
   .review-files { max-height: min(30dvh, 210px); }
-  .review-checks section { padding: 12px; }
+  .review-check-strip { padding-inline: 10px; }
   .review-number { min-width: 3.7ch; padding-inline: 3px 4px; }
   .review-cell code { padding-inline: calc(4px + 1ch) 4px; }
 }

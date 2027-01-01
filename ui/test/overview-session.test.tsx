@@ -61,7 +61,7 @@ function makeDetail(overrides: Partial<ThreadDetail> = {}): ThreadDetail {
   }
 }
 
-test('OverviewPane renders copyable Thread ID and Session ID rows', async () => {
+test('OverviewPane keeps technical IDs calm under a collapsible More info disclosure', async () => {
   const writeText = vi.fn().mockResolvedValue(undefined)
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
 
@@ -72,8 +72,17 @@ test('OverviewPane renders copyable Thread ID and Session ID rows', async () => 
       makeRun({ run_id: 'r-latest', attempt: 2, harness_session_ref: 'sess-run-latest' }),
     ],
   })
-  const { rerender } = render(<OverviewPane detail={detail} project={project}/>)
+  const { container, rerender } = render(<OverviewPane detail={detail} project={project}/>)
 
+  const more = container.querySelector('details.overview-more') as HTMLDetailsElement | null
+  expect(more).toBeTruthy()
+  expect(more?.open).toBe(false)
+  expect(more?.querySelector('summary')?.textContent).toContain('More info')
+  expect(screen.getByText('Turns')).toBeTruthy()
+  expect(screen.getByText('Autonomy')).toBeTruthy()
+
+  fireEvent.click(more!.querySelector('summary')!)
+  expect(more?.open).toBe(true)
   expect(screen.getByText('Thread ID')).toBeTruthy()
   expect(screen.getByText('t-session-1')).toBeTruthy()
   expect(screen.getByText('Session ID')).toBeTruthy()
@@ -149,14 +158,14 @@ test('Export Markdown surfaces a clean notice when the endpoint is unavailable',
   expect(screen.getByRole('button', { name: 'Export Markdown' }).hasAttribute('disabled')).toBe(false)
 })
 
-test('Duplicate thread invokes the provided callback and stays disabled without one', () => {
+test('New with same settings invokes the provided callback and stays disabled without one', () => {
   const onDuplicateThread = vi.fn()
   const { rerender } = render(<OverviewPane detail={makeDetail()} onDuplicateThread={onDuplicateThread}/>)
-  fireEvent.click(screen.getByRole('button', { name: 'Duplicate thread' }))
+  fireEvent.click(screen.getByRole('button', { name: 'New with same settings' }))
   expect(onDuplicateThread).toHaveBeenCalledTimes(1)
 
   rerender(<OverviewPane detail={makeDetail()}/>)
-  expect(screen.getByRole('button', { name: 'Duplicate thread' }).hasAttribute('disabled')).toBe(true)
+  expect(screen.getByRole('button', { name: 'New with same settings' }).hasAttribute('disabled')).toBe(true)
 })
 
 test('runtime client reads thread detail and exports text in bearer and cookie modes', async () => {

@@ -1,5 +1,5 @@
 import { useId, useState } from 'react'
-import { CopyPlus, Download, Folder, FolderGit2, Folders, GitBranch, Laptop, LayoutList, LoaderCircle } from 'lucide-react'
+import { ChevronRight, CopyPlus, Download, Folder, FolderGit2, Folders, GitBranch, Laptop, LayoutList, LoaderCircle } from 'lucide-react'
 import { HarnessIcon, ModelIcon } from '@/components/HarnessIcon'
 import { CopyButton } from '@/components/ai-elements/Message'
 import { Button } from '@/components/ui'
@@ -110,23 +110,31 @@ export function OverviewPane({
             <dt>{t('overview.autonomy')}</dt>
             <dd>{t(`composer.autonomy.${autonomy}`)}</dd>
           </div>
-          <div className="overview-row">
-            <dt>{t('overview.threadId')}</dt>
-            <dd className="overview-id-row">
-              <code className="overview-id" title={thread.thread_id}>{thread.thread_id}</code>
-              <CopyButton value={thread.thread_id} label={t('overview.copyThreadId')} size="icon-xs"/>
-            </dd>
-          </div>
-          {sessionId && (
+        </dl>
+        <details className="overview-more">
+          <summary>
+            <ChevronRight size={13} aria-hidden/>
+            {t('overview.moreInfo')}
+          </summary>
+          <dl className="overview-rows">
             <div className="overview-row">
-              <dt>{t('overview.sessionId')}</dt>
+              <dt>{t('overview.threadId')}</dt>
               <dd className="overview-id-row">
-                <code className="overview-id" title={sessionId}>{sessionId}</code>
-                <CopyButton value={sessionId} label={t('overview.copySessionId')} size="icon-xs"/>
+                <code className="overview-id" title={thread.thread_id}>{thread.thread_id}</code>
+                <CopyButton value={thread.thread_id} label={t('overview.copyThreadId')} size="icon-xs"/>
               </dd>
             </div>
-          )}
-        </dl>
+            {sessionId && (
+              <div className="overview-row">
+                <dt>{t('overview.sessionId')}</dt>
+                <dd className="overview-id-row">
+                  <code className="overview-id" title={sessionId}>{sessionId}</code>
+                  <CopyButton value={sessionId} label={t('overview.copySessionId')} size="icon-xs"/>
+                </dd>
+              </div>
+            )}
+          </dl>
+        </details>
         <div className="overview-actions">
           <Button type="button" size="xs" variant="secondary" disabled={exporting} onClick={() => void exportMarkdown()}>
             {exporting

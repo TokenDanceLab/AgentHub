@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import {
-  Folder, FolderGit2, FolderOpen, Folders, GitBranch, Minus, PanelRight, Search,
+  Folder, FolderGit2, FolderOpen, Folders, Minus, PanelRight, Search,
   Sparkles, Square, Terminal, X,
 } from 'lucide-react'
 import { Button } from '@/components/ui'
@@ -88,13 +88,6 @@ export function WorkbenchToolbar({
       <h1 className="truncate">
         {settingsOpen ? t('nav.settings') : detail ? detail.thread.title : activeProject ? t('nav.newThread') : 'AgentHub'}
       </h1>
-
-      {!settingsOpen && detail?.thread.env_mode === 'worktree' && detail.thread.target_branch && (
-        <span className="branch-pill" title={detail.thread.branch_name || detail.thread.target_branch}>
-          <GitBranch size={11}/>
-          <span>{detail.thread.target_branch}</span>
-        </span>
-      )}
 
       {demo && <span className="demo-tag">{t('nav.demo')}</span>}
       {desktop && canExitDemo && (

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Folder, FolderGit2, Folders, GitBranch, Laptop, Sparkles } from 'lucide-react'
+import { Check, ChevronDown, Folder, FolderGit2, Folders, GitBranch, Laptop, Sparkles } from 'lucide-react'
 import type { FavoriteModel } from '@/components/ai-elements/ModelPicker'
 import { usePromptDraft } from '@/components/ai-elements/PromptDrafts'
 import { PromptInput, PromptInputSelectTrigger } from '@/components/ai-elements/PromptInput'
-import { Button, Select, SelectContent, SelectItem, SelectValue } from '@/components/ui'
+import { Button, Popover, PopoverContent, PopoverTrigger, Select, SelectContent, SelectItem, SelectValue } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import {
   api, ApiError, type AgentCommand, type EnvMode, type EnvironmentSettings, type Harness,
@@ -172,22 +172,11 @@ export function DraftThreadCanvas({
             ) : null}
           </span>
           <h1>{t('draft.startThread')}</h1>
-          <p className="draft-subtitle">
-            {project.vcs.kind === 'none' ? (
-              <>
-                {t('draft.plainFolderHint')}{' '}
-                <Button variant="link" size="xs" className="px-0 h-auto" disabled={locked} onClick={onInitGit}>
-                  {t('rail.initGit')}
-                </Button>
-              </>
-            ) : project.vcs.kind === 'git' && !project.vcs.has_commits ? (
-              t('draft.emptyGitHint')
-            ) : effectiveEnvMode === 'worktree' ? (
-              t('draft.worktreeHint', { branch: targetBranch || 'HEAD' })
-            ) : (
-              t('draft.localHint')
-            )}
-          </p>
+          {project.vcs.kind === 'none' && (
+            <Button variant="link" size="xs" className="px-0 h-auto" disabled={locked} onClick={onInitGit}>
+              {t('rail.initGit')}
+            </Button>
+          )}
         </div>
 
         <PromptInput
@@ -217,39 +206,64 @@ export function DraftThreadCanvas({
           cancel={() => {}}
           extraTools={
             canWorktree ? (
-              <>
-                <div className="mode-toggle" role="group" aria-label={t('draft.workspaceMode')}>
-                  <button
-                    type="button"
-                    className="mode-pill"
-                    aria-pressed={effectiveEnvMode === 'local'}
-                    onClick={() => setEnvMode('local')}
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    className="min-w-0 max-w-full shrink px-1.5 text-muted-foreground"
+                    title={t('draft.workspaceMode')}
                   >
-                    <Laptop size={12}/> {t('draft.local')}
-                  </button>
-                  <button
-                    type="button"
-                    className="mode-pill"
-                    aria-pressed={effectiveEnvMode === 'worktree'}
-                    onClick={() => setEnvMode('worktree')}
-                  >
-                    <GitBranch size={12}/> {t('draft.worktree')}
-                  </button>
-                </div>
-                {effectiveEnvMode === 'worktree' && branches.length > 0 && (
-                  <Select value={targetBranch} onValueChange={setTargetBranch}>
-                    <PromptInputSelectTrigger aria-label={t('draft.baseBranch')} className="gap-1 px-2 text-xs" size="sm">
-                      <GitBranch size={12} className="shrink-0 text-subtle-foreground"/>
-                      <SelectValue placeholder={t('draft.baseBranch')}/>
-                    </PromptInputSelectTrigger>
-                    <SelectContent side="top">
-                      {branches.map(branch => (
-                        <SelectItem key={branch} value={branch}>{branch}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                )}
-              </>
+                    {effectiveEnvMode === 'worktree' ? <GitBranch size={12}/> : <Laptop size={12}/>}
+                    <span className="truncate">
+                      {effectiveEnvMode === 'worktree'
+                        ? `${t('composer.newWorktree')}${targetBranch ? ` · ${targetBranch}` : ''}`
+                        : t('composer.localFolder')}
+                    </span>
+                    <ChevronDown size={11}/>
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent side="top" align="start" className="w-64 p-1.5">
+                  <div role="group" aria-label={t('draft.workspaceMode')} className="flex flex-col gap-0.5">
+                    <button
+                      type="button"
+                      className="workspace-option"
+                      aria-pressed={effectiveEnvMode === 'local'}
+                      onClick={() => setEnvMode('local')}
+                    >
+                      <Laptop size={13} className="shrink-0 text-subtle-foreground"/>
+                      <span className="flex-1 truncate">{t('composer.localFolder')}</span>
+                      {effectiveEnvMode === 'local' && <Check size={13} className="shrink-0 text-primary"/>}
+                    </button>
+                    <button
+                      type="button"
+                      className="workspace-option"
+                      aria-pressed={effectiveEnvMode === 'worktree'}
+                      onClick={() => setEnvMode('worktree')}
+                    >
+                      <GitBranch size={13} className="shrink-0 text-subtle-foreground"/>
+                      <span className="flex-1 truncate">{t('composer.newWorktree')}</span>
+                      {effectiveEnvMode === 'worktree' && <Check size={13} className="shrink-0 text-primary"/>}
+                    </button>
+                  </div>
+                  {effectiveEnvMode === 'worktree' && branches.length > 0 && (
+                    <div className="mt-1.5 border-t border-border px-1 pt-2">
+                      <div className="pb-1 text-[11px] font-medium text-subtle-foreground">{t('draft.baseBranch')}</div>
+                      <Select value={targetBranch} onValueChange={setTargetBranch}>
+                        <PromptInputSelectTrigger aria-label={t('draft.baseBranch')} className="w-full justify-between border border-border-strong bg-surface-dim px-2 text-xs" size="sm">
+                          <GitBranch size={12} className="shrink-0 text-subtle-foreground"/>
+                          <SelectValue placeholder={t('draft.baseBranch')}/>
+                        </PromptInputSelectTrigger>
+                        <SelectContent side="top">
+                          {branches.map(branch => (
+                            <SelectItem key={branch} value={branch}>{branch}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
+                </PopoverContent>
+              </Popover>
             ) : null
           }
         />

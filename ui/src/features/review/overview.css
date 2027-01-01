@@ -136,6 +136,51 @@
   user-select: all;
 }
 
+.overview-more {
+  border-top: 1px solid var(--border);
+}
+
+.overview-more > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 500;
+  list-style: none;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.overview-more > summary::-webkit-details-marker {
+  display: none;
+}
+
+.overview-more > summary:hover {
+  background: var(--surface-hover);
+  color: var(--foreground);
+}
+
+.overview-more > summary:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+.overview-more > summary > svg {
+  flex: none;
+  color: var(--subtle-foreground);
+  transition: transform 120ms ease;
+}
+
+.overview-more[open] > summary > svg {
+  transform: rotate(90deg);
+}
+
+.overview-more .overview-rows {
+  border-top: 1px solid var(--border);
+}
+
 .overview-actions {
   display: flex;
   flex-wrap: wrap;
@@ -299,7 +344,8 @@
 
   .overview-card-header,
   .overview-row,
-  .overview-repo {
+  .overview-repo,
+  .overview-more > summary {
     padding-inline: 10px;
   }
 

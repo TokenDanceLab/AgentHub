@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { useRef } from 'react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { PromptDrafts, usePromptDraft } from '@/components/ai-elements/PromptDrafts'
@@ -8,6 +9,7 @@ import {
   stepPromptHistory,
 } from '@/components/ai-elements/composerTriggers'
 import { diffLinePair } from '@/features/review/inlineDiff'
+import type { Run } from '@/lib/api'
 
 afterEach(() => {
   cleanup()
@@ -126,5 +128,97 @@ describe('PromptInput interactive triggers', () => {
     fireEvent.keyDown(textarea, { key: 'Enter' })
     expect(onSlash).toHaveBeenCalledTimes(1)
     expect(textarea.value).toBe('')
+  })
+})
+
+function FreshSessionComposer({
+  history,
+  start,
+}: {
+  history: Run[]
+  start: (harness: string, instruction: string, resume: boolean) => Promise<boolean>
+}) {
+  const prompt = usePromptDraft('t-fresh-session')
+  const inputRef = useRef<HTMLTextAreaElement>(null)
+  return (
+    <PromptInput
+      prompt={prompt}
+      inputRef={inputRef}
+      harnesses={[{ id: 'claude-acp', display_name: 'Claude Code', capabilities: { interactive_permissions: true, session_resume: true } }]}
+      defaultHarnessId="claude-acp"
+      runtimeMode="auto_edit"
+      history={history}
+      onUploadAttachment={async () => null}
+      canStart={true}
+      canCancel={false}
+      start={start}
+      cancel={() => {}}
+    />
+  )
+}
+
+const previousRun: Run = {
+  run_id: 'r-session',
+  attempt: 1,
+  kind: 'agent',
+  harness_id: 'claude-acp',
+  harness_session_ref: 'session-1',
+  instruction: 'previous turn prompt',
+  state: 'completed',
+  resource_state: 'quiescent',
+}
+
+describe('PromptInput fresh session affordance', () => {
+  test('continues silently by default and starts fresh only from the plus menu', async () => {
+    const user = userEvent.setup()
+    const start = vi.fn(async (_harness: string, _instruction: string, _resume: boolean) => true)
+    render(<FreshSessionComposer history={[previousRun]} start={start}/>)
+
+    expect(screen.queryByRole('switch')).toBeNull()
+    expect(screen.queryByText('Next message starts a fresh session.')).toBeNull()
+    expect(screen.queryByText('Fresh session')).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: 'Attach files or images' }))
+    expect(screen.getByRole('menuitem', { name: 'Attach files or images' })).toBeTruthy()
+    await user.click(screen.getByRole('menuitem', { name: 'Start fresh session' }))
+    expect(screen.getByText('Fresh session')).toBeTruthy()
+
+    await user.type(screen.getByLabelText('Message'), 'start over{Enter}')
+    await waitFor(() => expect(start).toHaveBeenCalledTimes(1))
+    expect(start.mock.calls[0][2]).toBe(false)
+    await waitFor(() => expect(screen.queryByText('Fresh session')).toBeNull())
+  })
+
+  test('the fresh-session chip can be dismissed to resume continuing', async () => {
+    const user = userEvent.setup()
+    const start = vi.fn(async (_harness: string, _instruction: string, _resume: boolean) => true)
+    render(<FreshSessionComposer history={[previousRun]} start={start}/>)
+
+    await user.click(screen.getByRole('button', { name: 'Attach files or images' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Start fresh session' }))
+    expect(screen.getByText('Fresh session')).toBeTruthy()
+
+    await user.click(screen.getByRole('button', { name: 'Resume' }))
+    expect(screen.queryByText('Fresh session')).toBeNull()
+
+    await user.type(screen.getByLabelText('Message'), 'keep going{Enter}')
+    await waitFor(() => expect(start).toHaveBeenCalledTimes(1))
+    expect(start.mock.calls[0][2]).toBe(true)
+  })
+
+  test('threads without a prior agent session show no fresh-session affordance', async () => {
+    const user = userEvent.setup()
+    render(
+      <FreshSessionComposer
+        history={[{ ...previousRun, harness_session_ref: undefined }]}
+        start={async () => true}
+      />,
+    )
+
+    expect(screen.queryByText('Fresh session')).toBeNull()
+    expect(screen.queryByRole('switch')).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Attach files or images' }))
+    expect(screen.getByRole('menuitem', { name: 'Attach files or images' })).toBeTruthy()
+    expect(screen.queryByRole('menuitem', { name: 'Start fresh session' })).toBeNull()
   })
 })

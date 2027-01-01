@@ -12,8 +12,9 @@ Journeys:
   2. Queue a follow-up while a turn is running, edit the queued item, release
      the slow turn, and verify the edited follow-up executes exactly once.
   3. Create a second thread, switch threads, search with Ctrl+F, verify Overview
-     (Thread ID, Export Markdown, Duplicate thread), and reload the page to
-     confirm the persistent HMAC session cookie keeps the session signed in.
+     (More info Thread ID, Export Markdown, New with same settings), and reload
+     the page to confirm the persistent HMAC session cookie keeps the session
+     signed in.
   4. Open Settings, verify Agents & Models, and verify a data-dir SKILL.md shows
      up under Skills & MCP.
   5. Verify 1440x900 and 390x844 viewports have no uncaught errors or horizontal
@@ -511,6 +512,14 @@ def register_scripted_harness(base_url, token, fixture):
 def run_journeys(page, expect, context, base_url, token, fixture):
     workspace = fixture.workspace
 
+    def reveal_overview_thread_id(overview):
+        more = overview.locator("details.overview-more")
+        expect(more).to_have_count(1)
+        if not more.evaluate("el => el.open"):
+            more.locator("summary").click()
+        expect(more).to_have_attribute("open", "")
+        return overview.locator(".overview-row", has_text="Thread ID").locator("code.overview-id")
+
     print("[1/5] Plain folder project, scripted task, generated file preview")
     open_folder = page.locator('.projects-nav button[aria-label="Open folder"]')
     expect(open_folder).to_be_enabled(timeout=15000)
@@ -541,8 +550,8 @@ def run_journeys(page, expect, context, base_url, token, fixture):
     expect(output1).to_contain_text("I scanned the workspace", timeout=15000)
     expect(output1.locator("h2", has_text="Summary")).to_be_visible()
     expect(output1.locator("ul li")).to_have_count(2)
-    expect(turn1.locator('.turn-heading [aria-label="Completed"]')).to_be_visible(timeout=15000)
-    expect(page.locator(".stop-button")).to_have_count(0)
+    expect(page.locator(".stop-button")).to_have_count(0, timeout=15000)
+    expect(turn1.locator(".turn-heading")).to_be_visible()
 
     worklog_summary = turn1.locator(".worklog-summary")
     expect(worklog_summary).to_be_visible()
@@ -612,9 +621,9 @@ def run_journeys(page, expect, context, base_url, token, fixture):
     expect(queue_stack).to_be_hidden(timeout=15000)
     expect(turns).to_have_count(3, timeout=15000)
     turn3 = turns.nth(2)
-    expect(turn3.locator('.turn-heading [aria-label="Completed"]')).to_be_visible(timeout=15000)
     expect(turn3.locator(".user-bubble")).to_have_text(QUEUED_EDITED)
-    expect(turn3.locator(".turn-output")).to_contain_text(f"Acknowledged: {QUEUED_EDITED}")
+    expect(turn3.locator(".turn-output")).to_contain_text(f"Acknowledged: {QUEUED_EDITED}", timeout=15000)
+    expect(page.locator(".stop-button")).to_have_count(0, timeout=15000)
     expect(turns.nth(1).locator(".turn-output")).to_contain_text("Slow review finished cleanly")
     expect(page.locator(".user-bubble", has_text=QUEUED_EDITED)).to_have_count(1)
     expect(page.locator(".user-bubble", has_text=QUEUED_DRAFT)).to_have_count(0)
@@ -646,7 +655,7 @@ def run_journeys(page, expect, context, base_url, token, fixture):
     expect(page.locator(".thread-row")).to_have_count(2, timeout=15000)
     expect(page.locator("article.turn")).to_have_count(1, timeout=15000)
     expect(page.locator("article.turn .turn-output")).to_contain_text("Release Checklist", timeout=15000)
-    expect(page.locator("article.turn .turn-heading [aria-label='Completed']")).to_be_visible(timeout=15000)
+    expect(page.locator(".stop-button")).to_have_count(0, timeout=15000)
 
     row_thread1 = page.locator(".thread-row", has_text=REPORT_PROMPT)
     row_thread2 = page.locator(".thread-row", has_text=CHECKLIST_PROMPT)
@@ -687,10 +696,9 @@ def run_journeys(page, expect, context, base_url, token, fixture):
     inspector.get_by_role("tab", name="Overview").click()
     overview = page.locator(".overview-pane")
     expect(overview).to_be_visible()
-    thread_id_row = overview.locator(".overview-row", has_text="Thread ID")
-    expect(thread_id_row.locator("code.overview-id")).to_have_text(thread1_id)
+    expect(reveal_overview_thread_id(overview)).to_have_text(thread1_id)
     export_button = overview.get_by_role("button", name="Export Markdown")
-    duplicate_button = overview.get_by_role("button", name="Duplicate thread")
+    duplicate_button = overview.get_by_role("button", name="New with same settings")
     expect(export_button).to_be_visible()
     expect(duplicate_button).to_be_visible()
     export_path = fixture.root / "export.md"
@@ -712,8 +720,8 @@ def run_journeys(page, expect, context, base_url, token, fixture):
         page.locator("button.changes-toggle").click()
     inspector.get_by_role("tab", name="Overview").click()
     expect(overview).to_be_visible()
-    expect(overview.locator(".overview-row", has_text="Thread ID").locator("code.overview-id")).to_have_text(thread2_id)
-    overview.get_by_role("button", name="Duplicate thread").click()
+    expect(reveal_overview_thread_id(overview)).to_have_text(thread2_id)
+    overview.get_by_role("button", name="New with same settings").click()
     expect(page.locator(".thread-row")).to_have_count(3, timeout=10000)
     expect(page.locator(".ah-toolbar h1")).to_have_text(CHECKLIST_PROMPT)
     expect(page.locator("article.turn")).to_have_count(0)
@@ -722,7 +730,7 @@ def run_journeys(page, expect, context, base_url, token, fixture):
         page.locator("button.changes-toggle").click()
     inspector.get_by_role("tab", name="Overview").click()
     expect(overview).to_be_visible()
-    duplicate_id = overview.locator(".overview-row", has_text="Thread ID").locator("code.overview-id").inner_text().strip()
+    duplicate_id = reveal_overview_thread_id(overview).inner_text().strip()
     check(duplicate_id and duplicate_id != thread2_id, "duplicate thread reused the original thread id")
     check(
         sorted(thread_ids_for_title(base_url, token, CHECKLIST_PROMPT)) == sorted([thread2_id, duplicate_id]),
@@ -758,7 +766,7 @@ def run_journeys(page, expect, context, base_url, token, fixture):
         page.locator("button.changes-toggle").click()
     inspector.get_by_role("tab", name="Overview").click()
     expect(overview).to_be_visible()
-    expect(overview.locator(".overview-row", has_text="Thread ID").locator("code.overview-id")).to_have_text(thread1_id)
+    expect(reveal_overview_thread_id(overview)).to_have_text(thread1_id)
 
     print("[4/5] Settings: Agents & Models and Skills & MCP")
     settings_button = page.locator('.sidebar-footer button[aria-label="Settings"]')
@@ -841,8 +849,16 @@ def run_capture(sync_playwright, expect, binary, out_path):
             second_approval = page.locator(".approval", has_text="Delete obsolete formatter legacy.go")
             expect(second_approval).to_be_visible()
             second_approval.get_by_role("button", name="Allow once").click()
-            expect(page.locator('.turn-heading [aria-label="Completed"]')).to_be_visible()
+            expect(page.locator(".turn-output")).to_contain_text("Greeting updated", timeout=15000)
+            expect(page.locator(".stop-button")).to_have_count(0, timeout=15000)
+            toggle = page.locator("button.changes-toggle")
+            expect(toggle).to_be_visible()
+            toggle.click()
             expect(page.locator(".ah-review")).to_be_visible()
+            inspector = page.locator("section.review-pane")
+            expect(inspector.get_by_role("tab", name="Changes")).to_have_attribute("data-state", "active")
+            expect(inspector.get_by_role("tab")).to_have_count(3)
+            expect(inspector.get_by_role("tab", name="Checks & Ship")).to_have_count(0)
             expect(page.locator(".review-file")).to_have_count(3)
             worklog_summary = page.locator(".worklog-summary").first
             expect(worklog_summary).to_be_visible()

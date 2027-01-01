@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Check, ChevronDown, ChevronRight, ChevronUp, CornerDownRight, FileDiff, FolderOpen, GitBranch, Laptop,
-  LoaderCircle, PencilLine, Play, Search, Terminal, Trash2, X,
+  ChevronDown, ChevronRight, ChevronUp, CornerDownRight, FileDiff, FolderOpen, GitBranch, Laptop,
+  LoaderCircle, PencilLine, Play, Search, ShieldAlert, Terminal, Trash2, TriangleAlert, X,
 } from 'lucide-react'
 import { HarnessIcon, ModelIcon } from '@/components/HarnessIcon'
 import { ApprovalCard } from '@/components/ai-elements/ApprovalCard'
@@ -57,6 +57,7 @@ export function ExecutionPane({
   const queue = detail.queue ?? []
   const agents = detail.runs?.filter(r => r.kind === 'agent' && (r.thread_id === undefined || r.thread_id === thread.thread_id)) ?? []
   const [visible, setVisible] = useState(4)
+  const [queueExpanded, setQueueExpanded] = useState(false)
   const [activeTurnId, setActiveTurnId] = useState<string | undefined>()
   const run = agents.find(r => r.resource_state !== 'quiescent') ?? agents.at(-1)
   const pending = interactions?.filter(i => i.state === 'pending' && i.run_id === run?.run_id)
@@ -119,7 +120,11 @@ export function ExecutionPane({
   const turns = visibleTurns.map((turn, index) => ({
     turn,
     prompt: turn.instruction || (!hidden && index === 0 ? thread.goal : ''),
+    previous: agents[agents.length - visibleTurns.length + index - 1],
   }))
+  const queueCollapsed = queue.length > 1 && !queueExpanded
+  const queueFocus = queue.find(item => item.queue_id === composer.editingQueuedId) ?? queue[0]
+  const visibleQueue = queueCollapsed ? (queueFocus ? [queueFocus] : []) : queue
   const scrubberItems = useMemo(
     () =>
       visibleTurns.map((turn, idx) => ({
@@ -217,7 +222,7 @@ export function ExecutionPane({
               {draftAction(thread.goal ?? '')}
             </div>
           )}
-          {turns.map(({ turn, prompt }, index) => {
+          {turns.map(({ turn, prompt, previous }, index) => {
             const current = turn.run_id === run?.run_id
             const latest = index === visibleTurns.length - 1
             const harness = harnesses.find(h => h.id === turn.harness_id)
@@ -249,6 +254,7 @@ export function ExecutionPane({
                     run={turn}
                     name={harness?.display_name || turn.harness_id}
                     waiting={current && !!pending?.length}
+                    showModel={!!previous && (previous.model ?? '') !== (turn.model ?? '')}
                   />
                   <MessageContent>
                     <RunOutput
@@ -330,55 +336,70 @@ export function ExecutionPane({
             <div className="queue-stack-head">
               <CornerDownRight size={12}/>
               <span>{t('composer.queuedNext', { count: queue.length })}</span>
+              {queue.length > 1 && (
+                <button
+                  type="button"
+                  className="queue-toggle"
+                  aria-expanded={queueExpanded}
+                  aria-controls="queued-follow-ups"
+                  title={queueExpanded ? t('composer.collapseQueue') : t('composer.expandQueue')}
+                  onClick={() => setQueueExpanded(open => !open)}
+                >
+                  {queueExpanded ? t('composer.collapseQueue') : t('composer.queueMore', { count: queue.length - 1 })}
+                  <ChevronDown size={12} className="queue-toggle-chevron" data-open={queueExpanded}/>
+                </button>
+              )}
             </div>
-            {queue.map(item => (
-              <div key={item.queue_id} className="queue-row">
-                <span className="queue-row-text" title={item.instruction}>{item.instruction}</span>
-                {composer.editingQueuedId === item.queue_id && (
-                  <span className="queue-row-model">{t('composer.editingQueued')}</span>
-                )}
-                {item.model && (
-                  <span className="queue-row-model">{formatModelName(item.model)}</span>
-                )}
-                <div className="queue-row-actions">
-                  {!composer.activeRun && composer.canStart && (
+            <div id="queued-follow-ups" className="queue-list">
+              {visibleQueue.map(item => (
+                <div key={item.queue_id} className="queue-row">
+                  <span className="queue-row-text" title={item.instruction}>{item.instruction}</span>
+                  {composer.editingQueuedId === item.queue_id && (
+                    <span className="queue-row-model">{t('composer.editingQueued')}</span>
+                  )}
+                  {item.model && (
+                    <span className="queue-row-model">{formatModelName(item.model)}</span>
+                  )}
+                  <div className="queue-row-actions">
+                    {!composer.activeRun && composer.canStart && (
+                      <Button
+                        type="button"
+                        size="icon-xs"
+                        variant="ghost"
+                        aria-label={t('composer.sendQueuedNow')}
+                        title={t('composer.sendNow')}
+                        disabled={composer.busy}
+                        onClick={() => composer.sendQueuedNow(item)}
+                      >
+                        <Play size={11}/>
+                      </Button>
+                    )}
                     <Button
                       type="button"
                       size="icon-xs"
                       variant="ghost"
-                      aria-label={t('composer.sendQueuedNow')}
-                      title={t('composer.sendNow')}
-                      disabled={composer.busy}
-                      onClick={() => composer.sendQueuedNow(item)}
+                      aria-label={t('composer.editQueued')}
+                      title={composer.prompt.draft.text.trim() ? t('composer.clearComposerToEdit') : t('composer.moveToComposerToEdit')}
+                      disabled={composer.busy || !!composer.prompt.draft.text.trim()}
+                      onClick={() => composer.editQueuedItem(item)}
                     >
-                      <Play size={11}/>
+                      <PencilLine size={11}/>
                     </Button>
-                  )}
-                  <Button
-                    type="button"
-                    size="icon-xs"
-                    variant="ghost"
-                    aria-label={t('composer.editQueued')}
-                    title={composer.prompt.draft.text.trim() ? t('composer.clearComposerToEdit') : t('composer.moveToComposerToEdit')}
-                    disabled={composer.busy || !!composer.prompt.draft.text.trim()}
-                    onClick={() => composer.editQueuedItem(item)}
-                  >
-                    <PencilLine size={11}/>
-                  </Button>
-                  <Button
-                    type="button"
-                    size="icon-xs"
-                    variant="ghost"
-                    aria-label={t('composer.removeQueued')}
-                    title={t('composer.removeFromQueue')}
-                    disabled={composer.busy}
-                    onClick={() => composer.removeQueuedItem(item)}
-                  >
-                    <Trash2 size={11}/>
-                  </Button>
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="ghost"
+                      aria-label={t('composer.removeQueued')}
+                      title={t('composer.removeFromQueue')}
+                      disabled={composer.busy}
+                      onClick={() => composer.removeQueuedItem(item)}
+                    >
+                      <Trash2 size={11}/>
+                    </Button>
+                  </div>
                 </div>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
         )}
 
@@ -493,64 +514,72 @@ function formatElapsed(ms: number): string {
   return `${min}m ${String(rem).padStart(2, '0')}s`
 }
 
-function ElapsedTimer({ startedAt, finishedAt, active }: { startedAt?: number; finishedAt?: number; active: boolean }) {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    if (!active || !startedAt) return
-    setNow(Date.now())
-    const id = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => window.clearInterval(id)
-  }, [active, startedAt])
-
-  if (!startedAt) return null
-  const end = active ? now : finishedAt
-  if (!end || end <= startedAt) return null
-  return <span className="text-subtle-foreground tabular-nums">· {formatElapsed(end - startedAt)}</span>
+function turnDuration(run: Run): string {
+  if (!run.created_at || !run.finished_at || run.finished_at <= run.created_at) return ''
+  return formatElapsed(run.finished_at - run.created_at)
 }
 
-function TurnHeader({ run, name, waiting }: { run: Run; name: string; waiting: boolean }) {
+function TurnStatus({ run, active, waiting }: { run: Run; active: boolean; waiting: boolean }) {
   const { t } = useI18n()
+  if (run.resource_state === 'draining') {
+    return <span className="turn-status text-muted-foreground">{t('thread.stopping')}</span>
+  }
+  if (waiting) {
+    return (
+      <span className="turn-status text-warning">
+        <ShieldAlert size={12}/> {t('status.needs_input')}
+      </span>
+    )
+  }
+  if (run.state === 'failed') {
+    return (
+      <span className="turn-status text-destructive">
+        <TriangleAlert size={12}/> {t('status.failed')}
+      </span>
+    )
+  }
+  if (run.state === 'interrupted') {
+    return (
+      <span className="turn-status text-warning">
+        <TriangleAlert size={12}/> {t('status.interrupted')}
+      </span>
+    )
+  }
+  if (run.state === 'cancelled') {
+    return <span className="turn-status text-muted-foreground">{t('status.stopped')}</span>
+  }
+  if (run.state === 'queued') {
+    return <span className="turn-status text-muted-foreground">{t('status.queued')}</span>
+  }
+  if (active || run.state === 'running') {
+    return (
+      <span className="turn-status turn-status-live">
+        {active && <LoaderCircle size={13} className="motion-safe:animate-spin"/>}
+        {run.state === 'running' ? t('worklog.working') : run.state.replaceAll('_', ' ')}
+      </span>
+    )
+  }
+  return null
+}
+
+function TurnHeader({ run, name, waiting, showModel }: { run: Run; name: string; waiting: boolean; showModel: boolean }) {
   const active = run.resource_state === 'active'
-  const done = run.state === 'completed' && !active
   const demo = run.harness_id === 'demo'
   const formattedModel = !demo && run.model ? formatModelName(run.model) : ''
   const formattedEffort = !demo && run.reasoning_effort && run.reasoning_effort !== 'default'
     ? formatEffortName(run.reasoning_effort)
     : ''
+  const details = [formattedModel, formattedEffort, turnDuration(run)].filter(Boolean).join(' · ')
   return (
-    <div className="turn-heading">
+    <div className="turn-heading" title={details || undefined}>
       {formattedModel ? (
         <ModelIcon modelId={run.model} modelName={formattedModel} harnessId={run.harness_id} size={18}/>
       ) : (
         <HarnessIcon id={run.harness_id} size={18}/>
       )}
       <strong>{demo ? 'AgentHub' : name.replace(/ \(ACP\)$/, '')}</strong>
-      {formattedModel && <span className="text-subtle-foreground">{formattedModel}</span>}
-      {formattedEffort && <span className="text-subtle-foreground">· {formattedEffort}</span>}
-      {demo && <span className="text-subtle-foreground">{t('nav.demo')}</span>}
-      {run.resource_state === 'draining' ? (
-        <span className="text-muted-foreground">{t('thread.stopping')}</span>
-      ) : waiting ? (
-        <span className="text-warning">{t('status.needs_input')}</span>
-      ) : done ? (
-        <Check size={14} className="text-success" aria-label={t('thread.completed')}/>
-      ) : (
-        <span className="inline-flex items-center gap-1.5">
-          {active && <LoaderCircle size={13} className="motion-safe:animate-spin"/>}
-          {run.state === 'running'
-            ? t('worklog.working')
-            : run.state === 'queued'
-              ? t('status.queued')
-              : run.state === 'failed'
-                ? t('status.failed')
-                : run.state === 'interrupted'
-                  ? t('status.interrupted')
-                  : run.state === 'cancelled'
-                    ? t('status.stopped')
-                    : run.state.replaceAll('_', ' ')}
-        </span>
-      )}
-      <ElapsedTimer startedAt={run.created_at} finishedAt={run.finished_at} active={active}/>
+      {showModel && formattedModel && <span className="text-subtle-foreground">{formattedModel}</span>}
+      <TurnStatus run={run} active={active} waiting={waiting}/>
       {!!run.created_at && (
         <time dateTime={new Date(run.created_at).toISOString()}>
           {new Date(run.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}

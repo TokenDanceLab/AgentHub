@@ -1,0 +1,90 @@
+.composer-plus-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 110ms ease;
+}
+
+.composer-plus-item > svg {
+  flex: none;
+  color: var(--muted-foreground);
+}
+
+.composer-plus-item:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.composer-plus-item:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.fresh-session-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 4px 0 8px;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.fresh-session-chip-dismiss {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.fresh-session-chip-dismiss:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--primary) 16%, transparent);
+}
+
+.fresh-session-chip-dismiss:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.workspace-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 110ms ease;
+}
+
+.workspace-option:hover {
+  background: var(--surface-hover);
+}
+
+.workspace-option[aria-pressed="true"] {
+  background: var(--surface-selected);
+}
