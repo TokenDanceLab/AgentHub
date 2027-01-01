@@ -121,6 +121,12 @@ pnpm --dir ui dev
 
 Change only the port in the printed one-time login URL to `5175` (keeping host `127.0.0.1`) and open it in your browser. Vite proxies pairing, REST, and SSE requests to the local engine. You can also connect the desktop shell directly to Vite via `go run ./shell --dev-url http://127.0.0.1:5175`.
 
+### Headless screenshot review
+
+For full end-to-end browser verification, run `python scripts/verify/verify-browser-e2e.py` (builds the engine with the bundled UI and runs core journeys in system Edge/Chrome). For fast visual checks on UI-only edits, you can serve a throwaway HTTP mock on `127.0.0.1:5176` that answers `/api/v1/snapshot`, `/api/v1/events`, and the other endpoints you exercise with minimal fixtures following [the local HTTP and SSE contract](reference/local-api.md); `pnpm --dir ui dev` on `127.0.0.1:5175` proxies `/api/v1/` to it. Open `5175` in a headless Playwright browser and collect `console` and `pageerror`. The page keeps an SSE stream open, so avoid `networkidle` and wait for a state-specific element (such as the target thread turn or approval card) rather than `.ah-shell` alone, which renders before the snapshot loads. Preset language and theme with the `agenthub.locale` and `agenthub.theme` localStorage keys.
+
+Cover at least light and dark, hover states, settings search hits and empty states, the command palette, a pending-confirmation thread, and a 390 px viewport.
+
 ## Verification Commands
 
 | Purpose | Command |
