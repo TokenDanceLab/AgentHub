@@ -8,13 +8,14 @@
 一个 AgentHub Engine（对应带持久身份的 `Environment`）统一管理多种 Agent / Bot 运行器、通用 `Project` 目录、持久 `Thread` 对话、持久化追问队列与受监督执行记录。桌面窗口与浏览器共用同一份薄前端 `ui/`；单机工作台零云端依赖即可独立运行，同时以 `environment_id`、`epoch` 与单调 `events.seq` 为后续跨设备、多环境与团队 `@Agent` IM 预留清晰边界（见 [RFC-005](rfcs/005-remote-access-and-evolution.md)）。
 
 ```text
-Browser / MyGo UI   --> HTTP + SSE --+
-CLI / scoped MCP    -----------------+--> EngineService (Universal Core)
-                                             |
-                         +-------------------+------------------+
-                         |                   |                  |
-                   SQLite v3 + events   Workspace FS & Preview  Harness + processes
-                   (13 STRICT tables)   + optional Git adapter  (ProviderAdapter + ACP/CLI)
+Browser / MyGo UI (ui/src/features + ui/src/runtime) --> HTTP + SSE + /v2/health --+
+CLI / scoped MCP                                     ------------------------------+--> EngineService (internal/app + eventbus)
+                                                                                           |
+                                                        +----------------------------------+----------------------------------+
+                                                        |                                  |                                  |
+                                                  SQLite v3 + events            internal/workspace                 internal/harness + proc
+                                                  (13 STRICT tables)            (PreviewRegistry + attachments)    (ProviderAdapter + Drivers)
+                                                                                + optional internal/adapter/git
 ```
 
 [engine/embedded](../engine/embedded/embedded.go) 负责组合各模块。启动时加载内置与自定义运行器配置、锁定数据目录、恢复已授权项目与自定义工作树目录，完成启动对账后才开放回环服务。命令行 `serve` 和桌面宿主分别创建实例，同一数据目录仅允许一个实例独占。
@@ -30,13 +31,13 @@ CLI / scoped MCP    -----------------+--> EngineService (Universal Core)
 
 | 要修改的行为 | 实现入口 | 随实现更新的文档 |
 |---|---|---|
-| 实体、状态、SQLite v3（13 表）持久化、队列与启动恢复 | [domain](../engine/internal/domain)、[store](../engine/internal/store)、[reconcile](../engine/internal/reconcile) | [本地数据与崩溃恢复](architecture/storage.md) |
-| 项目探测、文件搜索与多格式预览、Worktree、实时 Diff、检查和交付 | [app](../engine/internal/app)、[adapter/git](../engine/internal/adapter/git) | [工作区、检查与 Git 交付](architecture/delivery.md) |
-| 页面连接、目录授权、原生逃生舱、演示、薄状态存储与 UI 门禁 | [ui/src/lib/host.ts](../ui/src/lib/host.ts)、[ui/src/state](../ui/src/state)、[shell/host.go](../shell/host.go) | [浏览器与桌面宿主](architecture/desktop.md) |
-| 配对、请求字段、队列、文件接口、流式输出和错误码 | [server](../engine/internal/server)、[ui/src/lib/api.ts](../ui/src/lib/api.ts) | [本机 HTTP 与 SSE API](reference/local-api.md) |
+| 实体、状态、SQLite v3（13 表）持久化、队列与启动恢复 | [domain](../engine/internal/domain)、[store](../engine/internal/store)、[reconcile](../engine/internal/reconcile)、[eventbus](../engine/internal/eventbus) | [本地数据与崩溃恢复](architecture/storage.md) |
+| 通用文件索引、可扩展 `PreviewRegistry`、隔离附件库、Git Worktree/Diff/交付 | [workspace](../engine/internal/workspace)、[app](../engine/internal/app)、[adapter/git](../engine/internal/adapter/git) | [工作区、文件预览与 Git 交付](architecture/delivery.md) |
+| 多环境客户端运行时、连接监督、桌面宿主 IPC、薄状态存储与 UI 门禁 | [ui/src/runtime](../ui/src/runtime)、[ui/src/lib/host.ts](../ui/src/lib/host.ts)、[ui/src/state](../ui/src/state)、[shell/host.go](../shell/host.go) | [浏览器与桌面宿主](architecture/desktop.md) |
+| 配对、健康探针、REST 端点、队列、文件/附件与 SSE 流 | [server](../engine/internal/server)、[ui/src/types/protocol.ts](../ui/src/types/protocol.ts) | [本机 HTTP 与 SSE API](reference/local-api.md) |
 | 运行器配置、ProviderAdapter 模型发现、进程监督、RuntimeMode 权限与会话 | [harness](../engine/internal/harness)、[proc](../engine/internal/proc) | [Harness Profile 与 ACP 接入](reference/harnesses.md) |
 | 必需检查、版本与制品 | [.github/workflows](../.github/workflows) | [CI 与发布](architecture/deployment-and-ci.md) |
 
-`engine/internal/domain` 只依赖 Go 标准库。SQLite 驱动集中在 `engine/internal/store`，ACP SDK 集中在 `engine/internal/harness/acp`。HTTP 路由与 [MCP 工具](../engine/internal/mcp/tools.go)仅通过领域服务接口编排业务，不能直接操作存储或 Git。`agenthub mcp --thread <thread_id>` 绑定单个 Thread，仅提供 `get_thread_status`、`get_revision_diff`、`stage_revision`、`run_check`；授权与交付仍由人类控制。
+`engine/internal/domain` 只依赖 Go 标准库。`engine/internal/app` 协议与适配器无关，禁止直接导入 `harness/acp`、`harness/cli` 或 `adapter/git`（统一由唯一组合根 [engine/embedded](../engine/embedded/embedded.go) 装配注入）。`engine/internal/workspace` 与 `engine/internal/adapter/git` 完全正交互不依赖；SQLite 驱动集中在 `engine/internal/store`，ACP SDK 集中在 `engine/internal/harness/acp`。HTTP 路由与 [MCP 工具](../engine/internal/mcp/tools.go)仅通过领域服务接口编排业务，不能直接操作存储或 Git。`agenthub mcp --thread <thread_id>` 绑定单个 Thread，仅提供 `get_thread_status`、`get_revision_diff`、`stage_revision`、`run_check`；授权与交付仍由人类控制。
 
 [依赖检查](../engine/internal/architecture/architecture_test.go)在编译测试层守卫上述模块边界。[验证映射](governance/verifier-map.md)列出各项检查的执行位置。关键架构取舍记录在[决策记录](decisions.md)，跨设备与 `@Agent` IM 提案见 [RFC 索引](rfcs/README.md)。

@@ -27,6 +27,10 @@ type fakeService struct {
 	subscribeErr error
 }
 
+func (*fakeService) GetHealth(_ context.Context) (domain.HealthStatus, error) {
+	return domain.HealthStatus{OK: true, EnvironmentID: "env-1", Epoch: 1, Seq: 7}, nil
+}
+
 func (f *fakeService) GetSnapshot(_ context.Context, id string) (domain.EngineSnapshot, error) {
 	return domain.EngineSnapshot{Seq: 7, Threads: []domain.Thread{{ThreadID: id}}}, f.snapshotErr
 }
@@ -92,7 +96,11 @@ func (*fakeService) ResolveWorkspaceFile(_ context.Context, _, _, _ string) (str
 }
 
 func (*fakeService) SaveAttachment(_ context.Context, _, _, filename string, data []byte) (domain.WorkspaceAttachment, error) {
-	return domain.WorkspaceAttachment{Path: ".agenthub/attachments/" + filename, Name: filename, MimeType: "application/octet-stream", Size: int64(len(data))}, nil
+	return domain.WorkspaceAttachment{Path: "/attachments/" + filename, StorageName: filename, Name: filename, MimeType: "application/octet-stream", Size: int64(len(data))}, nil
+}
+
+func (*fakeService) OpenAttachment(_ context.Context, _, _, _ string) (string, string, int64, error) {
+	return "", "", 0, domain.NewError(domain.ErrCodeNotFound, "not found")
 }
 
 func (*fakeService) StartRun(_ context.Context, in domain.StartRunInput) (domain.Run, error) {
@@ -735,10 +743,16 @@ func TestAttachmentUploadMultipart(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer "+l.bearer)
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 	_, raw := l.do(t, req, 201, "")
-	if !strings.Contains(raw, `"path":".agenthub/attachments/diagram.png"`) {
+	if !strings.Contains(raw, `"storage_name":"diagram.png"`) {
 		t.Fatalf("unexpected attachment upload response: %s", raw)
 	}
 
 	// Non-multipart body must return 400 INVALID_REQUEST.
 	l.do(t, l.cli(t, http.MethodPost, "/v2/threads/t1/attachments", "{}"), 400, "INVALID_REQUEST")
+
+	// Lightweight health probe returns environment_id, epoch, and seq.
+	_, healthRaw := l.do(t, l.cli(t, http.MethodGet, "/v2/health", ""), 200, "")
+	if !strings.Contains(healthRaw, `"ok":true`) || !strings.Contains(healthRaw, `"environment_id":"env-1"`) {
+		t.Fatalf("unexpected health response: %s", healthRaw)
+	}
 }

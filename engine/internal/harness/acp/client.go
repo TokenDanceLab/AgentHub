@@ -336,22 +336,37 @@ func (c *client) RequestPermission(ctx context.Context, p sdk.RequestPermissionR
 		paths = append(paths, loc.Path)
 	}
 	paths = diffPaths(paths, call.Content)
-	var target string
-	for _, path := range paths {
-		resolved, err := pathguard.ResolveWithin(c.req.WorkspacePath, path)
-		if path == "" || err != nil {
-			return denied, nil
-		}
-		if target == "" {
-			target = resolved
-		}
-	}
 	var kind, title string
 	if call.Kind != nil {
 		kind = string(*call.Kind)
 	}
 	if call.Title != nil {
 		title = *call.Title
+	}
+	isReadKind := strings.EqualFold(kind, string(sdk.ToolKindRead)) || strings.EqualFold(kind, string(sdk.ToolKindSearch))
+	var target string
+	for _, path := range paths {
+		if path == "" {
+			return denied, nil
+		}
+		resolved, err := pathguard.ResolveWithin(c.req.WorkspacePath, path)
+		if err != nil && isReadKind {
+			for _, readRoot := range c.req.ReadOnlyRoots {
+				if readRoot == "" {
+					continue
+				}
+				if r, rErr := pathguard.ResolveWithin(readRoot, path); rErr == nil {
+					resolved, err = r, nil
+					break
+				}
+			}
+		}
+		if err != nil {
+			return denied, nil
+		}
+		if target == "" {
+			target = resolved
+		}
 	}
 	if len(paths) > 0 {
 		raw = maps.Clone(raw)
@@ -360,7 +375,7 @@ func (c *client) RequestPermission(ctx context.Context, p sdk.RequestPermissionR
 		}
 		raw["paths"] = paths
 	}
-	tier, scope, allowed := harness.ClassifyAction(c.req.WorkspacePath, kind, title, target, raw)
+	tier, scope, allowed := harness.ClassifyActionWithReadRoots(c.req.WorkspacePath, c.req.ReadOnlyRoots, kind, title, target, raw)
 	if !allowed {
 		return denied, nil
 	}

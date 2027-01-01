@@ -88,6 +88,7 @@ func (s *Service) executeAgentRun(ctx context.Context, thread domain.Thread, run
 	req := domain.TurnRequest{
 		Owner:           domain.RunIdentity{ThreadID: thread.ThreadID, RunID: run.RunID, Attempt: run.Attempt},
 		WorkspacePath:   thread.WorkspacePath,
+		ReadOnlyRoots:   s.attachmentReadRoots(thread.ThreadID, thread.ProjectID),
 		Instruction:     run.Instruction,
 		ResumeSessionID: resumeID,
 		RuntimeMode:     runtimeMode,
@@ -95,7 +96,7 @@ func (s *Service) executeAgentRun(ctx context.Context, thread domain.Thread, run
 		ReasoningEffort: run.ReasoningEffort,
 	}
 	res, err := s.harnesses.RunTurn(ctx, run.HarnessID, req, sink)
-	output := sink.finish()
+	output := sink.finish(err != nil || ctx.Err() != nil)
 
 	finished := domain.NowMillis()
 	next := domain.Run{

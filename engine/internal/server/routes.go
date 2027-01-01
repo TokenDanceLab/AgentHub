@@ -71,6 +71,10 @@ func (s *Server) routes() *http.ServeMux {
 	mux := http.NewServeMux()
 	svc := s.svc
 
+	mux.HandleFunc("GET /v2/health", func(w http.ResponseWriter, r *http.Request) {
+		out, err := svc.GetHealth(r.Context())
+		writeJSON(w, http.StatusOK, out, err)
+	})
 	mux.HandleFunc("GET /v2/snapshot", func(w http.ResponseWriter, r *http.Request) {
 		out, err := svc.GetSnapshot(r.Context(), r.URL.Query().Get("thread_id"))
 		writeJSON(w, http.StatusOK, out, err)
@@ -166,6 +170,30 @@ func (s *Server) routes() *http.ServeMux {
 	}
 	mux.HandleFunc("POST /v2/threads/{id}/attachments", uploadAttachment("thread"))
 	mux.HandleFunc("POST /v2/projects/{id}/attachments", uploadAttachment("project"))
+	serveAttachment := func(scope string) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			abs, mimeType, size, err := svc.OpenAttachment(r.Context(), scope, r.PathValue("id"), r.PathValue("name"))
+			if err != nil {
+				writeJSON(w, http.StatusOK, nil, err)
+				return
+			}
+			f, err := os.Open(abs) // #nosec G304 -- resolved inside isolated engine attachment store.
+			if err != nil {
+				reject(w, domain.ErrCodeNotFound)
+				return
+			}
+			defer func() { _ = f.Close() }()
+			w.Header().Set("Content-Type", mimeType)
+			w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("Content-Security-Policy", "sandbox")
+			w.WriteHeader(http.StatusOK)
+			_, _ = io.Copy(w, io.LimitReader(f, size))
+		}
+	}
+	mux.HandleFunc("GET /v2/threads/{id}/attachments/{name}", serveAttachment("thread"))
+	mux.HandleFunc("GET /v2/projects/{id}/attachments/{name}", serveAttachment("project"))
 	mux.HandleFunc("GET /v2/revisions/{id}/diff", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		out, err := svc.GetRevisionDiff(r.Context(), domain.DiffRequest{

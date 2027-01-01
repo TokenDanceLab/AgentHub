@@ -32,8 +32,21 @@ func TestSummaryAfterUnterminatedText(t *testing.T) {
 	}
 }
 
+type chanBus struct{ ch chan domain.LiveEvent }
+
+func (b chanBus) Publish(ev domain.LiveEvent) {
+	if b.ch != nil {
+		select {
+		case b.ch <- ev:
+		default:
+		}
+	}
+}
+
+func (b chanBus) Subscribe(context.Context) (<-chan domain.LiveEvent, error) { return b.ch, nil }
+
 func liveSink(ch chan domain.LiveEvent) *runSink {
-	s := &Service{subs: map[chan domain.LiveEvent]struct{}{ch: {}}}
+	s := &Service{events: chanBus{ch: ch}}
 	sink := &runSink{svc: s, runID: "r"}
 	s.runs = map[string]activeRun{"r": {output: sink}}
 	return sink
@@ -93,7 +106,7 @@ func TestOutputMasksSplitValuesBeforeReplayAndLiveEvents(t *testing.T) {
 			t.Fatalf("incomplete redaction before completion: %q, %v", page.Content, err)
 		}
 	}
-	saved := sink.finish()
+	saved := sink.finish(false)
 	close(ch)
 	var live strings.Builder
 	for frame := range ch {
@@ -161,7 +174,7 @@ func TestBindingPersistsOnlyNegotiatedNonSecretReferences(t *testing.T) {
 			if recorder.session != tc.want || (tc.want != "" && (recorder.work != "work" || recorder.run != "r")) {
 				t.Fatal("unexpected session binding")
 			}
-			if got := sink.finish(); got.Content != "" || got.NextCursor != "" {
+			if got := sink.finish(false); got.Content != "" || got.NextCursor != "" {
 				t.Fatal("binding leaked into run output")
 			}
 		})
@@ -175,7 +188,7 @@ func TestBindingPersistsOnlyNegotiatedNonSecretReferences(t *testing.T) {
 			t.Fatal(err)
 		}
 		err := sink.Emit(t.Context(), domain.TurnEvent{Kind: "session_bound", SessionID: id, SessionResume: true})
-		if !domain.HasCode(err, domain.ErrCodeHarnessUnavailable) || strings.Contains(err.Error(), secret) || recorder.run != "" || sink.finish().Content != "" {
+		if !domain.HasCode(err, domain.ErrCodeHarnessUnavailable) || strings.Contains(err.Error(), secret) || recorder.run != "" || sink.finish(true).Content != "" {
 			t.Fatal("unsafe session reference must stop the prompt without recording or disclosing it")
 		}
 	}

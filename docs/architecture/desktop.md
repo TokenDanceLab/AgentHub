@@ -26,8 +26,8 @@
 
 - **左侧项目与线程栏**：展示可折叠的项目树、紧凑单行线程列表（含后台完成未读提示与行内重命名/操作菜单）以及底部 Agents 概览、全局设置与主题切换。
 - **中间执行画布**：零弹窗直发式对话区，结构化工作日志（`reasoning`/`tool`/`message`）自动收拢为有界可滚动卡片并在轮次结束后折叠；输入框运行期间持续可编辑，支持 `@file` 文件引用、`/` 斜杠命令、`↑`/`↓` 历史回溯、持久化追问队列、按线程内联切换 Agent/模型/思考强度/`Local | Worktree` 与权限卡固定停靠。
-- **右侧可拖拽工作区检查器**：面向所有目录提供 **Files** 文件浏览与多格式预览（Markdown、代码、PDF、Office、CSV/TSV、图片）；Git 仓库额外提供 **Changes**（实时 Unified/Split 词级差异）与 **Checks & Ship** 面板。
-- **薄状态存储**：前端状态通过零依赖的 [store.ts](../../ui/src/lib/store.ts) 与 `ui/src/state/`（`workbenchStore`、`harnessStore`）管理快照投影与面板偏好，领域真源始终在引擎端。
+- **右侧可拖拽工作区检查器**：面向所有目录提供 **Files** 文件浏览与可扩展产物预览注册表（[previewers.tsx](../../ui/src/features/files/previewers.tsx)，支持 Markdown、交互式 HTML 沙箱、代码、PDF、Office、CSV/TSV、图片）；Git 仓库额外提供 **Changes**（实时 Unified/Split 词级差异）与 **Checks & Ship** 面板。
+- **框架无关客户端运行时与薄状态层**：协议类型集中在 [protocol.ts](../../ui/src/types/protocol.ts)，可实例化多环境客户端位于 [client.ts](../../ui/src/runtime/client.ts)，单一传输连接监督器（抖动退避 + 前台 `/v2/health` 探活）位于 [connection.ts](../../ui/src/runtime/connection.ts)；页面偏好与快照投影经零依赖的 [store.ts](../../ui/src/lib/store.ts) 与 `ui/src/state/` 管理。
 
 Windows 的[渲染恢复](../../shell/recovery.go)在 WebView2 进程异常退出时最多自动重载两次受信首页，重载后从快照和内存草稿副本恢复当前 `thread_id` 与未发送输入，不重放请求或审批。
 
@@ -38,5 +38,5 @@ Windows 的[渲染恢复](../../shell/recovery.go)在 WebView2 进程异常退�
 - **单一语义色板**：所有颜色集中定义在 [theme.css](../../ui/src/styles/theme.css) 的 `:root`、`[data-theme="dark"]` 与 `@theme inline`，并同步更新 `<meta name="color-scheme">` 与标准滚动条属性。除 `theme.css` 与图标资源外，禁止裸 hex、`rgb()/rgba()/hsl()` 或原始 Tailwind 调色板类。
 - **克制视觉层次**：带填充底色的胶囊与选中行不叠加多余边框；输入框、浮层和高风险权限卡保留结构边界。界面不展示内部缩写或协议术语（如 `AHG1`、`T1`、`Draining`）。
 - **清晰图标与无障碍**：所有纯图标按钮（`<Button size="icon*">`）必须声明 `aria-label`。
-- **展示层零 I/O 与显式状态**：`ui/src/components/` 仅做展示与回调分发，不得在运行时引入 `ui/src/lib/api.ts`、`ui/src/lib/host.ts`、`ui/src/lib/events.ts` 或 `ui/src/features/`（允许 `import type`），也不得直接调用 `fetch`/`EventSource`/`WebSocket`。宿主桥接统一收口于 `ui/src/lib/host.ts`。
+- **分层零越界与显式状态**：`ui/src/types/` 仅允许纯类型导入；`ui/src/runtime/` 保持框架无关（禁导入 React、`components/` 或 `features/`）；`ui/src/components/` 仅做纯展示与回调分发，禁止运行时引入 `ui/src/lib/{api,host,events}.ts`、`ui/src/runtime/` 或 `ui/src/features/`（允许 `import type`），也不得直接调用 `fetch`/`EventSource`/`WebSocket`。宿主桥接统一收口于 `ui/src/lib/host.ts`。
 - **机器门禁**：[boundaries.test.ts](../../ui/test/boundaries.test.ts) 随 `make ui-check` 与 CI `frontend-required` 自动校验上述规则，违规时附带直接改法。

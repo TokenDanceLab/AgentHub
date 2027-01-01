@@ -3,47 +3,33 @@ import {
   BookOpen, ChevronDown, ChevronRight, Code2, Eye, File, FileCode2, FileSpreadsheet,
   FileText, FolderOpen, Image, Presentation, RefreshCw, Search,
 } from 'lucide-react'
-import { CopyButton, MessageResponse } from '@/components/ai-elements/Message'
+import { CopyButton } from '@/components/ai-elements/Message'
 import { Badge, Button } from '@/components/ui'
 import { api, type Thread, type WorkspaceFilePreview } from '@/lib/api'
 import { useControls } from '../shell/controls'
+import { formatBytes, renderArtifactPreview, supportsSourceToggle } from './previewers'
 import './files.css'
-
-function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`
-}
 
 function fileBadge(path: string): { icon: typeof File; tag?: string } {
   const ext = path.slice(path.lastIndexOf('.')).toLowerCase()
   switch (ext) {
-    case '.pdf':
-      return { icon: FileText, tag: 'PDF' }
-    case '.docx':
-      return { icon: FileText, tag: 'DOCX' }
-    case '.xlsx':
-      return { icon: FileSpreadsheet, tag: 'XLSX' }
-    case '.csv':
-      return { icon: FileSpreadsheet, tag: 'CSV' }
-    case '.tsv':
-      return { icon: FileSpreadsheet, tag: 'TSV' }
-    case '.pptx':
-      return { icon: Presentation, tag: 'PPTX' }
+    case '.pdf': return { icon: FileText, tag: 'PDF' }
+    case '.docx': return { icon: FileText, tag: 'DOCX' }
+    case '.xlsx': return { icon: FileSpreadsheet, tag: 'XLSX' }
+    case '.csv': return { icon: FileSpreadsheet, tag: 'CSV' }
+    case '.tsv': return { icon: FileSpreadsheet, tag: 'TSV' }
+    case '.pptx': return { icon: Presentation, tag: 'PPTX' }
+    case '.html':
+    case '.htm': return { icon: FileCode2, tag: 'HTML' }
     case '.png':
     case '.jpg':
     case '.jpeg':
     case '.webp':
     case '.gif':
     case '.bmp':
-    case '.svg':
-      return { icon: Image }
+    case '.svg': return { icon: Image }
     case '.md':
-    case '.mdx':
-      return { icon: BookOpen }
-    case '.html':
-    case '.htm':
-      return { icon: FileCode2, tag: 'HTML' }
+    case '.mdx': return { icon: BookOpen }
     case '.go':
     case '.ts':
     case '.tsx':
@@ -56,10 +42,8 @@ function fileBadge(path: string): { icon: typeof File; tag?: string } {
     case '.yml':
     case '.toml':
     case '.css':
-    case '.sql':
-      return { icon: FileCode2 }
-    default:
-      return { icon: File }
+    case '.sql': return { icon: FileCode2 }
+    default: return { icon: File }
   }
 }
 
@@ -73,7 +57,7 @@ function ArtifactPreview({
   reloadKey: number
 }) {
   const [preview, setPreview] = useState<WorkspaceFilePreview | null>(null)
-  const [blobUrl, setBlobUrl] = useState<string>('')
+  const [blobUrl, setBlobUrl] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [showSource, setShowSource] = useState(false)
@@ -125,7 +109,7 @@ function ArtifactPreview({
       <div className="file-preview-bar">
         <span className="font-mono text-xs truncate flex-1" title={preview.path}>{preview.path}</span>
         <Badge variant="outline">{formatBytes(preview.size)}</Badge>
-        {(preview.kind === 'markdown' || preview.kind === 'html') && (
+        {supportsSourceToggle(preview.kind) && (
           <Button
             type="button"
             size="xs"
@@ -143,117 +127,13 @@ function ArtifactPreview({
       )}
 
       <div className="file-preview-body">
-        {preview.kind === 'pdf' && blobUrl && (
-          <iframe
-            title={`PDF preview: ${preview.path}`}
-            src={blobUrl}
-            className="file-pdf-frame"
-          />
-        )}
-
-        {preview.kind === 'image' && blobUrl && (
-          <div className="file-image-stage">
-            <img src={blobUrl} alt={preview.path} className="file-image-view"/>
-          </div>
-        )}
-
-        {preview.kind === 'html' && !showSource && (
-          <iframe
-            title={`HTML preview: ${preview.path}`}
-            sandbox="allow-scripts"
-            srcDoc={preview.text ?? ''}
-            className="file-html-frame"
-          />
-        )}
-
-        {(preview.kind === 'document' || (preview.kind === 'markdown' && !showSource)) && (
-          <div className="file-doc-prose">
-            <MessageResponse text={preview.text || '_Empty document._'} streaming={false}/>
-          </div>
-        )}
-
-        {preview.kind === 'table' && preview.sheets && preview.sheets.length > 0 && (() => {
-          const safeIdx = Math.min(sheetIdx, preview.sheets.length - 1)
-          const sheet = preview.sheets[safeIdx]
-          const header = sheet.rows[0] ?? []
-          const body = sheet.rows.slice(1)
-          return (
-            <div className="file-table-shell">
-              {preview.sheets.length > 1 && (
-                <div className="file-sheet-tabs" role="tablist" aria-label="Sheets">
-                  {preview.sheets.map((s, i) => (
-                    <button
-                      key={s.name + i}
-                      type="button"
-                      role="tab"
-                      aria-selected={i === safeIdx}
-                      className="file-sheet-tab"
-                      onClick={() => setSheetIdx(i)}
-                    >
-                      {s.name}
-                    </button>
-                  ))}
-                </div>
-              )}
-              <div className="file-table-scroll">
-                {sheet.rows.length === 0 ? (
-                  <p className="files-empty">Empty sheet.</p>
-                ) : (
-                  <table className="file-table">
-                    <thead>
-                      <tr>
-                        <th className="file-table-rownum">#</th>
-                        {header.map((cell, ci) => (
-                          <th key={ci}>{cell || `Col ${ci + 1}`}</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {body.map((row, ri) => (
-                        <tr key={ri}>
-                          <td className="file-table-rownum">{ri + 2}</td>
-                          {header.map((_, ci) => (
-                            <td key={ci}>{row[ci] ?? ''}</td>
-                          ))}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-              </div>
-            </div>
-          )
-        })()}
-
-        {preview.kind === 'slides' && preview.slides && (
-          <div className="file-slides-deck" aria-label="Slide deck preview">
-            {preview.slides.map(slide => (
-              <article key={slide.number} className="file-slide-card">
-                <div className="file-slide-badge">Slide {slide.number}</div>
-                {slide.title && <h4>{slide.title}</h4>}
-                {slide.lines && slide.lines.length > 0 && (
-                  <ul>
-                    {slide.lines.map((line, i) => <li key={i}>{line}</li>)}
-                  </ul>
-                )}
-              </article>
-            ))}
-          </div>
-        )}
-
-        {(preview.kind === 'code' ||
-          preview.kind === 'text' ||
-          ((preview.kind === 'markdown' || preview.kind === 'html') && showSource)) && (
-          <pre className="file-code-view"><code>{preview.text ?? ''}</code></pre>
-        )}
-
-        {preview.kind === 'binary' && (
-          <div className="files-empty">
-            <File size={22}/>
-            <h3>Binary file</h3>
-            <p>{preview.mime_type} · {formatBytes(preview.size)}</p>
-          </div>
-        )}
+        {renderArtifactPreview({
+          preview,
+          blobUrl,
+          showSource,
+          sheetIdx,
+          onSelectSheet: setSheetIdx,
+        })}
       </div>
     </div>
   )
@@ -304,7 +184,7 @@ export function FilesPane({ thread, seq }: { thread: Thread; seq?: number }) {
         <input
           type="text"
           aria-label="Filter workspace files"
-          placeholder="Filter files (PDF, Office, docs, code)…"
+          placeholder="Filter files (PDF, Office, HTML, docs, code)…"
           value={query}
           onChange={e => setQuery(e.target.value)}
         />

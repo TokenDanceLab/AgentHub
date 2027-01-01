@@ -19,11 +19,15 @@ import (
 	gitadapter "github.com/TokenDanceLab/AgentHub/engine/internal/adapter/git"
 	"github.com/TokenDanceLab/AgentHub/engine/internal/app"
 	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
+	"github.com/TokenDanceLab/AgentHub/engine/internal/eventbus"
 	"github.com/TokenDanceLab/AgentHub/engine/internal/harness"
+	"github.com/TokenDanceLab/AgentHub/engine/internal/harness/acp"
+	"github.com/TokenDanceLab/AgentHub/engine/internal/harness/cli"
 	"github.com/TokenDanceLab/AgentHub/engine/internal/proc"
 	"github.com/TokenDanceLab/AgentHub/engine/internal/reconcile"
 	"github.com/TokenDanceLab/AgentHub/engine/internal/server"
 	"github.com/TokenDanceLab/AgentHub/engine/internal/store"
+	"github.com/TokenDanceLab/AgentHub/engine/internal/workspace"
 )
 
 type Options struct {
@@ -190,10 +194,23 @@ func startInternal(
 		return nil, fmt.Errorf("startup reconcile: %w", err)
 	}
 
+	ws := workspace.New(workspace.Config{
+		AttachmentRoot: filepath.Join(dataDir, "attachments"),
+	})
 	svc, err := app.NewService(app.ServiceOptions{
-		Store:        st,
-		Adapter:      adapter,
-		Profiles:     profiles,
+		Store:     st,
+		Adapter:   adapter,
+		Workspace: ws,
+		Events:    eventbus.New(),
+		Profiles:  profiles,
+		DriverFactories: []app.DriverFactory{
+			func(sup domain.SupervisorFactory, env harness.EnvBuilder) domain.HarnessDriver {
+				return acp.NewDriver(sup, env)
+			},
+			func(sup domain.SupervisorFactory, env harness.EnvBuilder) domain.HarnessDriver {
+				return cli.NewDriver(sup, env)
+			},
+		},
 		ExtraDrivers: extraDrivers,
 		Supervisors:  proc.NewSupervisor,
 		ScratchRoot:  scratchRoot,

@@ -41,6 +41,14 @@ func (r *Registry) Register(d domain.HarnessDriver) {
 	r.drivers[d.Protocol()] = d
 }
 
+// HasDriver reports whether a runtime driver is registered for protocol.
+func (r *Registry) HasDriver(protocol string) bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	_, ok := r.drivers[strings.ToLower(strings.TrimSpace(protocol))]
+	return ok
+}
+
 // ValidateCustomProfiles normalizes user-defined harness profiles and rejects
 // collisions with base/built-in IDs or invalid protocols.
 func (r *Registry) ValidateCustomProfiles(in []domain.HarnessProfile) ([]domain.HarnessProfile, error) {
@@ -66,8 +74,8 @@ func (r *Registry) ValidateCustomProfiles(in []domain.HarnessProfile) ([]domain.
 		}
 		seen[id] = struct{}{}
 		proto := strings.ToLower(strings.TrimSpace(raw.Protocol))
-		if proto != "acp" && proto != "cli" {
-			return nil, domain.NewError(domain.ErrCodeInvalidRequest, "custom harness protocol must be acp or cli")
+		if proto == "" || (!r.HasDriver(proto) && proto != "acp" && proto != "cli") {
+			return nil, domain.NewError(domain.ErrCodeInvalidRequest, "unsupported custom harness protocol: "+proto)
 		}
 		exe := strings.TrimSpace(raw.Executable)
 		if exe == "" {

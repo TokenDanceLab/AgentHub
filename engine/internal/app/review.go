@@ -6,7 +6,6 @@ import (
 	"maps"
 	"slices"
 
-	gitadapter "github.com/TokenDanceLab/AgentHub/engine/internal/adapter/git"
 	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
 	"github.com/TokenDanceLab/AgentHub/engine/internal/harness"
 )
@@ -22,7 +21,7 @@ func (s *Service) acquireReview(ctx context.Context, id string) (domain.Thread, 
 }
 
 func targetFor(t domain.Thread, r domain.Revision, mode domain.DeliveryMode) string {
-	return gitadapter.TargetDigest(mode, t.ProjectID, "refs/heads/"+t.TargetBranch, r.BaseCommit)
+	return domain.TargetDigest(mode, t.ProjectID, "refs/heads/"+t.TargetBranch, r.BaseCommit)
 }
 
 func modeFor(t domain.Thread, r domain.Revision, digest string) domain.DeliveryMode {
@@ -54,6 +53,19 @@ func decisionTarget(t domain.Thread, r domain.Revision, in domain.RecordDecision
 		return "", domain.NewError(domain.ErrCodeInvalidTarget, "approval must match this revision's branch, base and delivery mode")
 	}
 	return digest, nil
+}
+
+func (s *Service) GetHealth(ctx context.Context) (domain.HealthStatus, error) {
+	snap, err := s.store.ReadSnapshot(ctx, "")
+	if err != nil {
+		return domain.HealthStatus{}, err
+	}
+	return domain.HealthStatus{
+		OK:            true,
+		EnvironmentID: snap.Environment.EnvironmentID,
+		Epoch:         snap.Environment.Epoch,
+		Seq:           snap.Seq,
+	}, nil
 }
 
 func (s *Service) GetSnapshot(ctx context.Context, selectedThreadID string) (domain.EngineSnapshot, error) {

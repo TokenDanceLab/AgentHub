@@ -1,0 +1,449 @@
+// Pure wire protocol types mirroring engine/internal/domain (zero runtime code).
+
+export type VcsKind = 'none' | 'git' | 'multi_repo'
+export type EnvMode = 'local' | 'worktree'
+export type RuntimeMode = 'supervised' | 'auto_edit' | 'full_access'
+export type ProjectState = 'active' | 'archived'
+export type ThreadState = 'active' | 'settled' | 'archived'
+
+export type HealthStatus = {
+  ok: boolean
+  environment_id: string
+  epoch: number
+  seq: number
+}
+
+export type EnvironmentSettings = {
+  default_env_mode: EnvMode
+  worktree_root: string
+  branch_prefix: string
+  default_runtime_mode: RuntimeMode
+  enabled_harnesses?: string[]
+  custom_harnesses?: CustomHarnessProfile[]
+}
+
+export type HarnessSetupHints = {
+  install?: string
+  login?: string
+  config_path?: string
+}
+
+export type CustomHarnessProfile = {
+  id: string
+  display_name: string
+  protocol: 'acp' | 'cli'
+  executable: string
+  args?: string[]
+  prompt_mode?: string
+  output_format?: string
+  auth_env_keys?: string[]
+  custom?: boolean
+}
+
+export type EnvironmentMeta = {
+  environment_id: string
+  epoch: number
+  settings: EnvironmentSettings
+  created_at: number
+  updated_at: number
+}
+
+export type ProjectSettings = {
+  default_env_mode?: EnvMode | ''
+  worktree_root?: string
+  branch_prefix?: string
+  default_runtime_mode?: RuntimeMode | ''
+  default_branch?: string
+  ignore_repositories?: string[]
+}
+
+export type ChildRepo = {
+  rel_path: string
+  name: string
+  default_branch?: string
+  has_commits: boolean
+  branches?: string[]
+}
+
+export type ProjectVcs = {
+  kind: VcsKind
+  default_branch?: string
+  has_commits?: boolean
+  branches?: string[]
+  repositories?: ChildRepo[]
+}
+
+export type ProjectCheckConfig = {
+  name: string
+  command: string[]
+  timeout_seconds?: number
+  command_hash?: string
+  approved?: boolean
+}
+
+export type ProjectConfig = {
+  default_env_mode?: EnvMode
+  ignore_repositories?: string[]
+  checks?: ProjectCheckConfig[]
+  worktree_setup?: string
+  worktree_setup_hash?: string
+  worktree_setup_approved?: boolean
+}
+
+export type Project = {
+  project_id: string
+  name: string
+  workspace_root: string
+  is_scratch?: boolean
+  pinned?: boolean
+  state: ProjectState
+  settings?: ProjectSettings
+  vcs: ProjectVcs
+  config?: ProjectConfig
+  created_at: number
+  updated_at: number
+}
+
+export type Harness = {
+  id: string
+  display_name: string
+  protocol?: string
+  executable?: string
+  args?: string[]
+  auth_env_keys?: string[]
+  setup_hints?: HarnessSetupHints
+  custom?: boolean
+  capabilities: {
+    interactive_permissions: boolean
+    session_resume: boolean
+    structured_stream?: boolean
+  }
+}
+
+export type HarnessOptionChoice = {
+  id: string
+  name: string
+  vendor?: string
+  description?: string
+  group?: string
+}
+
+export type HarnessAuthMethod = {
+  id: string
+  name: string
+  description?: string
+  kind?: 'agent' | 'env_var' | 'terminal'
+}
+
+export type HarnessProbeResult = {
+  harness_id: string
+  protocol: string
+  available: boolean
+  auth_required?: boolean
+  session_resume?: boolean
+  session_resume_method?: 'resume' | 'load'
+  version?: string
+  reason?: string
+  auth_methods?: HarnessAuthMethod[]
+  models?: HarnessOptionChoice[]
+  current_model?: string
+  model_config_id?: string
+  thought_levels?: HarnessOptionChoice[]
+  current_thought_level?: string
+  thought_level_config_id?: string
+  probed_at?: number
+}
+
+export type Thread = {
+  thread_id: string
+  project_id: string
+  title: string
+  goal?: string
+  env_mode: EnvMode
+  runtime_mode: RuntimeMode
+  model?: string
+  reasoning_effort?: string
+  workspace_path: string
+  branch_name?: string
+  base_commit?: string
+  target_branch?: string
+  state: ThreadState
+  created_at: number
+  updated_at: number
+}
+
+export type Run = {
+  run_id: string
+  thread_id?: string
+  workspace_path?: string
+  attempt: number
+  created_at?: number
+  finished_at?: number
+  kind: 'agent' | 'check'
+  harness_id: string
+  model?: string
+  reasoning_effort?: string
+  harness_session_ref?: string
+  instruction: string
+  state: string
+  resource_state: 'active' | 'draining' | 'quiescent'
+  error_code?: string
+  error_message?: string
+}
+
+export type RunItemKind = 'reasoning' | 'tool' | 'message' | 'notice'
+export type ToolKind = 'read' | 'edit' | 'execute' | 'search' | 'other'
+export type ToolStatus = 'running' | 'completed' | 'failed'
+
+export type RunItem = {
+  run_id?: string
+  seq?: number
+  item_id: string
+  kind: RunItemKind
+  tool_kind?: ToolKind
+  title?: string
+  paths?: string[]
+  command?: string
+  status?: ToolStatus
+  text?: string
+  output_preview?: string
+  started_at?: number
+  finished_at?: number
+}
+
+export type QueuedTurn = {
+  queue_id: string
+  thread_id: string
+  position: number
+  harness_id: string
+  model?: string
+  reasoning_effort?: string
+  runtime_mode: RuntimeMode
+  resume_session: boolean
+  instruction: string
+  created_at: number
+}
+
+export type RunOutputPage = {
+  run_id: string
+  content: string
+  items?: RunItem[]
+  next_cursor?: string
+  truncated: boolean
+  reset?: boolean
+  unavailable?: boolean
+}
+
+export type Interaction = {
+  interaction_id: string
+  run_id: string
+  kind: 'permission' | 'clarification'
+  tier: 'T0' | 'T1' | 'T2'
+  scope_key: string
+  action_summary: string
+  payload_json: string
+  state: string
+}
+
+export type Revision = {
+  thread_id: string
+  revision_id: string
+  seq: number
+  diff_summary_json?: string
+  content_digest: string
+  base_commit: string
+  state: 'draft' | 'verified' | 'check_failed' | 'approved' | 'rejected' | 'delivered' | 'stale'
+}
+
+export type DiffSummary = {
+  files_changed: number
+  added: number
+  modified: number
+  deleted: number
+  additions: number
+  deletions: number
+}
+
+export type DiffFile = {
+  path: string
+  change: string
+  binary: boolean
+  truncated?: boolean
+  additions: number
+  deletions: number
+  patch?: string
+}
+
+export type RevisionDiff = Pick<Revision, 'revision_id' | 'content_digest'> & {
+  thread_id?: string
+  files: DiffFile[] | null
+  next_cursor?: string
+}
+
+export type LiveDiffResult = {
+  thread_id: string
+  repo_rel_path?: string
+  base_ref?: string
+  summary: DiffSummary
+  files: DiffFile[] | null
+  next_cursor?: string
+}
+
+export type WorkspaceFilesResult = {
+  files: string[]
+  truncated?: boolean
+}
+
+export type FilePreviewKind =
+  | 'markdown'
+  | 'html'
+  | 'code'
+  | 'text'
+  | 'table'
+  | 'document'
+  | 'slides'
+  | 'pdf'
+  | 'image'
+  | 'binary'
+
+export type WorkspaceAttachment = {
+  path: string
+  storage_name: string
+  name: string
+  mime_type: string
+  size: number
+}
+
+export type SpreadsheetSheet = {
+  name: string
+  rows: string[][]
+  truncated?: boolean
+}
+
+export type SlidePreview = {
+  number: number
+  title?: string
+  lines?: string[]
+}
+
+export type WorkspaceFilePreview = {
+  path: string
+  kind: FilePreviewKind
+  mime_type: string
+  size: number
+  truncated?: boolean
+  text?: string
+  language?: string
+  sheets?: SpreadsheetSheet[]
+  slides?: SlidePreview[]
+}
+
+export type Check = {
+  check_id: string
+  run_id?: string
+  revision_id: string
+  content_digest: string
+  check_name: string
+  stale: boolean
+  status: string
+  evidence_json: string
+}
+
+export type Decision = {
+  decision_id: string
+  revision_id: string
+  content_digest: string
+  target_digest: string
+  verdict: 'accept' | 'reject'
+  stale: boolean
+}
+
+export type Mode = 'branch' | 'local_apply'
+
+export type Delivery = {
+  delivery_id: string
+  revision_id: string
+  content_digest: string
+  mode: Mode
+  state: 'planned' | 'committing' | 'committed' | 'failed' | 'uncertain'
+  target_spec_json: string
+  receipt_json?: string
+  error_code?: string
+}
+
+export type ThreadDetail = {
+  thread: Thread
+  runs: Run[] | null
+  queue?: QueuedTurn[] | null
+  interactions: Interaction[] | null
+  revisions: Revision[] | null
+  review?: {
+    revision_id: string
+    checks_passed: boolean
+    rerun_checks: string[] | null
+    approved_mode?: Mode
+  }
+  checks: Check[] | null
+  decisions: Decision[] | null
+  deliveries: Delivery[] | null
+  allowed_actions: string[] | null
+  blockers: string[] | null
+}
+
+export type ThreadSummary = {
+  badge: string
+  harness_id?: string
+}
+
+export type EngineSnapshot = {
+  seq: number
+  environment?: EnvironmentMeta
+  projects: Project[] | null
+  threads: Thread[] | null
+  thread_summaries?: Record<string, ThreadSummary>
+  harnesses: Harness[] | null
+  harness_installed?: Record<string, boolean>
+  harness_status?: Record<string, HarnessProbeResult>
+  check_templates: string[] | null
+  selected?: ThreadDetail
+}
+
+export type CreateThreadInput = {
+  project_id?: string
+  title?: string
+  goal?: string
+  env_mode?: EnvMode
+  runtime_mode?: RuntimeMode
+  model?: string
+  reasoning_effort?: string
+  target_branch?: string
+  start_run?: boolean
+  harness_id?: string
+  instruction?: string
+}
+
+export type UpdateProjectInput = {
+  name?: string
+  pinned?: boolean
+  state?: ProjectState
+  settings?: ProjectSettings
+}
+
+export type UpdateThreadInput = {
+  title?: string
+  state?: ThreadState
+  runtime_mode?: RuntimeMode
+  model?: string
+  reasoning_effort?: string
+}
+
+export type InteractionDecision = 'approved_once' | 'approved_for_run' | 'rejected' | 'answered'
+
+export type StreamDeltaEvent = {
+  run_id: string
+  event_type: string
+  delta?: string
+  summary?: string
+  seq?: number
+  item?: RunItem
+}

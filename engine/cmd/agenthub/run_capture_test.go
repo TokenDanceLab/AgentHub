@@ -48,7 +48,7 @@ func newRunFixture(t *testing.T, pauseCapture chan struct{}) runFixture {
 	requireOK(t, err)
 	t.Cleanup(func() { _ = st.Close() })
 	snapshots := filepath.Join(data, "private-snapshots")
-	var adapter domain.DomainAdapter = gitadapter.New(gitadapter.AdapterConfig{Allowlist: []string{root}, SnapshotRoot: snapshots})
+	var adapter domain.VcsAdapter = gitadapter.New(gitadapter.AdapterConfig{Allowlist: []string{root}, SnapshotRoot: snapshots})
 	if pauseCapture != nil {
 		adapter = slowCapture{adapter, pauseCapture}
 	}
@@ -181,7 +181,7 @@ func TestOutputFailureDoesNotPublishChangedRevision(t *testing.T) {
 }
 
 type slowCapture struct {
-	domain.DomainAdapter
+	domain.VcsAdapter
 	started chan struct{}
 }
 

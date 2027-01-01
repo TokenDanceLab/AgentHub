@@ -2,8 +2,6 @@ package gitadapter
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"io"
 	"os"
@@ -131,8 +129,7 @@ func (a *Adapter) InitGit(ctx context.Context, root string) (domain.ProjectVcs, 
 
 // CommandHash computes the canonical SHA-256 digest of a repo-declared command string.
 func CommandHash(commandText string) string {
-	h := sha256.Sum256([]byte(commandText))
-	return hex.EncodeToString(h[:])
+	return domain.CommandHash(commandText)
 }
 
 type rawProjectConfig struct {

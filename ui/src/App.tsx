@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Cpu, FolderPlus, Moon, PanelLeft, Settings, Sparkles, Sun } from 'lucide-react'
-import { animate } from 'motion/mini'
 import { PromptDrafts } from '@/components/ai-elements/PromptDrafts'
 import { Button, Dialog, DialogContent, DialogTitle } from '@/components/ui'
 import { api, type HarnessProbeResult, type Project } from '@/lib/api'
@@ -10,10 +9,7 @@ import {
 } from '@/lib/host'
 import { useStore } from '@/lib/store'
 import { harnessActions, harnessStore } from '@/state/harnessStore'
-import {
-  MAX_INSPECTOR_WIDTH, MIN_INSPECTOR_WIDTH, workbenchActions, workbenchStore,
-  type ModalState, type SettingsSection,
-} from '@/state/workbenchStore'
+import { workbenchActions, workbenchStore, type ModalState, type SettingsSection } from '@/state/workbenchStore'
 import { AddFolderForm, projectName, ProjectsRail } from '@/features/projects/ProjectsRail'
 import { Review } from '@/features/review/Review'
 import { useReviewPanel } from '@/features/review/useReviewPanel'
@@ -23,6 +19,9 @@ import { SettingsView } from '@/features/settings/SettingsView'
 import { ConnectionGate, type ConnectionState } from '@/features/shell/ConnectionGate'
 import { Engine, useEngine } from '@/features/shell/controls'
 import { Palette, type Command } from '@/features/shell/Dialogs'
+import {
+  useInspectorEntrance, useInspectorResize, useUnreadThreadTracker, useWorkbenchShortcuts,
+} from '@/features/shell/useWorkbenchEffects'
 import { WorkbenchToolbar } from '@/features/shell/WorkbenchToolbar'
 import logo from '@/assets/agenthub-icon.svg'
 import '@/styles/theme.css'
@@ -122,7 +121,6 @@ function Workbench({
   const probingHarnessId = useStore(harnessStore, s => s.probingHarnessId)
   const localProbeStatus = useStore(harnessStore, s => s.localProbeStatus)
   const favorites = useStore(harnessStore, s => s.favorites)
-  const prevBadgesRef = useRef<Record<string, string>>({})
   const shellRef = useRef<HTMLElement>(null)
   const inspector = useRef<HTMLElement>(null)
   const desktop = host.mode === 'desktop'
@@ -150,27 +148,7 @@ function Workbench({
     harnessActions.probe(harnessId, online, harnesses, report)
   }, [online, harnesses, report])
 
-  useEffect(() => {
-    shellRef.current?.style.setProperty('--inspector-width', `${inspectorWidth}px`)
-  }, [inspectorWidth])
-
-  function startInspectorResize(e: React.PointerEvent<HTMLDivElement>) {
-    if (e.button !== 0) return
-    e.preventDefault()
-    const startX = e.clientX
-    const startWidth = inspectorWidth
-    const onMove = (ev: PointerEvent) => {
-      const next = Math.min(MAX_INSPECTOR_WIDTH, Math.max(MIN_INSPECTOR_WIDTH, startWidth + (startX - ev.clientX)))
-      shellRef.current?.style.setProperty('--inspector-width', `${Math.round(next)}px`)
-    }
-    const onUp = (ev: PointerEvent) => {
-      window.removeEventListener('pointermove', onMove)
-      window.removeEventListener('pointerup', onUp)
-      workbenchActions.setInspectorWidth(startWidth + (startX - ev.clientX))
-    }
-    window.addEventListener('pointermove', onMove)
-    window.addEventListener('pointerup', onUp)
-  }
+  const startInspectorResize = useInspectorResize(shellRef, inspectorWidth)
 
   const projects = (snapshot?.projects ?? []).filter(p => p.state !== 'archived')
   const activeProject = detail
@@ -180,65 +158,26 @@ function Workbench({
       : projects[0]
   const review = useReviewPanel(detail, activeProject, snapshot?.seq)
 
-  useEffect(() => {
-    const element = inspector.current
-    if (!review.visible || !element?.animate || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
-    const motion = animate(
-      element,
-      { opacity: [0.72, 1], transform: ['translateX(10px)', 'translateX(0)'] },
-      { duration: 0.16, ease: [0.2, 0.75, 0.3, 1] },
-    )
-    return () => motion.cancel()
-  }, [review.visible])
+  useInspectorEntrance(inspector, review.visible)
+  useUnreadThreadTracker(snapshot?.thread_summaries, snapshot?.selected?.thread.thread_id, draftProjectID, settingsView)
 
-  useEffect(() => {
-    const summaries = snapshot?.thread_summaries
-    if (!summaries) return
-    const prev = prevBadgesRef.current
-    const activeId = !draftProjectID && !settingsView ? snapshot?.selected?.thread.thread_id : ''
-    const newlyFinished: string[] = []
-    for (const [id, summary] of Object.entries(summaries)) {
-      const wasActive = prev[id] === 'running' || prev[id] === 'checking'
-      const nowIdle = summary.badge !== 'running' && summary.badge !== 'checking'
-      if (wasActive && nowIdle && id !== activeId) newlyFinished.push(id)
-    }
-    const nextBadges: Record<string, string> = {}
-    for (const [id, summary] of Object.entries(summaries)) nextBadges[id] = summary.badge
-    prevBadgesRef.current = nextBadges
-    if (newlyFinished.length > 0) workbenchActions.markThreadsUnread(newlyFinished)
-  }, [snapshot?.thread_summaries, snapshot?.selected?.thread.thread_id, draftProjectID, settingsView])
+  const newThread = useCallback((projectId: string) => {
+    workbenchActions.setModal(undefined)
+    workbenchActions.closeSettings()
+    review.show('conversation')
+    startDraft(projectId)
+  }, [review, startDraft])
 
-  useEffect(() => {
-    function shortcut(e: KeyboardEvent) {
-      const mod = e.ctrlKey || e.metaKey
-      if (e.key === 'Escape' && settingsView && !modal) {
-        e.preventDefault()
-        workbenchActions.closeSettings()
-        return
-      }
-      if (!mod) return
-      const key = e.key.toLowerCase()
-      if (key === 'k') {
-        e.preventDefault()
-        workbenchActions.toggleModal('commands')
-      } else if (key === ',') {
-        e.preventDefault()
-        workbenchActions.toggleSettings()
-      } else if (key === 'b' && !e.shiftKey) {
-        e.preventDefault()
-        if (window.innerWidth < 1120) workbenchActions.toggleModal('rail')
-        else workbenchActions.toggleCollapsed()
-      } else if (key === 'n' && !e.shiftKey && activeProject && !locked) {
-        e.preventDefault()
-        newThread(activeProject.project_id)
-      } else if (key === 'd' && e.shiftKey && detail && review.supportsInspector && !settingsView) {
-        e.preventDefault()
-        review.toggle()
-      }
-    }
-    window.addEventListener('keydown', shortcut)
-    return () => window.removeEventListener('keydown', shortcut)
-  }, [settingsView, modal, activeProject, locked, detail, review])
+  useWorkbenchShortcuts({
+    settingsView,
+    modal,
+    activeProject,
+    locked,
+    detail,
+    supportsInspector: review.supportsInspector,
+    onNewThread: newThread,
+    onToggleInspector: review.toggle,
+  })
 
   function openSettings(section: SettingsSection, project?: Project) {
     workbenchActions.openSettings(section, project?.project_id)
@@ -250,13 +189,6 @@ function Workbench({
     workbenchActions.clearThreadUnread(threadId)
     review.show()
     select(threadId, message)
-  }
-
-  function newThread(projectId: string) {
-    workbenchActions.setModal(undefined)
-    workbenchActions.closeSettings()
-    review.show('conversation')
-    startDraft(projectId)
   }
 
   function registered(project: Project) {

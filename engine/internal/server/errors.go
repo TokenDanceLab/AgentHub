@@ -30,9 +30,12 @@ func statusFor(code domain.ErrorCode) int {
 		domain.ErrCodeInvalidTarget, domain.ErrCodeEnvDenied,
 		domain.ErrCodeGitRequired, domain.ErrCodeCommandApprovalRequired:
 		return http.StatusUnprocessableEntity
+	case domain.ErrCodeRateLimited:
+		return http.StatusTooManyRequests
 	case domain.ErrCodeStoreBusy, domain.ErrCodeHarnessUnavailable, domain.ErrCodeHarnessAuthUnavailable,
-		domain.ErrCodeEngineLocked, domain.ErrCodeStoreConfigInvalid, domain.ErrCodeSchemaUnsupported,
-		domain.ErrCodeStoreCorrupt, domain.ErrCodeEngineRestarted, domain.ErrCodeProcessTreeUnconfirmed:
+		domain.ErrCodeAuthRequired, domain.ErrCodeEngineLocked, domain.ErrCodeStoreConfigInvalid,
+		domain.ErrCodeSchemaUnsupported, domain.ErrCodeStoreCorrupt, domain.ErrCodeEngineRestarted,
+		domain.ErrCodeProcessTreeUnconfirmed:
 		return http.StatusServiceUnavailable
 	default:
 		return http.StatusInternalServerError

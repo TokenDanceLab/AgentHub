@@ -36,9 +36,9 @@
 ## 架构不变量
 
 - **单机独立与最小授权**：工作台零外部数据库依赖；`ui/` 仅经 `ui/src/lib/host.ts` 调用宿主能力，不直接访问进程或任意文件；新增运行器走 `engine/internal/harness` 驱动与 Profile；保持同源策略、回环鉴权、进程树监督与出站 HTTP 护栏（显式超时、TLS 校验、拒重定向、正文上限）。
-- **UI 设计与分层门禁**：`ui/` 统一使用 `ui/src/styles/theme.css` 语义变量（禁裸色值与原始调色板类），`ui/src/components/` 保持纯展示零 I/O，状态优先用显式判别联合替代散落布尔开关；静态不变量由 `ui/test/boundaries.test.ts` 随 `make ui-check` 守卫（详见 [docs/architecture/desktop.md](docs/architecture/desktop.md)）。
+- **UI 设计与分层门禁**：`ui/` 统一使用 `ui/src/styles/theme.css` 语义变量（禁裸色值与原始调色板类），`ui/src/types/` 仅含纯类型，`ui/src/runtime/` 保持框架无关，`ui/src/components/` 保持纯展示零 I/O，状态优先用显式判别联合替代散落布尔开关；静态不变量由 `ui/test/boundaries.test.ts` 随 `make ui-check` 守卫（详见 [docs/architecture/desktop.md](docs/architecture/desktop.md)）。
 - **审阅与交付一致性**：同一物理目录的写进程确认静默后才允许新写 Run、捕获和交付；检查、审批与交付绑定精确内容与目标指纹；界面以引擎快照为准，写请求由引擎二次校验；结果未确认时先只读探测回执，禁止重复交付。
-- **编译级依赖守卫**：`engine/internal/architecture/architecture_test.go` 强制 `engine/internal/domain` 纯标准库零外部依赖、`sqlite` 仅限 `engine/internal/store`、`acp-go-sdk` 仅限 `engine/internal/harness/acp`、`engine/internal/server` 与 `engine/internal/mcp` 不直连底层适配器。
+- **编译级依赖守卫**：`engine/internal/architecture/architecture_test.go` 强制 `engine/internal/domain` 纯标准库零外部依赖、`engine/internal/app` 不直连 `engine/internal/harness/acp`、`engine/internal/harness/cli` 或 `engine/internal/adapter/git`（统一由 `engine/embedded` 装配）、`engine/internal/workspace` 与 `engine/internal/adapter/git` 互不依赖、`sqlite` 仅限 `engine/internal/store`、`acp-go-sdk` 仅限 `engine/internal/harness/acp`。
 
 ## 文档、门禁与发布纪律
 

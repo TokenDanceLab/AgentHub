@@ -23,7 +23,7 @@ import (
 )
 
 var (
-	_             domain.DomainAdapter = (*Adapter)(nil)
+	_             domain.VcsAdapter = (*Adapter)(nil)
 	_             domain.DeliveryProbe = (*Adapter)(nil)
 	idPattern                          = regexp.MustCompile("^[a-zA-Z0-9_-]{1,128}$")
 	oidPattern                         = regexp.MustCompile("^[a-f0-9]{40}$")

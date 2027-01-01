@@ -11,11 +11,12 @@ import (
 	"time"
 
 	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
+	"github.com/TokenDanceLab/AgentHub/engine/internal/eventbus"
 	"github.com/TokenDanceLab/AgentHub/engine/internal/harness"
-	"github.com/TokenDanceLab/AgentHub/engine/internal/harness/acp"
-	"github.com/TokenDanceLab/AgentHub/engine/internal/harness/cli"
 	"github.com/TokenDanceLab/AgentHub/engine/internal/proc"
 )
+
+type DriverFactory func(domain.SupervisorFactory, harness.EnvBuilder) domain.HarnessDriver
 
 type CheckTemplate struct {
 	Name       string
@@ -38,15 +39,18 @@ func DefaultCheckTemplates() map[string]CheckTemplate {
 }
 
 type ServiceOptions struct {
-	Store        domain.Store
-	Adapter      domain.DomainAdapter
-	Harnesses    *harness.Registry
-	Profiles     []domain.HarnessProfile
-	EnvBuilder   harness.EnvBuilder
-	Supervisors  domain.SupervisorFactory
-	Checks       map[string]CheckTemplate
-	ExtraDrivers []domain.HarnessDriver
-	ScratchRoot  string
+	Store           domain.Store
+	Adapter         domain.VcsAdapter
+	Workspace       domain.WorkspaceStore
+	Events          domain.EventBus
+	Harnesses       *harness.Registry
+	Profiles        []domain.HarnessProfile
+	EnvBuilder      harness.EnvBuilder
+	Supervisors     domain.SupervisorFactory
+	Checks          map[string]CheckTemplate
+	DriverFactories []DriverFactory
+	ExtraDrivers    []domain.HarnessDriver
+	ScratchRoot     string
 }
 
 type scopeProvider interface {
@@ -112,7 +116,9 @@ func (s *scopedSupervisor) Close() error { return s.inner.Close() }
 
 type Service struct {
 	store       domain.Store
-	adapter     domain.DomainAdapter
+	adapter     domain.VcsAdapter
+	workspace   domain.WorkspaceStore
+	events      domain.EventBus
 	harnesses   *harness.Registry
 	broker      *harness.InteractionBroker
 	supervisors domain.SupervisorFactory
@@ -124,9 +130,6 @@ type Service struct {
 
 	runsMu sync.Mutex
 	runs   map[string]activeRun
-
-	subsMu sync.Mutex
-	subs   map[chan domain.LiveEvent]struct{}
 
 	probeMu    sync.RWMutex
 	probeCache map[string]domain.ProbeResult
@@ -163,9 +166,11 @@ func NewService(opts ServiceOptions) (*Service, error) {
 				return proc.SanitizeEnv(os.Environ(), authKeys, nil)
 			}
 		}
-		drivers := []domain.HarnessDriver{
-			acp.NewDriver(trackedFactory, envBuilder),
-			cli.NewDriver(trackedFactory, envBuilder),
+		drivers := make([]domain.HarnessDriver, 0, len(opts.DriverFactories)+len(opts.ExtraDrivers))
+		for _, factory := range opts.DriverFactories {
+			if factory != nil {
+				drivers = append(drivers, factory(trackedFactory, envBuilder))
+			}
 		}
 		drivers = append(drivers, opts.ExtraDrivers...)
 		opts.Harnesses = harness.NewRegistry(profiles, drivers...)
@@ -174,12 +179,17 @@ func NewService(opts ServiceOptions) (*Service, error) {
 	for k, v := range opts.Checks {
 		checks[k] = v
 	}
+	events := opts.Events
+	if events == nil {
+		events = eventbus.New()
+	}
 	svc.adapter = opts.Adapter
+	svc.workspace = opts.Workspace
+	svc.events = events
 	svc.harnesses = opts.Harnesses
 	svc.supervisors = trackedFactory
 	svc.checks = checks
 	svc.threadLocks = make(map[string]*sync.Mutex)
-	svc.subs = make(map[chan domain.LiveEvent]struct{})
 	svc.probeCache = make(map[string]domain.ProbeResult)
 	svc.broker = harness.NewInteractionBroker(opts.Store, func(inter domain.Interaction) {
 		svc.publish(domain.LiveEvent{
@@ -246,29 +256,13 @@ func (s *Service) lockThread(threadID string) func() {
 }
 
 func (s *Service) publish(ev domain.LiveEvent) {
-	s.subsMu.Lock()
-	defer s.subsMu.Unlock()
-	for ch := range s.subs {
-		select {
-		case ch <- ev:
-		default:
-		}
+	if s.events != nil {
+		s.events.Publish(ev)
 	}
 }
 
 func (s *Service) SubscribeEvents(ctx context.Context) (<-chan domain.LiveEvent, error) {
-	ch := make(chan domain.LiveEvent, 64)
-	s.subsMu.Lock()
-	s.subs[ch] = struct{}{}
-	s.subsMu.Unlock()
-	go func() {
-		<-ctx.Done()
-		s.subsMu.Lock()
-		delete(s.subs, ch)
-		close(ch)
-		s.subsMu.Unlock()
-	}()
-	return ch, nil
+	return s.events.Subscribe(ctx)
 }
 
 func (s *Service) UpdateEnvironmentSettings(ctx context.Context, in domain.EnvironmentSettings) (domain.EnvironmentMeta, error) {

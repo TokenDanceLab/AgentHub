@@ -4,14 +4,14 @@
 
 AgentHub 把「工作区文件能力」与「Git 工程能力」解耦：所有授权目录默认具备安全的文件树检索与多格式产物预览，Git 仓库则通过适配器边界动态解锁自定义 Worktree、实时工作区 Diff、项目检查和确定性本地交付。
 
-## 通用工作区文件搜索与多格式预览
+## 通用工作区文件搜索、可扩展预览与隔离附件库
 
-所有 `Project` 与 `Thread`（包括普通非 Git 文件夹和 Scratch 临时区）均支持通过 `GET /v2/{threads,projects}/{id}/files` 检索文件，并通过 `GET /v2/{threads,projects}/{id}/file` 预览内容：
+通用文件能力独立位于 [engine/internal/workspace](../../engine/internal/workspace/service.go)，与 Git 适配器完全正交。所有 `Project` 与 `Thread`（包括普通非 Git 文件夹、只读目录与 Scratch 临时区）均默认具备：
 
-- **文件索引（[files.go](../../engine/internal/adapter/git/files.go)）**：Git 仓库通过 `git ls-files` 自动尊重 `.gitignore`，普通目录直接遍历工作树并跳过 `.git`、`node_modules` 等常见噪声目录，供输入框 `@file` 模糊补全与右侧 **Files** 浏览器使用。
-- **零外部依赖预览（[file_preview.go](../../engine/internal/adapter/git/file_preview.go)）**：纯 Go 标准库解析 `.docx`、`.xlsx`（多工作表）、`.pptx`（逐页幻灯片）与 `.csv`/`.tsv` 表格，并区分 Markdown、交互式 HTML（前端以无同源权限的 `iframe sandbox="allow-scripts"` 隔离渲染，支持切换源码）、代码/纯文本、PDF 与图片类型；`?raw=1` 用于流式返回 PDF 与图片原始字节。
-- **输入框附件上传（[attachments.go](../../engine/internal/adapter/git/attachments.go)）**：通过 `POST /v2/{threads,projects}/{id}/attachments` 将粘贴、拖拽或选取的图片与文件写入工作区 `.agenthub/attachments/`（单文件上限 16 MiB，文件名剥离穿越字符），Git 仓库自动通过 `git rev-parse --git-path info/exclude` 排除，避免污染 `git status` 或 `.gitignore`。
-- **路径与内容安全边界**：每次读取均经 `pkg/pathguard` 规范化校验，阻止目录穿越和指向工作区外的符号链接；`?raw=1` 强制附带 `X-Content-Type-Options: nosniff` 与 `Content-Security-Policy: sandbox` 响应头，且单文件大小受显式上限保护。
+- **文件索引（[files.go](../../engine/internal/workspace/files.go)）**：Git 仓库通过 `git ls-files` 自动尊重 `.gitignore`，普通目录直接遍历工作树并跳过 `.git`、`node_modules` 等噪声目录，供输入框 `@file` 模糊补全与右侧 **Files** 浏览器使用。
+- **可扩展预览注册表（[preview.go](../../engine/internal/workspace/preview.go)）**：通过 `Previewer` 接口与 `PreviewRegistry` 插拔不同格式（新增格式无需改动核心流程），内置纯标准库解析 `.docx`/`.xlsx`/`.pptx`（[preview_office.go](../../engine/internal/workspace/preview_office.go)）、`.csv`/`.tsv`（[preview_table.go](../../engine/internal/workspace/preview_table.go)）、PDF/图片（[preview_media.go](../../engine/internal/workspace/preview_media.go)）以及 Markdown、交互式 HTML、代码与纯文本（[preview_text.go](../../engine/internal/workspace/preview_text.go)）；前端以无同源权限的 `iframe sandbox="allow-scripts"` 渲染 HTML 预览。
+- **工作区外隔离附件库（[attachments.go](../../engine/internal/workspace/attachments.go)）**：通过 `POST /v2/{threads,projects}/{id}/attachments` 上传的图片与文件统一存入引擎数据目录 `<data_dir>/attachments/<scope_id>/`（单文件上限 16 MiB，文件名剥离穿越字符），**绝不写入用户项目目录**，避免污染 Git 仓库或触发外部文件监听器；运行轮次时引擎将该目录作为只读根目录传入权限分类器，使所有 ACP/CLI Agent 可在 T0 级别只读访问附件，且支持经 `GET /v2/{threads,projects}/{id}/attachments/{name}` 安全回读。
+- **路径与内容安全边界**：每次文件与附件读取均经 `pkg/pathguard` 规范化校验；原始字节流强制附带 `X-Content-Type-Options: nosniff` 与 `Content-Security-Policy: sandbox` 响应头。
 
 ## 通用 Project 与动态 VCS 探测
 

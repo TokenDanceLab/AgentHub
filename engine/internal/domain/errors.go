@@ -60,6 +60,8 @@ const (
 	ErrCodeMainWorktreeProtected  ErrorCode = "MAIN_WORKTREE_PROTECTED"
 	ErrCodeHarnessUnavailable     ErrorCode = "HARNESS_UNAVAILABLE"
 	ErrCodeHarnessAuthUnavailable ErrorCode = "HARNESS_AUTH_UNAVAILABLE"
+	ErrCodeAuthRequired           ErrorCode = "AUTH_REQUIRED"
+	ErrCodeRateLimited            ErrorCode = "RATE_LIMITED"
 )
 
 type Error struct {

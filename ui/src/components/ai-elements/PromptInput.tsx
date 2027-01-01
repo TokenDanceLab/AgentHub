@@ -1,6 +1,8 @@
 // Adapted from Vercel AI Elements prompt-input. Local changes and Apache-2.0 terms in LICENSE.
 import { useEffect, useId, useMemo, useRef, useState, type ComponentProps, type HTMLAttributes, type ReactNode, type RefObject } from 'react'
-import { ArrowUp, CornerDownRight, FileCode2, FileText, LoaderCircle, Paperclip, RotateCcw, Shield, Slash, Square, X } from 'lucide-react'
+import { ArrowUp, CornerDownRight, Paperclip, RotateCcw, Shield, Square } from 'lucide-react'
+import { AttachmentTray, type AttachedFile } from '@/components/ai-elements/AttachmentTray'
+import { ComposerMenus } from '@/components/ai-elements/ComposerMenus'
 import { ModelPicker, type FavoriteModel } from '@/components/ai-elements/ModelPicker'
 import {
   applyMentionInsert, detectMentionTrigger, detectSlashTrigger, filterSlashCommands,
@@ -8,24 +10,10 @@ import {
 } from '@/components/ai-elements/composerTriggers'
 import { Button, Textarea, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui'
 import { cn } from '@/lib/utils'
-import type { Harness, HarnessProbeResult, Run, RuntimeMode } from '@/lib/api'
+import type { Harness, HarnessProbeResult, Run, RuntimeMode } from '@/types/protocol'
 import type { usePromptDraft } from './PromptDrafts'
 
-export type { SlashAction }
-
-export type AttachedFile = {
-  path: string
-  name: string
-  mimeType: string
-  size: number
-  previewUrl?: string
-}
-
-function formatAttachmentBytes(n: number): string {
-  if (n < 1024) return `${n} B`
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`
-}
+export type { AttachedFile, SlashAction }
 
 export function composeInstructionWithAttachments(text: string, attachments: AttachedFile[]): string {
   const trimmed = text.trim()
@@ -39,22 +27,13 @@ export function composeInstructionWithAttachments(text: string, attachments: Att
 
 export type PromptInputToolsProps = HTMLAttributes<HTMLDivElement>
 
-export const PromptInputTools = ({
-  className,
-  ...props
-}: PromptInputToolsProps) => (
-  <div
-    className={cn('flex min-w-0 items-center gap-1', className)}
-    {...props}
-  />
+export const PromptInputTools = ({ className, ...props }: PromptInputToolsProps) => (
+  <div className={cn('flex min-w-0 items-center gap-1', className)} {...props}/>
 )
 
 export type PromptInputSelectTriggerProps = ComponentProps<typeof SelectTrigger>
 
-export const PromptInputSelectTrigger = ({
-  className,
-  ...props
-}: PromptInputSelectTriggerProps) => (
+export const PromptInputSelectTrigger = ({ className, ...props }: PromptInputSelectTriggerProps) => (
   <SelectTrigger
     className={cn(
       'border-none bg-transparent font-medium text-muted-foreground shadow-none transition-colors',
@@ -208,6 +187,48 @@ export function PromptInput({
   const canEditText = online && !!harnesses.length && (canStart || (active && canQueue))
   const ready = readyToStart || readyToQueue
 
+  const mentionTrigger = !menuDismissed && searchFiles && canEditText ? detectMentionTrigger(draft.text, cursor) : null
+  const slashQuery = !menuDismissed && !mentionTrigger && slashCommands.length > 0 && canEditText
+    ? detectSlashTrigger(draft.text, cursor)
+    : null
+  const matchedSlash = useMemo(
+    () => (slashQuery !== null ? filterSlashCommands(slashCommands, slashQuery) : []),
+    [slashCommands, slashQuery],
+  )
+  const showMentionMenu = !!mentionTrigger && (mentionLoading || mentionFiles.length > 0)
+  const showSlashMenu = slashQuery !== null && matchedSlash.length > 0
+
+  useEffect(() => { setMenuIndex(0) }, [mentionTrigger?.query, slashQuery])
+
+  useEffect(() => {
+    if (!mentionTrigger || !searchFiles) {
+      setMentionFiles([])
+      setMentionLoading(false)
+      return
+    }
+    const controller = new AbortController()
+    setMentionLoading(true)
+    const timer = window.setTimeout(() => {
+      searchFiles(mentionTrigger.query, controller.signal)
+        .then(files => {
+          if (!controller.signal.aborted) {
+            setMentionFiles(files)
+            setMentionLoading(false)
+          }
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) {
+            setMentionFiles([])
+            setMentionLoading(false)
+          }
+        })
+    }, 70)
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [mentionTrigger?.query, !!mentionTrigger, searchFiles])
+
   async function handleAttachFiles(fileList: FileList | File[]) {
     if (!onUploadAttachment || !canEditText) return
     const files = Array.from(fileList)
@@ -244,50 +265,6 @@ export function PromptInput({
       return []
     })
   }
-
-  const mentionTrigger = !menuDismissed && searchFiles && canEditText ? detectMentionTrigger(draft.text, cursor) : null
-  const slashQuery = !menuDismissed && !mentionTrigger && slashCommands.length > 0 && canEditText
-    ? detectSlashTrigger(draft.text, cursor)
-    : null
-  const matchedSlash = useMemo(
-    () => (slashQuery !== null ? filterSlashCommands(slashCommands, slashQuery) : []),
-    [slashCommands, slashQuery],
-  )
-  const showMentionMenu = !!mentionTrigger && (mentionLoading || mentionFiles.length > 0)
-  const showSlashMenu = slashQuery !== null && matchedSlash.length > 0
-
-  useEffect(() => {
-    setMenuIndex(0)
-  }, [mentionTrigger?.query, slashQuery])
-
-  useEffect(() => {
-    if (!mentionTrigger || !searchFiles) {
-      setMentionFiles([])
-      setMentionLoading(false)
-      return
-    }
-    const controller = new AbortController()
-    setMentionLoading(true)
-    const timer = window.setTimeout(() => {
-      searchFiles(mentionTrigger.query, controller.signal)
-        .then(files => {
-          if (!controller.signal.aborted) {
-            setMentionFiles(files)
-            setMentionLoading(false)
-          }
-        })
-        .catch(() => {
-          if (!controller.signal.aborted) {
-            setMentionFiles([])
-            setMentionLoading(false)
-          }
-        })
-    }, 70)
-    return () => {
-      window.clearTimeout(timer)
-      controller.abort()
-    }
-  }, [mentionTrigger?.query, !!mentionTrigger, searchFiles])
 
   function insertMention(filePath: string) {
     if (!mentionTrigger) return
@@ -328,54 +305,16 @@ export function PromptInput({
 
   return (
     <div className="composer-container">
-      {showMentionMenu && (
-        <div className="composer-menu" role="listbox" aria-label="Mention workspace file">
-          {mentionLoading && !mentionFiles.length ? (
-            <div className="composer-menu-empty">Searching workspace files…</div>
-          ) : (
-            mentionFiles.slice(0, 10).map((filePath, idx) => (
-              <button
-                key={filePath}
-                type="button"
-                role="option"
-                aria-selected={idx === menuIndex}
-                className="composer-menu-item"
-                data-active={idx === menuIndex}
-                onMouseDown={e => {
-                  e.preventDefault()
-                  insertMention(filePath)
-                }}
-              >
-                <FileCode2 size={13} className="shrink-0 text-subtle-foreground"/>
-                <span className="font-mono text-xs truncate">{filePath}</span>
-              </button>
-            ))
-          )}
-        </div>
-      )}
-
-      {showSlashMenu && (
-        <div className="composer-menu" role="listbox" aria-label="Slash commands">
-          {matchedSlash.map((cmd, idx) => (
-            <button
-              key={cmd.id}
-              type="button"
-              role="option"
-              aria-selected={idx === menuIndex}
-              className="composer-menu-item"
-              data-active={idx === menuIndex}
-              onMouseDown={e => {
-                e.preventDefault()
-                runSlash(cmd)
-              }}
-            >
-              <Slash size={12} className="shrink-0 text-subtle-foreground"/>
-              <strong className="font-mono text-xs">/{cmd.id}</strong>
-              <span className="text-xs text-muted-foreground truncate">{cmd.description}</span>
-            </button>
-          ))}
-        </div>
-      )}
+      <ComposerMenus
+        showMentionMenu={showMentionMenu}
+        mentionLoading={mentionLoading}
+        mentionFiles={mentionFiles}
+        showSlashMenu={showSlashMenu}
+        matchedSlash={matchedSlash}
+        menuIndex={menuIndex}
+        onSelectMention={insertMention}
+        onSelectSlash={runSlash}
+      />
 
       <form
         className={cn('composer', dragOver && 'is-dragover')}
@@ -422,35 +361,11 @@ export function PromptInput({
           if (sent) clearAttachments()
         }}
       >
-        {(attachments.length > 0 || uploadingCount > 0) && (
-          <div className="composer-attachments" aria-label="Attached files">
-            {attachments.map(att => (
-              <span key={att.path} className="attachment-chip" title={att.path}>
-                {att.previewUrl ? (
-                  <img src={att.previewUrl} alt={att.name} className="attachment-thumb"/>
-                ) : (
-                  <FileText size={13} className="shrink-0 text-subtle-foreground"/>
-                )}
-                <span className="attachment-name">{att.name}</span>
-                <span className="attachment-size">{formatAttachmentBytes(att.size)}</span>
-                <button
-                  type="button"
-                  className="attachment-remove"
-                  aria-label={`Remove ${att.name}`}
-                  onClick={() => removeAttachment(att.path)}
-                >
-                  <X size={11}/>
-                </button>
-              </span>
-            ))}
-            {uploadingCount > 0 && (
-              <span className="attachment-chip" role="status">
-                <LoaderCircle size={12} className="animate-spin shrink-0"/>
-                <span>Uploading…</span>
-              </span>
-            )}
-          </div>
-        )}
+        <AttachmentTray
+          attachments={attachments}
+          uploadingCount={uploadingCount}
+          onRemove={removeAttachment}
+        />
         <Textarea
           ref={inputRef}
           aria-label="Message"
@@ -474,7 +389,7 @@ export function PromptInput({
                 ? 'No agent configured'
                 : run
                   ? 'Ask for a follow-up… (@ for files, / for commands)'
-                  : 'Describe what to build, fix, or explore… (@ for files)')
+                  : 'Describe what to build, analyze, or explore… (@ for files)')
           }
           value={draft.text}
           disabled={!canEditText}
@@ -484,9 +399,7 @@ export function PromptInput({
             setCursor(event.target.selectionStart ?? event.target.value.length)
             edit({ text: event.target.value })
           }}
-          onSelect={event => {
-            setCursor(event.currentTarget.selectionStart ?? 0)
-          }}
+          onSelect={event => setCursor(event.currentTarget.selectionStart ?? 0)}
           onKeyDown={event => {
             if (event.nativeEvent.isComposing || event.keyCode === 229) return
 
@@ -513,16 +426,12 @@ export function PromptInput({
               }
               if (event.key === 'Enter' || event.key === 'Tab') {
                 event.preventDefault()
-                if (showMentionMenu && mentionFiles[menuIndex]) {
-                  insertMention(mentionFiles[menuIndex])
-                } else if (showSlashMenu && matchedSlash[menuIndex]) {
-                  runSlash(matchedSlash[menuIndex])
-                }
+                if (showMentionMenu && mentionFiles[menuIndex]) insertMention(mentionFiles[menuIndex])
+                else if (showSlashMenu && matchedSlash[menuIndex]) runSlash(matchedSlash[menuIndex])
                 return
               }
             }
 
-            // Prompt history navigation via Up/Down arrows when cursor is at start/end of single-line input.
             if (event.key === 'ArrowUp' && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
               const pos = event.currentTarget.selectionStart ?? 0
               if (pos === 0 && !draft.text.includes('\n')) {
@@ -568,9 +477,7 @@ export function PromptInput({
                   aria-hidden="true"
                   tabIndex={-1}
                   onChange={e => {
-                    if (e.target.files?.length) {
-                      void handleAttachFiles(e.target.files)
-                    }
+                    if (e.target.files?.length) void handleAttachFiles(e.target.files)
                     e.target.value = ''
                   }}
                 />
@@ -599,26 +506,16 @@ export function PromptInput({
               favorites={favorites}
               disabled={!canEditText || !harnesses.length}
               onSelect={next => {
-                edit({
-                  selection: next.harnessId,
-                  model: next.model,
-                  reasoningEffort: next.reasoningEffort,
-                })
+                edit({ selection: next.harnessId, model: next.model, reasoningEffort: next.reasoningEffort })
                 onModelChange?.(next)
               }}
               onToggleFavorite={(hId, mId, label) => onToggleFavorite?.(hId, mId, label)}
               onProbeHarness={onProbeHarness}
               onManageAgents={onManageAgents}
             />
-
             {extraTools}
-
             {onRuntimeModeChange && (
-              <Select
-                disabled={!canEditText}
-                value={runtimeMode}
-                onValueChange={value => onRuntimeModeChange(value as RuntimeMode)}
-              >
+              <Select disabled={!canEditText} value={runtimeMode} onValueChange={v => onRuntimeModeChange(v as RuntimeMode)}>
                 <PromptInputSelectTrigger aria-label="Autonomy" className="gap-1.5 px-2 text-xs" size="sm">
                   <Shield size={13} className="shrink-0 text-subtle-foreground"/>
                   <SelectValue>{runtimeLabels[runtimeMode]}</SelectValue>
@@ -630,7 +527,6 @@ export function PromptInput({
                 </SelectContent>
               </Select>
             )}
-
             {resumable && !active && (
               <button
                 type="button"

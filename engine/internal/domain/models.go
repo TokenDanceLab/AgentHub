@@ -552,6 +552,7 @@ type ProbeResult struct {
 type TurnRequest struct {
 	Owner           RunIdentity
 	WorkspacePath   string
+	ReadOnlyRoots   []string
 	Instruction     string
 	ResumeSessionID string
 	RuntimeMode     RuntimeMode

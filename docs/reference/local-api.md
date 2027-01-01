@@ -2,7 +2,7 @@
 
 > 何时读：调用、改动或联调回环鉴权、配对、REST 端点、实时 Diff、SSE 事件流或 Run 输出游标时读。
 
-桌面和浏览器共用这套接口。以下路径相对当前引擎地址，JSON 字段使用蛇形命名。请求结构和返回字段可对照[路由](../../engine/internal/server/routes.go)、[输入与快照类型](../../engine/internal/domain/m1_ports.go)和[实体类型](../../engine/internal/domain/models.go)。
+桌面和浏览器共用这套接口。以下路径相对当前引擎地址，JSON 字段使用蛇形命名。请求结构和返回字段可对照[路由](../../engine/internal/server/routes.go)、[服务与输入端口](../../engine/internal/domain/ports_service.go)和[实体类型](../../engine/internal/domain/models.go)。
 
 ## 连接与配对
 
@@ -22,16 +22,19 @@ GET 不带正文。JSON 正文最多 1 MiB，提交单个对象，拒绝未知�
 
 | 路径 | 说明 |
 |---|---|
+| `GET /v2/health` | 轻量级存活性与新鲜度探针，返回 `{"ok":true,"environment_id":"…","epoch":1,"seq":…}`，供前端连接监督器切回前台或网络恢复时探活。 |
 | `GET /v2/snapshot` | 返回 `seq`、`environment`、`projects`、`threads`、`thread_summaries`、`harnesses`、`harness_installed`（无子进程 `PATH` 检测）、`harness_status`（按需探测缓存）和 `check_templates`。追加 `?thread_id=…` 获取 `selected`，未知线程返回 404。 |
 | `PATCH /v2/environment/settings` | 更新本机默认设置（`default_env_mode`、`worktree_root`、`branch_prefix`、`default_runtime_mode`、`enabled_harnesses`、`custom_harnesses`），热重载自定义运行器，200 返回 `EnvironmentMeta`。 |
 | `GET /v2/harnesses` | `{"harnesses":[…]}`，列出[运行器配置](harnesses.md)。 |
 | `GET /v2/threads/{id}/diff` | 实时计算工作区 Diff（含未跟踪文件）。多仓项目支持 `?repo=<rel_path>`，分页支持 `?cursor=…`。200 返回 `LiveDiffResult`。 |
 | `GET /v2/threads/{id}/files` | 列出并模糊筛选线程工作区内的相对文件路径（`?q=…&limit=…`，Git 仓库自动遵循 `.gitignore`），用于 `@file` 引用与工作区文件浏览器。 |
 | `GET /v2/threads/{id}/file` | 读取并预览线程工作区内受 `pathguard` 保护的文件（`?path=…` 返回结构化 JSON 预览，支持 Markdown、交互式 HTML、代码、CSV/TSV、`.docx`/`.xlsx`/`.pptx`、PDF 与图片元信息；追加 `&raw=1` 以 `nosniff` + `sandbox` CSP 安全返回原始字节流）。 |
-| `POST /v2/threads/{id}/attachments` | 通过 `multipart/form-data`（字段名 `file`，单文件上限 16 MiB）上传图片或文件附件至工作区 `.agenthub/attachments/`（Git 仓库自动写入本地 `.git/info/exclude`，不修改 `.gitignore`），201 返回 `WorkspaceAttachment`。 |
+| `POST /v2/threads/{id}/attachments` | 通过 `multipart/form-data`（字段名 `file`，单文件上限 16 MiB）上传图片或文件附件至引擎独立附件库 `<data_dir>/attachments/<scope_id>/`（不修改用户工作目录，运行轮次自动授予 T0 只读权限），201 返回 `WorkspaceAttachment`（含 `path` 与 `storage_name`）。 |
+| `GET /v2/threads/{id}/attachments/{name}` | 以 `nosniff` + `sandbox` CSP 安全读取该会话已上传的附件原始字节流。 |
 | `GET /v2/projects/{id}/files` | 列出并模糊筛选项目根目录内的相对文件路径（`?q=…&limit=…`），用于新建草稿线程时的 `@file` 引用。 |
 | `GET /v2/projects/{id}/file` | 读取并预览项目根目录内的文件（契约同 `/v2/threads/{id}/file`）。 |
-| `POST /v2/projects/{id}/attachments` | 上传新建草稿线程的附件至项目根目录 `.agenthub/attachments/`（契约同 `/v2/threads/{id}/attachments`）。 |
+| `POST /v2/projects/{id}/attachments` | 上传新建草稿线程的附件至引擎独立附件库（契约同 `/v2/threads/{id}/attachments`）。 |
+| `GET /v2/projects/{id}/attachments/{name}` | 安全读取该项目已上传的附件原始字节流。 |
 | `GET /v2/revisions/{id}/diff` | 读取已冻结修订 Diff。可传 `content_digest` 核对身份，支持 `cursor` 翻页。 |
 | `GET /v2/runs/{id}/output` | 返回单个 Run 的输出窗口（含 `content` 与结构化 `items`），支持 `cursor`。未知 Run 返回 404。 |
 | `GET /v2/events` | `text/event-stream`。收到 `change` 后重新读取快照。 |
@@ -93,4 +96,4 @@ GET 不带正文。JSON 正文最多 1 MiB，提交单个对象，拒绝未知�
 
 ## 错误处理
 
-[错误响应](../../engine/internal/server/errors.go)包含 `code`、`message` 和可空 `details`。程序按 `code` 分支：400 检查输入，401 重新配对，403 核对来源/路径/CSRF，404 核对 ID，409 常见于 `THREAD_BUSY`、`WORKSPACE_DIRTY`、`STALE_REVISION`、`TARGET_MOVED`、`IDEMPOTENCY_KEY_CONFLICT`、`COMMAND_APPROVAL_REQUIRED`，413 为超限，422 常见于 `GIT_REQUIRED` 或不支持快照，503 表示存储/运行器/进程资源暂不可用。
+[错误响应](../../engine/internal/server/errors.go)包含 `code`、`message` 和可空 `details`。程序按 `code` 分支：400 检查输入，401 重新配对，403 核对来源/路径/CSRF，404 核对 ID，409 常见于 `THREAD_BUSY`、`WORKSPACE_DIRTY`、`STALE_REVISION`、`TARGET_MOVED`、`IDEMPOTENCY_KEY_CONFLICT`、`COMMAND_APPROVAL_REQUIRED`，413 为超限，422 常见于 `GIT_REQUIRED` 或不支持快照，429 表示 `RATE_LIMITED`，503 表示存储/运行器/需登录（`AUTH_REQUIRED`）/进程资源暂不可用。

@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	gitadapter "github.com/TokenDanceLab/AgentHub/engine/internal/adapter/git"
 	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
 )
 
@@ -161,7 +160,7 @@ func (s *Service) ApproveProjectCommand(ctx context.Context, in domain.ApproveCo
 	if err != nil {
 		return domain.Project{}, err
 	}
-	hash := gitadapter.CommandHash(in.CommandText)
+	hash := domain.CommandHash(in.CommandText)
 	if err := s.store.ApproveProjectCommand(ctx, p.ProjectID, hash, in.CommandText, domain.NowMillis()); err != nil {
 		return domain.Project{}, err
 	}
@@ -230,38 +229,81 @@ func (s *Service) resolveFileWorkspace(ctx context.Context, scope, id string) (s
 }
 
 func (s *Service) ListFiles(ctx context.Context, scope, id, query string, limit int) (domain.WorkspaceFilesResult, error) {
+	if s.workspace == nil {
+		return domain.WorkspaceFilesResult{}, domain.NewError(domain.ErrCodeStoreConfigInvalid, "workspace service unavailable")
+	}
 	workspacePath, err := s.resolveFileWorkspace(ctx, scope, id)
 	if err != nil {
 		return domain.WorkspaceFilesResult{}, err
 	}
-	return s.adapter.ListFiles(ctx, workspacePath, query, limit)
+	return s.workspace.ListFiles(ctx, workspacePath, query, limit)
 }
 
 func (s *Service) ReadFilePreview(ctx context.Context, scope, id, relPath string) (domain.WorkspaceFilePreview, error) {
+	if s.workspace == nil {
+		return domain.WorkspaceFilePreview{}, domain.NewError(domain.ErrCodeStoreConfigInvalid, "workspace service unavailable")
+	}
 	workspacePath, err := s.resolveFileWorkspace(ctx, scope, id)
 	if err != nil {
 		return domain.WorkspaceFilePreview{}, err
 	}
-	return s.adapter.ReadFilePreview(ctx, workspacePath, relPath)
+	return s.workspace.ReadFilePreview(ctx, workspacePath, relPath)
 }
 
 func (s *Service) ResolveWorkspaceFile(ctx context.Context, scope, id, relPath string) (string, string, int64, error) {
+	if s.workspace == nil {
+		return "", "", 0, domain.NewError(domain.ErrCodeStoreConfigInvalid, "workspace service unavailable")
+	}
 	workspacePath, err := s.resolveFileWorkspace(ctx, scope, id)
 	if err != nil {
 		return "", "", 0, err
 	}
-	return s.adapter.OpenWorkspaceFile(ctx, workspacePath, relPath)
+	return s.workspace.OpenWorkspaceFile(ctx, workspacePath, relPath)
+}
+
+func (s *Service) resolveAttachmentScope(ctx context.Context, scope, id string) (string, error) {
+	if _, err := s.resolveFileWorkspace(ctx, scope, id); err != nil {
+		return "", err
+	}
+	return scope + "-" + strings.TrimSpace(id), nil
+}
+
+func (s *Service) attachmentReadRoots(threadID, projectID string) []string {
+	if s.workspace == nil {
+		return nil
+	}
+	var roots []string
+	for _, key := range []string{"thread-" + strings.TrimSpace(threadID), "project-" + strings.TrimSpace(projectID)} {
+		if dir := s.workspace.AttachmentDir(key); dir != "" {
+			roots = append(roots, dir)
+		}
+	}
+	return roots
 }
 
 func (s *Service) SaveAttachment(ctx context.Context, scope, id, filename string, data []byte) (domain.WorkspaceAttachment, error) {
-	workspacePath, err := s.resolveFileWorkspace(ctx, scope, id)
+	if s.workspace == nil {
+		return domain.WorkspaceAttachment{}, domain.NewError(domain.ErrCodeStoreConfigInvalid, "workspace service unavailable")
+	}
+	scopeKey, err := s.resolveAttachmentScope(ctx, scope, id)
 	if err != nil {
 		return domain.WorkspaceAttachment{}, err
 	}
-	att, err := s.adapter.SaveAttachment(ctx, workspacePath, filename, data)
+	att, err := s.workspace.SaveAttachment(ctx, scopeKey, filename, data)
 	if err != nil {
 		return domain.WorkspaceAttachment{}, err
 	}
 	s.publish(domain.LiveEvent{Kind: "change", EventType: "workspace.attachment_saved"})
 	return att, nil
+}
+
+func (s *Service) OpenAttachment(ctx context.Context, scope, id, storageName string) (string, string, int64, error) {
+	if s.workspace == nil {
+		return "", "", 0, domain.NewError(domain.ErrCodeStoreConfigInvalid, "workspace service unavailable")
+	}
+	scopeKey, err := s.resolveAttachmentScope(ctx, scope, id)
+	if err != nil {
+		return "", "", 0, err
+	}
+	return s.workspace.OpenAttachment(ctx, scopeKey, storageName)
 }

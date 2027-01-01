@@ -5,10 +5,11 @@ import (
 	"testing"
 
 	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
+	"github.com/TokenDanceLab/AgentHub/engine/internal/eventbus"
 )
 
 func TestRunSinkUpsertAndCursorReplayInvariants(t *testing.T) {
-	svc := &Service{subs: make(map[chan domain.LiveEvent]struct{})}
+	svc := &Service{events: eventbus.New()}
 	sink := &runSink{svc: svc, threadID: "t1", runID: "r1"}
 
 	ctx := t.Context()
@@ -57,5 +58,19 @@ func TestRunSinkUpsertAndCursorReplayInvariants(t *testing.T) {
 		if err != nil || page.Reset {
 			t.Fatalf("since=%d: unexpected err=%v reset=%v", since, err, page.Reset)
 		}
+	}
+}
+
+func TestRunSinkTerminalSettlementClosesDanglingTools(t *testing.T) {
+	svc := &Service{events: eventbus.New()}
+	sink := &runSink{svc: svc, threadID: "t1", runID: "r2"}
+	if err := sink.Emit(t.Context(), domain.TurnEvent{
+		Kind: "tool_call", CallID: "call-orphan", ToolKind: domain.ToolKindExecute, Summary: "go test", Status: domain.ToolStatusRunning,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	page := sink.finish(true)
+	if len(page.Items) != 1 || page.Items[0].Status != domain.ToolStatusFailed || page.Items[0].FinishedAt == 0 {
+		t.Fatalf("expected dangling tool settled to failed on terminal exit, got %+v", page.Items)
 	}
 }

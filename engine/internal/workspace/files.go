@@ -1,10 +1,11 @@
-package gitadapter
+package workspace
 
 import (
 	"bytes"
 	"context"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -35,7 +36,7 @@ var ignoredWalkDirs = map[string]struct{}{
 	"vendor":       {},
 }
 
-func (a *Adapter) ListFiles(ctx context.Context, workspacePath, query string, limit int) (domain.WorkspaceFilesResult, error) {
+func (s *Service) ListFiles(ctx context.Context, workspacePath, query string, limit int) (domain.WorkspaceFilesResult, error) {
 	if limit <= 0 {
 		limit = defaultFileLimit
 	}
@@ -60,8 +61,8 @@ func (a *Adapter) ListFiles(ctx context.Context, workspacePath, query string, li
 			matched = append(matched, scored{path: rel, score: 0})
 			continue
 		}
-		if s, ok := scoreFileMatch(rel, q); ok {
-			matched = append(matched, scored{path: rel, score: s})
+		if score, ok := scoreFileMatch(rel, q); ok {
+			matched = append(matched, scored{path: rel, score: score})
 		}
 	}
 
@@ -94,7 +95,9 @@ func (a *Adapter) ListFiles(ctx context.Context, workspacePath, query string, li
 
 func listRawWorkspaceFiles(ctx context.Context, workspacePath string) ([]string, bool) {
 	if _, err := os.Stat(filepath.Join(workspacePath, ".git")); err == nil {
-		if out, err := command(ctx, workspacePath, "ls-files", "-z", "--cached", "--others", "--exclude-standard").Output(); err == nil {
+		cmd := exec.CommandContext(ctx, "git", "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+		cmd.Dir = workspacePath
+		if out, err := cmd.Output(); err == nil {
 			parts := bytes.Split(out, []byte{0})
 			files := make([]string, 0, len(parts))
 			truncated := false
@@ -152,8 +155,6 @@ func listRawWorkspaceFiles(ctx context.Context, workspacePath string) ([]string,
 	return files, truncated
 }
 
-// scoreFileMatch ranks path matches (lower is better):
-// 0 = exact basename prefix, 1 = basename substring, 2 = full path substring, 3 = subsequence fuzzy match.
 func scoreFileMatch(rel, q string) (int, bool) {
 	lower := strings.ToLower(rel)
 	base := lower

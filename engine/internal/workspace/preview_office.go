@@ -1,249 +1,72 @@
-package gitadapter
+package workspace
 
 import (
 	"archive/zip"
 	"bytes"
 	"context"
-	"encoding/csv"
 	"encoding/xml"
 	"io"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
-	"github.com/TokenDanceLab/AgentHub/pkg/pathguard"
 )
 
 const (
-	maxRawFileBytes      = 32 << 20 // 32 MiB for PDF / Office / Image
-	maxTextPreviewBytes  = 512 << 10
 	maxOfficeXMLEntry    = 8 << 20
-	maxTableRows         = 250
-	maxTableCols         = 40
 	maxSpreadsheetSheets = 12
 	maxSlidesPreview     = 60
 )
 
-func (a *Adapter) OpenWorkspaceFile(_ context.Context, workspacePath, relPath string) (string, string, int64, error) {
-	rel := strings.TrimSpace(relPath)
-	if rel == "" {
-		return "", "", 0, domain.NewError(domain.ErrCodeInvalidRequest, "path is required")
-	}
-	abs, err := pathguard.ResolveWithin(workspacePath, rel)
-	if err != nil {
-		return "", "", 0, domain.WrapError(domain.ErrCodePathDenied, "path outside workspace", err)
-	}
-	info, err := os.Stat(abs)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return "", "", 0, domain.NewError(domain.ErrCodeNotFound, "file not found")
-		}
-		return "", "", 0, err
-	}
-	if !info.Mode().IsRegular() {
-		return "", "", 0, domain.NewError(domain.ErrCodeInvalidRequest, "expected a regular file")
-	}
-	if info.Size() > maxRawFileBytes {
-		return "", "", 0, domain.NewError(domain.ErrCodeRequestTooLarge, "file exceeds 32 MiB preview limit")
-	}
-	return abs, detectFileMime(abs), info.Size(), nil
-}
+type docxPreviewer struct{}
 
-func (a *Adapter) ReadFilePreview(ctx context.Context, workspacePath, relPath string) (domain.WorkspaceFilePreview, error) {
-	abs, mimeType, size, err := a.OpenWorkspaceFile(ctx, workspacePath, relPath)
+func (docxPreviewer) Match(ext string) bool { return ext == ".docx" }
+
+func (docxPreviewer) Preview(_ context.Context, absPath string, base domain.WorkspaceFilePreview) (domain.WorkspaceFilePreview, bool, error) {
+	md, truncated, err := parseDocxPreview(absPath)
 	if err != nil {
-		return domain.WorkspaceFilePreview{}, err
-	}
-	normRel, _ := filepath.Rel(workspacePath, abs)
-	cleanRel := filepath.ToSlash(normRel)
-	ext := strings.ToLower(filepath.Ext(abs))
-
-	base := domain.WorkspaceFilePreview{
-		Path:     cleanRel,
-		MimeType: mimeType,
-		Size:     size,
-	}
-
-	switch ext {
-	case ".pdf":
-		base.Kind = domain.FilePreviewPDF
-		return base, nil
-	case ".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".ico", ".svg":
-		base.Kind = domain.FilePreviewImage
-		return base, nil
-	case ".docx":
-		md, truncated, parseErr := parseDocxPreview(abs)
-		if parseErr != nil {
-			base.Kind = domain.FilePreviewBinary
-			return base, nil
-		}
-		base.Kind = domain.FilePreviewDocument
-		base.Text = md
-		base.Truncated = truncated
-		return base, nil
-	case ".xlsx":
-		sheets, truncated, parseErr := parseXlsxPreview(abs)
-		if parseErr != nil || len(sheets) == 0 {
-			base.Kind = domain.FilePreviewBinary
-			return base, nil
-		}
-		base.Kind = domain.FilePreviewTable
-		base.Sheets = sheets
-		base.Truncated = truncated
-		return base, nil
-	case ".pptx":
-		slides, truncated, parseErr := parsePptxPreview(abs)
-		if parseErr != nil || len(slides) == 0 {
-			base.Kind = domain.FilePreviewBinary
-			return base, nil
-		}
-		base.Kind = domain.FilePreviewSlides
-		base.Slides = slides
-		base.Truncated = truncated
-		return base, nil
-	case ".csv", ".tsv":
-		sep := ','
-		if ext == ".tsv" {
-			sep = '\t'
-		}
-		sheet, truncated, parseErr := parseDelimitedTable(abs, filepath.Base(cleanRel), sep)
-		if parseErr == nil {
-			base.Kind = domain.FilePreviewTable
-			base.Sheets = []domain.SpreadsheetSheet{sheet}
-			base.Truncated = truncated
-			return base, nil
-		}
-	}
-
-	// Text / Markdown / Code fallback with null-byte binary sniffing.
-	f, err := os.Open(abs) // #nosec G304 -- resolved strictly inside authorized workspace via pathguard.
-	if err != nil {
-		return domain.WorkspaceFilePreview{}, err
-	}
-	defer func() { _ = f.Close() }()
-
-	buf, err := io.ReadAll(io.LimitReader(f, maxTextPreviewBytes+1))
-	if err != nil {
-		return domain.WorkspaceFilePreview{}, err
-	}
-	truncated := len(buf) > maxTextPreviewBytes
-	if truncated {
-		buf = buf[:maxTextPreviewBytes]
-	}
-	if bytes.IndexByte(buf, 0) >= 0 || (!utf8.Valid(buf) && len(buf) > 0 && isLikelyBinary(buf)) {
 		base.Kind = domain.FilePreviewBinary
-		return base, nil
+		return base, true, nil
 	}
-	text := strings.ToValidUTF8(string(buf), "\uFFFD")
-	base.Text = text
+	base.Kind = domain.FilePreviewDocument
+	base.Text = md
 	base.Truncated = truncated
-	if ext == ".md" || ext == ".mdx" || ext == ".markdown" {
-		base.Kind = domain.FilePreviewMarkdown
-		return base, nil
-	}
-	if ext == ".html" || ext == ".htm" {
-		base.Kind = domain.FilePreviewHTML
-		base.Language = "html"
-		return base, nil
-	}
-	if lang := codeLanguageForExt(ext); lang != "" {
-		base.Kind = domain.FilePreviewCode
-		base.Language = lang
-		return base, nil
-	}
-	base.Kind = domain.FilePreviewText
-	return base, nil
+	return base, true, nil
 }
 
-func isLikelyBinary(buf []byte) bool {
-	sample := buf
-	if len(sample) > 4096 {
-		sample = sample[:4096]
+type xlsxPreviewer struct{}
+
+func (xlsxPreviewer) Match(ext string) bool { return ext == ".xlsx" }
+
+func (xlsxPreviewer) Preview(_ context.Context, absPath string, base domain.WorkspaceFilePreview) (domain.WorkspaceFilePreview, bool, error) {
+	sheets, truncated, err := parseXlsxPreview(absPath)
+	if err != nil || len(sheets) == 0 {
+		base.Kind = domain.FilePreviewBinary
+		return base, true, nil
 	}
-	nonText := 0
-	for _, b := range sample {
-		if b < 0x09 || (b > 0x0d && b < 0x20) {
-			nonText++
-		}
-	}
-	return nonText*10 > len(sample)
+	base.Kind = domain.FilePreviewTable
+	base.Sheets = sheets
+	base.Truncated = truncated
+	return base, true, nil
 }
 
-func detectFileMime(path string) string {
-	switch strings.ToLower(filepath.Ext(path)) {
-	case ".pdf":
-		return "application/pdf"
-	case ".png":
-		return "image/png"
-	case ".jpg", ".jpeg":
-		return "image/jpeg"
-	case ".webp":
-		return "image/webp"
-	case ".gif":
-		return "image/gif"
-	case ".bmp":
-		return "image/bmp"
-	case ".ico":
-		return "image/x-icon"
-	case ".svg":
-		return "image/svg+xml"
-	case ".docx":
-		return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-	case ".xlsx":
-		return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-	case ".pptx":
-		return "application/vnd.openxmlformats-officedocument.presentationml.presentation"
-	case ".csv":
-		return "text/csv; charset=utf-8"
-	case ".tsv":
-		return "text/tab-separated-values; charset=utf-8"
-	case ".md", ".mdx", ".markdown":
-		return "text/markdown; charset=utf-8"
-	case ".html", ".htm":
-		return "text/html; charset=utf-8"
-	case ".json":
-		return "application/json; charset=utf-8"
-	default:
-		return "text/plain; charset=utf-8"
-	}
-}
+type pptxPreviewer struct{}
 
-func codeLanguageForExt(ext string) string {
-	switch ext {
-	case ".go":
-		return "go"
-	case ".ts", ".tsx":
-		return "typescript"
-	case ".js", ".jsx", ".mjs", ".cjs":
-		return "javascript"
-	case ".py":
-		return "python"
-	case ".rs":
-		return "rust"
-	case ".json", ".jsonc":
-		return "json"
-	case ".yaml", ".yml":
-		return "yaml"
-	case ".toml":
-		return "toml"
-	case ".sql":
-		return "sql"
-	case ".sh", ".bash", ".zsh", ".ps1":
-		return "shell"
-	case ".css", ".scss":
-		return "css"
-	case ".html", ".xml", ".xhtml":
-		return "html"
-	case ".c", ".h", ".cpp", ".hpp", ".java", ".kt", ".swift", ".rb", ".php":
-		return strings.TrimPrefix(ext, ".")
-	default:
-		return ""
+func (pptxPreviewer) Match(ext string) bool { return ext == ".pptx" }
+
+func (pptxPreviewer) Preview(_ context.Context, absPath string, base domain.WorkspaceFilePreview) (domain.WorkspaceFilePreview, bool, error) {
+	slides, truncated, err := parsePptxPreview(absPath)
+	if err != nil || len(slides) == 0 {
+		base.Kind = domain.FilePreviewBinary
+		return base, true, nil
 	}
+	base.Kind = domain.FilePreviewSlides
+	base.Slides = slides
+	base.Truncated = truncated
+	return base, true, nil
 }
 
 func readZipEntry(zr *zip.ReadCloser, name string) ([]byte, bool) {
@@ -264,47 +87,6 @@ func readZipEntry(zr *zip.ReadCloser, name string) ([]byte, bool) {
 	}
 	return nil, false
 }
-
-func parseDelimitedTable(absPath, name string, sep rune) (domain.SpreadsheetSheet, bool, error) {
-	f, err := os.Open(absPath) // #nosec G304 -- resolved strictly inside authorized workspace.
-	if err != nil {
-		return domain.SpreadsheetSheet{}, false, err
-	}
-	defer func() { _ = f.Close() }()
-
-	r := csv.NewReader(io.LimitReader(f, maxTextPreviewBytes))
-	r.Comma = sep
-	r.FieldsPerRecord = -1
-	r.LazyQuotes = true
-
-	var rows [][]string
-	truncated := false
-	for {
-		rec, err := r.Read()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			if len(rows) > 0 {
-				truncated = true
-				break
-			}
-			return domain.SpreadsheetSheet{}, false, err
-		}
-		if len(rows) >= maxTableRows {
-			truncated = true
-			break
-		}
-		if len(rec) > maxTableCols {
-			rec = rec[:maxTableCols]
-			truncated = true
-		}
-		rows = append(rows, rec)
-	}
-	return domain.SpreadsheetSheet{Name: name, Rows: rows, Truncated: truncated}, truncated, nil
-}
-
-// --- OOXML Word (.docx) ---
 
 func parseDocxPreview(absPath string) (string, bool, error) {
 	zr, err := zip.OpenReader(absPath)
@@ -468,8 +250,6 @@ func parseDocxPreview(absPath string) (string, bool, error) {
 	return strings.TrimSpace(out.String()), truncated, nil
 }
 
-// --- OOXML Excel (.xlsx) ---
-
 var reCellCol = regexp.MustCompile(`^([A-Za-z]+)`)
 
 func colLettersToIndex(letters string) int {
@@ -522,7 +302,6 @@ func parseXlsxPreview(absPath string) ([]domain.SpreadsheetSheet, bool, error) {
 		shared = parseXlsxSharedStrings(sstRaw)
 	}
 
-	// Resolve sheet names and target paths from workbook.xml + workbook.xml.rels.
 	type sheetEntry struct {
 		name   string
 		target string
@@ -664,8 +443,6 @@ func parseXlsxSheet(name string, raw []byte, shared []string) domain.Spreadsheet
 	}
 	return domain.SpreadsheetSheet{Name: name, Rows: rows, Truncated: truncated}
 }
-
-// --- OOXML PowerPoint (.pptx) ---
 
 var reSlideNum = regexp.MustCompile(`^ppt/slides/slide(\d+)\.xml$`)
 

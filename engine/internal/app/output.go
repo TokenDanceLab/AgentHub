@@ -294,11 +294,22 @@ func (s *runSink) append(text string, ev domain.TurnEvent, item *domain.RunItem)
 	})
 }
 
-func (s *runSink) finish() domain.RunOutputPage {
+func (s *runSink) finish(failed bool) domain.RunOutputPage {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.closed = true
 	s.append(s.filter.Chunk("", true), domain.TurnEvent{Kind: "text_delta"}, nil)
+	now := domain.NowMillis()
+	for i := range s.items {
+		if s.items[i].Kind == domain.RunItemKindTool && s.items[i].Status == domain.ToolStatusRunning {
+			if failed {
+				s.items[i].Status = domain.ToolStatusFailed
+			} else {
+				s.items[i].Status = domain.ToolStatusCompleted
+			}
+			s.items[i].FinishedAt = now
+		}
+	}
 	s.sizes = nil
 	return s.snapshot()
 }
