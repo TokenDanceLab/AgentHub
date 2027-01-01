@@ -1,5 +1,6 @@
 # 开发快速上手
 
+> 何时读：需要校验发行包哈希、运行离线演示、从源码构建工作台或使用前端热更新时读；终端用户日常操作见[3 分钟上手](user/getting-started.md)。
 > [English](developer-quickstart.en.md) · [仓库规则](../AGENTS.md) · [运行架构](architecture.md) · [运行器配置](reference/harnesses.md)
 
 <a id="workbench-rc"></a>
@@ -118,7 +119,7 @@ go run ./engine/cmd/agenthub serve --addr 127.0.0.1:5176 --allow "<仓库根目�
 pnpm --dir ui dev
 ```
 
-将引擎打印的一次性登录链接端口改为 `5175`（保持主机名 `127.0.0.1`）并用浏览器打开，Vite 会将配对、REST 与 SSE 自动代理到本地引擎。
+将引擎打印的一次性登录链接端口改为 `5175`（保持主机名 `127.0.0.1`）并用浏览器打开，Vite 会将配对、REST 与 SSE 自动代理到本地引擎。桌面宿主也支持直接以 `go run ./shell --dev-url http://127.0.0.1:5175` 连接 Vite 热更新。
 
 ## 验证命令速查
 

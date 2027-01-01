@@ -1,0 +1,316 @@
+import { useEffect, useState } from 'react'
+import { Bell, BellOff, BellRing, Check, FolderOpen, GitBranch, Globe, Laptop, Moon, RotateCcw, Shield, Sun } from 'lucide-react'
+import { Badge, Button, Input } from '@/components/ui'
+import { useI18n } from '@/i18n'
+import { api, type EnvMode, type EnvironmentSettings, type RuntimeMode } from '@/lib/api'
+import { pickDirectory } from '@/lib/host'
+import { useNotificationMode } from '@/lib/notifications'
+import { useControls } from '@/features/shell/controls'
+
+type TextSize = 'sm' | 'md' | 'lg'
+
+const TEXT_SIZE_KEY = 'agenthub.textSize'
+
+function loadTextSize(): TextSize {
+  try {
+    const saved = localStorage.getItem(TEXT_SIZE_KEY)
+    if (saved === 'sm' || saved === 'md' || saved === 'lg') return saved
+  } catch {
+    // Ignore storage unavailability in sandboxed contexts.
+  }
+  return 'md'
+}
+
+function applyTextSize(size: TextSize) {
+  if (typeof document !== 'undefined') {
+    document.documentElement.dataset.textSize = size
+  }
+}
+
+const initialTextSize = loadTextSize()
+applyTextSize(initialTextSize)
+
+export function GeneralSettings({
+  envDefaults,
+  desktop,
+  dark,
+  onSetDark,
+}: {
+  envDefaults: EnvironmentSettings
+  desktop: boolean
+  dark: boolean
+  onSetDark: (dark: boolean) => void
+}) {
+  const { online, locked, submit, snapshot } = useControls()
+  const { preference, locales, setLocale, t } = useI18n()
+  const { mode: notifyMode, setMode: setNotifyMode } = useNotificationMode()
+  const [envMode, setEnvMode] = useState<EnvMode>(envDefaults.default_env_mode)
+  const [runtimeMode, setRuntimeMode] = useState<RuntimeMode>(envDefaults.default_runtime_mode)
+  const [worktreeRoot, setWorktreeRoot] = useState(envDefaults.worktree_root)
+  const [branchPrefix, setBranchPrefix] = useState(envDefaults.branch_prefix || 'agenthub/')
+  const [textSize, setTextSize] = useState<TextSize>(initialTextSize)
+  const [savedFlag, setSavedFlag] = useState(false)
+
+  const activeProjects = (snapshot?.projects ?? []).filter(p => p.state !== 'archived').length
+  const activeThreads = (snapshot?.threads ?? []).filter(th => th.state !== 'archived').length
+  const activeWorktrees = (snapshot?.threads ?? []).filter(th => th.state !== 'archived' && th.env_mode === 'worktree').length
+
+  useEffect(() => {
+    applyTextSize(textSize)
+    try {
+      localStorage.setItem(TEXT_SIZE_KEY, textSize)
+    } catch {
+      // Ignore storage unavailability in sandboxed contexts.
+    }
+  }, [textSize])
+
+  useEffect(() => {
+    setEnvMode(envDefaults.default_env_mode)
+    setRuntimeMode(envDefaults.default_runtime_mode)
+    setWorktreeRoot(envDefaults.worktree_root)
+    setBranchPrefix(envDefaults.branch_prefix || 'agenthub/')
+  }, [envDefaults.default_env_mode, envDefaults.default_runtime_mode, envDefaults.worktree_root, envDefaults.branch_prefix])
+
+  const dirty =
+    envMode !== envDefaults.default_env_mode ||
+    runtimeMode !== envDefaults.default_runtime_mode ||
+    worktreeRoot.trim() !== envDefaults.worktree_root ||
+    (branchPrefix.trim() || 'agenthub/') !== (envDefaults.branch_prefix || 'agenthub/')
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault()
+    await submit(async () => {
+      await api.updateEnvironmentSettings({
+        default_env_mode: envMode,
+        default_runtime_mode: runtimeMode,
+        worktree_root: worktreeRoot.trim(),
+        branch_prefix: branchPrefix.trim() || 'agenthub/',
+        enabled_harnesses: envDefaults.enabled_harnesses,
+        custom_harnesses: envDefaults.custom_harnesses,
+      })
+      setSavedFlag(true)
+      window.setTimeout(() => setSavedFlag(false), 1800)
+    })
+  }
+
+  async function browseDir() {
+    const picked = await pickDirectory(t('settings.project.chooseWorktreeDir'))
+    if (picked) setWorktreeRoot(picked)
+  }
+
+  function resetDefaults() {
+    setEnvMode('local')
+    setRuntimeMode('auto_edit')
+    setWorktreeRoot('')
+    setBranchPrefix('agenthub/')
+    setTextSize('md')
+    setLocale('auto')
+    setNotifyMode('attention')
+    setSavedFlag(false)
+  }
+
+  return (
+    <form onSubmit={e => void save(e)}>
+      <header className="settings-header">
+        <h1>{t('settings.general')}</h1>
+        <p>{t('settings.generalDesc')}</p>
+      </header>
+
+      <section className="settings-section">
+        <h2 className="settings-section-title">{t('settings.general.interface')}</h2>
+        <div className="settings-card">
+          <div className="settings-card-row">
+            <div className="settings-row-info">
+              <strong>{t('settings.language')}</strong>
+              <p>{t('settings.languageDesc')}</p>
+            </div>
+            <div className="settings-segmented" role="group" aria-label={t('settings.language')}>
+              <button type="button" aria-pressed={preference === 'auto'} onClick={() => setLocale('auto')}>
+                <Globe size={13}/> {t('settings.languageAuto')}
+              </button>
+              {locales.map(loc => (
+                <button key={loc.id} type="button" aria-pressed={preference === loc.id} onClick={() => setLocale(loc.id)}>
+                  {loc.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="settings-card-row">
+            <div className="settings-row-info">
+              <strong>{t('settings.appearance')}</strong>
+              <p>{t('settings.appearanceDesc')}</p>
+            </div>
+            <div className="settings-segmented" role="group" aria-label={t('settings.appearance')}>
+              <button type="button" aria-pressed={dark} onClick={() => onSetDark(true)}>
+                <Moon size={13}/> {t('settings.dark')}
+              </button>
+              <button type="button" aria-pressed={!dark} onClick={() => onSetDark(false)}>
+                <Sun size={13}/> {t('settings.light')}
+              </button>
+            </div>
+          </div>
+
+          <div className="settings-card-row">
+            <div className="settings-row-info">
+              <strong>{t('settings.textSize')}</strong>
+              <p>{t('settings.textSizeDesc')}</p>
+            </div>
+            <div className="settings-segmented" role="group" aria-label={t('settings.textSize')}>
+              <button type="button" aria-pressed={textSize === 'sm'} onClick={() => setTextSize('sm')}>
+                {t('settings.textSize.sm')}
+              </button>
+              <button type="button" aria-pressed={textSize === 'md'} onClick={() => setTextSize('md')}>
+                {t('settings.textSize.md')}
+              </button>
+              <button type="button" aria-pressed={textSize === 'lg'} onClick={() => setTextSize('lg')}>
+                {t('settings.textSize.lg')}
+              </button>
+            </div>
+          </div>
+
+          <div className="settings-card-row">
+            <div className="settings-row-info">
+              <strong>{t('settings.notifications')}</strong>
+              <p>{t('settings.notificationsDesc')}</p>
+            </div>
+            <div className="settings-segmented" role="group" aria-label={t('settings.notifications')}>
+              <button type="button" aria-pressed={notifyMode === 'off'} onClick={() => setNotifyMode('off')}>
+                <BellOff size={13}/> {t('settings.notify.off')}
+              </button>
+              <button type="button" aria-pressed={notifyMode === 'attention'} onClick={() => setNotifyMode('attention')}>
+                <Bell size={13}/> {t('settings.notify.attention')}
+              </button>
+              <button type="button" aria-pressed={notifyMode === 'all'} onClick={() => setNotifyMode('all')}>
+                <BellRing size={13}/> {t('settings.notify.all')}
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="settings-section">
+        <h2 className="settings-section-title">{t('settings.general.workspaceDefaults')}</h2>
+        <div className="settings-card">
+          <div className="settings-card-row">
+            <div className="settings-row-info">
+              <strong>{t('settings.defaultMode')}</strong>
+              <p>{t('settings.defaultModeDesc')}</p>
+            </div>
+            <div className="settings-segmented" role="group" aria-label={t('settings.defaultMode')}>
+              <button type="button" aria-pressed={envMode === 'local'} onClick={() => setEnvMode('local')}>
+                <Laptop size={13}/> {t('draft.local')}
+              </button>
+              <button type="button" aria-pressed={envMode === 'worktree'} onClick={() => setEnvMode('worktree')}>
+                <GitBranch size={13}/> {t('draft.worktree')}
+              </button>
+            </div>
+          </div>
+
+          <div className="settings-card-row settings-card-row-stack">
+            <div className="settings-row-info">
+              <strong>{t('settings.defaultAutonomy')}</strong>
+              <p>{t('settings.defaultAutonomyDesc')}</p>
+            </div>
+            <div className="autonomy-grid" role="radiogroup" aria-label={t('settings.defaultAutonomy')}>
+              {([
+                { id: 'supervised', title: t('composer.autonomy.supervised'), desc: t('settings.general.autonomySupervisedDesc') },
+                { id: 'auto_edit', title: t('composer.autonomy.auto_edit'), desc: t('settings.general.autonomyAutoEditDesc') },
+                { id: 'full_access', title: t('composer.autonomy.full_access'), desc: t('settings.general.autonomyFullAccessDesc') },
+              ] as const).map(opt => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={runtimeMode === opt.id}
+                  className="autonomy-card"
+                  onClick={() => setRuntimeMode(opt.id)}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 font-medium text-sm">
+                      <Shield size={13}/> {opt.title}
+                    </span>
+                    {runtimeMode === opt.id && <Check size={14} className="text-primary"/>}
+                  </div>
+                  <p>{opt.desc}</p>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="settings-section">
+        <h2 className="settings-section-title">{t('settings.gitWorktrees')}</h2>
+        <p className="settings-section-desc">{t('settings.gitWorktreesDesc')}</p>
+        <div className="settings-card">
+          <div className="settings-card-row settings-card-row-stack">
+            <label htmlFor="settings-wt-root" className="settings-row-title">{t('settings.worktreeDir')}</label>
+            <div className="flex items-center gap-2">
+              <Input
+                id="settings-wt-root"
+                className="flex-1 font-mono text-xs"
+                value={worktreeRoot}
+                onChange={e => setWorktreeRoot(e.target.value)}
+                placeholder={t('settings.general.worktreePlaceholder')}
+              />
+              {desktop && (
+                <Button type="button" size="sm" variant="secondary" onClick={() => void browseDir()}>
+                  <FolderOpen size={14}/> {t('settings.browse')}
+                </Button>
+              )}
+            </div>
+            <div className="settings-presets">
+              <span>{t('settings.general.presets')}</span>
+              <button type="button" className="preset-chip" onClick={() => setWorktreeRoot('')}>
+                {t('settings.general.presetAppData')}
+              </button>
+              <button type="button" className="preset-chip" onClick={() => setWorktreeRoot('.worktrees')}>
+                {t('settings.general.presetInRepo')}
+              </button>
+            </div>
+          </div>
+
+          <div className="settings-card-row">
+            <div className="settings-row-info">
+              <label htmlFor="settings-branch-prefix" className="settings-row-title">{t('settings.branchPrefix')}</label>
+            </div>
+            <Input
+              id="settings-branch-prefix"
+              className="settings-control font-mono text-xs"
+              value={branchPrefix}
+              onChange={e => setBranchPrefix(e.target.value)}
+              placeholder="agenthub/"
+            />
+          </div>
+        </div>
+      </section>
+
+      <section className="settings-section">
+        <h2 className="settings-section-title">{t('settings.storage')}</h2>
+        <p className="settings-section-desc">{t('settings.storageDesc')}</p>
+        <div className="settings-card">
+          <div className="settings-card-row">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant="secondary">{t('settings.storage.projects', { count: activeProjects })}</Badge>
+              <Badge variant="secondary">{t('settings.storage.threads', { count: activeThreads })}</Badge>
+              <Badge variant="secondary">{t('settings.storage.worktrees', { count: activeWorktrees })}</Badge>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div className="settings-actions">
+        <Button type="submit" disabled={locked || !online || !dirty}>{t('settings.saveChanges')}</Button>
+        <Button type="button" size="sm" variant="ghost" onClick={resetDefaults}>
+          <RotateCcw size={13}/> {t('settings.resetDefaults')}
+        </Button>
+        {savedFlag && (
+          <span role="status" className="inline-flex items-center gap-1 text-xs text-success">
+            <Check size={13}/> {t('settings.saved')}
+          </span>
+        )}
+      </div>
+    </form>
+  )
+}

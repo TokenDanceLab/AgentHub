@@ -19,11 +19,15 @@ import (
 	gitadapter "github.com/TokenDanceLab/AgentHub/engine/internal/adapter/git"
 	"github.com/TokenDanceLab/AgentHub/engine/internal/app"
 	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
+	"github.com/TokenDanceLab/AgentHub/engine/internal/eventbus"
 	"github.com/TokenDanceLab/AgentHub/engine/internal/harness"
+	"github.com/TokenDanceLab/AgentHub/engine/internal/harness/acp"
+	"github.com/TokenDanceLab/AgentHub/engine/internal/harness/cli"
 	"github.com/TokenDanceLab/AgentHub/engine/internal/proc"
 	"github.com/TokenDanceLab/AgentHub/engine/internal/reconcile"
 	"github.com/TokenDanceLab/AgentHub/engine/internal/server"
 	"github.com/TokenDanceLab/AgentHub/engine/internal/store"
+	"github.com/TokenDanceLab/AgentHub/engine/internal/workspace"
 )
 
 type Options struct {
@@ -101,8 +105,17 @@ func UIFS() fs.FS {
 	return server.EmbeddedUIFS()
 }
 
+func hasDemoProfile(profiles []domain.HarnessProfile) bool {
+	for _, p := range profiles {
+		if p.ID == "demo" || p.Protocol == "demo" {
+			return true
+		}
+	}
+	return false
+}
+
 func Start(ctx context.Context, opts Options) (*Instance, error) {
-	return startInternal(ctx, opts, nil, nil, nil)
+	return startInternal(ctx, opts, nil, nil, nil, true)
 }
 
 func startInternal(
@@ -111,6 +124,7 @@ func startInternal(
 	profiles []domain.HarnessProfile,
 	extraDrivers []domain.HarnessDriver,
 	cleanup func(),
+	persistentSession bool,
 ) (*Instance, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -190,10 +204,28 @@ func startInternal(
 		return nil, fmt.Errorf("startup reconcile: %w", err)
 	}
 
+	ws := workspace.New(workspace.Config{
+		AttachmentRoot: filepath.Join(dataDir, "attachments"),
+	})
+	probeCachePath := ""
+	if !hasDemoProfile(profiles) {
+		probeCachePath = filepath.Join(dataDir, harness.ProbeCacheFile)
+	}
 	svc, err := app.NewService(app.ServiceOptions{
-		Store:        st,
-		Adapter:      adapter,
-		Profiles:     profiles,
+		Store:          st,
+		Adapter:        adapter,
+		Workspace:      ws,
+		Events:         eventbus.New(),
+		Profiles:       profiles,
+		ProbeCachePath: probeCachePath,
+		DriverFactories: []app.DriverFactory{
+			func(sup domain.SupervisorFactory, env harness.EnvBuilder) domain.HarnessDriver {
+				return acp.NewDriver(sup, env)
+			},
+			func(sup domain.SupervisorFactory, env harness.EnvBuilder) domain.HarnessDriver {
+				return cli.NewDriver(sup, env)
+			},
+		},
 		ExtraDrivers: extraDrivers,
 		Supervisors:  proc.NewSupervisor,
 		ScratchRoot:  scratchRoot,
@@ -211,10 +243,15 @@ func startInternal(
 			staticHandler = server.EmbeddedStaticHandler()
 		}
 	}
+	sessionKeyPath := ""
+	if persistentSession {
+		sessionKeyPath = filepath.Join(dataDir, "session.key")
+	}
 	srv, err := server.New(svc, server.Options{
 		Addr:           addr,
 		StaticHandler:  staticHandler,
 		AllowedOrigins: opts.AllowedOrigins,
+		SessionKeyPath: sessionKeyPath,
 	})
 	if err != nil {
 		svc.Shutdown()

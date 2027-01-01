@@ -44,7 +44,10 @@ def build(stage, tag, target):
         cwd=ROOT / "engine", env=env, check=True,
     )
     if system == "windows":
-        subprocess.run([*go, stage / "agenthub-desktop.exe", "-ldflags", "-H=windowsgui", "."], cwd=ROOT / "shell", env=env, check=True)
+        subprocess.run(
+            [*go, stage / "agenthub-desktop.exe", "-ldflags", f"-H=windowsgui -X main.version={tag}", "."],
+            cwd=ROOT / "shell", env=env, check=True,
+        )
     return cli
 
 

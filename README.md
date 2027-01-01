@@ -3,11 +3,11 @@
 
   # AgentHub
 
-  **本地优先、多 Harness 支持的开源智能体开发工作台**
+  **开源多 Agent 协作中心——从个人智能体工作台，走向人与 Bot 共处的 Agent IM**
 
-  接入任意编程 Harness，随时切换。打开任意本地目录或 Git 仓库，按需在原地或独立 Worktree 中让多个自主智能体并行开发、实时核对差异并一键交付干净分支。
+  把 Claude Code、Codex、Antigravity、Pi、TokenDance Agent 与任意自研 Agent / Bot 接入同一个工作台。今天用它并行驱动多个智能体完成代码、文档、科研、数据与创作任务；明天沿同一架构自然延伸到跨设备接续、团队共享会话与 `@Agent` / `@Bot` 协作 IM。
 
-  [体验交互工作台](https://hub.tokendancelab.com/zh/#preview) · [下载桌面端](https://github.com/TokenDanceLab/agenthub/releases) · [快速上手](docs/developer-quickstart.md) · [文档](docs/README.md) · [参与贡献](CONTRIBUTING.md) · [English](README_EN.md)
+  [体验交互工作台](https://hub.tokendancelab.com/zh/#preview) · [下载桌面端](https://github.com/TokenDanceLab/agenthub/releases) · [用户指南](docs/user/getting-started.md) · [源码开发](docs/developer-quickstart.md) · [全部文档](docs/README.md) · [English](README_EN.md)
 
   [![CI](https://img.shields.io/github/actions/workflow/status/TokenDanceLab/agenthub/checks.yml?branch=master&style=flat-square&label=CI)](https://github.com/TokenDanceLab/agenthub/actions/workflows/checks.yml)
   [![Stars](https://img.shields.io/github/stars/TokenDanceLab/agenthub?style=flat-square)](https://github.com/TokenDanceLab/agenthub/stargazers)
@@ -18,29 +18,37 @@
 
 ![AgentHub 工作台界面](docs/releases/workbench.png)
 
-## 接入任意 Harness，原地与独立工作树随需切换
+## 一个 Hub，接入你的全部 Agent 与 Bot
 
-在桌面端或浏览器打开任意本地目录——单 Git 仓库、包含多个独立子仓的工作区父目录，或普通非 Git 文件夹（亦可使用内置 Scratch 临时区）。你可以按任务擅长方向与成本，在 Claude Code、Codex、DeepSeek、Antigravity、Pi、TokenDance Agent 或任意自定义 [ACP / CLI Harness](docs/reference/harnesses.md) 间随时切换。
+在桌面端或浏览器里统一调度多个 Agent 与 Bot，不再为每个模型切换独立终端或网页窗口。你可以按任务特点在 Claude Code、Codex、Antigravity、Pi、TokenDance Agent 或任意自定义 [ACP / CLI Agent](docs/user/agents-and-bots.md) 之间随时切换。
 
-单线程快速修改或调研直接在原地（`Local`）运行，同目录写操作自动串行防踩踏；并行推进多项改动时，一键切至独立 `Worktree`（支持自定义外部工作树目录、基线分支与分支前缀），互不干扰。
+- **边跑边排队**：Agent 运行期间输入框保持可用，可随时补充后续指令进入持久化队列，当前轮次结束后自动接续执行。
+- **结构化工作日志**：工具调用、文件读写与推理步骤默认折叠为可滚动的工作流卡片，主对话只留结论与关键产物。
+- **按线程设定自主度**：在 `Supervised`、`Auto-edit` 与 `Full access` 之间切换。常规读写直接推进，越界或高风险操作由权限卡按次确认。
 
-## 自主自检收敛，实时差异与一键交付
+## 不止写代码，面向任意工作目录与真实产物
 
-按线程自选自主度（`Supervised` / `Auto-edit` / `Full access`）：默认 `Auto-edit` 自动放行只读与工作区内常规写入，高风险或越界操作由护栏按次把关。
+打开任意文件夹就能直接开始——代码仓库、多仓库工作区、论文与资料目录、数据表格目录，或直接使用内置 Scratch 临时区。无需先初始化 Git，也不必填写前置表单。
 
-右侧实时展示工作区 Unified / Split 差异（无需手动捕获，多仓可按子仓切换），并按需运行项目 `agenthub.json` 自定义检查或内置模板。确认无误后，Worktree 线程可一键创建本地分支准备 Pull Request，或确认后应用到干净的目标分支；写入中断时，引擎先只读核对 Git 现场再决定下一步。
+- **通用文件与产物预览**：右侧工作区检查器支持浏览目录树，直接预览 Markdown、代码、PDF、Word（`.docx`）、Excel（`.xlsx`）、PowerPoint（`.pptx`）、CSV/TSV 表格与图片，详见[工作区与文件预览](docs/user/workspaces-and-files.md)。
+- **代码仓库按需解锁工程能力**：识别到 Git 仓库后，自动提供原地 `Local` / 独立 `Worktree` 切换、实时工作区 Diff、自定义 `agenthub.json` 检查与一键分支交付，详见[Git 工作树与交付](docs/user/git-and-delivery.md)。
 
-[在线体验交互工作台](https://hub.tokendancelab.com/zh/#preview) · [本地离线试用](docs/developer-quickstart.md#workbench-rc) · [从源码运行](docs/developer-quickstart.md#workbench-demo)
+[在线体验交互工作台](https://hub.tokendancelab.com/zh/#preview) · [3 分钟上手](docs/user/getting-started.md) · [从源码构建](docs/developer-quickstart.md#workbench-demo)
 
-## 从本机工作台到跨设备与团队协同
+## 从个人工作台，演进到人与 Bot 共处的 Agent IM
 
-我们的长期目标是让智能体在你的开发机上持续推进，你离开电脑后也能用手机或平板随时追踪进展、按需介入，并把选定成果分享给同伴。每台机器上的 Engine 独立管理本地工作树、私有会话与执行回执，本机工作台零云端依赖即可独立运行。
+AgentHub 以个人多 Agent 桌面工作台起步，沿六阶段演进路线逐步生长为跨设备、多人与多智能体共处的协作 IM：
 
-[演进路线](ROADMAP.md)与 [RFC-005](docs/rfcs/005-remote-access-and-evolution.md) 从多设备接续延伸到多台远程开发机与团队协同：通过 Connect 配对设备、无状态 Relay 转发端到端加密通道（提供托管与自托管选项），团队成员可在共享会话中通过 `@Agent` 发起任务，由目标引擎核验权限并只分享授权结果。
+1. **个人多 Agent 工作台（当前主线）**：单人多会话并行驱动各类 Agent 与 Bot，零云端依赖即可独立运行。
+2. **跨设备与多环境**：离开电脑后用手机、平板或浏览器继续追踪进度、审批高风险操作，并在多台个人电脑与远程主机间无缝切换。
+3. **团队共享会话与 `@Agent` IM**：通过 Connect 配对与无状态端到端加密 Relay 连接不同成员的智能体，在好友和群组对话中直接 `@Agent` / `@Bot` 发起协作，由目标引擎核验权限并只分享授权结果。
 
-## 参与贡献
+详细里程碑见[路线图](ROADMAP.md)，协议与权限边界见 [RFC-005](docs/rfcs/005-remote-access-and-evolution.md)。
 
-从[架构地图](docs/architecture.md)找到对应的代码与契约，提交 PR 前请阅读[贡献指南](CONTRIBUTING.md)和[仓库规则](AGENTS.md)。社区交流与漏洞报告分别见[行为准则](CODE_OF_CONDUCT.md)和[安全策略](SECURITY.md)。
+## 文档与参与贡献
+
+- **终端用户**：从[用户指南](docs/user/getting-started.md)开始；查看[文档总览](docs/README.md)按需检索。
+- **贡献者与 Coding Agent**：阅读[架构地图](docs/architecture.md)、[开发快速上手](docs/developer-quickstart.md)、[贡献指南](CONTRIBUTING.md)与[仓库规则](AGENTS.md)（机器索引见 [llms.txt](llms.txt)）。社区规范与漏洞报告见[行为准则](CODE_OF_CONDUCT.md)和[安全策略](SECURITY.md)。
 
 感谢所有参与 AgentHub 建设的贡献者，特别感谢两位早期共建者：
 

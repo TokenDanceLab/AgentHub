@@ -57,6 +57,12 @@ type Store interface {
 	TransitionRunWithOutput(ctx context.Context, runID string, expected RunState, next Run, output RunOutputPage, capture *Revision) error
 	GetRunOutput(ctx context.Context, runID string) (RunOutputPage, error)
 
+	ListThreadQueue(ctx context.Context, threadID string) ([]QueuedTurn, error)
+	EnqueueTurn(ctx context.Context, item QueuedTurn) (QueuedTurn, error)
+	UpdateQueuedTurn(ctx context.Context, item QueuedTurn) (QueuedTurn, error)
+	DeleteQueuedTurn(ctx context.Context, threadID, queueID string) error
+	PopNextQueuedTurn(ctx context.Context, threadID string) (QueuedTurn, bool, error)
+
 	CreateInteraction(ctx context.Context, interaction Interaction) error
 	DecideInteraction(ctx context.Context, interactionID, runID string, state InteractionState, decisionJSON string, nowMillis int64) error
 	HasRunGrant(ctx context.Context, runID, scopeKey string) (bool, error)

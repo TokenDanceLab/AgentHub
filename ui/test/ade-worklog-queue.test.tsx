@@ -1,0 +1,255 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, describe, expect, test, vi } from 'vitest'
+import { PromptDrafts } from '@/components/ai-elements/PromptDrafts'
+import { WorkGroup } from '@/components/ai-elements/WorkLog'
+import { ExecutionPane } from '@/features/run/ExecutionPane'
+import { SettingsView } from '@/features/settings/SettingsView'
+import { Engine } from '@/features/shell/controls'
+import { api, type EngineSnapshot, type RunItem, type ThreadDetail } from '@/lib/api'
+import { detectModelVendor, formatEffortName, formatModelName } from '@/lib/modelFormat'
+
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
+
+describe('modelFormat', () => {
+  test('formats raw slugs into canonical CamelCase names and detects vendors', () => {
+    expect(formatModelName('opus', 'opus')).toBe('Claude Opus')
+    expect(formatModelName('auto/minimax-m4[1m]', 'auto/minimax-m4[1m]')).toBe('[Auto] MiniMax M4 (1M)')
+    expect(formatModelName('gpt-5.3-codex')).toBe('GPT-5.3 Codex')
+    expect(formatModelName('deepseek/deepseek-r1')).toBe('DeepSeek R1')
+    expect(formatEffortName('xhigh')).toBe('Extra High')
+    expect(detectModelVendor('auto/minimax-m4[1m]', '', 'claude-acp')).toBe('minimax')
+    expect(detectModelVendor('gpt-5.3-codex', '', 'codex-acp')).toBe('openai')
+    expect(detectModelVendor('opus', '', 'claude-acp')).toBe('anthropic')
+  })
+})
+
+describe('WorkGroup', () => {
+  const sampleItems: RunItem[] = [
+    { item_id: 'r1', kind: 'reasoning', text: 'Checking package layout\nMore reasoning detail', started_at: 1000, finished_at: 2000 },
+    { item_id: 't1', kind: 'tool', tool_kind: 'read', title: 'Read file', paths: ['src/main.go'], status: 'completed', started_at: 2000, finished_at: 3000 },
+    { item_id: 't2', kind: 'tool', tool_kind: 'execute', title: 'PowerShell', command: 'go test ./...', status: 'failed', output_preview: 'FAIL engine/app', started_at: 3000, finished_at: 6000 },
+  ]
+
+  test('renders live bounded log when active and auto-collapses once settled', () => {
+    const { rerender } = render(<WorkGroup items={sampleItems} active={true}/>)
+    expect(screen.getByLabelText('Agent activity log')).toBeTruthy()
+    expect(screen.getByText('src/main.go')).toBeTruthy()
+    expect(screen.getByText('go test ./...')).toBeTruthy()
+
+    // Settling auto-collapses into a compact summary row with failure count.
+    rerender(<WorkGroup items={sampleItems} active={false}/>)
+    expect(screen.queryByLabelText('Agent activity log')).toBeNull()
+    const summaryBtn = screen.getByRole('button', { name: /3 steps · 1 read, 1 command · 5s/i })
+    expect(summaryBtn.textContent).toContain('1 failed')
+
+    // Expanding shows the failed tool and clicking reveals its output preview.
+    fireEvent.click(summaryBtn)
+    expect(screen.getByLabelText('Agent activity log')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /go test/i }))
+    expect(screen.getByText('FAIL engine/app')).toBeTruthy()
+  })
+
+  test('renders notice items as readable rows without counting them as tool calls', () => {
+    const items: RunItem[] = [
+      { item_id: 'n1', kind: 'notice', text: 'Worktree setup completed' },
+      { item_id: 't1', kind: 'tool', tool_kind: 'read', title: 'Read file', paths: ['src/main.go'], status: 'completed' },
+    ]
+    const { rerender } = render(<WorkGroup items={items} active={true}/>)
+    expect(screen.getByText('Worktree setup completed')).toBeTruthy()
+    expect(screen.queryByText(/Tool call/)).toBeNull()
+
+    rerender(<WorkGroup items={items} active={false}/>)
+    const summary = screen.getByRole('button', { name: /2 steps · 1 read/i })
+    expect(summary.textContent).not.toContain('tool')
+
+    rerender(<WorkGroup items={[items[0]]} active={false}/>)
+    const noticeSummary = screen.getByRole('button', { name: /^1 step$/ })
+    expect(noticeSummary.textContent).not.toContain('Tool call')
+  })
+})
+
+describe('ExecutionPane active composer & engine queue', () => {
+  test('keeps composer editable while running and enqueues follow-up to engine', async () => {
+    vi.spyOn(api, 'output').mockResolvedValue({ run_id: 'r1', content: 'working...', truncated: false })
+    const enqueueSpy = vi.spyOn(api, 'enqueueTurn').mockResolvedValue({
+      queue_id: 'q1',
+      thread_id: 't1',
+      position: 1,
+      harness_id: 'claude-acp',
+      runtime_mode: 'auto_edit',
+      resume_session: true,
+      instruction: 'Also update docs',
+      created_at: Date.now(),
+    })
+    const deleteSpy = vi.spyOn(api, 'deleteQueuedTurn').mockResolvedValue({ ok: true })
+    const onChanged = vi.fn()
+
+    const detail: ThreadDetail = {
+      thread: {
+        thread_id: 't1',
+        project_id: 'p1',
+        title: 'Refactor',
+        env_mode: 'local',
+        runtime_mode: 'auto_edit',
+        model: 'opus',
+        reasoning_effort: 'medium',
+        workspace_path: '/repo',
+        state: 'active',
+        created_at: 1000,
+        updated_at: 1000,
+      },
+      runs: [
+        {
+          run_id: 'r1',
+          thread_id: 't1',
+          attempt: 1,
+          kind: 'agent',
+          harness_id: 'claude-acp',
+          model: 'opus',
+          reasoning_effort: 'medium',
+          instruction: 'Fix bug',
+          state: 'running',
+          resource_state: 'active',
+          created_at: 1000,
+        },
+      ],
+      queue: [
+        {
+          queue_id: 'q0',
+          thread_id: 't1',
+          position: 1,
+          harness_id: 'claude-acp',
+          model: 'opus',
+          runtime_mode: 'auto_edit',
+          resume_session: true,
+          instruction: 'Existing queued step',
+          created_at: 1001,
+        },
+      ],
+      interactions: [],
+      revisions: [],
+      checks: [],
+      decisions: [],
+      deliveries: [],
+      allowed_actions: ['cancel_run'],
+      blockers: [],
+    }
+
+    render(
+      <PromptDrafts>
+        <ExecutionPane
+          detail={detail}
+          harnesses={[{ id: 'claude-acp', display_name: 'Claude Code (ACP)', capabilities: { interactive_permissions: true, session_resume: true } }]}
+          defaultHarnessId="claude-acp"
+          online={true}
+          desktop={true}
+          liveDelta={null}
+          onChanged={onChanged}
+          onError={() => {}}
+        />
+      </PromptDrafts>,
+    )
+
+    // Existing queued turn is visible and removable.
+    expect(screen.getByText('Existing queued step')).toBeTruthy()
+    fireEvent.click(screen.getByLabelText('Remove queued message'))
+    await waitFor(() => expect(deleteSpy).toHaveBeenCalledWith('t1', 'q0'))
+
+    // Composer remains enabled while run is active, and submitting calls api.enqueueTurn.
+    const textarea = screen.getByLabelText('Message') as HTMLTextAreaElement
+    expect(textarea.disabled).toBe(false)
+    fireEvent.change(textarea, { target: { value: 'Also update docs' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Queue follow-up' }))
+    await waitFor(() => expect(enqueueSpy).toHaveBeenCalledWith('t1', 'claude-acp', 'Also update docs', false, 'auto_edit', { model: 'opus', reasoning_effort: 'medium' }))
+    expect(onChanged).toHaveBeenCalled()
+  })
+})
+
+describe('SettingsView custom agent builder', () => {
+  test('submits custom_harnesses via updateEnvironmentSettings', async () => {
+    const updateSpy = vi.spyOn(api, 'updateEnvironmentSettings').mockResolvedValue({
+      environment_id: 'env1',
+      epoch: 1,
+      settings: { default_env_mode: 'local', worktree_root: '', branch_prefix: 'agenthub/', default_runtime_mode: 'auto_edit' },
+      created_at: 1,
+      updated_at: 2,
+    })
+
+    const snapshot: EngineSnapshot = {
+      seq: 1,
+      environment: {
+        environment_id: 'env1',
+        epoch: 1,
+        settings: { default_env_mode: 'local', worktree_root: '', branch_prefix: 'agenthub/', default_runtime_mode: 'auto_edit' },
+        created_at: 1,
+        updated_at: 1,
+      },
+      projects: [],
+      threads: [],
+      harnesses: [{ id: 'claude-acp', display_name: 'Claude Code (ACP)', protocol: 'acp', capabilities: { interactive_permissions: true, session_resume: true } }],
+      check_templates: [],
+    }
+
+    render(
+      <Engine.Provider
+        value={{
+          snapshot,
+          online: true,
+          reconnecting: false,
+          busy: false,
+          notice: '',
+          liveDelta: null,
+          draftProjectID: '',
+          select: () => {},
+          startDraft: () => {},
+          refresh: async () => {},
+          report: () => {},
+          submit: async fn => { await fn(); return true },
+          dismiss: () => {},
+          locked: false,
+          stale: false,
+          moved: false,
+          sync: async () => true,
+        }}
+      >
+        <SettingsView
+          section="agents"
+          onSectionChange={() => {}}
+          host={{ mode: 'desktop', baseURL: 'http://127.0.0.1:9999', demoMode: false, canExitDemo: false }}
+          dark={true}
+          onSetDark={() => {}}
+          harnessStatus={{}}
+          probingHarnessId=""
+          favorites={[]}
+          onProbeHarness={() => {}}
+          onToggleFavorite={() => {}}
+          onOpenDirectory={() => {}}
+          onOpenTerminal={() => {}}
+          onClose={() => {}}
+        />
+      </Engine.Provider>,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: /Add custom agent/i }))
+    fireEvent.change(screen.getByLabelText('Display name'), { target: { value: 'My Local Agent' } })
+    fireEvent.change(screen.getByLabelText('Executable'), { target: { value: 'my-agent' } })
+    fireEvent.change(screen.getByLabelText(/Arguments/i), { target: { value: 'acp --fast' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save agent' }))
+
+    await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1))
+    const payload = updateSpy.mock.calls[0][0]
+    expect(payload.custom_harnesses).toEqual([
+      expect.objectContaining({
+        id: 'my-local-agent',
+        display_name: 'My Local Agent',
+        protocol: 'acp',
+        executable: 'my-agent',
+        args: ['acp', '--fast'],
+        custom: true,
+      }),
+    ])
+  })
+})

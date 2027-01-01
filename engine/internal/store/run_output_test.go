@@ -21,7 +21,7 @@ func TestLegacyV2ResetAndRejection(t *testing.T) {
 
 	s := open(t, emptyDir)
 	equal(t, scalar[int](t, s, "PRAGMA user_version"), 3)
-	equal(t, scalar[int](t, s, "SELECT count(*) FROM pragma_table_list WHERE schema='main' AND strict=1"), 12)
+	equal(t, scalar[int](t, s, "SELECT count(*) FROM pragma_table_list WHERE schema='main' AND strict=1"), 13)
 	must(t, s.Close())
 
 	// Non-empty legacy v2 database is refused with SCHEMA_UNSUPPORTED so user data is never silently lost.
@@ -62,7 +62,9 @@ func TestRunOutputPersistsOnlyWithTerminalTransition(t *testing.T) {
 	}
 	got, err := s.GetRunOutput(ctx, r.RunID)
 	must(t, err)
-	equal(t, got, out)
+	if !reflect.DeepEqual(got, out) {
+		t.Fatalf("got %+v, want %+v", got, out)
+	}
 	snap := snapshot(t, s, w.ThreadID)
 	equal(t, snap.Selected.Runs[0].State, next.State)
 	equal(t, len(snap.Selected.Interactions), 0)
@@ -147,7 +149,9 @@ func TestRunCaptureCommitsTogetherWithOutput(t *testing.T) {
 	equal(t, *after.Revisions[1].SourceRunID, r.RunID)
 	got, err := s.GetRunOutput(ctx, r.RunID)
 	must(t, err)
-	equal(t, got, out)
+	if !reflect.DeepEqual(got, out) {
+		t.Fatalf("got %+v, want %+v", got, out)
+	}
 }
 
 func TestRunOutputBoundaries(t *testing.T) {
@@ -180,7 +184,7 @@ func TestRunOutputBoundaries(t *testing.T) {
 	must(t, s.TransitionRunWithOutput(ctx, r.RunID, r.State, next, out, nil))
 	got, err := s.GetRunOutput(ctx, r.RunID)
 	must(t, err)
-	if got != out {
+	if !reflect.DeepEqual(got, out) {
 		t.Fatalf("boundary output changed: got %d bytes, cursor %q", len(got.Content), got.NextCursor)
 	}
 }

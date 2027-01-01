@@ -67,7 +67,7 @@ function SelectContent({
         data-slot="select-content"
         data-align-trigger={position === 'item-aligned'}
         className={cn(
-          'relative z-50 flex flex-col overflow-hidden rounded-lg border border-border-strong bg-surface-elevated text-foreground shadow-lg',
+          'ah-select-motion relative z-50 flex flex-col overflow-hidden rounded-lg border border-border-strong bg-surface-elevated text-foreground shadow-lg',
           position === 'popper' &&
             'max-h-[min(20rem,var(--radix-select-content-available-height))] min-w-[max(9rem,var(--radix-select-trigger-width))] max-w-[min(36rem,var(--radix-select-content-available-width))]',
           className

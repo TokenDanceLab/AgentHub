@@ -61,7 +61,7 @@ func StartDemo(ctx context.Context, opts DemoOptions) (*DemoInstance, error) {
 		DataDir: data, Addr: opts.Addr, AllowRoots: []string{repo},
 		AllowedOrigins: opts.AllowedOrigins, UIDir: opts.UIDir, StaticHandler: opts.StaticHandler, WriteRuntimeFile: opts.WriteRuntimeFile,
 	},
-		[]domain.HarnessProfile{profile}, []domain.HarnessDriver{driver}, cleanup)
+		[]domain.HarnessProfile{profile}, []domain.HarnessDriver{driver}, cleanup, false)
 	if err != nil {
 		return nil, err
 	}

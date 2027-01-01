@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Check, ChevronDown, LoaderCircle, Plus, RefreshCw, Search, Star } from 'lucide-react'
-import { HarnessIcon, harnessSetupHint } from '@/components/HarnessIcon'
+import { HarnessIcon, harnessSetupHint, ModelIcon } from '@/components/HarnessIcon'
 import { Button, Popover, PopoverContent, PopoverTrigger } from '@/components/ui'
+import { useI18n } from '@/i18n'
 import type { Harness, HarnessOptionChoice, HarnessProbeResult } from '@/lib/api'
+import { formatEffortName, formatModelName } from '@/lib/modelFormat'
+import { formatShortcut } from '@/lib/platform'
 import { cn } from '@/lib/utils'
 
 export type FavoriteModel = {
@@ -99,6 +102,7 @@ export function ModelPicker({
   onProbeHarness,
   onManageAgents,
 }: Props) {
+  const { t } = useI18n()
   const [open, setOpen] = useState(false)
   const [tab, setTab] = useState<string>(selectedHarnessId || harnesses[0]?.id || '__favorites__')
   const [query, setQuery] = useState('')
@@ -163,18 +167,18 @@ export function ModelPicker({
   const selectedProbe = selectedHarness ? harnessStatus?.[selectedHarness.id] : undefined
   const effectiveSelectedModel = selectedModel || selectedProbe?.current_model || ''
   const effectiveSelectedEffort = selectedEffort || selectedProbe?.current_thought_level || ''
+  const selectedMatchedModel = selectedProbe?.models?.find(m => m.id === effectiveSelectedModel)
   const selectedModelLabel = useMemo(() => {
-    if (!selectedHarness) return 'Choose agent'
-    const matched = selectedProbe?.models?.find(m => m.id === effectiveSelectedModel)
-    if (matched) return matched.name
-    if (effectiveSelectedModel) return effectiveSelectedModel
+    if (!selectedHarness) return t('model.chooseAgent')
+    if (selectedMatchedModel) return formatModelName(selectedMatchedModel.id, selectedMatchedModel.name)
+    if (effectiveSelectedModel) return formatModelName(effectiveSelectedModel)
     return shortHarnessName(selectedHarness)
-  }, [selectedHarness, selectedProbe, effectiveSelectedModel])
+  }, [selectedHarness, selectedMatchedModel, effectiveSelectedModel, t])
 
   const selectedEffortLabel = useMemo(() => {
     if (!effectiveSelectedEffort || effectiveSelectedEffort === 'default') return ''
     const matched = selectedProbe?.thought_levels?.find(t => t.id === effectiveSelectedEffort)
-    return matched?.name ?? effectiveSelectedEffort
+    return formatEffortName(effectiveSelectedEffort, matched?.name)
   }, [effectiveSelectedEffort, selectedProbe])
 
   const needle = query.trim().toLowerCase()
@@ -241,7 +245,7 @@ export function ModelPicker({
     setOpen(false)
   }
 
-  const setupHint = viewedHarness ? harnessSetupHint(viewedHarness.id) : {}
+  const setupHint = viewedHarness ? harnessSetupHint(viewedHarness) : {}
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -250,12 +254,20 @@ export function ModelPicker({
           type="button"
           className="model-picker-trigger"
           disabled={disabled || !harnesses.length}
-          aria-label="Agent and model"
+          aria-label={t('model.agentAndModel')}
         >
-          {selectedHarness && <HarnessIcon id={selectedHarness.id} size={15}/>}
+          {selectedHarness && (
+            <ModelIcon
+              vendor={selectedMatchedModel?.vendor}
+              modelId={effectiveSelectedModel}
+              modelName={selectedMatchedModel?.name}
+              harnessId={selectedHarness.id}
+              size={15}
+            />
+          )}
           <span className="model-picker-trigger-label">{selectedModelLabel}</span>
           {selectedEffortLabel && (
-            <span className="model-picker-effort-chip" title={`Thinking: ${selectedEffortLabel}`}>
+            <span className="model-picker-effort-chip" title={t('model.thinkingTooltip', { level: selectedEffortLabel })}>
               <EffortBars effort={effectiveSelectedEffort}/>
               <span>{selectedEffortLabel}</span>
             </span>
@@ -270,13 +282,13 @@ export function ModelPicker({
         className={cn('model-picker-popover', hasThinkingColumn && 'has-thinking')}
       >
         <div className="model-picker-body">
-          <div className="model-picker-rail" role="tablist" aria-label="Agents">
+          <div className="model-picker-rail" role="tablist" aria-label={t('nav.agents')}>
             <button
               type="button"
               role="tab"
               aria-selected={tab === '__favorites__'}
-              aria-label="Favorites"
-              title="Favorite models"
+              aria-label={t('model.favorites')}
+              title={t('model.favoriteModels')}
               className="model-rail-item"
               data-active={tab === '__favorites__'}
               onClick={() => selectRailTab('__favorites__')}
@@ -314,8 +326,8 @@ export function ModelPicker({
                 <div className="model-rail-divider"/>
                 <button
                   type="button"
-                  aria-label="Manage agents"
-                  title="Add or manage agents"
+                  aria-label={t('model.manageAgents')}
+                  title={t('model.addOrManageAgents')}
                   className="model-rail-item"
                   onClick={() => {
                     setOpen(false)
@@ -333,8 +345,8 @@ export function ModelPicker({
               <Search size={13} className="shrink-0 text-subtle-foreground"/>
               <input
                 type="text"
-                aria-label="Search models"
-                placeholder={tab === '__favorites__' ? 'Search favorites…' : 'Search models…'}
+                aria-label={t('model.searchModels')}
+                placeholder={tab === '__favorites__' ? t('model.searchFavoritesPlaceholder') : t('model.searchModelsPlaceholder')}
                 value={query}
                 onChange={e => setQuery(e.target.value)}
               />
@@ -345,16 +357,18 @@ export function ModelPicker({
                 {!filteredFavorites.length ? (
                   <p className="model-picker-empty">
                     {favorites.length
-                      ? 'No matching favorites.'
-                      : 'Star any model to pin it here for quick switching.'}
+                      ? t('model.noMatchingFavorites')
+                      : t('model.starHint')}
                   </p>
                 ) : (
-                  filteredFavorites.map(fav => {
+                  filteredFavorites.map((fav, idx) => {
                     const h = harnesses.find(item => item.id === fav.harnessId)
                     if (!h) return null
                     const active =
                       selectedHarness?.id === fav.harnessId &&
                       effectiveSelectedModel === fav.modelId
+                    const globalIdx = favorites.findIndex(f => f.harnessId === fav.harnessId && f.modelId === fav.modelId)
+                    const shortcutIdx = globalIdx >= 0 ? globalIdx : idx
                     return (
                       <div key={`${fav.harnessId}:${fav.modelId}`} className="model-row-wrap" data-active={active}>
                         <button
@@ -362,15 +376,16 @@ export function ModelPicker({
                           className="model-row"
                           onClick={() => chooseModel(fav.harnessId, fav.modelId)}
                         >
-                          <HarnessIcon id={fav.harnessId} size={15}/>
-                          <span className="truncate">{fav.label || fav.modelId}</span>
+                          <ModelIcon modelId={fav.modelId} modelName={fav.label} harnessId={fav.harnessId} size={15}/>
+                          <span className="truncate">{formatModelName(fav.modelId, fav.label)}</span>
                           {active && <Check size={13} className="shrink-0 text-primary"/>}
+                          {shortcutIdx < 9 && <kbd className="model-kbd ml-auto">{formatShortcut('Mod', String(shortcutIdx + 1))}</kbd>}
                         </button>
                         <Button
                           type="button"
                           size="icon-xs"
                           variant="ghost"
-                          aria-label={`Remove ${fav.label || fav.modelId} from favorites`}
+                          aria-label={t('model.removeFavorite', { name: fav.label || fav.modelId })}
                           className="model-star-btn text-warning"
                           onClick={() => onToggleFavorite(fav.harnessId, fav.modelId, fav.label)}
                         >
@@ -387,16 +402,16 @@ export function ModelPicker({
                   <span className="truncate font-medium text-xs">{shortHarnessName(viewedHarness)}</span>
                   <span className="text-subtle-foreground text-xs">
                     {viewedProbing
-                      ? 'Checking…'
+                      ? t('model.checking')
                       : viewedProbe?.auth_required
-                        ? 'Sign in required'
+                        ? t('model.signInRequired')
                         : viewedProbe?.available
-                          ? viewedProbe.version || 'Ready'
+                          ? viewedProbe.version || t('status.ready')
                           : viewedProbe
-                            ? 'Unavailable'
+                            ? t('model.unavailable')
                             : viewedInstalled === false
-                              ? 'Not installed'
-                              : 'Not loaded'}
+                              ? t('model.notInstalled')
+                              : t('model.notLoaded')}
                   </span>
                   {onProbeHarness && (
                     <Button
@@ -404,8 +419,8 @@ export function ModelPicker({
                       size="icon-xs"
                       variant="ghost"
                       className="ml-auto"
-                      aria-label={`Refresh ${shortHarnessName(viewedHarness)} models`}
-                      title="Refresh models"
+                      aria-label={t('model.refreshAgentModels', { agent: shortHarnessName(viewedHarness) })}
+                      title={t('model.refreshModels')}
                       disabled={viewedProbing}
                       onClick={() => onProbeHarness(viewedHarness.id)}
                     >
@@ -418,7 +433,7 @@ export function ModelPicker({
                   {viewedProbing && !filteredModels.length ? (
                     <div className="model-picker-empty inline-flex items-center gap-2">
                       <LoaderCircle size={13} className="motion-safe:animate-spin"/>
-                      <span>Discovering models…</span>
+                      <span>{t('model.discovering')}</span>
                     </div>
                   ) : filteredModels.length > 0 ? (
                     filteredModels.map(m => {
@@ -426,6 +441,7 @@ export function ModelPicker({
                         selectedHarness?.id === viewedHarness.id &&
                         (selectedModel ? selectedModel === m.id : viewedProbe?.current_model === m.id)
                       const starred = isFav(viewedHarness.id, m.id)
+                      const displayName = formatModelName(m.id, m.name)
                       return (
                         <div key={m.id} className="model-row-wrap" data-active={active}>
                           <button
@@ -434,7 +450,8 @@ export function ModelPicker({
                             title={m.description || m.id}
                             onClick={() => chooseModel(viewedHarness.id, m.id)}
                           >
-                            <span className="truncate">{m.name}</span>
+                            <ModelIcon vendor={m.vendor} modelId={m.id} modelName={displayName} harnessId={viewedHarness.id} size={15}/>
+                            <span className="truncate">{displayName}</span>
                             {m.group && <span className="model-group-tag">{m.group}</span>}
                             {active && <Check size={13} className="ml-auto shrink-0 text-primary"/>}
                           </button>
@@ -442,9 +459,9 @@ export function ModelPicker({
                             type="button"
                             size="icon-xs"
                             variant="ghost"
-                            aria-label={starred ? `Unstar ${m.name}` : `Star ${m.name}`}
+                            aria-label={starred ? t('model.unstar', { name: displayName }) : t('model.star', { name: displayName })}
                             className={cn('model-star-btn', starred && 'is-starred text-warning')}
-                            onClick={() => onToggleFavorite(viewedHarness.id, m.id, m.name)}
+                            onClick={() => onToggleFavorite(viewedHarness.id, m.id, displayName)}
                           >
                             <Star size={12} className={starred ? 'fill-current' : ''}/>
                           </Button>
@@ -452,21 +469,21 @@ export function ModelPicker({
                       )
                     })
                   ) : needle ? (
-                    <p className="model-picker-empty">No models match “{query.trim()}”.</p>
+                    <p className="model-picker-empty">{t('model.noMatchQuery', { query: query.trim() })}</p>
                   ) : (
                     <div className="model-picker-status-box">
                       {viewedProbe?.auth_required ? (
                         <>
-                          <p className="text-xs font-medium text-warning">Sign in required</p>
+                          <p className="text-xs font-medium text-warning">{t('model.signInRequired')}</p>
                           <p className="text-xs text-muted-foreground">
-                            {viewedProbe.reason || 'Authenticate this agent to list its models.'}
+                            {viewedProbe.reason || t('model.authHint')}
                           </p>
                           {setupHint.login && <code className="model-setup-code">{setupHint.login}</code>}
                         </>
                       ) : viewedInstalled === false || (viewedProbe && !viewedProbe.available) ? (
                         <>
                           <p className="text-xs font-medium text-muted-foreground">
-                            {viewedInstalled === false ? 'Not found on PATH' : 'Unavailable'}
+                            {viewedInstalled === false ? t('model.notFoundOnPath') : t('model.unavailable')}
                           </p>
                           {viewedProbe?.reason && <p className="text-xs text-subtle-foreground">{viewedProbe.reason}</p>}
                           {setupHint.install && <code className="model-setup-code">{setupHint.install}</code>}
@@ -480,7 +497,7 @@ export function ModelPicker({
                             onClick={() => chooseModel(viewedHarness.id, '')}
                           >
                             <HarnessIcon id={viewedHarness.id} size={15}/>
-                            <span className="truncate">Default ({shortHarnessName(viewedHarness)})</span>
+                            <span className="truncate">{t('model.defaultAgent', { agent: shortHarnessName(viewedHarness) })}</span>
                             {selectedHarness?.id === viewedHarness.id && !selectedModel && (
                               <Check size={13} className="ml-auto shrink-0 text-primary"/>
                             )}
@@ -498,11 +515,12 @@ export function ModelPicker({
                   <div className="model-custom-row">
                     <input
                       type="text"
-                      aria-label="Custom model ID"
-                      placeholder="Custom model ID…"
+                      aria-label={t('model.customModelId')}
+                      placeholder={t('model.customModelPlaceholder')}
                       value={customModel}
                       onChange={e => setCustomModel(e.target.value)}
                       onKeyDown={e => {
+                        if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
                         if (e.key === 'Enter' && customModel.trim()) {
                           e.preventDefault()
                           chooseModel(viewedHarness.id, customModel.trim())
@@ -516,7 +534,7 @@ export function ModelPicker({
                       disabled={!customModel.trim()}
                       onClick={() => chooseModel(viewedHarness.id, customModel.trim())}
                     >
-                      Use
+                      {t('model.use')}
                     </Button>
                   </div>
                 )}
@@ -525,9 +543,9 @@ export function ModelPicker({
           </div>
 
           {hasThinkingColumn && (
-            <div className="model-picker-thinking" aria-label="Thinking Level">
+            <div className="model-picker-thinking" aria-label={t('model.thinkingLevel')}>
               <div className="model-picker-thinking-head">
-                <span>Thinking Level</span>
+                <span>{t('model.thinkingLevel')}</span>
                 <span className="truncate text-subtle-foreground">{viewedActiveModelName}</span>
               </div>
               <div className="model-picker-list">
@@ -541,7 +559,7 @@ export function ModelPicker({
                       data-active={active}
                       onClick={() => chooseEffort(level.id)}
                     >
-                      <span className="truncate">{level.name}</span>
+                      <span className="truncate">{formatEffortName(level.id, level.name)}</span>
                       {active && <Check size={13} className="ml-auto shrink-0 text-primary"/>}
                     </button>
                   )

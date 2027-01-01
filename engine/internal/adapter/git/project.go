@@ -2,8 +2,6 @@ package gitadapter
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"io"
 	"os"
@@ -131,17 +129,16 @@ func (a *Adapter) InitGit(ctx context.Context, root string) (domain.ProjectVcs, 
 
 // CommandHash computes the canonical SHA-256 digest of a repo-declared command string.
 func CommandHash(commandText string) string {
-	h := sha256.Sum256([]byte(commandText))
-	return hex.EncodeToString(h[:])
+	return domain.CommandHash(commandText)
 }
 
 type rawProjectConfig struct {
-	DefaultEnvMode     string `json:"defaultEnvMode"`
-	DefaultEnvModeSnk  string `json:"default_env_mode"`
+	DefaultEnvMode     string   `json:"defaultEnvMode"`
+	DefaultEnvModeSnk  string   `json:"default_env_mode"`
 	IgnoreRepositories []string `json:"ignoreRepositories"`
 	IgnoreReposSnk     []string `json:"ignore_repositories"`
-	WorktreeSetup      string `json:"worktreeSetup"`
-	WorktreeSetupSnk   string `json:"worktree_setup"`
+	WorktreeSetup      string   `json:"worktreeSetup"`
+	WorktreeSetupSnk   string   `json:"worktree_setup"`
 	Checks             []struct {
 		Name           string   `json:"name"`
 		Command        []string `json:"command"`
@@ -211,12 +208,11 @@ func (a *Adapter) ReadProjectConfig(root string) (*domain.ProjectConfig, error) 
 		if timeout <= 0 {
 			timeout = c.TimeoutSecCam
 		}
-		cmdText := strings.Join(c.Command, "\x00")
 		cfg.Checks = append(cfg.Checks, domain.ProjectCheckConfig{
 			Name:           name,
 			Command:        c.Command,
 			TimeoutSeconds: timeout,
-			CommandHash:    CommandHash(cmdText),
+			CommandHash:    domain.CommandPartsHash(c.Command),
 		})
 	}
 	return cfg, nil

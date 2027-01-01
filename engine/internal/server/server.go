@@ -4,11 +4,13 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/netip"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
@@ -19,6 +21,9 @@ type Options struct {
 	StaticHandler     http.Handler
 	HeartbeatInterval time.Duration
 	AllowedOrigins    []string
+	// SessionKeyPath points at the owner-only 32-byte HMAC key for persistent
+	// browser sessions. An empty path uses an ephemeral in-memory key.
+	SessionKeyPath string
 }
 
 type Server struct {
@@ -32,6 +37,9 @@ type Server struct {
 	stop           context.CancelFunc
 	bearer         string
 	session        string
+	sessionKey     []byte
+	envMu          sync.Mutex
+	envID          string
 	pairs          pairCodes
 	allowedOrigins map[string]struct{}
 }
@@ -66,12 +74,23 @@ func New(svc domain.EngineService, opts Options) (*Server, error) {
 			allowedOrigins[o] = struct{}{}
 		}
 	}
+	sessionKey, err := loadSessionKey(opts.SessionKeyPath)
+	if err != nil {
+		_ = ln.Close()
+		return nil, err
+	}
 	s := &Server{
 		svc: svc, listener: ln, static: opts.StaticHandler,
-		heartbeat: opts.HeartbeatInterval, bearer: token(32), session: token(32),
+		heartbeat: opts.HeartbeatInterval, bearer: token(32), sessionKey: sessionKey,
 		allowedOrigins: allowedOrigins,
 	}
 	s.streams, s.stop = context.WithCancel(context.Background())
+	s.session, err = s.signedSession(context.Background(), time.Now())
+	if err != nil {
+		s.stop()
+		_ = ln.Close()
+		return nil, fmt.Errorf("server: resolve environment for sessions: %w", err)
+	}
 	s.api = s.routes()
 	s.http = &http.Server{Handler: s, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second}
 	return s, nil
@@ -95,7 +114,14 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	return err
 }
 
-const maxBody = 1 << 20
+const (
+	maxBody           = 1 << 20
+	maxAttachmentBody = 17 << 20 // 16 MiB file + multipart overhead
+)
+
+func isAttachmentUpload(r *http.Request) bool {
+	return r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/v2/") && strings.HasSuffix(r.URL.Path, "/attachments")
+}
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Referrer-Policy", "no-referrer")
@@ -129,11 +155,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if r.ContentLength > maxBody {
+	bodyLimit := int64(maxBody)
+	if isAttachmentUpload(r) {
+		bodyLimit = maxAttachmentBody
+	}
+	if r.ContentLength > bodyLimit {
 		reject(w, domain.ErrCodeRequestTooLarge)
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+	r.Body = http.MaxBytesReader(w, r.Body, bodyLimit)
 	if (r.Method == http.MethodGet || r.Method == http.MethodHead) && r.ContentLength != 0 {
 		// Don't subscribe or redeem a code before checking a chunked body.
 		n, err := io.Copy(io.Discard, r.Body)
@@ -158,7 +188,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s.api.ServeHTTP(w, r)
 		}
 	default:
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-src 'self' blob:; frame-ancestors 'none'")
 		s.static.ServeHTTP(w, r)
 	}
 }

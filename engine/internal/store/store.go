@@ -213,11 +213,13 @@ func ensureV3Columns(db *sql.DB) error {
 	for _, spec := range []struct {
 		table  string
 		column string
+		ddl    string
 	}{
-		{"threads", "model"},
-		{"threads", "reasoning_effort"},
-		{"runs", "model"},
-		{"runs", "reasoning_effort"},
+		{"threads", "model", `ALTER TABLE threads ADD COLUMN model TEXT NOT NULL DEFAULT ''`},
+		{"threads", "reasoning_effort", `ALTER TABLE threads ADD COLUMN reasoning_effort TEXT NOT NULL DEFAULT ''`},
+		{"runs", "model", `ALTER TABLE runs ADD COLUMN model TEXT NOT NULL DEFAULT ''`},
+		{"runs", "reasoning_effort", `ALTER TABLE runs ADD COLUMN reasoning_effort TEXT NOT NULL DEFAULT ''`},
+		{"run_outputs", "items_json", `ALTER TABLE run_outputs ADD COLUMN items_json TEXT NOT NULL DEFAULT '[]'`},
 	} {
 		var exists bool
 		if err := db.QueryRow(`SELECT EXISTS(SELECT 1 FROM pragma_table_info(?) WHERE name=?)`, spec.table, spec.column).Scan(&exists); err != nil {
@@ -226,11 +228,25 @@ func ensureV3Columns(db *sql.DB) error {
 		if exists {
 			continue
 		}
-		if _, err := db.Exec(`ALTER TABLE ` + spec.table + ` ADD COLUMN ` + spec.column + ` TEXT NOT NULL DEFAULT ''`); err != nil {
+		if _, err := db.Exec(spec.ddl); err != nil {
 			return err
 		}
 	}
-	return nil
+	_, err := db.Exec(`CREATE TABLE IF NOT EXISTS thread_queue (
+  queue_id TEXT PRIMARY KEY,
+  thread_id TEXT NOT NULL REFERENCES threads(thread_id) ON DELETE CASCADE,
+  position INTEGER NOT NULL CHECK(position>0),
+  harness_id TEXT NOT NULL CHECK(length(harness_id)>0),
+  model TEXT NOT NULL DEFAULT '',
+  reasoning_effort TEXT NOT NULL DEFAULT '',
+  runtime_mode TEXT NOT NULL DEFAULT 'auto_edit' CHECK(runtime_mode IN ('supervised','auto_edit','full_access')),
+  resume_session INTEGER NOT NULL DEFAULT 1 CHECK(resume_session IN (0,1)),
+  instruction TEXT NOT NULL CHECK(length(instruction)>0),
+  created_at INTEGER NOT NULL,
+  UNIQUE(thread_id, position)
+) STRICT;
+CREATE INDEX IF NOT EXISTS thread_queue_order ON thread_queue(thread_id, position, queue_id);`)
+	return err
 }
 
 func ensureEnvironmentMeta(db *sql.DB) error {

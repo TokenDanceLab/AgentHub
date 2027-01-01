@@ -7,11 +7,37 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
 
 	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
 )
 
 var okResponse = map[string]bool{"ok": true}
+
+func isHTMLFile(relPath string) bool {
+	ext := strings.ToLower(filepath.Ext(strings.ReplaceAll(relPath, "\\", "/")))
+	return ext == ".html" || ext == ".htm"
+}
+
+func attachmentDisposition(relPath string) string {
+	name := filepath.Base(strings.ReplaceAll(relPath, "\\", "/"))
+	var b strings.Builder
+	for _, r := range name {
+		if r == '"' || r == '\\' || r == '/' || r < 0x20 || r == 0x7f {
+			b.WriteByte('_')
+			continue
+		}
+		b.WriteRune(r)
+	}
+	safe := strings.TrimSpace(b.String())
+	if safe == "" || safe == "." || safe == ".." {
+		safe = "download"
+	}
+	return `attachment; filename="` + safe + `"`
+}
 
 func rejectBody(w http.ResponseWriter, err error) {
 	var tooLarge *http.MaxBytesError
@@ -69,6 +95,10 @@ func (s *Server) routes() *http.ServeMux {
 	mux := http.NewServeMux()
 	svc := s.svc
 
+	mux.HandleFunc("GET /v2/health", func(w http.ResponseWriter, r *http.Request) {
+		out, err := svc.GetHealth(r.Context())
+		writeJSON(w, http.StatusOK, out, err)
+	})
 	mux.HandleFunc("GET /v2/snapshot", func(w http.ResponseWriter, r *http.Request) {
 		out, err := svc.GetSnapshot(r.Context(), r.URL.Query().Get("thread_id"))
 		writeJSON(w, http.StatusOK, out, err)
@@ -80,6 +110,130 @@ func (s *Server) routes() *http.ServeMux {
 		out, err := svc.GetLiveDiff(r.Context(), r.PathValue("id"), q.Get("repo"), q.Get("cursor"))
 		writeJSON(w, http.StatusOK, out, err)
 	})
+	mux.HandleFunc("GET /v2/threads/{id}/files", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		limit, _ := strconv.Atoi(q.Get("limit"))
+		out, err := svc.ListFiles(r.Context(), "thread", r.PathValue("id"), q.Get("q"), limit)
+		writeJSON(w, http.StatusOK, out, err)
+	})
+	mux.HandleFunc("GET /v2/projects/{id}/files", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		limit, _ := strconv.Atoi(q.Get("limit"))
+		out, err := svc.ListFiles(r.Context(), "project", r.PathValue("id"), q.Get("q"), limit)
+		writeJSON(w, http.StatusOK, out, err)
+	})
+	serveRaw := func(w http.ResponseWriter, r *http.Request, scope, rel string) {
+		abs, mimeType, size, err := svc.ResolveWorkspaceFile(r.Context(), scope, r.PathValue("id"), rel)
+		if err != nil {
+			writeJSON(w, http.StatusOK, nil, err)
+			return
+		}
+		f, err := os.Open(abs) // #nosec G304,G703 -- resolved inside authorized workspace by service.
+		if err != nil {
+			reject(w, domain.ErrCodeNotFound)
+			return
+		}
+		defer func() { _ = f.Close() }()
+		// HTML previews run in an opaque origin (no allow-same-origin) so inline
+		// scripts/styles work without exposing the parent app or its CSP.
+		q := r.URL.Query()
+		if q.Get("preview") == "html" && isHTMLFile(rel) {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Content-Security-Policy", "sandbox allow-scripts")
+		} else {
+			w.Header().Set("Content-Type", mimeType)
+			w.Header().Set("Content-Security-Policy", "sandbox")
+			if q.Get("download") == "1" && q.Get("preview") != "html" {
+				w.Header().Set("Content-Disposition", attachmentDisposition(rel))
+			}
+		}
+		w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.Copy(w, io.LimitReader(f, size))
+	}
+	serveWorkspaceFile := func(scope string, forceRaw bool) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			q := r.URL.Query()
+			rel := q.Get("path")
+			if forceRaw || q.Get("raw") == "1" {
+				serveRaw(w, r, scope, rel)
+				return
+			}
+			out, err := svc.ReadFilePreview(r.Context(), scope, r.PathValue("id"), rel)
+			writeJSON(w, http.StatusOK, out, err)
+		}
+	}
+	mux.HandleFunc("GET /v2/threads/{id}/file", serveWorkspaceFile("thread", false))
+	mux.HandleFunc("GET /v2/projects/{id}/file", serveWorkspaceFile("project", false))
+	mux.HandleFunc("GET /v2/threads/{id}/files/raw", serveWorkspaceFile("thread", true))
+	mux.HandleFunc("GET /v2/projects/{id}/files/raw", serveWorkspaceFile("project", true))
+	uploadAttachment := func(scope string) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			mr, err := r.MultipartReader()
+			if err != nil {
+				reject(w, domain.ErrCodeInvalidRequest)
+				return
+			}
+			const maxFileBytes = 16 << 20
+			for {
+				part, err := mr.NextPart()
+				if errors.Is(err, io.EOF) {
+					reject(w, domain.ErrCodeInvalidRequest)
+					return
+				}
+				if err != nil {
+					rejectBody(w, err)
+					return
+				}
+				if part.FormName() != "file" {
+					_ = part.Close()
+					continue
+				}
+				data, readErr := io.ReadAll(io.LimitReader(part, maxFileBytes+1))
+				filename := part.FileName()
+				_ = part.Close()
+				if readErr != nil {
+					rejectBody(w, readErr)
+					return
+				}
+				if len(data) > maxFileBytes {
+					reject(w, domain.ErrCodeRequestTooLarge)
+					return
+				}
+				out, saveErr := svc.SaveAttachment(r.Context(), scope, r.PathValue("id"), filename, data)
+				writeJSON(w, http.StatusCreated, out, saveErr)
+				return
+			}
+		}
+	}
+	mux.HandleFunc("POST /v2/threads/{id}/attachments", uploadAttachment("thread"))
+	mux.HandleFunc("POST /v2/projects/{id}/attachments", uploadAttachment("project"))
+	serveAttachment := func(scope string) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			abs, mimeType, size, err := svc.OpenAttachment(r.Context(), scope, r.PathValue("id"), r.PathValue("name"))
+			if err != nil {
+				writeJSON(w, http.StatusOK, nil, err)
+				return
+			}
+			f, err := os.Open(abs) // #nosec G304,G703 -- resolved inside isolated engine attachment store.
+			if err != nil {
+				reject(w, domain.ErrCodeNotFound)
+				return
+			}
+			defer func() { _ = f.Close() }()
+			w.Header().Set("Content-Type", mimeType)
+			w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("Content-Security-Policy", "sandbox")
+			w.WriteHeader(http.StatusOK)
+			_, _ = io.Copy(w, io.LimitReader(f, size))
+		}
+	}
+	mux.HandleFunc("GET /v2/threads/{id}/attachments/{name}", serveAttachment("thread"))
+	mux.HandleFunc("GET /v2/projects/{id}/attachments/{name}", serveAttachment("project"))
 	mux.HandleFunc("GET /v2/revisions/{id}/diff", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		out, err := svc.GetRevisionDiff(r.Context(), domain.DiffRequest{
@@ -176,6 +330,39 @@ func (s *Server) routes() *http.ServeMux {
 		in.ThreadID = r.PathValue("id")
 		out, err := svc.StartRun(r.Context(), in)
 		writeJSON(w, http.StatusAccepted, out, err)
+	})
+	mux.HandleFunc("POST /v2/threads/{id}/queue", func(w http.ResponseWriter, r *http.Request) {
+		var in domain.EnqueueTurnInput
+		if !decode(w, r, &in) {
+			return
+		}
+		if in.ThreadID != "" && in.ThreadID != r.PathValue("id") {
+			reject(w, domain.ErrCodeInvalidRequest)
+			return
+		}
+		in.ThreadID = r.PathValue("id")
+		out, err := svc.EnqueueTurn(r.Context(), in)
+		writeJSON(w, http.StatusCreated, out, err)
+	})
+	mux.HandleFunc("PATCH /v2/threads/{id}/queue/{qid}", func(w http.ResponseWriter, r *http.Request) {
+		var in domain.UpdateQueuedTurnInput
+		if !decode(w, r, &in) {
+			return
+		}
+		if (in.ThreadID != "" && in.ThreadID != r.PathValue("id")) || (in.QueueID != "" && in.QueueID != r.PathValue("qid")) {
+			reject(w, domain.ErrCodeInvalidRequest)
+			return
+		}
+		in.ThreadID = r.PathValue("id")
+		in.QueueID = r.PathValue("qid")
+		out, err := svc.UpdateQueuedTurn(r.Context(), in)
+		writeJSON(w, http.StatusOK, out, err)
+	})
+	mux.HandleFunc("DELETE /v2/threads/{id}/queue/{qid}", func(w http.ResponseWriter, r *http.Request) {
+		if !decode(w, r, nil) {
+			return
+		}
+		writeJSON(w, http.StatusOK, okResponse, svc.DeleteQueuedTurn(r.Context(), r.PathValue("id"), r.PathValue("qid")))
 	})
 	mux.HandleFunc("POST /v2/runs/{id}/cancel", action(http.StatusAccepted, func(ctx context.Context, id string) (any, error) {
 		return okResponse, svc.CancelRun(ctx, id)

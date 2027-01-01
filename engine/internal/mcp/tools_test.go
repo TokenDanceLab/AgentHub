@@ -133,6 +133,37 @@ func TestRejectToolsAndArgumentsBeforeDispatch(t *testing.T) {
 	}
 }
 
+func TestInvalidToolArgumentsExplainTheField(t *testing.T) {
+	cases := []struct {
+		args string
+		want string
+	}{
+		{call("stage_revision", `{"thread_id":"sibling"}`), `unknown argument "thread_id"`},
+		{call("get_thread_status", `{"extra":true}`), `unknown argument "extra"`},
+		{call("run_check", strings.Replace(checkArgs, `"rev"`, `1`, 1)), `argument "revision_id" must be a string`},
+		{call("run_check", strings.Replace(checkArgs, `"unit"`, `"  "`, 1)), `required argument "check_name" must not be blank`},
+		{call("run_check", strings.Replace(checkArgs, `,"check_name":"unit"`, ``, 1)), `missing required argument "check_name"`},
+		{call("run_check", strings.Replace(checkArgs, hash, strings.ToUpper(hash), 1)), `argument "expected_revision_digest" must be a 64-character lowercase hex digest`},
+		{call("get_revision_diff", `[]`), `arguments must be a JSON object`},
+		{call("get_revision_diff", strings.Replace(diffArgs, `"a+b"`, `null`, 1)), `argument "cursor" must be a string`},
+		{call("get_revision_diff", strings.Replace(diffArgs, hash, "bad", 1)), `argument "content_digest" must be a 64-character lowercase hex digest`},
+	}
+	var lines []string
+	for _, tc := range cases {
+		lines = append(lines, tc.args)
+	}
+	c := &clientStub{}
+	got := exchange(t, c, lines...)
+	if len(got) != len(cases) || len(c.calls) != 0 {
+		t.Fatalf("replies=%d, calls=%+v", len(got), c.calls)
+	}
+	for i, tc := range cases {
+		if got[i].Error == nil || got[i].Error.Code != -32602 || !strings.Contains(got[i].Error.Message, tc.want) {
+			t.Fatalf("request %s: want %q, got %+v", tc.args, tc.want, got[i].Error)
+		}
+	}
+}
+
 func TestToolErrors(t *testing.T) {
 	de := domain.WrapError(domain.ErrCodeStaleRevision, "digest changed", errors.New("secret cause"))
 	de.Details = map[string]any{"current_revision_id": "new"}

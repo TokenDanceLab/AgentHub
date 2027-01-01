@@ -1,0 +1,93 @@
+export type MentionTrigger = {
+  start: number
+  query: string
+}
+
+export type SlashAction = {
+  id: string
+  label: string
+  description: string
+  run: () => void
+  source?: 'workbench' | 'agent'
+  hint?: string
+  insert?: string
+}
+
+export function detectMentionTrigger(text: string, cursor: number): MentionTrigger | null {
+  const safeCursor = Math.max(0, Math.min(cursor, text.length))
+  const before = text.slice(0, safeCursor)
+  const match = /(?:^|\s)@([^\s@]*)$/.exec(before)
+  if (!match) return null
+  const query = match[1] ?? ''
+  const start = safeCursor - query.length - 1
+  return { start, query }
+}
+
+export function applyMentionInsert(
+  text: string,
+  start: number,
+  cursor: number,
+  filePath: string,
+): { text: string; cursor: number } {
+  const before = text.slice(0, start)
+  const after = text.slice(cursor)
+  const insertion = `@${filePath} `
+  const nextText = before + insertion + after
+  return { text: nextText, cursor: before.length + insertion.length }
+}
+
+export function detectSlashTrigger(text: string, cursor: number): string | null {
+  const safeCursor = Math.max(0, Math.min(cursor, text.length))
+  if (safeCursor === 0 || text[0] !== '/') return null
+  if (text.includes('\n')) return null
+  const before = text.slice(1, safeCursor)
+  if (/\s/.test(before)) return null
+  return before
+}
+
+export function filterSlashCommands(commands: SlashAction[], query: string): SlashAction[] {
+  const q = query.trim().toLowerCase()
+  if (!q) return commands
+  return commands.filter(
+    cmd =>
+      cmd.id.toLowerCase().includes(q) ||
+      cmd.label.toLowerCase().includes(q) ||
+      cmd.description.toLowerCase().includes(q) ||
+      (cmd.hint?.toLowerCase().includes(q) ?? false),
+  )
+}
+
+export type HistoryNavState = {
+  index: number // -1 = live draft, 0 = most recent prompt, ...
+  stash: string
+}
+
+export function stepPromptHistory(
+  prompts: string[],
+  state: HistoryNavState,
+  currentText: string,
+  dir: 'prev' | 'next',
+): { nextState: HistoryNavState; nextText: string } | null {
+  if (!prompts.length) return null
+  if (dir === 'prev') {
+    const nextIdx = state.index + 1
+    if (nextIdx >= prompts.length) return null
+    const stash = state.index === -1 ? currentText : state.stash
+    return {
+      nextState: { index: nextIdx, stash },
+      nextText: prompts[prompts.length - 1 - nextIdx],
+    }
+  }
+  if (state.index < 0) return null
+  const nextIdx = state.index - 1
+  if (nextIdx < 0) {
+    return {
+      nextState: { index: -1, stash: '' },
+      nextText: state.stash,
+    }
+  }
+  return {
+    nextState: { index: nextIdx, stash: state.stash },
+    nextText: prompts[prompts.length - 1 - nextIdx],
+  }
+}

@@ -15,14 +15,14 @@ import (
 )
 
 type afterCommitAdapter struct {
-	domain.DomainAdapter
+	domain.VcsAdapter
 	afterWrite func()
 	writes     int
 }
 
 func (a *afterCommitAdapter) ExecuteDelivery(ctx context.Context, in domain.DeliveryIntent) (domain.DeliveryObservation, error) {
 	a.writes++
-	obs, err := a.DomainAdapter.ExecuteDelivery(ctx, in)
+	obs, err := a.VcsAdapter.ExecuteDelivery(ctx, in)
 	if a.afterWrite != nil {
 		a.afterWrite()
 	}
@@ -51,7 +51,7 @@ func setupReview(t *testing.T) reviewFixture {
 	st, err := store.Open(data)
 	requireOK(t, err)
 	t.Cleanup(func() { _ = st.Close() })
-	adapter := &afterCommitAdapter{DomainAdapter: gitadapter.New(gitadapter.AdapterConfig{Allowlist: []string{root}, SnapshotRoot: filepath.Join(data, "snapshots")})}
+	adapter := &afterCommitAdapter{VcsAdapter: gitadapter.New(gitadapter.AdapterConfig{Allowlist: []string{root}, SnapshotRoot: filepath.Join(data, "snapshots")})}
 	svc, err := newEngineService(engineServiceOptions{Store: st, Adapter: adapter})
 	requireOK(t, err)
 	t.Cleanup(svc.Shutdown)
@@ -219,7 +219,7 @@ func TestReviewProbeAfterReceiptWriteFailure(t *testing.T) {
 }
 
 type unreadableAfterCheck struct {
-	domain.DomainAdapter
+	domain.VcsAdapter
 	reads int
 }
 
@@ -228,13 +228,13 @@ func (a *unreadableAfterCheck) ComputeRevision(ctx context.Context, ref domain.W
 	if a.reads == 2 {
 		return domain.Snapshot{}, domain.NewError(domain.ErrCodePathDenied, "unreadable worktree")
 	}
-	return a.DomainAdapter.ComputeRevision(ctx, ref)
+	return a.VcsAdapter.ComputeRevision(ctx, ref)
 }
 
 func TestReviewCheckNeedsFinalFingerprint(t *testing.T) {
 	f := setupReview(t)
 	svc, err := newEngineService(engineServiceOptions{
-		Store: f.st, Adapter: &unreadableAfterCheck{DomainAdapter: f.adapter},
+		Store: f.st, Adapter: &unreadableAfterCheck{VcsAdapter: f.adapter},
 		Checks: map[string]checkTemplate{"status": {Name: "status", Executable: "git", Args: []string{"status", "--porcelain"}}},
 	})
 	requireOK(t, err)

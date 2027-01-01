@@ -9,9 +9,28 @@ import (
 	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
 )
 
+// NormalizeCommand collapses whitespace to the exact form used both for
+// classification allowlists and project-level command approval hashes.
+func NormalizeCommand(raw string) string {
+	return strings.Join(strings.Fields(raw), " ")
+}
+
+// CommandHash returns the canonical hash of the exact normalized command.
+// Any argument change produces a different hash; prefix matching is never used.
+func CommandHash(raw string) string {
+	return domain.CommandHash(NormalizeCommand(raw))
+}
+
 // ClassifyAction only grants reusable scopes to known operations. Never infer
 // safe shell commands by prefix or by a friendly display title over raw input.
 func ClassifyAction(worktreeRoot, kind, title, targetPath string, rawInput map[string]any) (domain.PermissionTier, string, bool) {
+	return ClassifyActionWithReadRoots(worktreeRoot, nil, kind, title, targetPath, rawInput)
+}
+
+// ClassifyActionWithReadRoots extends ClassifyAction with optional engine-managed
+// read-only roots (such as isolated composer attachment storage). Write, edit,
+// and execute operations remain strictly fenced inside worktreeRoot.
+func ClassifyActionWithReadRoots(worktreeRoot string, readOnlyRoots []string, kind, title, targetPath string, rawInput map[string]any) (domain.PermissionTier, string, bool) {
 	const high = domain.PermissionTierT2
 	if worktreeRoot == "" {
 		return high, "", false
@@ -36,12 +55,17 @@ func ClassifyAction(worktreeRoot, kind, title, targetPath string, rawInput map[s
 	if targetPath != "" {
 		paths = append(paths, targetPath)
 	}
-	for _, p := range paths {
-		if !within(root, absBase, realBase, p) {
-			return high, "", false
-		}
-	}
 	kind = strings.ToLower(strings.TrimSpace(kind))
+	isReadKind := kind == "read" || kind == "read_file" || kind == "search" || kind == "list" || kind == "list_directory"
+	for _, p := range paths {
+		if within(root, absBase, realBase, p) {
+			continue
+		}
+		if isReadKind && withinAnyReadRoot(readOnlyRoots, p) {
+			continue
+		}
+		return high, "", false
+	}
 	command, hasCommand := rawInput["command"]
 	if hasCommand && kind != "execute" && kind != "command" && kind != "shell" {
 		return high, "", true
@@ -72,7 +96,7 @@ func ClassifyAction(worktreeRoot, kind, title, targetPath string, rawInput map[s
 		if strings.ContainsAny(cmd, "\r\n") {
 			return high, "", true
 		}
-		switch strings.Join(strings.Fields(cmd), " ") {
+		switch NormalizeCommand(cmd) {
 		case "git status", "git diff", "git status --short", "git diff --stat":
 			return domain.PermissionTierT0, "", true
 		case "go test", "go test ./...", "pnpm test", "npm test", "pytest", "cargo test":
@@ -164,6 +188,35 @@ func relativeToBase(absBase, realBase, absPath string) (string, bool) {
 	}
 	rel, err := filepath.Rel(realBase, resolved)
 	return rel, err == nil && filepath.IsLocal(rel)
+}
+
+func withinAnyReadRoot(roots []string, p string) bool {
+	if !filepath.IsAbs(p) {
+		return false
+	}
+	for _, dir := range roots {
+		if strings.TrimSpace(dir) == "" {
+			continue
+		}
+		absDir, err := filepath.Abs(dir)
+		if err != nil {
+			continue
+		}
+		realDir, err := filepath.EvalSymlinks(absDir)
+		if err != nil {
+			continue
+		}
+		r, err := os.OpenRoot(realDir)
+		if err != nil {
+			continue
+		}
+		ok := within(r, absDir, realDir, p)
+		_ = r.Close()
+		if ok {
+			return true
+		}
+	}
+	return false
 }
 
 func resolveExistingPrefix(absPath string) (string, bool) {

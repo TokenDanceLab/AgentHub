@@ -14,33 +14,12 @@ import (
 )
 
 func BuiltInProfiles() []domain.HarnessProfile {
-	// SessionResume permits negotiation. Only initialize can confirm support.
-	acp := domain.HarnessCapabilities{Streaming: true, InteractivePermissions: true, SessionResume: true}
-	cli := domain.HarnessCapabilities{Streaming: true}
-	return []domain.HarnessProfile{
-		{
-			ID: "codex-acp", DisplayName: "Codex (ACP)", Protocol: "acp", Executable: "codex-acp", PromptMode: "acp", OutputFormat: "acp", Capabilities: acp,
-			AuthEnvKeys: []string{"OPENAI_API_KEY", "OPENAI_BASE_URL"},
-		},
-		{
-			ID: "claude-acp", DisplayName: "Claude Code (ACP)", Protocol: "acp", Executable: "claude-agent-acp", PromptMode: "acp", OutputFormat: "acp", Capabilities: acp,
-			AuthEnvKeys: []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL"},
-		},
-		{
-			ID: "opencode-acp", DisplayName: "OpenCode (ACP)", Protocol: "acp", Executable: "opencode", Args: []string{"acp"}, PromptMode: "acp", OutputFormat: "acp", Capabilities: acp,
-			AuthEnvKeys: []string{"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "OPENROUTER_API_KEY", "GEMINI_API_KEY"},
-		},
-		{
-			ID: "agy", DisplayName: "Antigravity (ACP)", Protocol: "acp", Executable: "agy", Args: []string{"acp"}, PromptMode: "acp", OutputFormat: "acp", Capabilities: acp,
-			AuthEnvKeys: []string{"GEMINI_API_KEY"},
-		},
-		{
-			ID: "tdagent-acp", DisplayName: "TokenDance Agent (ACP)", Protocol: "acp", Executable: "tdagent", Args: []string{"acp"}, PromptMode: "acp", OutputFormat: "acp",
-			AuthEnvKeys:  []string{"AGENT_BASE_URL", "AGENT_MODEL", "AGENT_API_KEY"},
-			Capabilities: domain.HarnessCapabilities{Streaming: true, SessionResume: true},
-		},
-		{ID: "pi", DisplayName: "Pi", Protocol: "cli", Executable: "pi", Args: []string{"-p", "--mode", "json", "{{prompt}}"}, PromptMode: "arg", OutputFormat: "stream-json", Capabilities: cli},
+	adapters := BuiltInAdapters()
+	out := make([]domain.HarnessProfile, 0, len(adapters))
+	for _, a := range adapters {
+		out = append(out, a.Profile())
 	}
+	return out
 }
 
 // LoadProfiles accepts a JSON list (or {"profiles":[...]}) in declaration order.

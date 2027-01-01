@@ -12,7 +12,8 @@ const allowedPackages = new Set(Object.keys(pkg.dependencies ?? {}))
 const HEX_OR_FUNC_COLOR = /#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})(?![0-9a-fA-F_-])|\b(?:rgb|rgba|hsl|hsla)\s*\(/
 const RAW_TAILWIND_PALETTE = /\b(?:bg|text|border|ring|fill|stroke|outline|decoration|accent|caret|from|via|to)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|black|white)(?:-\d{2,3})?(?:\/\d{1,3})?\b/
 const ICON_SIZE = /^icon(?:-(?:xs|sm|lg))?$/
-const FORBIDDEN_COMPONENT_TARGETS = /^(?:lib\/(?:api|host|events)(?:\.ts)?|features\/)/
+const FORBIDDEN_COMPONENT_TARGETS = /^(?:lib\/(?:api|host|events)(?:\.ts)?|runtime\/|features\/)/
+const FORBIDDEN_RUNTIME_TARGETS = /^(?:components\/|features\/|App(?:\.tsx)?$)/
 
 function isAllowedExternal(spec: string): boolean {
   if (spec.startsWith('@/')) return true
@@ -49,6 +50,8 @@ function auditTsSource(relFile: string, content: string): string[] {
   const filePath = resolve('src', file)
   const source = ts.createSourceFile(filePath, content, ts.ScriptTarget.Latest, true)
   const inComponents = file.startsWith('components/')
+  const inRuntime = file.startsWith('runtime/')
+  const inTypes = file.startsWith('types/')
   const isHostBridge = file === 'lib/host.ts'
   const violations: string[] = []
 
@@ -108,14 +111,25 @@ function auditTsSource(relFile: string, content: string): string[] {
           violations.push(`${file}: disallowed package ${spec}. Fix: declare the dependency in ui/package.json or remove legacy imports.`)
         }
 
-        if (inComponents) {
-          const target = resolveSrcTarget(file, spec)
-          const typeOnly =
-            (ts.isImportDeclaration(node.parent) && isTypeOnlyImport(node.parent)) ||
-            (ts.isExportDeclaration(node.parent) && node.parent.isTypeOnly)
-          if (target && !typeOnly && FORBIDDEN_COMPONENT_TARGETS.test(target)) {
+        const typeOnly =
+          (ts.isImportDeclaration(node.parent) && isTypeOnlyImport(node.parent)) ||
+          (ts.isExportDeclaration(node.parent) && node.parent.isTypeOnly)
+        const target = resolveSrcTarget(file, spec)
+
+        if (inComponents && target && !typeOnly && FORBIDDEN_COMPONENT_TARGETS.test(target)) {
+          violations.push(
+            `${file}: presentational component has runtime import "${spec}". Fix: keep ui/src/components/ free of API/runtime/host/feature state; pass data and callbacks via props or use "import type".`,
+          )
+        }
+        if (inTypes && !typeOnly) {
+          violations.push(
+            `${file}: pure type module has runtime import "${spec}". Fix: keep ui/src/types/ free of runtime code and use "import type".`,
+          )
+        }
+        if (inRuntime && !typeOnly) {
+          if (spec === 'react' || spec.startsWith('react/') || spec === 'react-dom' || (target && FORBIDDEN_RUNTIME_TARGETS.test(target))) {
             violations.push(
-              `${file}: presentational component has runtime import "${spec}". Fix: keep ui/src/components/ free of API/host/feature state; pass data and callbacks via props or use "import type".`,
+              `${file}: framework-agnostic runtime imports UI module "${spec}". Fix: keep ui/src/runtime/ independent of React, components, and features.`,
             )
           }
         }
@@ -210,5 +224,14 @@ test('boundary checks reject negative fixtures with actionable fix hints', () =>
   ])
   expect(auditTsSource('features/BadIcon.tsx', 'export const x = <Button size="icon"><span/></Button>')).toEqual([
     expect.stringContaining('icon-only <Button size="icon*"> must set aria-label'),
+  ])
+  expect(auditTsSource('types/bad.ts', 'import { api } from "@/lib/api"\nexport const x = api')).toEqual([
+    expect.stringContaining('pure type module has runtime import "@/lib/api"'),
+  ])
+  expect(auditTsSource('runtime/bad.ts', 'import { useState } from "react"\nexport const x = useState')).toEqual([
+    expect.stringContaining('framework-agnostic runtime imports UI module "react"'),
+  ])
+  expect(auditTsSource('components/BadRuntime.tsx', 'import { createEngineClient } from "@/runtime/client"\nexport const x = createEngineClient')).toEqual([
+    expect.stringContaining('presentational component has runtime import "@/runtime/client"'),
   ])
 })

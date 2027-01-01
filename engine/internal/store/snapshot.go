@@ -147,6 +147,10 @@ func readThreadDetail(ctx context.Context, tx *sql.Tx, d *domain.ThreadDetail) e
 	if err != nil {
 		return err
 	}
+	d.Queue, err = listThreadQueue(ctx, tx, id)
+	if err != nil {
+		return err
+	}
 	d.Interactions, err = listPendingInteractions(ctx, tx, id)
 	if err != nil {
 		return err

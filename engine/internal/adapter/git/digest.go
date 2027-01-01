@@ -55,14 +55,7 @@ func sum(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
 
 // TargetDigest encodes the exact ref and expected head from the approval.
 func TargetDigest(mode domain.DeliveryMode, repoID, targetRef, expectedHead string) string {
-	b := []byte("AHT1")
-	for _, v := range []string{string(mode), repoID, targetRef, expectedHead} {
-		b = field(b, v)
-		if b == nil {
-			return ""
-		}
-	}
-	return sum(b)
+	return domain.TargetDigest(mode, repoID, targetRef, expectedHead)
 }
 
 func (m manifest) digest() string {

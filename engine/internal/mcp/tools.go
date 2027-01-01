@@ -5,6 +5,8 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
@@ -23,46 +25,95 @@ type inputSchema struct {
 	AdditionalProperties bool              `json:"additionalProperties"`
 }
 
-var (
-	identifier = object{"type": "string", "minLength": 1}
-	digest     = object{"type": "string", "pattern": "^[0-9a-f]{64}$"}
-	tools      = []tool{
-		{"stage_revision", "Capture a draft revision of the bound worktree.", inputSchema{Type: "object"}},
-		{"run_check", "Run a configured check template on the expected revision.", inputSchema{
-			Type:       "object",
-			Properties: map[string]object{"revision_id": identifier, "expected_revision_digest": digest, "check_name": identifier},
-			Required:   []string{"revision_id", "expected_revision_digest", "check_name"},
-		}},
-		{"get_thread_status", "Read the bound thread, revisions, checks, decisions, delivery receipts and blockers.", inputSchema{Type: "object"}},
-		{"get_revision_diff", "Read a page of the bound revision's diff. Pass next_cursor as cursor to continue.", inputSchema{
-			Type:       "object",
-			Properties: map[string]object{"revision_id": identifier, "content_digest": digest, "cursor": {"type": "string"}},
-			Required:   []string{"revision_id", "content_digest"},
-		}},
-	}
-)
+func revisionIDProperty() object {
+	return object{"type": "string", "minLength": 1, "description": "Revision ID belonging to the bound thread."}
+}
 
-func (schema inputSchema) parse(raw jsontext.Value) (map[string]string, bool) {
-	var fields map[string]*string
-	if raw != nil && (raw.Kind() != '{' || json.Unmarshal(raw, &fields) != nil) {
-		return nil, false
+func digestProperty() object {
+	return object{"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "Content digest of that revision (64 lowercase hex characters)."}
+}
+
+func emptySchema() inputSchema {
+	return inputSchema{Type: "object", Properties: map[string]object{}}
+}
+
+var tools = []tool{
+	{
+		Name:        "stage_revision",
+		Description: "Capture an immutable draft revision of the bound thread's current worktree.",
+		Schema:      emptySchema(),
+	},
+	{
+		Name:        "run_check",
+		Description: "Start a configured check template against a revision of the bound thread.",
+		Schema: inputSchema{
+			Type: "object",
+			Properties: map[string]object{
+				"revision_id":              revisionIDProperty(),
+				"expected_revision_digest": digestProperty(),
+				"check_name":               {"type": "string", "minLength": 1, "description": "Check template name from check_templates."},
+			},
+			Required: []string{"revision_id", "expected_revision_digest", "check_name"},
+		},
+	},
+	{
+		Name:        "get_thread_status",
+		Description: "Read the bound thread with its revisions, checks, decisions, delivery receipts, allowed actions and blockers.",
+		Schema:      emptySchema(),
+	},
+	{
+		Name:        "get_revision_diff",
+		Description: "Read one page of a bound revision's diff. Pass next_cursor as cursor to continue.",
+		Schema: inputSchema{
+			Type: "object",
+			Properties: map[string]object{
+				"revision_id":    revisionIDProperty(),
+				"content_digest": digestProperty(),
+				"cursor":         {"type": "string", "description": "Opaque next_cursor returned by the previous page."},
+			},
+			Required: []string{"revision_id", "content_digest"},
+		},
+	},
+}
+
+func (schema inputSchema) parse(raw jsontext.Value) (map[string]string, error) {
+	fields := map[string]any{}
+	if raw != nil {
+		if raw.Kind() != '{' || json.Unmarshal(raw, &fields) != nil {
+			return nil, errors.New("arguments must be a JSON object")
+		}
 	}
+	names := make([]string, 0, len(fields))
+	for name := range fields {
+		names = append(names, name)
+	}
+	sort.Strings(names)
 	args := make(map[string]string, len(fields))
-	for name, value := range fields {
-		if schema.Properties[name] == nil || value == nil {
-			return nil, false
+	for _, name := range names {
+		if schema.Properties[name] == nil {
+			return nil, fmt.Errorf("unknown argument %q", name)
 		}
-		if (name == "content_digest" || name == "expected_revision_digest") && !domain.IsValidDigest(*value) {
-			return nil, false
+		value, ok := fields[name].(string)
+		if !ok {
+			return nil, fmt.Errorf("argument %q must be a string", name)
 		}
-		args[name] = *value
+		args[name] = value
 	}
 	for _, name := range schema.Required {
-		if strings.TrimSpace(args[name]) == "" {
-			return nil, false
+		value, ok := args[name]
+		if !ok {
+			return nil, fmt.Errorf("missing required argument %q", name)
+		}
+		if strings.TrimSpace(value) == "" {
+			return nil, fmt.Errorf("required argument %q must not be blank", name)
 		}
 	}
-	return args, true
+	for _, name := range []string{"content_digest", "expected_revision_digest"} {
+		if value, ok := args[name]; ok && !domain.IsValidDigest(value) {
+			return nil, fmt.Errorf("argument %q must be a 64-character lowercase hex digest", name)
+		}
+	}
+	return args, nil
 }
 
 func (s *Server) call(ctx context.Context, id, params jsontext.Value) object {
@@ -77,9 +128,9 @@ func (s *Server) call(ctx context.Context, id, params jsontext.Value) object {
 		if t.Name != p.Name {
 			continue
 		}
-		args, ok := t.Schema.parse(p.Arguments)
-		if !ok {
-			return rpcError(id, -32602, "Invalid tool arguments")
+		args, err := t.Schema.parse(p.Arguments)
+		if err != nil {
+			return rpcError(id, -32602, "Invalid tool arguments: "+err.Error())
 		}
 		value, err := s.invoke(ctx, p.Name, args)
 		return success(id, toolResult(value, err))

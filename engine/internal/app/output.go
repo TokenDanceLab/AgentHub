@@ -15,17 +15,24 @@ import (
 const (
 	maxRunOutput  = 256 << 10
 	maxFrameSizes = 1024
+	maxRunItems   = 256
+	maxPlanItems  = 64
+	maxPlanRunes  = 2048
 )
 
 type runSink struct {
 	svc             *Service
 	threadID, runID string
+	harnessID       string
 	canResume       bool
 
 	mu                sync.Mutex
 	filter            proc.OutputFilter
 	tail              []byte
 	sizes             []int
+	items             []domain.RunItem
+	itemIdx           map[string]int
+	itemCounter       int
 	seq               int64
 	truncated, closed bool
 	needsBreak        bool
@@ -69,8 +76,20 @@ func (s *runSink) Emit(ctx context.Context, ev domain.TurnEvent) error {
 		}
 		return nil
 	}
+	if ev.Kind == "available_commands" {
+		if s.svc != nil && s.harnessID != "" {
+			s.svc.setHarnessCommands(s.harnessID, s.redactCommands(ev.Commands))
+		}
+		return nil
+	}
+	item := s.recordItemLocked(ev)
 	text := ev.Delta
-	if text == "" && ev.Summary != "" {
+	if ev.Kind == "thinking" && text != "" {
+		text = "[thinking] " + strings.ReplaceAll(strings.TrimSpace(text), "\n", " ") + "\n"
+		if s.needsBreak {
+			text = "\n" + text
+		}
+	} else if text == "" && ev.Summary != "" && ev.Kind != "tool_update" {
 		text = "[" + ev.Kind + "] " + ev.Summary + "\n"
 		if s.needsBreak {
 			text = "\n" + text
@@ -78,12 +97,310 @@ func (s *runSink) Emit(ctx context.Context, ev domain.TurnEvent) error {
 	}
 	if text != "" {
 		s.needsBreak = !strings.HasSuffix(text, "\n")
-		s.append(s.filter.Chunk(text, false), ev)
+		s.append(s.filter.Chunk(text, false), ev, item)
+	} else if item != nil {
+		// Structured tool_update with no text delta still publishes an item upsert frame.
+		s.seq++
+		s.sizes = append(s.sizes, 0)
+		if len(s.sizes) > maxFrameSizes {
+			s.sizes = s.sizes[1:]
+		}
+		item.Seq = s.seq
+		if idx, ok := s.itemIdx[item.ItemID]; ok && idx < len(s.items) {
+			s.items[idx].Seq = s.seq
+		}
+		copyItem := cloneRunItem(*item)
+		s.svc.publish(domain.LiveEvent{
+			Kind: "delta", Seq: s.seq, EventType: "run." + cmp.Or(ev.Kind, "tool_update"),
+			ThreadID: s.threadID, RunID: s.runID, Summary: s.Redact(ev.Summary), Item: &copyItem,
+		})
 	}
 	return nil
 }
 
-func (s *runSink) append(text string, ev domain.TurnEvent) {
+func cloneRunItem(in domain.RunItem) domain.RunItem {
+	if len(in.Paths) > 0 {
+		paths := make([]string, len(in.Paths))
+		copy(paths, in.Paths)
+		in.Paths = paths
+	}
+	if len(in.PlanEntries) > 0 {
+		entries := make([]domain.PlanEntry, len(in.PlanEntries))
+		copy(entries, in.PlanEntries)
+		in.PlanEntries = entries
+	}
+	if in.Usage != nil {
+		usage := *in.Usage
+		in.Usage = &usage
+	}
+	return in
+}
+
+func (s *runSink) redactCommands(in []domain.AgentCommand) []domain.AgentCommand {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]domain.AgentCommand, 0, min(len(in), 128))
+	for _, cmd := range in {
+		name := strings.TrimSpace(s.filter.Text(cmd.Name))
+		if name == "" {
+			continue
+		}
+		out = append(out, domain.AgentCommand{
+			Name:        name,
+			Description: strings.TrimSpace(s.filter.Text(cmd.Description)),
+			InputHint:   strings.TrimSpace(s.filter.Text(cmd.InputHint)),
+		})
+		if len(out) >= 128 {
+			break
+		}
+	}
+	return out
+}
+
+func truncateRunes(text string, limit int) string {
+	if limit <= 0 {
+		return ""
+	}
+	runes := []rune(text)
+	if len(runes) <= limit {
+		return text
+	}
+	return string(runes[:limit])
+}
+
+func (s *runSink) redactPlanEntries(entries []domain.PlanEntry) []domain.PlanEntry {
+	if len(entries) == 0 {
+		return nil
+	}
+	out := make([]domain.PlanEntry, 0, min(len(entries), maxPlanItems))
+	for _, entry := range entries {
+		content := strings.TrimSpace(s.filter.Text(entry.Content))
+		if content == "" {
+			continue
+		}
+		out = append(out, domain.PlanEntry{
+			Content:  truncateRunes(content, maxPlanRunes),
+			Priority: strings.TrimSpace(entry.Priority),
+			Status:   strings.TrimSpace(entry.Status),
+		})
+		if len(out) >= maxPlanItems {
+			break
+		}
+	}
+	return out
+}
+
+func (s *runSink) redactPaths(in []string) []string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(in))
+	for _, p := range in {
+		out = append(out, s.filter.Text(p))
+	}
+	return out
+}
+
+func (s *runSink) recordItemLocked(ev domain.TurnEvent) *domain.RunItem {
+	now := domain.NowMillis()
+	if s.itemIdx == nil {
+		s.itemIdx = make(map[string]int)
+	}
+	switch ev.Kind {
+	case "", "text_delta":
+		delta := s.filter.Text(ev.Delta)
+		if delta == "" {
+			return nil
+		}
+		if len(s.items) > 0 && s.items[len(s.items)-1].Kind == domain.RunItemKindMessage {
+			last := &s.items[len(s.items)-1]
+			last.Text += delta
+			last.FinishedAt = now
+			return last
+		}
+		s.itemCounter++
+		item := domain.RunItem{
+			RunID: s.runID, ItemID: "msg:" + strconv.Itoa(s.itemCounter),
+			Kind: domain.RunItemKindMessage, Text: delta, StartedAt: now, FinishedAt: now,
+		}
+		return s.pushItemLocked(item)
+	case "thinking", "reasoning":
+		chunk := s.filter.Text(cmp.Or(ev.Delta, ev.Summary))
+		if chunk == "" {
+			return nil
+		}
+		if len(s.items) > 0 && s.items[len(s.items)-1].Kind == domain.RunItemKindReasoning {
+			last := &s.items[len(s.items)-1]
+			if ev.Delta != "" {
+				last.Text += chunk
+			} else {
+				last.Text += "\n" + chunk
+			}
+			last.FinishedAt = now
+			return last
+		}
+		s.itemCounter++
+		item := domain.RunItem{
+			RunID: s.runID, ItemID: "reason:" + strconv.Itoa(s.itemCounter),
+			Kind: domain.RunItemKindReasoning, Text: chunk, StartedAt: now, FinishedAt: now,
+		}
+		return s.pushItemLocked(item)
+	case "tool_call", "tool_update", "tool_result":
+		itemID := ""
+		if ev.CallID != "" {
+			itemID = "tool:" + s.filter.Text(ev.CallID)
+		}
+		var target *domain.RunItem
+		if itemID != "" {
+			if idx, ok := s.itemIdx[itemID]; ok && idx < len(s.items) {
+				target = &s.items[idx]
+			}
+		} else if ev.Kind == "tool_result" {
+			for i := range s.items {
+				if s.items[i].Kind == domain.RunItemKindTool && s.items[i].Status == domain.ToolStatusRunning {
+					target = &s.items[i]
+					break
+				}
+			}
+		}
+		if target == nil {
+			s.itemCounter++
+			if itemID == "" {
+				itemID = "tool:" + strconv.Itoa(s.itemCounter)
+			}
+			status := ev.Status
+			if status == "" {
+				if ev.Kind == "tool_result" {
+					status = domain.ToolStatusCompleted
+				} else {
+					status = domain.ToolStatusRunning
+				}
+			}
+			target = s.pushItemLocked(domain.RunItem{
+				RunID: s.runID, ItemID: itemID, Kind: domain.RunItemKindTool,
+				ToolKind: cmp.Or(ev.ToolKind, domain.ToolKindOther),
+				Status:   status, StartedAt: now,
+			})
+		}
+		if ev.ToolKind != "" && (target.ToolKind == "" || target.ToolKind == domain.ToolKindOther) {
+			target.ToolKind = ev.ToolKind
+		}
+		if ev.Kind != "tool_result" && ev.Summary != "" {
+			target.Title = s.filter.Text(ev.Summary)
+		}
+		if len(ev.Paths) > 0 {
+			target.Paths = s.redactPaths(ev.Paths)
+		}
+		if ev.Command != "" {
+			target.Command = s.filter.Text(ev.Command)
+		}
+		if ev.OutputPreview != "" {
+			target.OutputPreview = s.filter.Text(ev.OutputPreview)
+		}
+		if ev.Kind == "tool_result" {
+			if ev.Status != "" {
+				target.Status = ev.Status
+			} else if strings.HasPrefix(strings.ToLower(ev.Summary), "fail") || strings.HasPrefix(strings.ToLower(ev.Summary), "err") {
+				target.Status = domain.ToolStatusFailed
+			} else {
+				target.Status = domain.ToolStatusCompleted
+			}
+			if target.OutputPreview == "" && ev.Summary != "" && ev.Summary != "completed" && ev.Summary != "failed" {
+				target.OutputPreview = s.filter.Text(ev.Summary)
+			}
+			target.FinishedAt = now
+		}
+		return target
+	case "plan":
+		entries := s.redactPlanEntries(ev.PlanEntries)
+		itemID := "plan"
+		if planID := strings.TrimSpace(s.filter.Text(ev.PlanID)); planID != "" {
+			itemID = "plan:" + planID
+		}
+		var target *domain.RunItem
+		if idx, ok := s.itemIdx[itemID]; ok && idx < len(s.items) {
+			target = &s.items[idx]
+		}
+		if target == nil {
+			if len(entries) == 0 {
+				return nil
+			}
+			target = s.pushItemLocked(domain.RunItem{
+				RunID: s.runID, ItemID: itemID, Kind: domain.RunItemKindPlan,
+				PlanEntries: entries, StartedAt: now, FinishedAt: now,
+			})
+			return target
+		}
+		target.PlanEntries = entries
+		target.FinishedAt = now
+		return target
+	case "usage":
+		if ev.Usage == nil {
+			return nil
+		}
+		usage := *ev.Usage
+		if usage.Used < 0 {
+			usage.Used = 0
+		}
+		if usage.Size < 0 {
+			usage.Size = 0
+		}
+		if usage.CostAmount < 0 || usage.CostCurrency == "" {
+			usage.CostAmount = 0
+		}
+		if usage.CostCurrency = truncateRunes(strings.TrimSpace(s.filter.Text(usage.CostCurrency)), 8); usage.CostCurrency == "" {
+			usage.CostAmount = 0
+		}
+		if usage.Used == 0 && usage.Size == 0 && usage.CostAmount == 0 {
+			return nil
+		}
+		var target *domain.RunItem
+		if idx, ok := s.itemIdx["usage"]; ok && idx < len(s.items) {
+			target = &s.items[idx]
+		}
+		if target == nil {
+			target = s.pushItemLocked(domain.RunItem{
+				RunID: s.runID, ItemID: "usage", Kind: domain.RunItemKindUsage,
+				Usage: &usage, StartedAt: now, FinishedAt: now,
+			})
+			return target
+		}
+		target.Usage = &usage
+		target.FinishedAt = now
+		return target
+	case "notice":
+		text := strings.TrimSpace(s.filter.Text(cmp.Or(ev.Delta, ev.Summary)))
+		if text == "" {
+			return nil
+		}
+		s.itemCounter++
+		item := domain.RunItem{
+			RunID: s.runID, ItemID: "notice:" + strconv.Itoa(s.itemCounter),
+			Kind: domain.RunItemKindNotice, Text: text, StartedAt: now, FinishedAt: now,
+		}
+		return s.pushItemLocked(item)
+	default:
+		return nil
+	}
+}
+
+func (s *runSink) pushItemLocked(item domain.RunItem) *domain.RunItem {
+	if len(s.items) >= maxRunItems {
+		s.truncated = true
+		dropped := s.items[0].ItemID
+		s.items = append(s.items[:0], s.items[1:]...)
+		delete(s.itemIdx, dropped)
+		for id, idx := range s.itemIdx {
+			s.itemIdx[id] = idx - 1
+		}
+	}
+	s.itemIdx[item.ItemID] = len(s.items)
+	s.items = append(s.items, item)
+	return &s.items[len(s.items)-1]
+}
+
+func (s *runSink) append(text string, ev domain.TurnEvent, item *domain.RunItem) {
 	if text == "" {
 		return
 	}
@@ -106,23 +423,47 @@ func (s *runSink) append(text string, ev domain.TurnEvent) {
 	for len(s.tail) > 0 && !utf8.RuneStart(s.tail[0]) {
 		s.tail = s.tail[1:]
 	}
+	var itemCopy *domain.RunItem
+	if item != nil {
+		item.Seq = s.seq
+		c := cloneRunItem(*item)
+		itemCopy = &c
+	}
 	s.svc.publish(domain.LiveEvent{
 		Kind: "delta", Seq: s.seq, EventType: "run." + cmp.Or(ev.Kind, "text_delta"),
-		ThreadID: s.threadID, RunID: s.runID, Delta: text, Summary: s.Redact(ev.Summary),
+		ThreadID: s.threadID, RunID: s.runID, Delta: text, Summary: s.Redact(ev.Summary), Item: itemCopy,
 	})
 }
 
-func (s *runSink) finish() domain.RunOutputPage {
+func (s *runSink) finish(failed bool) domain.RunOutputPage {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.closed = true
-	s.append(s.filter.Chunk("", true), domain.TurnEvent{Kind: "text_delta"})
+	s.append(s.filter.Chunk("", true), domain.TurnEvent{Kind: "text_delta"}, nil)
+	now := domain.NowMillis()
+	for i := range s.items {
+		if s.items[i].Kind == domain.RunItemKindTool && s.items[i].Status == domain.ToolStatusRunning {
+			if failed {
+				s.items[i].Status = domain.ToolStatusFailed
+			} else {
+				s.items[i].Status = domain.ToolStatusCompleted
+			}
+			s.items[i].FinishedAt = now
+		}
+	}
 	s.sizes = nil
 	return s.snapshot()
 }
 
 func (s *runSink) snapshot() domain.RunOutputPage {
-	page := domain.RunOutputPage{RunID: s.runID, Content: string(s.tail), Truncated: s.truncated}
+	var items []domain.RunItem
+	if len(s.items) > 0 {
+		items = make([]domain.RunItem, len(s.items))
+		for i, it := range s.items {
+			items[i] = cloneRunItem(it)
+		}
+	}
+	page := domain.RunOutputPage{RunID: s.runID, Content: string(s.tail), Items: items, Truncated: s.truncated}
 	if s.seq > 0 {
 		page.NextCursor = strconv.FormatInt(s.seq, 10)
 	}
@@ -183,7 +524,7 @@ func (s *Service) GetRunOutput(ctx context.Context, runID, cursor string) (domai
 	return replay(page, nil, cursor)
 }
 
-func (s *Service) saveAgentResult(ctx context.Context, run, next domain.Run, page domain.RunOutputPage, capture *domain.Revision) {
+func (s *Service) saveAgentResult(ctx context.Context, run, next domain.Run, page domain.RunOutputPage, capture *domain.Revision) bool {
 	save := func(state domain.RunState) error {
 		return s.store.TransitionRunWithOutput(ctx, run.RunID, state, next, page, capture)
 	}
@@ -191,7 +532,7 @@ func (s *Service) saveAgentResult(ctx context.Context, run, next domain.Run, pag
 	if err != nil {
 		if current, readErr := s.store.GetRun(ctx, run.RunID); readErr == nil {
 			if current.State.IsTerminal() {
-				return
+				return false
 			}
 			err = save(current.State)
 			if err != nil && capture != nil {
@@ -206,13 +547,14 @@ func (s *Service) saveAgentResult(ctx context.Context, run, next domain.Run, pag
 			s.publish(domain.LiveEvent{Kind: "change", EventType: "revision.captured", ThreadID: run.ThreadID})
 		}
 		s.publish(domain.LiveEvent{Kind: "change", EventType: "run." + string(next.State), ThreadID: run.ThreadID, RunID: run.RunID})
-		return
+		return true
 	}
 
 	next.State = domain.RunStateFailed
 	next.ErrorCode = new("RUN_OUTPUT_UNAVAILABLE")
 	next.ErrorMessage = new("Could not save run output. Check storage before retrying.")
 	s.saveFailure(ctx, run, pendingFailure{run: next})
+	return false
 }
 
 func (s *Service) saveFailure(ctx context.Context, run domain.Run, failure pendingFailure) {

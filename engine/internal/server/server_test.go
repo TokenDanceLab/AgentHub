@@ -2,12 +2,14 @@ package server
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/cookiejar"
 	"reflect"
@@ -23,6 +25,13 @@ type fakeService struct {
 	events       chan domain.LiveEvent
 	subscribed   chan context.Context
 	subscribeErr error
+	resolve      func(rel string) (string, string, int64, error)
+	approved     *domain.ApproveCommandInput
+	decided      *domain.DecideInteractionInput
+}
+
+func (*fakeService) GetHealth(_ context.Context) (domain.HealthStatus, error) {
+	return domain.HealthStatus{OK: true, EnvironmentID: "env-1", Epoch: 1, Seq: 7}, nil
 }
 
 func (f *fakeService) GetSnapshot(_ context.Context, id string) (domain.EngineSnapshot, error) {
@@ -51,7 +60,10 @@ func (*fakeService) InitProjectGit(_ context.Context, id string) (domain.Project
 	return domain.Project{ProjectID: id, Vcs: domain.ProjectVcs{Kind: domain.VcsKindGit}}, nil
 }
 
-func (*fakeService) ApproveProjectCommand(_ context.Context, in domain.ApproveCommandInput) (domain.Project, error) {
+func (f *fakeService) ApproveProjectCommand(_ context.Context, in domain.ApproveCommandInput) (domain.Project, error) {
+	if f.approved != nil {
+		*f.approved = in
+	}
 	return domain.Project{ProjectID: in.ProjectID}, nil
 }
 
@@ -77,9 +89,46 @@ func (*fakeService) GetLiveDiff(_ context.Context, threadID, repoRelPath, cursor
 	return domain.LiveDiffResult{ThreadID: threadID, RepoRelPath: repoRelPath, NextCursor: cursor, Files: []domain.DiffFile{}}, nil
 }
 
+func (*fakeService) ListFiles(_ context.Context, _, _, _ string, _ int) (domain.WorkspaceFilesResult, error) {
+	return domain.WorkspaceFilesResult{Files: []string{"README.md"}}, nil
+}
+
+func (*fakeService) ReadFilePreview(_ context.Context, _, _, relPath string) (domain.WorkspaceFilePreview, error) {
+	return domain.WorkspaceFilePreview{Path: relPath, Kind: domain.FilePreviewText, MimeType: "text/plain; charset=utf-8", Text: "ok"}, nil
+}
+
+func (f *fakeService) ResolveWorkspaceFile(_ context.Context, _, _, rel string) (string, string, int64, error) {
+	if f.resolve != nil {
+		return f.resolve(rel)
+	}
+	return "", "", 0, domain.NewError(domain.ErrCodeNotFound, "not found")
+}
+
+func (*fakeService) SaveAttachment(_ context.Context, _, _, filename string, data []byte) (domain.WorkspaceAttachment, error) {
+	return domain.WorkspaceAttachment{Path: "/attachments/" + filename, StorageName: filename, Name: filename, MimeType: "application/octet-stream", Size: int64(len(data))}, nil
+}
+
+func (*fakeService) OpenAttachment(_ context.Context, _, _, _ string) (string, string, int64, error) {
+	return "", "", 0, domain.NewError(domain.ErrCodeNotFound, "not found")
+}
+
 func (*fakeService) StartRun(_ context.Context, in domain.StartRunInput) (domain.Run, error) {
 	return domain.Run{ThreadID: in.ThreadID, HarnessID: in.HarnessID, Instruction: in.Instruction}, nil
 }
+
+func (*fakeService) EnqueueTurn(_ context.Context, in domain.EnqueueTurnInput) (domain.QueuedTurn, error) {
+	return domain.QueuedTurn{QueueID: "q1", ThreadID: in.ThreadID, HarnessID: in.HarnessID, Instruction: in.Instruction}, nil
+}
+
+func (*fakeService) UpdateQueuedTurn(_ context.Context, in domain.UpdateQueuedTurnInput) (domain.QueuedTurn, error) {
+	inst := ""
+	if in.Instruction != nil {
+		inst = *in.Instruction
+	}
+	return domain.QueuedTurn{QueueID: in.QueueID, ThreadID: in.ThreadID, Instruction: inst}, nil
+}
+
+func (*fakeService) DeleteQueuedTurn(_ context.Context, _, _ string) error { return nil }
 
 func (*fakeService) CancelRun(_ context.Context, id string) error {
 	if id != "r" {
@@ -104,7 +153,10 @@ func (*fakeService) GetRevisionDiff(_ context.Context, req domain.DiffRequest) (
 	return domain.RevisionDiff{ThreadID: req.ThreadID, RevisionID: req.RevisionID, ContentDigest: req.ContentDigest, NextCursor: req.Cursor}, nil
 }
 
-func (*fakeService) DecideInteraction(_ context.Context, in domain.DecideInteractionInput) error {
+func (f *fakeService) DecideInteraction(_ context.Context, in domain.DecideInteractionInput) error {
+	if f.decided != nil {
+		*f.decided = in
+	}
 	if in.InteractionID != "i" || in.RunID != "r" || in.Decision != domain.InteractionStateApprovedOnce {
 		return domain.NewError(domain.ErrCodeInteractionClosed, "interaction closed")
 	}
@@ -228,7 +280,7 @@ func TestLoopbackOnly(t *testing.T) {
 		_, _ = io.WriteString(w, "mounted")
 	})})
 	res, body := l.do(t, l.request(t, "GET", "/app", ""), 200, "")
-	if body != "mounted" || res.Header.Get("Content-Security-Policy") != "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'" || res.Header.Get("Referrer-Policy") != "no-referrer" {
+	if body != "mounted" || res.Header.Get("Content-Security-Policy") != "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-src 'self' blob:; frame-ancestors 'none'" || res.Header.Get("Referrer-Policy") != "no-referrer" {
 		t.Fatal("missing static handler or browser protection")
 	}
 	l.do(t, l.request(t, "GET", "/v2/unknown", ""), 401, "UNAUTHORIZED")
@@ -460,7 +512,7 @@ func TestRequestBounds(t *testing.T) {
 	}
 	for path, body := range map[string]string{
 		"/v2/runs/r/cancel":         `{"extra":1}`,
-		"/v2/threads/w/runs":          `{"thread_id":"other"}`,
+		"/v2/threads/w/runs":        `{"thread_id":"other"}`,
 		"/v2/interactions/i/decide": `{"interaction_id":"other"}`,
 		"/v2/deliveries":            `{"op":"unknown"}`,
 	} {
@@ -679,5 +731,40 @@ func TestPairCodeBearerOnly(t *testing.T) {
 	_ = out.Body.Close()
 	if out.StatusCode != 403 {
 		t.Fatalf("cookie /v2/pair-code status = %d, want 403", out.StatusCode)
+	}
+}
+
+func TestAttachmentUploadMultipart(t *testing.T) {
+	l := start(t, &fakeService{}, Options{})
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	fw, err := mw.CreateFormFile("file", "diagram.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fw.Write([]byte("png-data")); err != nil {
+		t.Fatal(err)
+	}
+	if err := mw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	req, err := http.NewRequest(http.MethodPost, "http://"+l.Addr()+"/v2/threads/t1/attachments", &body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+l.bearer)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	_, raw := l.do(t, req, 201, "")
+	if !strings.Contains(raw, `"storage_name":"diagram.png"`) {
+		t.Fatalf("unexpected attachment upload response: %s", raw)
+	}
+
+	// Non-multipart body must return 400 INVALID_REQUEST.
+	l.do(t, l.cli(t, http.MethodPost, "/v2/threads/t1/attachments", "{}"), 400, "INVALID_REQUEST")
+
+	// Lightweight health probe returns environment_id, epoch, and seq.
+	_, healthRaw := l.do(t, l.cli(t, http.MethodGet, "/v2/health", ""), 200, "")
+	if !strings.Contains(healthRaw, `"ok":true`) || !strings.Contains(healthRaw, `"environment_id":"env-1"`) {
+		t.Fatalf("unexpected health response: %s", healthRaw)
 	}
 }

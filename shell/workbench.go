@@ -44,7 +44,7 @@ func (m *workbenchMemory) reset() {
 }
 
 func (h *HostService) RestoreWorkbench(ctx context.Context) (RestoredWorkbench, error) {
-	if !trusted(h.caller(ctx)) {
+	if !h.isTrustedCaller(h.caller(ctx)) {
 		return RestoredWorkbench{}, errCaller
 	}
 	eng := h.activeEngine()
@@ -77,7 +77,7 @@ const (
 )
 
 func (h *HostService) SaveWorkbench(ctx context.Context, page, sequence uint64, state WorkbenchState) error {
-	if !trusted(h.caller(ctx)) {
+	if !h.isTrustedCaller(h.caller(ctx)) {
 		return errCaller
 	}
 	m := &h.input

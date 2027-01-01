@@ -306,8 +306,14 @@ func (s *Store) transitionRun(ctx context.Context, runID string, expected domain
 			}
 		}
 		if output != nil {
-			if err := cas(ctx, tx, domain.ErrCodeInvalidRequest, `INSERT INTO run_outputs(run_id,content,truncated,next_cursor)
-				VALUES(?,?,?,NULLIF(?,''))`, runID, output.Content, output.Truncated, output.NextCursor); err != nil {
+			itemsRaw := "[]"
+			if len(output.Items) > 0 {
+				if encoded, err := json.Marshal(output.Items); err == nil {
+					itemsRaw = string(encoded)
+				}
+			}
+			if err := cas(ctx, tx, domain.ErrCodeInvalidRequest, `INSERT INTO run_outputs(run_id,content,items_json,truncated,next_cursor)
+				VALUES(?,?,?,?,NULLIF(?,''))`, runID, output.Content, itemsRaw, output.Truncated, output.NextCursor); err != nil {
 				return err
 			}
 		}

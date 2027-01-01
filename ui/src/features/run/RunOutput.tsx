@@ -1,20 +1,29 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { MessageResponse } from '@/components/ai-elements/Message'
-import { Reasoning, ToolTrace } from '@/components/ai-elements/Trace'
+import { PlanCard, UsagePill, WorkGroup } from '@/components/ai-elements/WorkLog'
 import { Button } from '@/components/ui'
-import { api, type Run, type RunOutputPage } from '@/lib/api'
+import { i18nStore, translate, useI18n, type MessageKey } from '@/i18n'
+import { api, type Run, type RunItem, type RunOutputPage, type ToolKind } from '@/lib/api'
 import type { DeltaEnvelope, ExecutionPaneProps } from '@/types/workbench'
 
-type Block =
-  | { kind: 'message'; text: string }
-  | { kind: 'thinking'; text: string; elapsed?: string }
-  | { kind: 'tool'; call?: string; result?: string }
+type Translate = (key: MessageKey, vars?: Record<string, string | number>) => string
 
-// The output endpoint flattens summaries into bracketed lines, without call IDs.
-// Pair adjacent events only. Never interpret a trace marker inside a code fence.
-function blocks(text: string) {
-  const items: Block[] = []
+function inferLegacyToolKind(call: string): ToolKind {
+  const lower = call.trim().toLowerCase()
+  if (/^(read|view|cat|open|inspect)\b/.test(lower)) return 'read'
+  if (/^(write|edit|patch|create|delete|modify|update)\b/.test(lower)) return 'edit'
+  if (/^(powershell|terminal|bash|sh|zsh|cmd|run|exec|command|tool output)\b/.test(lower)) return 'execute'
+  if (/^(search|grep|rg|find|glob|list|ls)\b/.test(lower)) return 'search'
+  return 'other'
+}
+
+// Convert legacy text-trace runs (persisted before items_json existed) into the
+// same structured RunItem[] stream so historical and live runs both render in
+// the bounded, scrollable, auto-collapsing WorkGroup.
+function legacyTextToRunItems(text: string, runId: string, finished: boolean, t: Translate): RunItem[] {
+  const items: RunItem[] = []
   let fence = ''
+  let counter = 0
   for (const line of text.split(/(?<=\n)/)) {
     const delimiter = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1]
     if (delimiter) {
@@ -24,32 +33,99 @@ function blocks(text: string) {
     const match = !fence && /^\[(thinking|reasoning|tool_call|tool_result)\]\s*(.*)/.exec(line)
     const last = items.at(-1)
     if (!match) {
-      if (last?.kind === 'message') last.text += line
-      else items.push({ kind: 'message', text: line })
+      if (last?.kind === 'message') {
+        last.text = (last.text ?? '') + line
+      } else {
+        items.push({ run_id: runId, item_id: `legacy-msg-${++counter}`, kind: 'message', text: line })
+      }
     } else if (match[1] === 'tool_call') {
-      items.push({ kind: 'tool', call: match[2] })
+      const summary = match[2].trim() || t('runoutput.toolCall')
+      items.push({
+        run_id: runId,
+        item_id: `legacy-tool-${++counter}`,
+        kind: 'tool',
+        tool_kind: inferLegacyToolKind(summary),
+        title: summary,
+        status: finished ? 'completed' : 'running',
+      })
     } else if (match[1] === 'tool_result') {
-      if (last?.kind === 'tool' && last.result === undefined) last.result = match[2]
-      else items.push({ kind: 'tool', result: match[2] })
+      const result = match[2].trim()
+      const failed = /^(?:fail|err)/i.test(result)
+      if (last?.kind === 'tool' && !last.output_preview) {
+        last.status = failed ? 'failed' : 'completed'
+        if (result && result.toLowerCase() !== 'completed' && result.toLowerCase() !== 'ok') {
+          last.output_preview = result
+        }
+      } else {
+        items.push({
+          run_id: runId,
+          item_id: `legacy-tool-${++counter}`,
+          kind: 'tool',
+          tool_kind: 'execute',
+          title: t('runoutput.toolOutput'),
+          status: failed ? 'failed' : 'completed',
+          output_preview: result,
+        })
+      }
     } else {
-      const elapsed = /\b\d+(?:\.\d+)?\s*(?:ms|s)\b/.exec(match[2])?.[0]
-      if (last?.kind === 'thinking') {
-        last.text += '\n' + match[2]
-        last.elapsed = elapsed ?? last.elapsed
-      } else items.push({ kind: 'thinking', text: match[2], elapsed })
+      const chunk = match[2].trim()
+      if (last?.kind === 'reasoning') {
+        last.text = last.text ? `${last.text}\n${chunk}` : chunk
+      } else {
+        items.push({ run_id: runId, item_id: `legacy-reason-${++counter}`, kind: 'reasoning', text: chunk })
+      }
     }
   }
   return items
 }
 
-type Props = Pick<ExecutionPaneProps, 'liveDelta' | 'online' | 'onError'> & { run: Run; previous?: boolean }
+type Segment =
+  | { kind: 'work'; items: RunItem[]; key: string }
+  | { kind: 'message'; item: RunItem }
+
+function groupRunItems(items: RunItem[]): Segment[] {
+  const out: Segment[] = []
+  for (const item of items) {
+    if (item.kind === 'plan' || item.kind === 'usage') continue
+    if (item.kind === 'message') {
+      out.push({ kind: 'message', item })
+      continue
+    }
+    const last = out.at(-1)
+    if (last?.kind === 'work') {
+      last.items.push(item)
+    } else {
+      out.push({ kind: 'work', items: [item], key: item.item_id })
+    }
+  }
+  return out
+}
+
+const maxItems = 256
+
+function upsertRunItem(list: RunItem[] | undefined, next: RunItem | undefined): RunItem[] | undefined {
+  if (!next) return list
+  const base = list ? [...list] : []
+  const idx = base.findIndex(it => it.item_id === next.item_id)
+  if (idx >= 0) {
+    base[idx] = next
+  } else {
+    base.push(next)
+    if (base.length > maxItems) base.shift()
+  }
+  return base
+}
+
+type Props = Pick<ExecutionPaneProps, 'liveDelta' | 'online' | 'onError' | 'onPreviewFile' | 'onOpenExternal'> & {
+  run: Run
+  previous?: boolean
+}
 
 const maxBytes = 256 * 1024
 const encoder = new TextEncoder()
 const decoder = new TextDecoder('utf-8', { ignoreBOM: true })
 
 function tail(content: string, truncated: boolean) {
-  // Even a single live frame can exceed the engine's UTF-8 window.
   if (content.length * 3 <= maxBytes) return { content, truncated }
   const bytes = encoder.encode(content.slice(-maxBytes))
   if (content.length <= maxBytes && bytes.length <= maxBytes) return { content, truncated }
@@ -62,12 +138,21 @@ export function RunOutput(props: Props) {
   const { run } = props
   const finished = run.resource_state === 'quiescent' ||
     ['completed', 'failed', 'cancelled', 'interrupted'].includes(run.state)
-  // Never carry live text into a terminal view. Its persisted output may be redacted.
   const phase = finished ? run.resource_state : 'live'
   return <OutputStream key={run.run_id + ':' + phase} {...props} finished={finished}/>
 }
 
-function OutputStream({ run, liveDelta, online, onError, finished, previous }: Props & { finished: boolean }) {
+function OutputStream({
+  run,
+  liveDelta,
+  online,
+  onError,
+  onPreviewFile,
+  onOpenExternal,
+  finished,
+  previous,
+}: Props & { finished: boolean }) {
+  const { t, locale } = useI18n()
   const id = run.run_id
   const [output, setOutput] = useState<RunOutputPage>()
   const [failed, setFailed] = useState(false)
@@ -79,7 +164,7 @@ function OutputStream({ run, liveDelta, online, onError, finished, previous }: P
   useEffect(() => {
     if (!online) return
     const controller = new AbortController()
-    const pending = new Map<number, string>()
+    const pending = new Map<number, { text: string; item?: RunItem }>()
     let queued = 0
     let current = resume()
     let cursor = Number(current?.next_cursor || 0)
@@ -88,18 +173,26 @@ function OutputStream({ run, liveDelta, online, onError, finished, previous }: P
     let forceSnapshot = false
     let lastUnsequencedId: number | undefined
 
-    function publish(content: string, truncated: boolean) {
+    function publish(content: string, truncated: boolean, items?: RunItem[]) {
+      let mergedItems = items
       while (pending.has(cursor + 1)) {
         cursor++
-        content += pending.get(cursor)
+        const frame = pending.get(cursor)!
+        content += frame.text
+        if (frame.item) mergedItems = upsertRunItem(mergedItems, frame.item)
       }
-      for (const [seq, text] of pending) {
+      for (const [seq, frame] of pending) {
         if (seq <= cursor) {
           pending.delete(seq)
-          queued -= text.length
+          queued -= frame.text.length
         }
       }
-      current = { run_id: id, next_cursor: cursor ? String(cursor) : '', ...tail(content, truncated) }
+      current = {
+        run_id: id,
+        next_cursor: cursor ? String(cursor) : '',
+        items: mergedItems,
+        ...tail(content, truncated),
+      }
       setOutput(current)
     }
 
@@ -113,7 +206,7 @@ function OutputStream({ run, liveDelta, online, onError, finished, previous }: P
           newestDuringRead = 0
           const page = await api.output(id, after, controller.signal)
           if (controller.signal.aborted) return
-          if (page.run_id !== id) throw new Error('Output does not match the selected run.')
+          if (page.run_id !== id) throw new Error(translate(i18nStore.getState().locale, 'runoutput.mismatch'))
           if (page.unavailable) {
             receive.current = null
             setOutput(page)
@@ -122,12 +215,12 @@ function OutputStream({ run, liveDelta, online, onError, finished, previous }: P
           const next = Number(page.next_cursor || 0)
           const base = after && !page.reset ? current : undefined
           if (!Number.isSafeInteger(next) || next < (base ? cursor : 0)) {
-            throw new Error('Invalid run output cursor.')
+            throw new Error(translate(i18nStore.getState().locale, 'runoutput.invalidCursor'))
           }
           const chunk = base && next === cursor ? '' : page.content
+          const nextItems = page.items?.length ? page.items : base?.items
           cursor = next
-          publish((base?.content ?? '') + chunk, page.truncated || !!base?.truncated)
-          // Only frames arriving during this request can require another read.
+          publish((base?.content ?? '') + chunk, page.truncated || !!base?.truncated, nextItems)
         } while (forceSnapshot || newestDuringRead > cursor)
       } catch (error) {
         if (!controller.signal.aborted) {
@@ -140,23 +233,21 @@ function OutputStream({ run, liveDelta, online, onError, finished, previous }: P
       }
     }
 
-    receive.current = ({ id, seq, text }) => {
+    receive.current = ({ id: frameId, seq, text, item }) => {
       if (!seq || !Number.isSafeInteger(seq)) {
-        // A frame without an ordering key can only invalidate the snapshot.
-        if (id === lastUnsequencedId) return
-        lastUnsequencedId = id
+        if (frameId === lastUnsequencedId) return
+        lastUnsequencedId = frameId
         forceSnapshot = true
       } else {
         if (seq <= cursor || pending.has(seq)) return
         if (!reading && !forceSnapshot && current && seq === cursor + 1) {
           cursor = seq
-          publish(current.content + text, current.truncated)
+          publish(current.content + text, current.truncated, upsertRunItem(current.items, item))
           return
         }
-        // Beyond the buffer budget keep just the watermark for cursor recovery.
         if (reading) newestDuringRead = Math.max(newestDuringRead, seq)
-        if (text && queued + text.length <= maxBytes) {
-          pending.set(seq, text)
+        if ((text || item) && queued + text.length <= maxBytes) {
+          pending.set(seq, { text, item })
           queued += text.length
         }
       }
@@ -174,17 +265,60 @@ function OutputStream({ run, liveDelta, online, onError, finished, previous }: P
   }, [liveDelta, id, finished])
 
   const text = output?.content ?? ''
-  let empty = finished ? 'No output recorded.' : 'Waiting for output…'
-  if (!output) empty = online ? 'Loading output…' : 'Output offline.'
-  if (output?.unavailable) empty = 'Output unavailable for this run.'
-  return <div aria-label={previous ? 'Earlier output' : 'Run output'} className="turn-output">
-    {output?.truncated && <p className="text-xs text-warning">Earlier output was truncated.</p>}
-    {failed && <Button size="sm" disabled={!online} onClick={() => setRetry(n => n + 1)}>Retry output</Button>}
-    {!text && !failed && <p className="text-muted-foreground">{empty}</p>}
-    {blocks(text).map((item, i) => {
-      if (item.kind === 'thinking') return <Reasoning key={i} {...item}/>
-      if (item.kind === 'tool') return <ToolTrace key={i} {...item}/>
-      return item.text.trim() && <MessageResponse key={i} text={item.text} streaming={!finished}/>
-    })}
-  </div>
+  const unifiedItems = useMemo(() => {
+    if (output?.items?.length) return output.items
+    if (!text) return null
+    return legacyTextToRunItems(text, id, finished, (key, vars) => translate(locale, key, vars))
+  }, [output?.items, text, id, finished, locale])
+  const segments = useMemo(() => (unifiedItems ? groupRunItems(unifiedItems) : []), [unifiedItems])
+  const planEntries = useMemo(() => {
+    if (!unifiedItems) return []
+    for (let i = unifiedItems.length - 1; i >= 0; i--) {
+      const item = unifiedItems[i]
+      if (item.kind === 'plan' && item.plan_entries?.length) return item.plan_entries
+    }
+    return []
+  }, [unifiedItems])
+  const usage = useMemo(() => {
+    if (!unifiedItems) return undefined
+    for (let i = unifiedItems.length - 1; i >= 0; i--) {
+      const item = unifiedItems[i]
+      if (item.kind === 'usage' && item.usage && (item.usage.size > 0 || item.usage.used > 0)) return item.usage
+    }
+    return undefined
+  }, [unifiedItems])
+  const hasContent = segments.length > 0 || planEntries.length > 0 || !!usage
+  let empty = finished ? t('runoutput.emptyFinished') : t('runoutput.emptyWaiting')
+  if (!output) empty = online ? t('runoutput.loading') : t('runoutput.offline')
+  if (output?.unavailable) empty = t('runoutput.unavailable')
+
+  return (
+    <div aria-label={previous ? t('runoutput.earlierLabel') : t('runoutput.runLabel')} className="turn-output" data-find-text="">
+      {output?.truncated && <p className="text-xs text-warning">{t('runoutput.truncated')}</p>}
+      {failed && <Button size="sm" disabled={!online} onClick={() => setRetry(n => n + 1)}>{t('runoutput.retry')}</Button>}
+      {!hasContent && !failed && <p className="text-muted-foreground">{empty}</p>}
+      {planEntries.length > 0 && <PlanCard entries={planEntries} active={!finished}/>}
+      {segments.map((seg, idx) => {
+        if (seg.kind === 'work') {
+          const isActive = !finished && idx === segments.length - 1
+          return <WorkGroup key={seg.key} items={seg.items} active={isActive} onPreviewFile={onPreviewFile}/>
+        }
+        const body = seg.item.text ?? ''
+        return body.trim() ? (
+          <MessageResponse
+            key={seg.item.item_id}
+            text={body}
+            streaming={!finished && idx === segments.length - 1}
+            onPreviewFile={onPreviewFile}
+            onOpenExternal={onOpenExternal}
+          />
+        ) : null
+      })}
+      {usage && (
+        <div className="turn-footer">
+          <UsagePill usage={usage}/>
+        </div>
+      )}
+    </div>
+  )
 }

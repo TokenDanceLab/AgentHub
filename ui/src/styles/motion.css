@@ -1,0 +1,245 @@
+/* Centralized motion system (GPU-composited transform/opacity only, zero raw colors).
+ * Follows frequency-aware discipline: high-frequency keyboard surfaces (Command Palette)
+ * stay instant; occasional overlays, popovers, disclosures, and press feedback use crisp
+ * custom ease-out curves under 240ms and honor prefers-reduced-motion. */
+
+@keyframes ah-scrim-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes ah-dialog-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, calc(-50% + 6px)) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes ah-popover-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes ah-popover-out {
+  from {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.97) translateY(1px);
+  }
+}
+
+@keyframes ah-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ah-skeleton-pulse {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 0.85; }
+}
+
+/* Suppress transitions while programmatically snapping themes (mutate class, then release on next frame) */
+.no-transitions,
+.no-transitions *,
+.no-transitions *::before,
+.no-transitions *::after {
+  transition-duration: 0s !important;
+  animation-duration: 0s !important;
+}
+
+@keyframes ah-step-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ah-live-shine {
+  from { background-position: -4.5rem 0, 0 0; }
+  to { background-position: calc(100% + 4.5rem) 0, 0 0; }
+}
+
+@keyframes ah-status-pulse {
+  0%, 40% { opacity: 1; animation-timing-function: steps(6); }
+  50%, 90% { opacity: 0.45; animation-timing-function: steps(6); }
+  100% { opacity: 1; }
+}
+
+/* Tactile press feedback on interactive controls */
+[data-slot="button"] {
+  transition-property: transform, background-color, color, border-color, opacity;
+  transition-duration: var(--dur-press), var(--dur-fast), var(--dur-fast), var(--dur-fast), var(--dur-fast);
+  transition-timing-function: var(--ease-out), ease, ease, ease, ease;
+}
+
+[data-slot="button"]:not(:disabled):active {
+  transform: scale(0.97);
+}
+
+.changes-toggle,
+.model-picker-trigger,
+.settings-segmented button,
+.autonomy-card,
+.mode-pill,
+.resume-pill {
+  transition: transform var(--dur-press) var(--ease-out), background-color var(--dur-fast) ease, color var(--dur-fast) ease, border-color var(--dur-fast) ease;
+}
+
+:is(.changes-toggle, .model-picker-trigger, .settings-segmented button, .autonomy-card, .mode-pill, .resume-pill):not(:disabled):active {
+  transform: scale(0.98);
+}
+
+/* Origin-aware Popovers & Selects (scale from trigger, never from 0) */
+.ah-popover-motion {
+  transform-origin: var(--radix-popover-content-transform-origin);
+}
+
+.ah-popover-motion[data-state="open"] {
+  animation: ah-popover-in 165ms var(--ease-out) both;
+}
+
+.ah-popover-motion[data-state="closed"] {
+  animation: ah-popover-out 110ms var(--ease-out) both;
+}
+
+.ah-select-motion {
+  transform-origin: var(--radix-select-content-transform-origin);
+}
+
+.ah-select-motion[data-state="open"] {
+  animation: ah-popover-in 160ms var(--ease-out) both;
+}
+
+.ah-select-motion[data-state="closed"] {
+  animation: ah-popover-out 105ms var(--ease-out) both;
+}
+
+/* Centered Dialogs & Scrim (Command Palette stays instant for high-frequency Ctrl+K use) */
+.ah-scrim-motion {
+  animation: ah-scrim-in 160ms var(--ease-out) both;
+}
+
+.ah-dialog-motion[data-state="open"] {
+  animation: ah-dialog-in var(--dur-overlay) var(--ease-out) both;
+}
+
+.ah-dialog-palette[data-state="open"],
+.ah-dialog-palette[data-state="closed"] {
+  animation: none;
+}
+
+/* Contextual micro-entrances */
+.approval {
+  animation: ah-fade-up var(--dur-base) var(--ease-out) both;
+}
+
+.agents-detail-body,
+.settings-container > * {
+  animation: ah-fade-up 140ms var(--ease-out) both;
+}
+
+.composer-menu {
+  transform-origin: bottom center;
+  animation: ah-popover-in 130ms var(--ease-out) both;
+}
+
+.thread-find {
+  transform-origin: top right;
+  animation: ah-popover-in 140ms var(--ease-out) both;
+}
+
+/* Subtle loading skeleton for on-demand model discovery */
+.ah-skeleton-stack {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.ah-skeleton {
+  height: 30px;
+  border-radius: 7px;
+  background: var(--muted);
+  animation: ah-skeleton-pulse 1.35s var(--ease-in-out) infinite;
+}
+
+.ah-skeleton-sm {
+  width: 68%;
+}
+
+/* Smooth switch thumb kinematics */
+.settings-switch-thumb {
+  transition: transform 180ms var(--ease-out);
+}
+
+.worklog-item {
+  animation: ah-step-in 180ms var(--ease-out) both;
+}
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .ah-live-shine {
+    color: transparent;
+    background-image:
+      linear-gradient(to right, transparent, var(--foreground), transparent),
+      linear-gradient(var(--muted-foreground), var(--muted-foreground));
+    background-size: 4.5rem 100%, 100% 100%;
+    background-repeat: no-repeat;
+    background-clip: text;
+    -webkit-background-clip: text;
+    animation: ah-live-shine 2.2s steps(30) infinite;
+  }
+}
+
+.agents-status-dot[data-state="checking"],
+.thread-unread-dot {
+  animation: ah-status-pulse 2.4s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ah-popover-motion,
+  .ah-select-motion,
+  .ah-scrim-motion,
+  .ah-dialog-motion,
+  .approval,
+  .agents-detail-body,
+  .settings-container > *,
+  .composer-menu,
+  .thread-find,
+  .connection-gate-card,
+  .connection-gate-spin,
+  .files-search-bar [data-loading="true"] svg,
+  .ah-skeleton,
+  .worklog-item,
+  .ah-live-shine,
+  .agents-status-dot[data-state="checking"],
+  .thread-unread-dot {
+    animation: none !important;
+  }
+
+  [data-slot="button"]:active,
+  :is(.changes-toggle, .model-picker-trigger, .settings-segmented button, .autonomy-card, .mode-pill, .resume-pill):active {
+    transform: none !important;
+  }
+}

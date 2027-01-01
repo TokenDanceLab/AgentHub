@@ -224,13 +224,38 @@ type approvalStore struct {
 	domain.Store
 	row                  domain.Interaction
 	lookups, creates     int
+	projectLookups       int
+	approveCalls         int
 	grantRun, grantScope string
 	fail                 error
+	approvals            map[string]map[string]bool
+	approvalText         map[string]string
 }
 
 func (s *approvalStore) HasRunGrant(_ context.Context, run, scope string) (bool, error) {
 	s.lookups++
 	return run == s.grantRun && scope == s.grantScope, nil
+}
+
+func (s *approvalStore) ListProjectCommandApprovals(_ context.Context, projectID string) (map[string]bool, error) {
+	s.projectLookups++
+	return s.approvals[projectID], nil
+}
+
+func (s *approvalStore) ApproveProjectCommand(_ context.Context, projectID, hash, text string, _ int64) error {
+	if s.approvals == nil {
+		s.approvals = make(map[string]map[string]bool)
+	}
+	if s.approvals[projectID] == nil {
+		s.approvals[projectID] = make(map[string]bool)
+	}
+	s.approvals[projectID][hash] = true
+	if s.approvalText == nil {
+		s.approvalText = make(map[string]string)
+	}
+	s.approvalText[projectID+"\x00"+hash] = text
+	s.approveCalls++
+	return nil
 }
 func (s *approvalStore) CreateInteraction(_ context.Context, i domain.Interaction) error {
 	s.creates++
@@ -333,6 +358,146 @@ func TestT2RejectsRunGrantsAndFailedCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+func TestProjectCommandApprovalReusesExactNormalizedHash(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	store := &approvalStore{}
+	var b *InteractionBroker
+	b = NewInteractionBroker(store, func(i domain.Interaction) {
+		if err := b.Decide(ctx, i.InteractionID, i.RunID, domain.InteractionStateApprovedOnce, "{}", WithRememberForProject(true)); err != nil {
+			t.Errorf("decide: %v", err)
+		}
+	})
+	hash := CommandHash("go test ./...")
+	if hash != domain.CommandHash("go test ./...") {
+		t.Fatal("command hash drifted from domain.CommandHash(normalized)")
+	}
+	if CommandHash("  go   test ./... ") != hash {
+		t.Fatal("whitespace normalization changed the hash")
+	}
+	if CommandHash("go test ./... -v") == hash || CommandHash("go test ./") == hash {
+		t.Fatal("argument change kept the same command hash")
+	}
+	req := domain.PermissionRequest{
+		Owner: domain.RunIdentity{RunID: "run-1"}, ProjectID: "proj", RuntimeMode: domain.RuntimeModeSupervised,
+		Tier: domain.PermissionTierT1, ScopeKey: "command:test", CommandHash: hash, CommandText: "go test ./...",
+	}
+	o, err := b.RequestPermission(ctx, req)
+	if err != nil || !o.Allow || o.State != domain.InteractionStateApprovedOnce || store.creates != 1 || store.approveCalls != 1 || !store.approvals["proj"][hash] {
+		t.Fatalf("first approval: outcome=%+v err=%v creates=%d approvals=%v", o, err, store.creates, store.approvals)
+	}
+	if got := store.approvalText["proj\x00"+hash]; got != "go test ./..." {
+		t.Fatalf("stored command text = %q", got)
+	}
+	// A later run in the same project with the exact same normalized command is auto-approved.
+	req.Owner.RunID = "run-2"
+	o, err = b.RequestPermission(ctx, req)
+	if err != nil || !o.Allow || store.creates != 1 || store.approveCalls != 1 {
+		t.Fatalf("reused project approval: outcome=%+v err=%v creates=%d", o, err, store.creates)
+	}
+	// Any argument change must prompt again.
+	req.Owner.RunID = "run-3"
+	req.CommandHash = CommandHash("go test ./... -v")
+	req.CommandText = "go test ./... -v"
+	o, err = b.RequestPermission(ctx, req)
+	if err != nil || !o.Allow || store.creates != 2 || !store.approvals["proj"][req.CommandHash] {
+		t.Fatalf("changed argument: outcome=%+v err=%v creates=%d", o, err, store.creates)
+	}
+}
+
+func TestProjectApprovalNeverAppliesToT2(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	hash := CommandHash("go test ./...")
+	store := &approvalStore{approvals: map[string]map[string]bool{"proj": {hash: true}}}
+	pending := make(chan domain.Interaction, 1)
+	var b *InteractionBroker
+	b = NewInteractionBroker(store, func(i domain.Interaction) {
+		pending <- i
+		if err := b.Decide(ctx, i.InteractionID, i.RunID, domain.InteractionStateRejected, "{}"); err != nil {
+			t.Errorf("decide: %v", err)
+		}
+	})
+	done := make(chan domain.InteractionOutcome, 1)
+	go func() {
+		o, err := b.RequestPermission(ctx, domain.PermissionRequest{
+			Owner: domain.RunIdentity{RunID: "run-1"}, ProjectID: "proj", RuntimeMode: domain.RuntimeModeSupervised,
+			Tier: domain.PermissionTierT2, ScopeKey: "command:test", CommandHash: hash, CommandText: "go test ./...",
+		})
+		if err != nil {
+			t.Error(err)
+		}
+		done <- o
+	}()
+	select {
+	case i := <-pending:
+		if i.Tier != domain.PermissionTierT2 {
+			t.Fatalf("unexpected interaction: %+v", i)
+		}
+	case <-ctx.Done():
+		t.Fatal("T2 was auto-approved from project approvals")
+	}
+	if o := <-done; o.Allow || o.State != domain.InteractionStateRejected || store.creates != 1 {
+		t.Fatalf("T2 outcome = %+v", o)
+	}
+}
+
+func TestRememberForProjectGuards(t *testing.T) {
+	hash := CommandHash("go test ./...")
+	for _, tc := range []struct {
+		name  string
+		req   domain.PermissionRequest
+		state domain.InteractionState
+	}{
+		{"T2 denied", domain.PermissionRequest{Tier: domain.PermissionTierT2, ScopeKey: "command:test", ProjectID: "proj", CommandHash: hash, CommandText: "go test ./..."}, domain.InteractionStateApprovedOnce},
+		{"T1 file write", domain.PermissionRequest{Tier: domain.PermissionTierT1, ScopeKey: "file:write", ProjectID: "proj", CommandHash: hash, CommandText: "go test ./..."}, domain.InteractionStateApprovedOnce},
+		{"missing project", domain.PermissionRequest{Tier: domain.PermissionTierT1, ScopeKey: "command:test", CommandHash: hash, CommandText: "go test ./..."}, domain.InteractionStateApprovedOnce},
+		{"missing hash", domain.PermissionRequest{Tier: domain.PermissionTierT1, ScopeKey: "command:test", ProjectID: "proj", CommandText: "go test ./..."}, domain.InteractionStateApprovedOnce},
+		{"missing text", domain.PermissionRequest{Tier: domain.PermissionTierT1, ScopeKey: "command:test", ProjectID: "proj", CommandHash: hash}, domain.InteractionStateApprovedOnce},
+		{"rejected with remember", domain.PermissionRequest{Tier: domain.PermissionTierT1, ScopeKey: "command:test", ProjectID: "proj", CommandHash: hash, CommandText: "go test ./..."}, domain.InteractionStateRejected},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+			store := &approvalStore{}
+			pending := make(chan domain.Interaction, 1)
+			b := NewInteractionBroker(store, func(i domain.Interaction) { pending <- i })
+			done := make(chan domain.InteractionOutcome, 1)
+			req := tc.req
+			req.Owner = domain.RunIdentity{RunID: "run-1"}
+			req.RuntimeMode = domain.RuntimeModeSupervised
+			go func() {
+				o, err := b.RequestPermission(ctx, req)
+				if err != nil {
+					t.Error(err)
+				}
+				done <- o
+			}()
+			var i domain.Interaction
+			select {
+			case i = <-pending:
+			case <-ctx.Done():
+				t.Fatal("request was auto-approved")
+			}
+			if err := b.Decide(ctx, i.InteractionID, i.RunID, tc.state, "{}", WithRememberForProject(true)); !domain.HasCode(err, domain.ErrCodeInvalidRequest) {
+				t.Fatalf("remember_for_project err = %v, want INVALID_REQUEST", err)
+			}
+			if store.approveCalls != 0 || len(store.approvals) != 0 {
+				t.Fatalf("invalid remember_for_project persisted approval: %+v", store.approvals)
+			}
+			if store.row.State != domain.InteractionStatePending {
+				t.Fatalf("invalid option still changed interaction state: %s", store.row.State)
+			}
+			if err := b.Decide(ctx, i.InteractionID, i.RunID, domain.InteractionStateRejected, "{}"); err != nil {
+				t.Fatal(err)
+			}
+			if o := <-done; o.Allow || o.State != domain.InteractionStateRejected {
+				t.Fatalf("outcome = %+v", o)
+			}
+		})
+	}
+}
+
 func TestCancelledAndExpired(t *testing.T) {
 	for _, state := range []domain.InteractionState{domain.InteractionStateCancelled, domain.InteractionStateExpired} {
 		t.Run(string(state), func(t *testing.T) {

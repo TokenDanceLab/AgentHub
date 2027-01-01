@@ -131,7 +131,7 @@ func TestStoreOpenAndLock(t *testing.T) {
 	} {
 		equal(t, scalar[string](t, s, "PRAGMA "+p.name), p.want)
 	}
-	equal(t, scalar[int](t, s, "SELECT count(*) FROM pragma_table_list WHERE schema='main' AND strict=1"), 12)
+	equal(t, scalar[int](t, s, "SELECT count(*) FROM pragma_table_list WHERE schema='main' AND strict=1"), 13)
 	equal(t, s.db.Stats().MaxOpenConnections, 1)
 	s.db.SetMaxIdleConns(0)
 	equal(t, scalar[int](t, s, "PRAGMA foreign_keys"), 1)

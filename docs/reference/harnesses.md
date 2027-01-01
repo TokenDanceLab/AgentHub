@@ -17,7 +17,7 @@ AgentHub 用 Profile 描述如何启动本机运行器，用驱动处理协议�
 | `tdagent-acp` | `tdagent acp` | ACP |
 | `pi` | `pi -p --mode json {{prompt}}` | CLI，stream-json |
 
-自定义或实验性 CLI（如本地包装脚本）仍可通过 `--harnesses <file>` 按需注册，不默认放入内置列表。
+自定义或实验性 CLI/ACP 运行器可通过两种方式注册：启动参数 `--harnesses <file>`，或通过设置页 / `PATCH /v2/environment/settings` 写入 `custom_harnesses` 即时热生效（无需重启引擎，且不可覆盖内置 ID）。
 
 配置文件接受 JSON 数组或 `{"profiles":[…]}`。按顺序合并同 ID 的配置，省略的字段通常沿用已有值，数组整体替换，`[]` 清空该字段。顶层空列表保留内置项。单个 Profile 的未知字段会报错。下面的配置把 TokenDance Agent 切换到离线模式，并清空它的认证变量列表。安装与运行见[快速上手](../developer-quickstart.md#试用-tokendance-agent)。
 
@@ -48,11 +48,11 @@ AgentHub 用 Profile 描述如何启动本机运行器，用驱动处理协议�
 
 ## 按需探测、模型发现与续接
 
-引擎启动时不主动拉起任何运行器子进程。`GET /v2/snapshot` 仅做无进程派生的 `PATH` 可执行文件检查（`harness_installed`），配合 `environment.settings.enabled_harnesses` 让用户按需接入和启用运行器。
+引擎启动时不主动拉起任何运行器子进程。`GET /v2/snapshot` 仅做无进程派生的 `PATH` 可执行文件检查（`harness_installed`），并即时从本地配置文件（如 `~/.codex/config.toml`、`~/.claude/settings.json`、`~/.config/opencode/opencode.json`、`~/.pi/agent/models.json`）与数据目录磁盘缓存 `harness-probe-cache.json` 回填 `harness_status`（只保存模型、思考强度、版本、探测时间等非密目录字段），配合 `environment.settings.enabled_harnesses` 让用户按需接入和启用运行器。
 
-仅当用户在模型选择器中点选某个运行器，或在 Agents 面板中点击单条检查时，前端才对单个运行器调用 `POST /v2/harnesses/{id}/probe`，引擎将结果缓存在内存并随快照返回（`harness_status`）：
+查看或选中单个已安装运行器时，前端自动对它调用一次 `POST /v2/harnesses/{id}/probe`：在 Agents 面板打开或切换当前查看的运行器时按单个运行器触发，在模型选择器中点选某个运行器时同理，从不批量探测未查看的兄弟运行器；面板中的「检查 / 重新检查」可随时手动重探。引擎经 [ProviderAdapter](../../engine/internal/harness/provider.go) 汇总本地配置回退与进程发现，并统一归一化为驼峰模型显示名与厂商标识（`vendor`），缓存至内存、持久化到 `harness-probe-cache.json` 且随快照返回（`harness_status`）。命中本地配置或磁盘缓存的条目会标出「已从本地配置加载」或「已缓存 · {age}」，无需先等待子进程：
 
-- **CLI 探测**：只解析可执行文件；对 `pi` 额外暴露已知的思考强度等级（`off` / `minimal` / `low` / `medium` / `high` / `xhigh`），运行轮次时通过 `--model` 与 `--thinking` 透传。
+- **CLI 探测**：只解析可执行文件；对 `pi` 由 [内置适配器](../../engine/internal/harness/providers_builtin.go) 读取本地 `settings.json` / `models.json` 并暴露思考强度等级（`off` / `minimal` / `low` / `medium` / `high` / `xhigh`），运行轮次时通过 `--model` 与 `--thinking` 透传。
 - **ACP 探测与模型发现**：在临时目录启动单次进程（带该 Profile 显式声明的 `auth_env_keys`），执行 `initialize` 协商能力，并尝试打开临时会话（若返回 JSON-RPC `-32000` 且对端声明 `authMethods`，尝试非交互 `authenticate` 后重试一次）以解析 `configOptions` 中的模型列表（`category="model"`）与思考强度（`category="thought_level"` / `"thinking"`）；若对端声明 `sessionCapabilities.close`，随即关闭临时会话释放资源。若仍需登录，`available` 为 `true` 且 `auth_required` 为 `true`，提示用户先在终端完成对应登录（如 `claude login`、`codex login`、`agy acp --login`）。
 
 [ACP 驱动](../../engine/internal/harness/acp/driver.go)通过标准输入输出通信（Windows 下后台子进程均使用 `CREATE_NO_WINDOW`，不弹出控制台黑框），每轮通过 `initialize` 重新握手，双方协议版本必须匹配。新会话使用 `session/new`（必要时执行 `authenticate`）。若线程或本次 Run 指定了 `model` 或 `reasoning_effort` 且与会话当前值不同，驱动在发送 `session/prompt` 之前调用 `session/set_config_option` 下发配置。设置 `resume_session: true` 时引擎仅查看同一 Thread、同一运行器的最近一轮 Agent 记录。最近一轮没有可续接的引用时，不能回退到更早的会话。

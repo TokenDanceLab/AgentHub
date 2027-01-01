@@ -27,6 +27,9 @@ export type HostBootstrap = {
   demoMode: boolean
   demoThreadID?: string
   canExitDemo?: boolean
+  appVersion?: string
+  dataDir?: string
+  openedFolder?: string
   recovery?: { state: WorkbenchState; save: (state: WorkbenchState) => void }
 }
 
@@ -36,6 +39,9 @@ type DesktopBootstrapResponse = {
   demo_mode?: boolean
   demo_thread_id?: string
   can_exit_demo?: boolean
+  app_version?: string
+  data_dir?: string
+  opened_folder?: string
 }
 
 function getMyGoRuntime(): MyGoRuntime | null {
@@ -60,6 +66,9 @@ async function connectDesktop(rt: MyGoRuntime, info: DesktopBootstrapResponse): 
     demoMode: Boolean(info.demo_mode),
     demoThreadID: info.demo_thread_id || undefined,
     canExitDemo: info.can_exit_demo || undefined,
+    appVersion: info.app_version || undefined,
+    dataDir: info.data_dir || undefined,
+    openedFolder: info.opened_folder || undefined,
     recovery: restored?.page ? {
       state: restored.state,
       save(state) {
@@ -120,6 +129,27 @@ export async function openTerminal(path: string): Promise<void> {
   await rt.call('HostService.OpenTerminal', path)
 }
 
+export async function openDataDirectory(): Promise<void> {
+  const rt = getMyGoRuntime()
+  if (!rt) return
+  await rt.call('HostService.OpenDataDir')
+}
+
+export function isDesktopHost(): boolean {
+  return getMyGoRuntime() !== null
+}
+
+export async function sendDesktopNotification(title: string, body: string): Promise<boolean> {
+  const rt = getMyGoRuntime()
+  if (!rt) return false
+  try {
+    await rt.call('HostService.Notify', title, body)
+    return true
+  } catch {
+    return false
+  }
+}
+
 export async function openExternalUrl(url: string): Promise<void> {
   const rt = getMyGoRuntime()
   if (rt) {
@@ -127,6 +157,24 @@ export async function openExternalUrl(url: string): Promise<void> {
     return
   }
   window.open(url, '_blank', 'noopener,noreferrer')
+}
+
+export async function openWorkspaceFile(path: string): Promise<boolean> {
+  const rt = getMyGoRuntime()
+  if (!rt) return false
+  await rt.call('HostService.OpenFile', path)
+  return true
+}
+
+export function setDesktopAttentionCount(count: number): void {
+  const rt = getMyGoRuntime()
+  if (!rt) return
+  const next = Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0
+  try {
+    void Promise.resolve(rt.call('HostService.SetAttentionCount', next)).catch(() => {})
+  } catch {
+    // Best-effort: syncing the attention badge must never break the workbench.
+  }
 }
 
 export const desktopWindow = {

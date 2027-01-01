@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"cmp"
 	"context"
 	"io"
 	"os"
@@ -10,25 +11,132 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
 )
 
-// Registry is configured at startup, then shared read-only across runs.
+var validCustomHarnessID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$`)
+
+// Registry holds built-in + startup profiles alongside hot-reloaded custom profiles.
 type Registry struct {
+	mu       sync.RWMutex
+	base     []domain.HarnessProfile
 	profiles []domain.HarnessProfile
 	drivers  map[string]domain.HarnessDriver
 }
 
 func NewRegistry(profiles []domain.HarnessProfile, drivers ...domain.HarnessDriver) *Registry {
-	r := &Registry{profiles: cloneProfiles(profiles), drivers: make(map[string]domain.HarnessDriver)}
+	base := cloneProfiles(profiles)
+	r := &Registry{base: base, profiles: cloneProfiles(base), drivers: make(map[string]domain.HarnessDriver)}
 	for _, d := range drivers {
 		r.Register(d)
 	}
 	return r
 }
 
-func (r *Registry) Register(d domain.HarnessDriver) { r.drivers[d.Protocol()] = d }
+func (r *Registry) Register(d domain.HarnessDriver) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.drivers[d.Protocol()] = d
+}
+
+// HasDriver reports whether a runtime driver is registered for protocol.
+func (r *Registry) HasDriver(protocol string) bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	_, ok := r.drivers[strings.ToLower(strings.TrimSpace(protocol))]
+	return ok
+}
+
+// ValidateCustomProfiles normalizes user-defined harness profiles and rejects
+// collisions with base/built-in IDs or invalid protocols.
+func (r *Registry) ValidateCustomProfiles(in []domain.HarnessProfile) ([]domain.HarnessProfile, error) {
+	r.mu.RLock()
+	baseIDs := make(map[string]struct{}, len(r.base))
+	for _, p := range r.base {
+		baseIDs[p.ID] = struct{}{}
+	}
+	r.mu.RUnlock()
+
+	out := make([]domain.HarnessProfile, 0, len(in))
+	seen := make(map[string]struct{}, len(in))
+	for _, raw := range in {
+		id := strings.TrimSpace(raw.ID)
+		if !validCustomHarnessID.MatchString(id) {
+			return nil, domain.NewError(domain.ErrCodeInvalidRequest, "invalid custom harness id: "+id)
+		}
+		if _, builtIn := baseIDs[id]; builtIn {
+			return nil, domain.NewError(domain.ErrCodeInvalidRequest, "custom harness id conflicts with built-in harness: "+id)
+		}
+		if _, dup := seen[id]; dup {
+			return nil, domain.NewError(domain.ErrCodeInvalidRequest, "duplicate custom harness id: "+id)
+		}
+		seen[id] = struct{}{}
+		proto := strings.ToLower(strings.TrimSpace(raw.Protocol))
+		if proto == "" || (!r.HasDriver(proto) && proto != "acp" && proto != "cli") {
+			return nil, domain.NewError(domain.ErrCodeInvalidRequest, "unsupported custom harness protocol: "+proto)
+		}
+		exe := strings.TrimSpace(raw.Executable)
+		if exe == "" {
+			return nil, domain.NewError(domain.ErrCodeInvalidRequest, "custom harness executable is required")
+		}
+		p := domain.HarnessProfile{
+			ID:           id,
+			DisplayName:  cmp.Or(strings.TrimSpace(raw.DisplayName), id),
+			Protocol:     proto,
+			Executable:   exe,
+			Args:         cleanStringSlice(raw.Args),
+			AuthEnvKeys:  cleanStringSlice(raw.AuthEnvKeys),
+			ConfigPaths:  cleanStringSlice(raw.ConfigPaths),
+			Capabilities: raw.Capabilities,
+			Custom:       true,
+		}
+		if proto == "acp" {
+			p.PromptMode = "acp"
+			p.OutputFormat = "acp"
+			p.Capabilities.Streaming = true
+			p.Capabilities.InteractivePermissions = true
+			p.Capabilities.SessionResume = true
+		} else {
+			p.PromptMode = cmp.Or(strings.TrimSpace(raw.PromptMode), "arg")
+			p.OutputFormat = cmp.Or(strings.TrimSpace(raw.OutputFormat), "text")
+			if (p.PromptMode != "arg" && p.PromptMode != "stdin") || (p.OutputFormat != "text" && p.OutputFormat != "stream-json") {
+				return nil, domain.NewError(domain.ErrCodeInvalidRequest, "invalid CLI modes for custom harness "+id)
+			}
+			p.Capabilities = domain.HarnessCapabilities{Streaming: true}
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+func cleanStringSlice(in []string) []string {
+	if len(in) == 0 {
+		return nil
+	}
+	var out []string
+	for _, s := range in {
+		if t := strings.TrimSpace(s); t != "" {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+func (r *Registry) SetCustomProfiles(custom []domain.HarnessProfile) error {
+	normalized, err := r.ValidateCustomProfiles(custom)
+	if err != nil {
+		return err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	combined := make([]domain.HarnessProfile, 0, len(r.base)+len(normalized))
+	combined = append(combined, cloneProfiles(r.base)...)
+	combined = append(combined, cloneProfiles(normalized)...)
+	r.profiles = combined
+	return nil
+}
 
 func cloneProfiles(in []domain.HarnessProfile) []domain.HarnessProfile {
 	out := slices.Clone(in)
@@ -36,11 +144,21 @@ func cloneProfiles(in []domain.HarnessProfile) []domain.HarnessProfile {
 		out[i].Args = slices.Clone(p.Args)
 		out[i].ConfigPaths = slices.Clone(p.ConfigPaths)
 		out[i].AuthEnvKeys = slices.Clone(p.AuthEnvKeys)
+		if p.SetupHints != nil {
+			h := *p.SetupHints
+			out[i].SetupHints = &h
+		}
 	}
 	return out
 }
-func (r *Registry) List() []domain.HarnessProfile { return cloneProfiles(r.profiles) }
+func (r *Registry) List() []domain.HarnessProfile {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return cloneProfiles(r.profiles)
+}
 func (r *Registry) Get(id string) (domain.HarnessProfile, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	for i, p := range r.profiles {
 		if p.ID == id {
 			return cloneProfiles(r.profiles[i : i+1])[0], true
@@ -49,8 +167,18 @@ func (r *Registry) Get(id string) (domain.HarnessProfile, bool) {
 	return domain.HarnessProfile{}, false
 }
 func (r *Registry) resolve(id string) (domain.HarnessProfile, domain.HarnessDriver, error) {
-	p, ok := r.Get(id)
-	if !ok {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var p domain.HarnessProfile
+	found := false
+	for i, cand := range r.profiles {
+		if cand.ID == id {
+			p = cloneProfiles(r.profiles[i : i+1])[0]
+			found = true
+			break
+		}
+	}
+	if !found {
 		return p, nil, domain.NewError(domain.ErrCodeHarnessUnavailable, "unknown harness")
 	}
 	d := r.drivers[p.Protocol]
@@ -64,7 +192,9 @@ func (r *Registry) Probe(ctx context.Context, id string) (domain.ProbeResult, er
 	if err != nil {
 		return domain.ProbeResult{HarnessID: id, Protocol: p.Protocol, Reason: err.Error()}, err
 	}
-	return d.Probe(ctx, p)
+	res, err := d.Probe(ctx, p)
+	NormalizeProbeResult(&res, userHomeDir())
+	return res, err
 }
 func (r *Registry) RunTurn(ctx context.Context, id string, req domain.TurnRequest, sink domain.TurnSink) (domain.TurnResult, error) {
 	p, d, err := r.resolve(id)

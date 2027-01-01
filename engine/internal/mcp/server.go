@@ -27,7 +27,8 @@ type Server struct {
 }
 
 func NewServer(threadID string, client Client) (*Server, error) {
-	if strings.TrimSpace(threadID) == "" || client == nil {
+	threadID = strings.TrimSpace(threadID)
+	if threadID == "" || client == nil {
 		return nil, errors.New("mcp: thread ID and client are required")
 	}
 	return &Server{threadID: threadID, client: client}, nil
@@ -164,6 +165,7 @@ func (s *Server) handle(ctx context.Context, line jsontext.Value) object {
 			"protocolVersion": params.Version,
 			"capabilities":    object{"tools": object{}},
 			"serverInfo":      object{"name": "agenthub-mcp", "version": "1"},
+			"instructions":    "Scoped to one bound AgentHub thread. Call get_thread_status first, then stage_revision, run_check or get_revision_diff on that thread only. Approval and delivery are not available through this server.",
 		}
 	case "ping":
 		result = object{}

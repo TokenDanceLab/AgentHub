@@ -26,11 +26,22 @@ type renderRecovery struct {
 	loadURL  func(string) error
 	confirm  func() bool
 	retry    *mygo.MenuItem
+	entry    string
 	attempts int
 	state    recoveryState
 }
 
-func watchRenderer(w *mygo.Window) *renderRecovery {
+func recoverableCrash(reason string) bool {
+	// Windows WebView2 reports "browser-exited"/"crashed"; WebKitGTK reports
+	// "crashed"/"exceeded memory limit"; WKWebView reports "terminated".
+	switch reason {
+	case "browser-exited", "crashed", "exceeded memory limit", "terminated":
+		return true
+	}
+	return false
+}
+
+func watchRenderer(w *mygo.Window, entry string) *renderRecovery {
 	r := newRenderRecovery(mygo.App.WhenReady, w.Page().LoadURL, func() bool {
 		result, err := mygo.Dialog.Message(mygo.MessageOptions{
 			Parent: w, Type: mygo.MessageWarning, Title: "AgentHub",
@@ -40,6 +51,9 @@ func watchRenderer(w *mygo.Window) *renderRecovery {
 		})
 		return err == nil && result.Button == 0
 	})
+	if entry != "" {
+		r.entry = entry
+	}
 	w.Page().OnRenderProcessGone(r.gone)
 	w.Page().OnDidFinishLoad(r.loaded)
 	w.Page().OnDidFailLoad(r.failed)
@@ -53,7 +67,7 @@ func watchRenderer(w *mygo.Window) *renderRecovery {
 }
 
 func newRenderRecovery(post func(func()), loadURL func(string) error, confirm func() bool) *renderRecovery {
-	r := &renderRecovery{post: post, loadURL: loadURL, confirm: confirm}
+	r := &renderRecovery{post: post, loadURL: loadURL, confirm: confirm, entry: workbenchURL}
 	// WebView2 controller creation can fail without a navigation event.
 	// Keep a native retry available until the workbench actually loads.
 	r.retry = &mygo.MenuItem{
@@ -70,8 +84,7 @@ func newRenderRecovery(post func(func()), loadURL func(string) error, confirm fu
 func (r *renderRecovery) stop() { r.state = stopped }
 
 func (r *renderRecovery) gone(reason string) {
-	switch reason {
-	case "browser-exited", "crashed":
+	if recoverableCrash(reason) {
 		r.schedule(reason)
 	}
 }
@@ -123,9 +136,9 @@ func (r *renderRecovery) schedule(reason string) {
 
 func (r *renderRecovery) reload() {
 	r.state = loading
-	// LoadURL recreates a lost WebView2 in this window. Always start a
-	// fresh navigation to the trusted entry point, never replay history.
-	if err := r.loadURL(workbenchURL); err != nil {
+	// LoadURL recreates a lost renderer in this window. Always start a fresh
+	// navigation to the trusted entry point, never replay history.
+	if err := r.loadURL(r.entry); err != nil {
 		r.schedule("reload-failed")
 	}
 }

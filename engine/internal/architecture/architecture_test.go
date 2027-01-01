@@ -40,10 +40,12 @@ var packages = map[string][]string{
 	"internal/harness/cli":  {domain, proc, harness},
 	"internal/harness/rpc":  {domain, proc, harness},
 	"internal/adapter/git":  {domain, proc, repo + "pkg/worktree", repo + "pkg/pathguard"},
+	"internal/workspace":    {domain, repo + "pkg/pathguard"},
+	"internal/eventbus":     {domain},
 	"internal/server":       {domain},
 	"internal/mcp":          {domain},
-	"internal/app":          {domain, proc, harness, harness + "/acp", harness + "/cli", engine + "internal/adapter/git"},
-	"embedded":              {domain, proc, harness, engine + "internal/app", engine + "internal/adapter/git", engine + "internal/reconcile", engine + "internal/server", engine + "internal/store"},
+	"internal/app":          {domain, proc, harness, engine + "internal/eventbus"},
+	"embedded":              {domain, proc, harness, harness + "/acp", harness + "/cli", engine + "internal/app", engine + "internal/adapter/git", engine + "internal/workspace", engine + "internal/eventbus", engine + "internal/reconcile", engine + "internal/server", engine + "internal/store"},
 	"cmd/agenthub":          {engine + "embedded"},
 	"internal/architecture": nil,
 }
@@ -132,6 +134,8 @@ func scan(root string, shared bool) []string {
 		seen["internal/harness/acp"] = false
 		seen["internal/harness/cli"] = false
 		seen["internal/adapter/git"] = false
+		seen["internal/workspace"] = false
+		seen["internal/eventbus"] = false
 		seen["internal/server"] = false
 		seen["internal/mcp"] = false
 		seen["internal/architecture"] = false
@@ -268,6 +272,8 @@ func TestGuardFixtures(t *testing.T) {
 		write(root, "internal/harness/acp/a.go", fmt.Sprintf("package acp\nimport %q", acp))
 		write(root, "internal/harness/cli/doc.go", "package cli")
 		write(root, "internal/adapter/git/doc.go", "package gitadapter")
+		write(root, "internal/workspace/doc.go", "package workspace")
+		write(root, "internal/eventbus/doc.go", "package eventbus")
 		write(root, "internal/server/doc.go", "package server")
 		write(root, "internal/mcp/doc.go", fmt.Sprintf("package mcp\nimport %q", domain))
 		write(root, "internal/reconcile/doc.go", fmt.Sprintf("package reconcile\nimport %q", domain))
@@ -295,6 +301,9 @@ func TestGuardFixtures(t *testing.T) {
 		{"sdk", "internal/harness/cli/c.go", acp},
 		{"driver", "internal/harness/rpc/r.go", harness + "/cli"},
 		{"server-adapter", "internal/server/s.go", engine + "internal/adapter/git"},
+		{"app-git-adapter", "internal/app/a.go", engine + "internal/adapter/git"},
+		{"app-acp-driver", "internal/app/a.go", harness + "/acp"},
+		{"workspace-git", "internal/workspace/w.go", engine + "internal/adapter/git"},
 		{"mcp-store", "internal/mcp/m.go", engine + "internal/store"},
 		{"direct-pkg", "cmd/agenthub/main.go", repo + "pkg/pathguard"},
 		{"cgo", "internal/architecture/c.go", "C"},

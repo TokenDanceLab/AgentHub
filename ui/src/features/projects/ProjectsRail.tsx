@@ -1,54 +1,54 @@
 import { useState } from 'react'
 import {
-  ChevronRight, CircleCheck, CircleDashed, CircleDot, Ellipsis, Folder, FolderGit2, FolderOpen,
-  FolderPlus, Folders, GitBranch, LoaderCircle, Pin, PinOff, Plus, Search, Settings2,
+  ChevronRight, CircleCheck, CircleDashed, CircleDot, Copy, Ellipsis, Folder, FolderGit2, FolderOpen,
+  FolderPlus, Folders, GitBranch, ListFilter, LoaderCircle, PencilLine, Pin, PinOff, Plus, Search, Settings2,
   ShieldAlert, Sparkles, Terminal, Trash2, TriangleAlert,
 } from 'lucide-react'
+import { ModelIcon } from '@/components/HarnessIcon'
 import {
   Button, Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, Input,
   Popover, PopoverContent, PopoverTrigger,
 } from '@/components/ui'
 import { api, ApiError, type Project, type Thread } from '@/lib/api'
+import { useI18n, type MessageKey } from '@/i18n'
+import { formatModelName } from '@/lib/modelFormat'
+import { modKeyLabel } from '@/lib/platform'
+import { useNow } from '@/lib/useNow'
 import { useControls } from '../shell/controls'
+import { formatRelativeTime } from './relativeTime'
+
+type Translate = (key: MessageKey, vars?: Record<string, string | number>) => string
 
 export function projectName(project: Project) {
   return project.name?.trim() || project.workspace_root.split(/[\\/]/).filter(Boolean).at(-1) || project.workspace_root
 }
 
-function relativeTime(ms?: number) {
-  if (!ms) return ''
-  const sec = Math.max(0, Math.floor((Date.now() - ms) / 1000))
-  if (sec < 60) return 'now'
-  const min = Math.floor(sec / 60)
-  if (min < 60) return min + 'm'
-  const hr = Math.floor(min / 60)
-  if (hr < 24) return hr + 'h'
-  const day = Math.floor(hr / 24)
-  if (day < 30) return day + 'd'
-  return Math.floor(day / 30) + 'mo'
+const statusLabelKeys: Record<string, MessageKey> = {
+  active: 'status.ready',
+  open: 'status.ready',
+  waiting_interaction: 'status.needs_input',
+  running: 'status.running',
+  checking: 'status.checking',
+  failed: 'status.failed',
+  interrupted: 'status.interrupted',
+  cancelled: 'status.stopped',
+  capture_failed: 'status.failed',
+  draft: 'status.changes_ready',
+  verified: 'status.checks_passed',
+  approved: 'status.approved',
+  check_failed: 'status.check_failed',
+  rerun_required: 'status.rerun_needed',
+  stale: 'status.updated',
+  uncertain: 'status.verify_ship',
+  delivered: 'status.shipped',
+  settled: 'status.shipped',
+  rejected: 'status.rejected',
+  archived: 'status.archived',
 }
 
-const statusLabels: Record<string, string> = {
-  active: 'Ready',
-  open: 'Ready',
-  waiting_interaction: 'Needs input',
-  running: 'Running',
-  checking: 'Checking',
-  failed: 'Failed',
-  interrupted: 'Interrupted',
-  cancelled: 'Stopped',
-  capture_failed: 'Failed',
-  draft: 'Changes ready',
-  verified: 'Checks passed',
-  approved: 'Approved',
-  check_failed: 'Check failed',
-  rerun_required: 'Rerun needed',
-  stale: 'Updated',
-  uncertain: 'Verify ship',
-  delivered: 'Shipped',
-  settled: 'Shipped',
-  rejected: 'Rejected',
-  archived: 'Archived',
+function statusLabel(state: string, t: Translate) {
+  const key = statusLabelKeys[state]
+  return key ? t(key) : state.replaceAll('_', ' ')
 }
 
 function ThreadStatus({ state }: { state: string }) {
@@ -82,6 +82,7 @@ export function ProjectsRail({
   openProjectSettings,
   onOpenDirectory,
   onOpenTerminal,
+  unreadThreadIds,
   desktop,
   demo,
 }: {
@@ -92,15 +93,58 @@ export function ProjectsRail({
   openProjectSettings: (project: Project) => void
   onOpenDirectory: (path: string) => void
   onOpenTerminal: (path: string) => void
+  unreadThreadIds?: ReadonlySet<string>
   desktop: boolean
   demo: boolean
 }) {
   const { snapshot, locked, submit, draftProjectID, select } = useControls()
-  const projects = (snapshot?.projects ?? []).filter(p => p.state !== 'archived')
-  const threads = (snapshot?.threads ?? []).filter(t => t.state !== 'archived')
+  const { t } = useI18n()
+  const now = useNow()
+  const projects = (snapshot?.projects ?? [])
+    .filter(p => p.state !== 'archived')
+    .map((project, index) => ({ project, index }))
+    .sort((a, b) => Number(Boolean(b.project.pinned)) - Number(Boolean(a.project.pinned)) || a.index - b.index)
+    .map(({ project }) => project)
+  const threads = (snapshot?.threads ?? []).filter(thread => thread.state !== 'archived')
   const [closed, setClosed] = useState<Set<string>>(() => new Set())
   const [dirtyConfirm, setDirtyConfirm] = useState<Thread | null>(null)
   const [menuProjectId, setMenuProjectId] = useState<string | null>(null)
+  const [menuThreadId, setMenuThreadId] = useState<string | null>(null)
+  const [renamingId, setRenamingId] = useState<string | null>(null)
+  const [renameText, setRenameText] = useState('')
+  const [filterMode, setFilterMode] = useState<'all' | 'active' | 'attention'>('all')
+
+  const matchesFilter = (thread: Thread) => {
+    if (filterMode === 'all') return true
+    const st = snapshot?.thread_summaries?.[thread.thread_id]?.badge || thread.state
+    if (filterMode === 'active') return st === 'running' || st === 'checking'
+    return ['waiting_interaction', 'failed', 'interrupted', 'capture_failed', 'check_failed', 'uncertain', 'rerun_required'].includes(st)
+  }
+
+  const cycleFilter = () => {
+    setFilterMode(prev => (prev === 'all' ? 'active' : prev === 'active' ? 'attention' : 'all'))
+  }
+
+  const filterLabel =
+    filterMode === 'active'
+      ? t('rail.filterActive')
+      : filterMode === 'attention'
+        ? t('rail.filterAttention')
+        : t('rail.filterAll')
+  const [dirtyBodyBefore, dirtyBodyAfter = ''] = t('rail.dirtyBody').split('{title}')
+
+  function startRename(thread: Thread) {
+    setMenuThreadId(null)
+    setRenamingId(thread.thread_id)
+    setRenameText(thread.title)
+  }
+
+  function commitRename(thread: Thread) {
+    const next = renameText.trim()
+    setRenamingId(null)
+    if (!next || next === thread.title) return
+    void submit(() => api.updateThread(thread.thread_id, { title: next }))
+  }
 
   function toggleProject(id: string) {
     setClosed(prev => {
@@ -133,22 +177,38 @@ export function ProjectsRail({
   }
 
   return (
-    <nav aria-label="Projects and threads" className="projects-nav">
+    <nav aria-label={t('nav.projectsAndThreads')} className="projects-nav">
       <div className="rail-tools">
-        <button type="button" className="rail-search" aria-label="Search commands and threads" onClick={search}>
+        <button type="button" className="rail-search" aria-label={t('nav.searchCommandsAndThreads')} onClick={search}>
           <Search size={14}/>
-          <span>Search</span>
-          <kbd className="ml-auto">Ctrl K</kbd>
+          <span>{t('nav.search')}</span>
+          <kbd className="ml-auto">{modKeyLabel()} K</kbd>
         </button>
+        <Button
+          size="icon-xs"
+          variant={filterMode === 'all' ? 'ghost' : 'secondary'}
+          aria-label={`${t('rail.filterThreads')}: ${filterLabel}`}
+          title={`${t('rail.filterThreads')}: ${filterLabel}`}
+          onClick={cycleFilter}
+        >
+          <ListFilter size={13}/>
+        </Button>
       </div>
 
+      {filterMode !== 'all' && (
+        <div className="rail-filter-banner">
+          <span>{filterLabel}</span>
+          <button type="button" onClick={() => setFilterMode('all')}>{t('rail.filterAll')}</button>
+        </div>
+      )}
+
       <div className="rail-section-head">
-        <span>Projects</span>
+        <span>{t('nav.projects')}</span>
         <Button
           size="icon-xs"
           variant="ghost"
-          title={demo ? 'Demo uses a temporary folder' : 'Open folder'}
-          aria-label="Open folder"
+          title={demo ? t('rail.demoTempFolder') : t('nav.openFolder')}
+          aria-label={t('nav.openFolder')}
           disabled={locked || demo}
           onClick={addFolder}
         >
@@ -159,12 +219,14 @@ export function ProjectsRail({
       <div className="rail-list">
         {!projects.length && (
           <p className="px-3 py-4 text-xs text-subtle-foreground">
-            Open any local folder to start a thread.
+            {t('rail.emptyProjects')}
           </p>
         )}
 
         {projects.map(project => {
-          const items = threads.filter(t => t.project_id === project.project_id)
+          const projectThreads = threads.filter(item => item.project_id === project.project_id)
+          const items = projectThreads.filter(matchesFilter)
+          if (filterMode !== 'all' && !items.length) return null
           const expanded = !closed.has(project.project_id)
           const isDraftingHere = draftProjectID === project.project_id
           return (
@@ -181,12 +243,15 @@ export function ProjectsRail({
                   <ProjectIcon project={project}/>
                   <span className="truncate">{projectName(project)}</span>
                 </button>
+                {projectThreads.length > 0 && (
+                  <span className="project-count">{projectThreads.length}</span>
+                )}
                 <div className="project-actions">
                   <Button
                     size="icon-xs"
                     variant="ghost"
-                    aria-label={'New thread in ' + projectName(project)}
-                    title="New thread"
+                    aria-label={t('nav.newThreadIn', { project: projectName(project) })}
+                    title={t('nav.newThread')}
                     disabled={locked}
                     onClick={() => newThread(project.project_id)}
                   >
@@ -197,8 +262,8 @@ export function ProjectsRail({
                       <Button
                         size="icon-xs"
                         variant="ghost"
-                        aria-label={'Project options for ' + projectName(project)}
-                        title="Project options"
+                        aria-label={t('rail.projectOptionsFor', { project: projectName(project) })}
+                        title={t('rail.projectOptions')}
                       >
                         <Ellipsis size={14}/>
                       </Button>
@@ -208,10 +273,10 @@ export function ProjectsRail({
                         {desktop && (
                           <>
                             <button type="button" className="project-menu-item" onClick={() => { setMenuProjectId(null); onOpenDirectory(project.workspace_root) }}>
-                              <FolderOpen size={14}/> Open folder
+                              <FolderOpen size={14}/> {t('nav.openFolder')}
                             </button>
                             <button type="button" className="project-menu-item" onClick={() => { setMenuProjectId(null); onOpenTerminal(project.workspace_root) }}>
-                              <Terminal size={14}/> Open terminal
+                              <Terminal size={14}/> {t('nav.openTerminal')}
                             </button>
                           </>
                         )}
@@ -220,24 +285,24 @@ export function ProjectsRail({
                             setMenuProjectId(null)
                             void submit(() => api.initProjectGit(project.project_id))
                           }}>
-                            <GitBranch size={14}/> Initialize Git
+                            <GitBranch size={14}/> {t('rail.initGit')}
                           </button>
                         )}
                         <button type="button" className="project-menu-item" onClick={() => { setMenuProjectId(null); openProjectSettings(project) }}>
-                          <Settings2 size={14}/> Project settings
+                          <Settings2 size={14}/> {t('rail.projectSettings')}
                         </button>
                         <button type="button" className="project-menu-item" disabled={locked} onClick={() => {
                           setMenuProjectId(null)
                           void submit(() => api.updateProject(project.project_id, { pinned: !project.pinned }))
                         }}>
-                          {project.pinned ? <><PinOff size={14}/> Unpin</> : <><Pin size={14}/> Pin to top</>}
+                          {project.pinned ? <><PinOff size={14}/> {t('rail.unpin')}</> : <><Pin size={14}/> {t('rail.pinToTop')}</>}
                         </button>
                         {!project.is_scratch && !demo && (
                           <button type="button" className="project-menu-item text-destructive" disabled={locked} onClick={() => {
                             setMenuProjectId(null)
                             void submit(() => api.deleteProject(project.project_id))
                           }}>
-                            <Trash2 size={14}/> Remove project
+                            <Trash2 size={14}/> {t('rail.removeProject')}
                           </button>
                         )}
                       </div>
@@ -255,47 +320,143 @@ export function ProjectsRail({
                       disabled={locked}
                       onClick={() => newThread(project.project_id)}
                     >
-                      <Plus size={12}/> New thread
+                      <Plus size={12}/> {t('nav.newThread')}
                     </button>
                   )}
                   {items.map(thread => {
                     const summary = snapshot?.thread_summaries?.[thread.thread_id]
                     const state = summary?.badge || thread.state
-                    const statusText = statusLabels[state] ?? state.replaceAll('_', ' ')
+                    const statusText = statusLabel(state, t)
                     const selected = !draftProjectID && snapshot?.selected?.thread.thread_id === thread.thread_id
+                    const unread = !selected && !!unreadThreadIds?.has(thread.thread_id)
+                    const isRenaming = renamingId === thread.thread_id
                     return (
                       <div key={thread.thread_id} className="thread-row-wrap" data-selected={selected}>
-                        <button
-                          type="button"
-                          className="thread-row"
-                          onClick={() => choose(thread.thread_id)}
-                          aria-label={[thread.title, statusText, thread.env_mode === 'worktree' ? thread.target_branch : ''].filter(Boolean).join(', ')}
-                          title={[thread.title, statusText, thread.env_mode === 'worktree' && thread.branch_name ? thread.branch_name : ''].filter(Boolean).join(' · ')}
-                          aria-current={selected ? 'true' : undefined}
-                        >
-                          <ThreadStatus state={state}/>
-                          <span className="truncate flex-1">{thread.title}</span>
-                          <span className="thread-meta">
-                            {thread.env_mode === 'worktree' ? (
-                              <span className="thread-branch-dot" title={'Worktree · ' + (thread.target_branch || '')}>
-                                <GitBranch size={11}/>
-                              </span>
-                            ) : null}
-                            <span>{relativeTime(thread.updated_at)}</span>
-                          </span>
-                        </button>
-                        {!demo && (
-                          <Button
-                            size="icon-xs"
-                            variant="ghost"
-                            className="thread-delete"
-                            aria-label={'Archive thread ' + thread.title}
-                            title="Archive thread"
-                            disabled={locked}
-                            onClick={() => void submit(() => removeThread(thread, false))}
+                        {isRenaming ? (
+                          <form
+                            className="thread-rename-form"
+                            onSubmit={e => {
+                              e.preventDefault()
+                              commitRename(thread)
+                            }}
                           >
-                            <Trash2 size={12}/>
-                          </Button>
+                            <Input
+                              aria-label={t('rail.renameThread')}
+                              autoFocus
+                              className="h-7 text-xs px-2"
+                              value={renameText}
+                              onChange={e => setRenameText(e.target.value)}
+                              onBlur={() => commitRename(thread)}
+                              onKeyDown={e => {
+                                if (e.key === 'Escape') {
+                                  e.preventDefault()
+                                  setRenamingId(null)
+                                }
+                              }}
+                            />
+                          </form>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              className="thread-row"
+                              data-has-sub={!!(thread.model || thread.env_mode === 'worktree')}
+                              onClick={() => choose(thread.thread_id)}
+                              onDoubleClick={() => { if (!demo && !locked) startRename(thread) }}
+                              aria-label={[thread.title, statusText, unread ? t('rail.newActivity') : '', thread.env_mode === 'worktree' ? thread.target_branch : ''].filter(Boolean).join(', ')}
+                              title={[thread.title, statusText, thread.env_mode === 'worktree' && thread.branch_name ? thread.branch_name : ''].filter(Boolean).join(' · ')}
+                              aria-current={selected ? 'true' : undefined}
+                            >
+                              <div className="thread-row-main">
+                                <ThreadStatus state={state}/>
+                                <span className="truncate flex-1">{thread.title}</span>
+                                {unread && <span className="thread-unread-dot" aria-hidden="true"/>}
+                                <span className="thread-meta">
+                                  <span>{formatRelativeTime(thread.updated_at, t, now)}</span>
+                                </span>
+                              </div>
+                              {(thread.model || thread.env_mode === 'worktree') && (
+                                <div className="thread-submeta">
+                                  {thread.model && (
+                                    <span className="thread-submeta-chip">
+                                      <ModelIcon modelId={thread.model} size={11}/>
+                                      <span className="truncate">{formatModelName(thread.model)}</span>
+                                    </span>
+                                  )}
+                                  {thread.env_mode === 'worktree' && (
+                                    <span className="thread-submeta-chip" title={t('draft.worktree') + ' · ' + (thread.target_branch || '')}>
+                                      <GitBranch size={10}/>
+                                      <span className="truncate">{thread.target_branch || t('draft.worktree')}</span>
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+                            </button>
+                            {!demo && (
+                              <div className="thread-actions">
+                                <Popover open={menuThreadId === thread.thread_id} onOpenChange={open => setMenuThreadId(open ? thread.thread_id : null)}>
+                                  <PopoverTrigger asChild>
+                                    <Button
+                                      size="icon-xs"
+                                      variant="ghost"
+                                      aria-label={t('rail.threadOptionsFor', { title: thread.title })}
+                                      title={t('rail.threadOptions')}
+                                      disabled={locked}
+                                    >
+                                      <Ellipsis size={12}/>
+                                    </Button>
+                                  </PopoverTrigger>
+                                  <PopoverContent side="right" align="start" className="w-44 p-1.5">
+                                    <div className="project-menu">
+                                      <button type="button" className="project-menu-item" onClick={() => startRename(thread)}>
+                                        <PencilLine size={13}/> {t('rail.rename')}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="project-menu-item"
+                                        onClick={() => {
+                                          setMenuThreadId(null)
+                                          void navigator.clipboard?.writeText(thread.workspace_path).catch(() => {})
+                                        }}
+                                      >
+                                        <Copy size={13}/> {t('rail.copyPath')}
+                                      </button>
+                                      {desktop && (
+                                        <>
+                                          <button type="button" className="project-menu-item" onClick={() => { setMenuThreadId(null); onOpenDirectory(thread.workspace_path) }}>
+                                            <FolderOpen size={13}/> {t('nav.openFolder')}
+                                          </button>
+                                          <button type="button" className="project-menu-item" onClick={() => { setMenuThreadId(null); onOpenTerminal(thread.workspace_path) }}>
+                                            <Terminal size={13}/> {t('nav.openTerminal')}
+                                          </button>
+                                        </>
+                                      )}
+                                      <button
+                                        type="button"
+                                        className="project-menu-item text-destructive"
+                                        onClick={() => {
+                                          setMenuThreadId(null)
+                                          void submit(() => removeThread(thread, false))
+                                        }}
+                                      >
+                                        <Trash2 size={13}/> {t('rail.archiveThread')}
+                                      </button>
+                                    </div>
+                                  </PopoverContent>
+                                </Popover>
+                                <Button
+                                  size="icon-xs"
+                                  variant="ghost"
+                                  aria-label={t('rail.archiveThreadNamed', { title: thread.title })}
+                                  title={t('rail.archiveThread')}
+                                  disabled={locked}
+                                  onClick={() => void submit(() => removeThread(thread, false))}
+                                >
+                                  <Trash2 size={12}/>
+                                </Button>
+                              </div>
+                            )}
+                          </>
                         )}
                       </div>
                     )
@@ -305,19 +466,24 @@ export function ProjectsRail({
             </section>
           )
         })}
+        {filterMode !== 'all' && projects.length > 0 && !threads.some(matchesFilter) && (
+          <p className="px-3 py-4 text-xs text-subtle-foreground">
+            {t('rail.noMatchingThreads')}
+          </p>
+        )}
       </div>
 
       <Dialog open={!!dirtyConfirm} onOpenChange={open => !open && setDirtyConfirm(null)}>
         {dirtyConfirm && (
           <DialogContent className="ah-dialog">
-            <DialogTitle>Discard uncommitted worktree changes?</DialogTitle>
+            <DialogTitle>{t('rail.dirtyTitle')}</DialogTitle>
             <DialogDescription className="mt-2 text-sm text-muted-foreground">
-              The isolated worktree for <strong>{dirtyConfirm.title}</strong> has uncommitted edits. Archiving with force will permanently remove that worktree directory.
+              {dirtyBodyBefore}<strong>{dirtyConfirm.title}</strong>{dirtyBodyAfter}
             </DialogDescription>
             <div className="mt-5 flex justify-end gap-2">
-              <DialogClose asChild><Button variant="ghost">Keep thread</Button></DialogClose>
+              <DialogClose asChild><Button variant="ghost">{t('rail.keepThread')}</Button></DialogClose>
               <Button variant="destructive" disabled={locked} onClick={() => void submit(() => removeThread(dirtyConfirm, true))}>
-                Discard &amp; archive
+                {t('rail.discardAndArchive')}
               </Button>
             </div>
           </DialogContent>
@@ -329,6 +495,8 @@ export function ProjectsRail({
 
 export function AddFolderForm({ registered }: { registered: (project: Project) => void }) {
   const { locked, submit } = useControls()
+  const { t } = useI18n()
+  const [hintBefore, hintAfter = ''] = t('rail.addFolderHint').split('--allow')
   return (
     <form
       className="ah-form"
@@ -342,17 +510,17 @@ export function AddFolderForm({ registered }: { registered: (project: Project) =
       }}
     >
       <p className="text-muted-foreground">
-        Open any local folder authorized via <code>--allow</code> — Git repository, multi-repo folder, or plain directory.
+        {hintBefore}<code>--allow</code>{hintAfter}
       </p>
       <label>
-        Folder path
-        <Input name="path" required placeholder="/path/to/folder"/>
+        {t('rail.folderPath')}
+        <Input name="path" required placeholder={t('rail.folderPathPlaceholder')}/>
       </label>
       <label>
-        Display name
-        <Input name="name" placeholder="Optional (defaults to folder name)"/>
+        {t('rail.displayName')}
+        <Input name="name" placeholder={t('rail.displayNamePlaceholder')}/>
       </label>
-      <Button variant="default" type="submit" disabled={locked}>Open folder</Button>
+      <Button variant="default" type="submit" disabled={locked}>{t('nav.openFolder')}</Button>
     </form>
   )
 }

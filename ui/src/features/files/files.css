@@ -1,0 +1,499 @@
+.files-pane {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.files-search-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 40px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface-dim) 45%, var(--surface));
+  flex: none;
+}
+
+.files-search-bar input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.files-search-bar input::placeholder {
+  color: var(--subtle-foreground);
+}
+
+.files-search-clear {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--subtle-foreground);
+  cursor: pointer;
+  transition: background-color 110ms ease, color 110ms ease;
+}
+
+.files-search-clear:hover {
+  background: var(--surface-hover);
+  color: var(--foreground);
+}
+
+.files-search-bar [data-loading="true"] svg {
+  animation: files-refresh-spin 800ms linear infinite;
+}
+
+@keyframes files-refresh-spin {
+  to { transform: rotate(360deg); }
+}
+
+.files-section-bar {
+  display: flex;
+  align-items: center;
+  padding: 5px 12px;
+  border-bottom: 1px solid var(--border);
+  flex: none;
+}
+
+.files-section-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 5px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 540;
+  cursor: pointer;
+  transition: background-color 110ms ease, color 110ms ease;
+}
+
+.files-section-toggle:hover {
+  background: var(--surface-hover);
+  color: var(--foreground);
+}
+
+.files-list {
+  flex: none;
+  max-height: min(30dvh, 210px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px 8px 8px;
+  border-bottom: 1px solid var(--border);
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+.files-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 110ms ease, color 110ms ease;
+}
+
+.files-row:hover {
+  background: var(--surface-hover);
+}
+
+.files-row[aria-current="true"] {
+  background: var(--primary-soft);
+}
+
+.files-row-path {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  font-family: var(--font-mono);
+  overflow: hidden;
+}
+
+.files-row-path span,
+.files-row-path strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.files-row-path strong {
+  font-weight: 540;
+  flex-shrink: 0;
+  max-width: 100%;
+}
+
+.files-row-tag {
+  flex-shrink: 0;
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface-hover);
+  color: var(--subtle-foreground);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 560;
+  letter-spacing: 0.01em;
+}
+
+.files-row[aria-current="true"] .files-row-tag {
+  background: color-mix(in srgb, var(--surface) 55%, transparent);
+  color: var(--foreground);
+}
+
+.files-preview-area {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.file-preview-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.file-preview-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+  min-height: 40px;
+  padding: 6px 10px 6px 12px;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface-dim) 45%, var(--surface));
+  flex: none;
+}
+
+.file-preview-heading {
+  display: flex;
+  flex: 1 1 120px;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.file-preview-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.file-preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.file-preview-body {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+.file-pdf-frame,
+.file-html-frame {
+  flex: 1;
+  width: 100%;
+  max-width: 100%;
+  min-height: 200px;
+  border: 0;
+  background: var(--surface);
+}
+
+.file-image-stage {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  overflow: auto;
+  background: var(--surface-dim);
+}
+
+.file-image-view {
+  max-width: 100%;
+  max-height: 100%;
+  min-width: 0;
+  object-fit: contain;
+  border-radius: 8px;
+}
+
+.file-doc-prose {
+  min-width: 0;
+  padding: 18px 20px 32px;
+  font-size: 13.5px;
+  line-height: 1.72;
+  letter-spacing: -0.006em;
+  overflow-wrap: anywhere;
+}
+.file-doc-prose :is(p, li, blockquote, dd) { text-wrap: pretty; }
+.file-doc-prose :is(h1, h2, h3, h4, h5, h6) { text-wrap: balance; }
+
+.file-code-view {
+  margin: 0;
+  padding: 14px 16px;
+  min-width: 0;
+  max-width: 100%;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.65;
+  letter-spacing: -0.01em;
+  tab-size: 2;
+  white-space: pre;
+  overflow: auto;
+  overscroll-behavior: contain;
+  flex: 1;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+.file-table-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.file-sheet-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface-dim) 60%, var(--surface));
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  flex: none;
+  scrollbar-width: thin;
+}
+
+.file-sheet-tab {
+  padding: 3px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 110ms ease, color 110ms ease, box-shadow 110ms ease;
+}
+
+.file-sheet-tab:hover {
+  background: var(--surface-hover);
+  color: var(--foreground);
+}
+
+.file-sheet-tab[aria-selected="true"] {
+  background: var(--surface);
+  color: var(--foreground);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--foreground) 9%, transparent);
+}
+
+.file-table-scroll {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+.file-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  font-family: var(--font-mono);
+}
+
+.file-table th,
+.file-table td {
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+  max-width: 260px;
+  overflow-wrap: anywhere;
+}
+
+.file-table tbody tr:hover td {
+  background: color-mix(in srgb, var(--surface-hover) 70%, transparent);
+}
+
+.file-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--surface-dim);
+  font-weight: 600;
+  color: var(--foreground);
+  box-shadow: inset 0 -1px 0 var(--border);
+}
+
+.file-table-rownum {
+  width: 36px;
+  text-align: right;
+  color: var(--subtle-foreground);
+  background: var(--surface-dim);
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
+.file-slides-deck {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.file-slide-card {
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-dim);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+
+.file-slide-badge {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--primary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.file-slide-card h4 {
+  font-size: 14px;
+  font-weight: 620;
+  color: var(--foreground);
+}
+
+.file-slide-card ul {
+  padding-left: 1.25em;
+  list-style: disc;
+  font-size: 13px;
+  color: var(--muted-foreground);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.files-empty {
+  margin: auto;
+  padding: 28px 20px;
+  max-width: 280px;
+  text-align: center;
+  color: var(--muted-foreground);
+  line-height: 1.55;
+  font-size: 12.5px;
+}
+
+.files-empty > svg {
+  margin: 0 auto 10px;
+  color: var(--subtle-foreground);
+}
+
+.files-empty h3 {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--foreground);
+  margin-bottom: 4px;
+  text-wrap: balance;
+}
+
+.files-empty p { text-wrap: pretty; }
+
+.files-empty [data-slot="button"] { margin-top: 10px; }
+
+@container review (max-width: 480px) {
+  .file-preview-heading {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .file-preview-actions {
+    margin-left: 0;
+  }
+  .file-image-stage { padding: 12px; }
+  .file-doc-prose { padding: 14px 14px 28px; }
+  .file-code-view { padding: 12px; }
+  .file-slides-deck { padding: 12px; }
+  .file-slide-card { padding: 12px; }
+  .file-table th,
+  .file-table td {
+    max-width: 180px;
+    padding: 6px 8px;
+  }
+}
+
+@media (pointer: coarse), (max-width: 799px) {
+  .files-search-bar {
+    min-height: 44px;
+    padding: 6px 10px;
+  }
+  .files-search-bar [data-slot="button"],
+  .file-preview-bar [data-slot="button"] {
+    min-width: 36px;
+    min-height: 36px;
+  }
+  .files-section-bar { padding: 4px 10px; }
+  .files-section-toggle { min-height: 36px; padding: 6px 8px; }
+  .files-row { min-height: 40px; padding: 8px; }
+  .file-sheet-tab { min-height: 36px; padding: 6px 10px; }
+}
+
+@media (max-width: 799px) {
+  .files-list { max-height: min(32dvh, 220px); }
+  .files-empty { padding: 22px 16px; }
+}
+
+/* Keep iOS Safari from auto-zooming focused form fields (needs >= 16px). */
+@media (pointer: coarse) {
+  .files-pane :is(input:not([type="checkbox"]), textarea, select) { font-size: 16px; }
+}

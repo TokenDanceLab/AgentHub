@@ -18,7 +18,7 @@
 | 历史设计 | 现行契约 |
 |---|---|
 | [RFC-001 · 存储和对账](001-storage-and-reconciliation.md) | [数据模型与恢复](../architecture/storage.md) |
-| [RFC-002 · 驱动和进程树](002-harness-drivers-and-process-tree.md) | [运行器接入](../reference/harnesses.md)、[运行与资源释放](../architecture/storage.md#运行与资源释放) |
+| [RFC-002 · 驱动和进程树](002-harness-drivers-and-process-tree.md) | [运行器接入](../reference/harnesses.md)、[运行与物理目录写锁](../architecture/storage.md#运行与物理目录写锁) |
 | [RFC-003 · 指纹、交付和本地协议](003-revision-digest-and-delivery.md) | [交付](../architecture/delivery.md)、[HTTP 与 SSE](../reference/local-api.md)、[MCP 边界](../architecture.md) |
 | [RFC-004 · 工作台和桌面壳](004-workbench-ui-and-desktop-shell.md) | [宿主边界](../architecture/desktop.md) |
 | [RFC-007 · 通用 Project / Thread ADE 模型](007-project-thread-ade-model.md) | [运行架构](../architecture.md)、[存储与物理目录锁](../architecture/storage.md)、[工作区与交付](../architecture/delivery.md)、[HTTP 与 SSE](../reference/local-api.md) |

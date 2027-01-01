@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Folder, FolderGit2, Folders, GitBranch, Laptop, Sparkles } from 'lucide-react'
 import type { FavoriteModel } from '@/components/ai-elements/ModelPicker'
 import { usePromptDraft } from '@/components/ai-elements/PromptDrafts'
 import { PromptInput, PromptInputSelectTrigger } from '@/components/ai-elements/PromptInput'
 import { Button, Select, SelectContent, SelectItem, SelectValue } from '@/components/ui'
+import { useI18n } from '@/i18n'
 import {
-  api, ApiError, type EnvMode, type EnvironmentSettings, type Harness,
+  api, ApiError, type AgentCommand, type EnvMode, type EnvironmentSettings, type Harness,
   type HarnessProbeResult, type Project, type RuntimeMode,
 } from '@/lib/api'
 import { projectName } from '@/features/projects/ProjectsRail'
@@ -34,6 +35,7 @@ export function DraftThreadCanvas({
   harnesses,
   harnessInstalled,
   harnessStatus,
+  harnessCommands,
   probingHarnessId,
   favorites,
   defaultHarnessId,
@@ -45,12 +47,14 @@ export function DraftThreadCanvas({
   onToggleFavorite,
   onProbeHarness,
   onManageAgents,
+  onOpenSettings,
 }: {
   project: Project
   environment?: EnvironmentSettings
   harnesses: Harness[]
   harnessInstalled?: Record<string, boolean>
   harnessStatus?: Record<string, HarnessProbeResult>
+  harnessCommands?: Record<string, AgentCommand[]>
   probingHarnessId?: string
   favorites?: FavoriteModel[]
   defaultHarnessId: string
@@ -62,7 +66,9 @@ export function DraftThreadCanvas({
   onToggleFavorite?: (harnessId: string, modelId: string, label?: string) => void
   onProbeHarness?: (harnessId: string) => void
   onManageAgents?: () => void
+  onOpenSettings?: () => void
 }) {
+  const { t } = useI18n()
   const canWorktree = project.vcs.kind === 'git' && !!project.vcs.has_commits
   const branches = project.vcs.branches ?? []
   const defaultBranch = project.settings?.default_branch || project.vcs.default_branch || branches[0] || ''
@@ -121,6 +127,27 @@ export function DraftThreadCanvas({
     }
   }
 
+  const searchFiles = useCallback(
+    (q: string, signal?: AbortSignal) => api.listFiles('project', project.project_id, q, 25, signal).then(r => r.files),
+    [project.project_id],
+  )
+  const uploadAttachment = useCallback(
+    async (file: File) => {
+      try {
+        const res = await api.uploadAttachment('project', project.project_id, file)
+        return { path: res.path, name: res.name, mimeType: res.mime_type, size: res.size }
+      } catch (error) {
+        onError(error)
+        return null
+      }
+    },
+    [project.project_id, onError],
+  )
+  const slashCommands = useMemo(() => [
+    ...(onManageAgents ? [{ id: 'agents', label: t('nav.agents'), description: t('composer.slash.agentsDesc'), run: onManageAgents }] : []),
+    ...(onOpenSettings ? [{ id: 'settings', label: t('nav.settings'), description: t('composer.slash.settingsDesc'), run: onOpenSettings }] : []),
+  ], [onManageAgents, onOpenSettings, t])
+
   const ProjectGlyph = project.is_scratch
     ? Sparkles
     : project.vcs.kind === 'git'
@@ -130,31 +157,31 @@ export function DraftThreadCanvas({
         : Folder
 
   return (
-    <section aria-label="New thread" className="draft-canvas">
+    <section aria-label={t('nav.newThread')} className="draft-canvas">
       <div className="draft-inner">
         <div className="draft-header">
           <span className="draft-project-chip" title={project.workspace_root}>
             <ProjectGlyph size={14}/>
             <span>{projectName(project)}</span>
             {project.vcs.kind === 'multi_repo' && project.vcs.repositories?.length ? (
-              <span className="text-subtle-foreground">· {project.vcs.repositories.length} repos</span>
+              <span className="text-subtle-foreground">· {t('draft.reposCount', { count: project.vcs.repositories.length })}</span>
             ) : null}
           </span>
-          <h1>Start a thread</h1>
+          <h1>{t('draft.startThread')}</h1>
           <p className="draft-subtitle">
             {project.vcs.kind === 'none' ? (
               <>
-                Plain folder workspace · runs directly in place.{' '}
+                {t('draft.plainFolderHint')}{' '}
                 <Button variant="link" size="xs" className="px-0 h-auto" disabled={locked} onClick={onInitGit}>
-                  Initialize Git
+                  {t('rail.initGit')}
                 </Button>
               </>
             ) : project.vcs.kind === 'git' && !project.vcs.has_commits ? (
-              'Empty Git repository · runs in place until the first commit.'
+              t('draft.emptyGitHint')
             ) : effectiveEnvMode === 'worktree' ? (
-              'Runs in an isolated Git worktree branched from ' + (targetBranch || 'HEAD') + '.'
+              t('draft.worktreeHint', { branch: targetBranch || 'HEAD' })
             ) : (
-              'Runs directly in this workspace directory.'
+              t('draft.localHint')
             )}
           </p>
         </div>
@@ -174,6 +201,10 @@ export function DraftThreadCanvas({
           onToggleFavorite={onToggleFavorite}
           onProbeHarness={onProbeHarness}
           onManageAgents={onManageAgents}
+          searchFiles={online ? searchFiles : undefined}
+          onUploadAttachment={online ? uploadAttachment : undefined}
+          slashCommands={slashCommands}
+          harnessCommands={harnessCommands}
           history={[]}
           canStart={online && !locked && !submitting}
           canCancel={false}
@@ -182,14 +213,14 @@ export function DraftThreadCanvas({
           extraTools={
             canWorktree ? (
               <>
-                <div className="mode-toggle" role="group" aria-label="Workspace mode">
+                <div className="mode-toggle" role="group" aria-label={t('draft.workspaceMode')}>
                   <button
                     type="button"
                     className="mode-pill"
                     aria-pressed={effectiveEnvMode === 'local'}
                     onClick={() => setEnvMode('local')}
                   >
-                    <Laptop size={12}/> Local
+                    <Laptop size={12}/> {t('draft.local')}
                   </button>
                   <button
                     type="button"
@@ -197,14 +228,14 @@ export function DraftThreadCanvas({
                     aria-pressed={effectiveEnvMode === 'worktree'}
                     onClick={() => setEnvMode('worktree')}
                   >
-                    <GitBranch size={12}/> Worktree
+                    <GitBranch size={12}/> {t('draft.worktree')}
                   </button>
                 </div>
                 {effectiveEnvMode === 'worktree' && branches.length > 0 && (
                   <Select value={targetBranch} onValueChange={setTargetBranch}>
-                    <PromptInputSelectTrigger aria-label="Base branch" className="gap-1 px-2 text-xs" size="sm">
+                    <PromptInputSelectTrigger aria-label={t('draft.baseBranch')} className="gap-1 px-2 text-xs" size="sm">
                       <GitBranch size={12} className="shrink-0 text-subtle-foreground"/>
-                      <SelectValue placeholder="Base branch"/>
+                      <SelectValue placeholder={t('draft.baseBranch')}/>
                     </PromptInputSelectTrigger>
                     <SelectContent side="top">
                       {branches.map(branch => (

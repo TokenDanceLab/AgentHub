@@ -10,18 +10,19 @@
 
 `engine.db` 使用单连接、WAL、`synchronous=FULL`、外键约束和 5 秒忙等待。写事务以 `BEGIN IMMEDIATE` 取得写锁，实体与对应事件一起提交。`snapshots/` 保存冻结修订清单及内容，`worktrees/` 为默认外置 Worktree 托管根目录，`scratch/` 为可选 Scratch 项目目录。
 
-`PRAGMA user_version` 标识存储版本。空库应用 [v0003](../../engine/internal/store/v0003.sql)（12 张 STRICT 表）。打开已有库时检查版本与表是否匹配，运行 `quick_check` 和 `foreign_key_check`。0.x 阶段采用零垫片策略：空的旧版 v1/v2 数据库自动重置升级至 v3；包含既有 `repos` 或 `works` 数据的旧版数据库返回 `SCHEMA_UNSUPPORTED`，不静默覆盖用户数据。
+`PRAGMA user_version` 标识存储版本。空库应用 [v0003](../../engine/internal/store/v0003.sql)（13 张 STRICT 表）。打开已有库时检查版本与表是否匹配，运行 `quick_check` 和 `foreign_key_check`。0.x 阶段采用零垫片策略：空的旧版 v1/v2 数据库自动重置升级至 v3；包含既有 `repos` 或 `works` 数据的旧版数据库返回 `SCHEMA_UNSUPPORTED`，不静默覆盖用户数据。
 
-## v3 的十二张 STRICT 业务表
+## v3 的十三张 STRICT 业务表
 
 | 表 | 记录及约束 |
 |---|---|
-| `environment_meta` | 单行环境元数据，保存持久 `environment_id`、自增 `epoch` 与默认设置（`default_env_mode`、`worktree_root`、`branch_prefix`、`default_runtime_mode`、`enabled_harnesses`）。 |
+| `environment_meta` | 单行环境元数据，保存持久 `environment_id`、自增 `epoch` 与默认设置（`default_env_mode`、`worktree_root`、`branch_prefix`、`default_runtime_mode`、`enabled_harnesses`、`custom_harnesses`）。 |
 | `projects` | `project_id` 对应唯一的 `workspace_root`，记录 `name`、`is_scratch`、`pinned`、`state` 与项目级设置覆盖；不强制要求 Git 仓库。 |
 | `project_command_approvals` | 记录用户按 `(project_id, command_hash)` 批准过的 `agenthub.json` 自定义命令，命令变更即自动失效。 |
 | `threads` | 隶属于 `projects`。保存 `env_mode`（`local` / `worktree`）、`runtime_mode`（`supervised` / `auto_edit` / `full_access`）、默认 `model` / `reasoning_effort`、物理 `workspace_path`、可选分支与基线，状态为 `active` / `settled` / `archived`。 |
 | `runs` | 同一 Thread 内 `attempt` 唯一，区分 `agent` 与 `check`，记录使用的 `harness_id`、`model`、`reasoning_effort`，并冗余记录物理 `workspace_path`。通过部分唯一索引强制同一物理目录同时至多一个未静默的 `agent` 写 Run。 |
-| `run_outputs` | 每个 Run 至多一行。保存最终 UTF-8 尾部、`truncated` 和可空的 `next_cursor`。缺行与空字符串有不同语义。 |
+| `run_outputs` | 每个 Run 至多一行。保存最终 UTF-8 尾部、结构化工作流项 `items_json`（`reasoning`/`tool`/`message`）、`truncated` 和可空的 `next_cursor`。缺行与空字符串有不同语义。 |
+| `thread_queue` | 每个 Thread 按 `position` 持久化的待发追问队列，不占用 `runs_writer_lock`。当前 Run 正常静默完成后由引擎自动出队派发下一条；崩溃、取消或失败时保留队列由用户决定。 |
 | `interactions` | 同一 Run 内 `request_id` 唯一。待决请求没有决定和决定时间。仅有范围的 T1 请求可获本轮授权。 |
 | `revisions` | 每个 Thread 按 `seq` 串成修订链。除 `stale`、`delivered` 外至多一条候选。身份、来源、父修订、基线和指纹不可改，禁止删除。 |
 | `checks` | 绑定修订 ID、内容指纹和命令指纹。每个修订的同名检查至多一条有效记录，保留失效历史。 |
