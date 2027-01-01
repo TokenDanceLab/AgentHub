@@ -1,8 +1,16 @@
-# 工作区、检查与 Git 交付
+# 工作区、文件预览与 Git 交付
 
-> 何时读：改动通用 Project VCS 探测、自定义 Worktree、实时 Diff、`agenthub.json` 检查、AHG1 指纹或本地 Git 交付时读。
+> 何时读：改动通用 Project VCS 探测、工作区文件搜索/预览、自定义 Worktree、实时 Diff、`agenthub.json` 检查、AHG1 指纹或本地 Git 交付时读。
 
-AgentHub 把 Git 能力做成适配器边界的可选增强：任意本地文件夹都可以直接开线程，Git 仓库自动解锁自定义 Worktree、实时工作区 Diff、项目检查和确定性本地交付。
+AgentHub 把「工作区文件能力」与「Git 工程能力」解耦：所有授权目录默认具备安全的文件树检索与多格式产物预览，Git 仓库则通过适配器边界动态解锁自定义 Worktree、实时工作区 Diff、项目检查和确定性本地交付。
+
+## 通用工作区文件搜索与多格式预览
+
+所有 `Project` 与 `Thread`（包括普通非 Git 文件夹和 Scratch 临时区）均支持通过 `GET /v2/{threads,projects}/{id}/files` 检索文件，并通过 `GET /v2/{threads,projects}/{id}/file` 预览内容：
+
+- **文件索引（[files.go](../../engine/internal/adapter/git/files.go)）**：Git 仓库通过 `git ls-files` 自动尊重 `.gitignore`，普通目录直接遍历工作树并跳过 `.git`、`node_modules` 等常见噪声目录，供输入框 `@file` 模糊补全与右侧 **Files** 浏览器使用。
+- **零外部依赖预览（[file_preview.go](../../engine/internal/adapter/git/file_preview.go)）**：纯 Go 标准库解析 `.docx`、`.xlsx`（多工作表）、`.pptx`（逐页幻灯片）与 `.csv`/`.tsv` 表格，并区分 Markdown、代码/纯文本、PDF 与图片类型；`?raw=1` 用于流式返回 PDF 与图片原始字节。
+- **路径与内容安全边界**：每次读取均经 `pkg/pathguard` 规范化校验，阻止目录穿越和指向工作区外的符号链接；`?raw=1` 强制附带 `X-Content-Type-Options: nosniff` 与 `Content-Security-Policy: sandbox` 响应头，且单文件大小受显式上限保护。
 
 ## 通用 Project 与动态 VCS 探测
 

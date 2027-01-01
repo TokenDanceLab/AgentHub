@@ -1,5 +1,6 @@
 # Developer Quickstart
 
+> When to read: Verify release checksums, run the offline demo, build from source, or develop with live reload; end-user workflows live in the [3-minute User Guide](user/getting-started.md).
 > [中文](developer-quickstart.md) · [Repository rules](../AGENTS.md) · [Architecture](architecture.md) · [Runner profiles](reference/harnesses.md)
 
 <a id="workbench-rc"></a>
@@ -118,7 +119,7 @@ go run ./engine/cmd/agenthub serve --addr 127.0.0.1:5176 --allow "<repository-ro
 pnpm --dir ui dev
 ```
 
-Change only the port in the printed one-time login URL to `5175` (keeping host `127.0.0.1`) and open it in your browser. Vite proxies pairing, REST, and SSE requests to the local engine.
+Change only the port in the printed one-time login URL to `5175` (keeping host `127.0.0.1`) and open it in your browser. Vite proxies pairing, REST, and SSE requests to the local engine. You can also connect the desktop shell directly to Vite via `go run ./shell --dev-url http://127.0.0.1:5175`.
 
 ## Verification Commands
 

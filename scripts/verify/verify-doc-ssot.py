@@ -5,7 +5,7 @@ Enforces the documentation invariants stated in AGENTS.md:
 
 - AGENTS.md is the only root rule surface and stays within 80 lines;
 - README.md links the developer entry points and llms.txt indexes tracked contracts;
-- living contracts under docs/architecture/ and docs/reference/ declare a one-line
+- living contracts and user guides under docs/user/, docs/architecture/, and docs/reference/ declare a one-line
   routing header ('> 何时读：...' or '> When to read: ...');
 - paths named in AGENTS.md exist;
 - backticked repo paths in tracked docs exist on disk;
@@ -35,7 +35,7 @@ LLMS_ENTRYPOINTS = {
     *README_ENTRYPOINTS, "README.md", "README_EN.md", "CONTRIBUTING.md",
     "docs/developer-quickstart.en.md", "docs/rfcs/README.md",
 }
-CONTRACT_PREFIXES = ("docs/architecture/", "docs/reference/")
+CONTRACT_PREFIXES = ("docs/user/", "docs/architecture/", "docs/reference/")
 ROUTING_HEADER = re.compile(r"^>\s*(?:何时读：|When to read:)\s*\S")
 VERIFIER_MAP = "docs/governance/verifier-map.md"
 LINK = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
@@ -264,8 +264,10 @@ def run_self_test() -> None:
     cases = (
         ("missing-index", {}, check_llms_index, "must exist and be tracked"),
         ("missing-contract", {**index, "docs/reference/api.md": "# API\n"}, check_llms_index, "docs/reference/api.md"),
+        ("missing-user-guide", {**index, "docs/user/guide.md": "# Guide\n"}, check_llms_index, "docs/user/guide.md"),
         ("broken-index-link", {"llms.txt": "[API](docs/gone.md)\n"}, check_llms_index, "tracked documents"),
         ("missing-routing-header", {"docs/reference/api.md": "# API\n\nBody.\n"}, check_contract_routing_headers, "routing header"),
+        ("missing-user-routing-header", {"docs/user/guide.md": "# Guide\n\nBody.\n"}, check_contract_routing_headers, "routing header"),
         ("root-rule-file", {"CLAUDE.md": "# duplicate rules\n"}, check_root_rule_surface, "must not exist"),
         ("readme-entrypoint", {"README.md": "# no entry points\n"}, check_readme_entrypoints, "entry point"),
         ("broken-link", {"README.md": "[missing](docs/gone.md)\n"}, check_links, "missing target"),

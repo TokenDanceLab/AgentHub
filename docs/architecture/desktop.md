@@ -6,7 +6,7 @@
 
 | 边界 | 浏览器 | MyGo 桌面 |
 |---|---|---|
-| 启动 | `agenthub serve` 提供同源页面，用户兑换一次性链接 | [shell/main.go](../../shell/main.go) 以 GUI 子系统（Windows `-ldflags "-H=windowsgui"`，无黑框控制台）启动同进程引擎并加载内嵌页面 `mygo://localhost/` |
+| 启动 | `agenthub serve` 提供同源页面，用户兑换一次性链接 | [shell/main.go](../../shell/main.go) 以 GUI 子系统（Windows `-ldflags "-H=windowsgui"`，经 [gen-win-syso.py](../../scripts/release/gen-win-syso.py) 嵌入图标与 `VS_VERSIONINFO`，无黑框控制台）启动同进程引擎并加载内嵌页面 `mygo://localhost/`；开发期支持 `--dev-url` 直连 Vite 热更新 |
 | 连接 | 使用同源 Cookie，写请求（`POST/PATCH/DELETE`）附加 CSRF 头 | `HostService.Bootstrap` 提供当前引擎 URL、Bearer 和演示状态。Windows WebView2 的 HTTP Origin 为 `http://mygo.localhost` |
 | 目录授权 | `--allow` 可重复指定任意可登记根目录 | `PickProjectDirectory` 弹出系统目录选择器，将用户选择的任意文件夹加入授权范围并注册为 `Project`；`PickDirectory` 用于选择自定义 Worktree 根目录 |
 | 逃生舱 | 路径复制 | `OpenDirectory` 与 `OpenTerminal` 经受控白名单校验（仅允许已授权项目或受管 Worktree 目录，无 shell 拼接注入）直接拉起系统文件管理器与终端 |
@@ -22,7 +22,12 @@
 
 ## 界面组织与恢复
 
-工作台采用三栏静谧 ADE 布局：左侧可折叠项目树与紧凑单行线程列表、中间无弹窗直发式对话/草稿画布（在输入框内联切换 Agent、`Local | Worktree` + 基线分支与自主度）、右侧按需展开的实时 Diff 与检查/交付面板。
+工作台采用三栏 ADE 布局与独立全页设置视图：
+
+- **左侧项目与线程栏**：展示可折叠的项目树、紧凑单行线程列表（含后台完成未读提示与行内重命名/操作菜单）以及底部 Agents 概览、全局设置与主题切换。
+- **中间执行画布**：零弹窗直发式对话区，结构化工作日志（`reasoning`/`tool`/`message`）自动收拢为有界可滚动卡片并在轮次结束后折叠；输入框运行期间持续可编辑，支持 `@file` 文件引用、`/` 斜杠命令、`↑`/`↓` 历史回溯、持久化追问队列、按线程内联切换 Agent/模型/思考强度/`Local | Worktree` 与权限卡固定停靠。
+- **右侧可拖拽工作区检查器**：面向所有目录提供 **Files** 文件浏览与多格式预览（Markdown、代码、PDF、Office、CSV/TSV、图片）；Git 仓库额外提供 **Changes**（实时 Unified/Split 词级差异）与 **Checks & Ship** 面板。
+- **薄状态存储**：前端状态通过零依赖的 [store.ts](../../ui/src/lib/store.ts) 与 `ui/src/state/`（`workbenchStore`、`harnessStore`）管理快照投影与面板偏好，领域真源始终在引擎端。
 
 Windows 的[渲染恢复](../../shell/recovery.go)在 WebView2 进程异常退出时最多自动重载两次受信首页，重载后从快照和内存草稿副本恢复当前 `thread_id` 与未发送输入，不重放请求或审批。
 
