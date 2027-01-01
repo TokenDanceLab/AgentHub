@@ -1,11 +1,11 @@
 // Framework-agnostic, instantiable EngineClient supporting single-machine
 // and future multi-environment connections without global transport lock-in.
 import type {
-  Check, CreateThreadInput, DecideInteractionOptions, Delivery, EngineSnapshot, EnvironmentMeta,
+  Check, ContextRef, CreateThreadInput, DecideInteractionOptions, Delivery, EngineSnapshot, EnvironmentMeta,
   EnvironmentSettings, HarnessProbeResult, HealthStatus, Interaction, InteractionDecision,
   LiveDiffResult, Mode, Project, QueuedTurn, Revision, RevisionDiff, Run, RunOutputPage,
-  RuntimeMode, SkillSummary, Thread, ThreadDetail, UpdateProjectInput, UpdateThreadInput, WorkspaceAttachment,
-  WorkspaceFilePreview, WorkspaceFilesResult,
+  RuntimeMode, SkillSummary, Thread, ThreadDetail, ThreadTranscript, UpdateProjectInput, UpdateThreadInput,
+  WorkspaceAttachment, WorkspaceFilePreview, WorkspaceFilesResult,
 } from '@/types/protocol'
 
 export type TransportConfig = {
@@ -104,6 +104,12 @@ export function createEngineClient(getConfig: () => Readonly<TransportConfig>) {
       request<EngineSnapshot>('snapshot' + (thread ? '?thread_id=' + enc(thread) : ''), { signal }),
     getThread: (threadId: string, signal?: AbortSignal) =>
       request<ThreadDetail>('threads/' + enc(threadId), { signal }),
+    getThreadTranscript: (threadId: string, opts?: { beforeAttempt?: number; limit?: number }, signal?: AbortSignal) => {
+      const params = new URLSearchParams()
+      params.set('limit', String(opts?.limit ?? 20))
+      params.set('before_attempt', String(opts?.beforeAttempt ?? 0))
+      return request<ThreadTranscript>('threads/' + enc(threadId) + '/transcript?' + params.toString(), { signal })
+    },
     exportThread: async (threadId: string, format: 'md' | 'json'): Promise<string> => {
       const cfg = getConfig()
       const base = normalizedBase(cfg)
@@ -159,7 +165,7 @@ export function createEngineClient(getConfig: () => Readonly<TransportConfig>) {
       instruction: string,
       resume_session: boolean,
       runtime_mode?: RuntimeMode,
-      options?: { model?: string; reasoning_effort?: string },
+      options?: { model?: string; reasoning_effort?: string; context_refs?: ContextRef[] },
     ) =>
       request<Run>('threads/' + enc(threadId) + '/runs', {
         body: {
@@ -169,6 +175,7 @@ export function createEngineClient(getConfig: () => Readonly<TransportConfig>) {
           ...(runtime_mode ? { runtime_mode } : {}),
           ...(options?.model ? { model: options.model } : {}),
           ...(options?.reasoning_effort ? { reasoning_effort: options.reasoning_effort } : {}),
+          ...(options?.context_refs?.length ? { context_refs: options.context_refs } : {}),
         },
       }),
     cancelRun: (runId: string) => request<{ ok: boolean }>('runs/' + enc(runId) + '/cancel', { body: {} }),
@@ -178,7 +185,7 @@ export function createEngineClient(getConfig: () => Readonly<TransportConfig>) {
       instruction: string,
       resume_session: boolean,
       runtime_mode?: RuntimeMode,
-      options?: { model?: string; reasoning_effort?: string },
+      options?: { model?: string; reasoning_effort?: string; context_refs?: ContextRef[] },
     ) =>
       request<QueuedTurn>('threads/' + enc(threadId) + '/queue', {
         body: {
@@ -188,6 +195,7 @@ export function createEngineClient(getConfig: () => Readonly<TransportConfig>) {
           ...(runtime_mode ? { runtime_mode } : {}),
           ...(options?.model ? { model: options.model } : {}),
           ...(options?.reasoning_effort ? { reasoning_effort: options.reasoning_effort } : {}),
+          ...(options?.context_refs?.length ? { context_refs: options.context_refs } : {}),
         },
       }),
     updateQueuedTurn: (

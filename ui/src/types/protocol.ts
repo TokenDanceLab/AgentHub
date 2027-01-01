@@ -223,8 +223,19 @@ export type Thread = {
   base_commit?: string
   target_branch?: string
   state: ThreadState
+  parent_thread_id?: string
+  origin_kind?: 'root' | 'fork' | 'delegate'
+  fork_after_run_id?: string
   created_at: number
   updated_at: number
+}
+
+export type ContextRef = {
+  kind: 'thread' | 'turn'
+  thread_id: string
+  run_id?: string
+  title?: string
+  excerpt?: string
 }
 
 export type Run = {
@@ -297,6 +308,7 @@ export type QueuedTurn = {
   runtime_mode: RuntimeMode
   resume_session: boolean
   instruction: string
+  context_refs?: ContextRef[]
   created_at: number
 }
 
@@ -308,6 +320,20 @@ export type RunOutputPage = {
   truncated: boolean
   reset?: boolean
   unavailable?: boolean
+}
+
+export type TranscriptTurn = {
+  run: Run
+  items: RunItem[]
+  truncated: boolean
+}
+
+export type ThreadTranscript = {
+  thread_id: string
+  total_runs: number
+  has_more: boolean
+  oldest_attempt: number
+  turns: TranscriptTurn[]
 }
 
 export type Interaction = {

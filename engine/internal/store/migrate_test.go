@@ -92,17 +92,19 @@ func TestV3MigrationIsIdempotentAndHealsColumns(t *testing.T) {
 			t.Fatalf("re-run migration: %v", err)
 		}
 	}
-	equal(t, scalar[int](t, st, "PRAGMA user_version"), 3)
+	equal(t, scalar[int](t, st, "PRAGMA user_version"), 4)
 	for _, col := range []struct {
 		table, column string
 	}{
 		{"threads", "model"}, {"threads", "reasoning_effort"},
+		{"threads", "parent_thread_id"}, {"threads", "origin_kind"}, {"threads", "fork_after_run_id"},
 		{"runs", "model"}, {"runs", "reasoning_effort"},
 		{"run_outputs", "items_json"},
-		{"thread_queue", "model"}, {"thread_queue", "reasoning_effort"},
+		{"thread_queue", "model"}, {"thread_queue", "reasoning_effort"}, {"thread_queue", "context_refs_json"},
 	} {
 		equal(t, scalar[int](t, st, `SELECT count(*) FROM pragma_table_info(?) WHERE name=?`, col.table, col.column), 1)
 	}
+	equal(t, scalar[int](t, st, `SELECT count(*) FROM sqlite_schema WHERE type='table' AND name='run_items'`), 1)
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +114,7 @@ func TestV3MigrationIsIdempotentAndHealsColumns(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = again.Close() }()
-	equal(t, scalar[int](t, again, "PRAGMA user_version"), 3)
+	equal(t, scalar[int](t, again, "PRAGMA user_version"), 4)
 }
 
 func TestV3IntegrityCheckRejectsMissingCoreTable(t *testing.T) {
@@ -179,11 +181,13 @@ func TestV3Legacy12TableDatabaseUpgradesWithRowsAndReopens(t *testing.T) {
 	verify := func(st *Store, enqueue bool) {
 		t.Helper()
 		ctx := t.Context()
-		equal(t, scalar[int](t, st, "PRAGMA user_version"), 3)
-		tables := scalar[int](t, st, `SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN ('environment_meta','projects','project_command_approvals','threads','runs','run_outputs','thread_queue','interactions','revisions','checks','decisions','deliveries','events')`)
-		equal(t, tables, 13)
+		equal(t, scalar[int](t, st, "PRAGMA user_version"), 4)
+		tables := scalar[int](t, st, `SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN ('environment_meta','projects','project_command_approvals','threads','runs','run_outputs','run_items','thread_queue','interactions','revisions','checks','decisions','deliveries','events')`)
+		equal(t, tables, 14)
 		equal(t, scalar[int](t, st, `SELECT count(*) FROM pragma_table_info('run_outputs') WHERE name='items_json'`), 1)
 		equal(t, scalar[int](t, st, `SELECT count(*) FROM pragma_table_info('thread_queue') WHERE name='reasoning_effort'`), 1)
+		equal(t, scalar[int](t, st, `SELECT count(*) FROM pragma_table_info('thread_queue') WHERE name='context_refs_json'`), 1)
+		equal(t, scalar[int](t, st, `SELECT count(*) FROM pragma_table_info('threads') WHERE name IN ('parent_thread_id','origin_kind','fork_after_run_id')`), 3)
 		env, err := st.GetEnvironment(ctx)
 		if err != nil {
 			t.Fatal(err)
@@ -196,7 +200,8 @@ func TestV3Legacy12TableDatabaseUpgradesWithRowsAndReopens(t *testing.T) {
 			t.Fatalf("project row changed: %+v err=%v", proj, err)
 		}
 		thread, err := st.GetThread(ctx, "t-legacy")
-		if err != nil || thread.Title != "Old thread" || thread.Model != "opus" || thread.ReasoningEffort != "high" {
+		if err != nil || thread.Title != "Old thread" || thread.Model != "opus" || thread.ReasoningEffort != "high" ||
+			thread.OriginKind != "root" || thread.ParentThreadID != "" || thread.ForkAfterRunID != "" {
 			t.Fatalf("thread row changed: %+v err=%v", thread, err)
 		}
 		run, err := st.GetRun(ctx, "r-legacy")

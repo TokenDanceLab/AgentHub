@@ -1,18 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ChevronDown, ChevronRight, ChevronUp, CornerDownRight, FileDiff, FolderOpen, GitBranch, Laptop,
-  LoaderCircle, PencilLine, Play, Search, ShieldAlert, Terminal, Trash2, TriangleAlert, X,
+  ChevronDown, ChevronRight, ChevronUp, CornerDownRight, FileDiff, FolderOpen, Forward, GitBranch, Laptop,
+  LoaderCircle, MessageSquare, PencilLine, Play, Search, ShieldAlert, Terminal, Trash2, TriangleAlert, X,
 } from 'lucide-react'
 import { HarnessIcon, ModelIcon } from '@/components/HarnessIcon'
 import { ApprovalCard } from '@/components/ai-elements/ApprovalCard'
+import { filterThreads } from '@/components/ai-elements/composerTriggers'
 import { Conversation, ConversationContent, ConversationScrollButton } from '@/components/ai-elements/Conversation'
 import { CopyButton, Message, MessageContent } from '@/components/ai-elements/Message'
+import { usePromptDraftHandoff } from '@/components/ai-elements/PromptDrafts'
 import { isStoppedTurn, PromptInput } from '@/components/ai-elements/PromptInput'
 import { TurnScrubber } from '@/components/ai-elements/TurnScrubber'
 import { Button, Popover, PopoverContent, PopoverTrigger } from '@/components/ui'
+import { formatRelativeTime } from '@/features/projects/relativeTime'
 import { useI18n } from '@/i18n'
-import { api, type Run, type Thread } from '@/lib/api'
+import { api, type ContextRef, type Run, type RunOutputPage, type Thread } from '@/lib/api'
 import { formatEffortName, formatModelName } from '@/lib/modelFormat'
+import { useNow } from '@/lib/useNow'
 import type { ExecutionPaneProps } from '@/types/workbench'
 import { RunOutput } from './RunOutput'
 import { prefersReducedMotion, THREAD_FIND_QUERY_LIMIT } from './threadFind'
@@ -23,6 +27,8 @@ import './thread.css'
 export function ExecutionPane({
   detail,
   harnesses,
+  threads = [],
+  onSendToThread,
   enabledHarnessIds,
   harnessInstalled,
   harnessStatus,
@@ -51,7 +57,10 @@ export function ExecutionPane({
   onOpenExternal,
   findRequest,
   findShortcutEnabled,
-}: ExecutionPaneProps) {
+}: ExecutionPaneProps & {
+  threads?: Thread[]
+  onSendToThread?: (threadId: string) => void
+}) {
   const { t } = useI18n()
   const { thread, interactions } = detail
   const queue = detail.queue ?? []
@@ -63,6 +72,7 @@ export function ExecutionPane({
   const pending = interactions?.filter(i => i.state === 'pending' && i.run_id === run?.run_id)
   const input = useRef<HTMLTextAreaElement>(null)
   const conversationRef = useRef<HTMLElement>(null)
+  const handoff = usePromptDraftHandoff()
   const composer = useComposer({
     detail,
     run,
@@ -295,6 +305,15 @@ export function ExecutionPane({
                       </div>
                     )}
                     {stopped && draftAction(turn.instruction, turn.attempt)}
+                    {turn.resource_state === 'quiescent' && onSendToThread && (
+                      <TurnActions
+                        thread={thread}
+                        run={turn}
+                        threads={threads}
+                        onSendToThread={onSendToThread}
+                        handoff={handoff}
+                      />
+                    )}
                   </MessageContent>
                 </Message>
               </article>
@@ -427,6 +446,8 @@ export function ExecutionPane({
           onUploadAttachment={online ? composer.uploadAttachment : undefined}
           slashCommands={composer.slashCommands}
           skills={composer.skills}
+          threads={threads}
+          currentThreadId={thread.thread_id}
           harnessCommands={harnessCommands}
           canStart={composer.canStart}
           canCancel={composer.allowed('cancel_run')}
@@ -585,6 +606,189 @@ function TurnHeader({ run, name, waiting, showModel }: { run: Run; name: string;
           {new Date(run.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
         </time>
       )}
+    </div>
+  )
+}
+
+const EXCERPT_LIMIT = 600
+
+export function excerptFromRunOutput(page: RunOutputPage): string {
+  const messages = (page.items ?? [])
+    .filter(item => item.kind === 'message' && item.text?.trim())
+    .map(item => item.text!.trim())
+  if (messages.length) return messages.join('\n\n')
+  return (page.content ?? '')
+    .split(/\r?\n/)
+    .filter(line => !/^\s*\[(?:thinking|reasoning|tool_call|tool_result)\]/.test(line))
+    .join('\n')
+    .trim()
+}
+
+export function boundExcerpt(text: string, limit = EXCERPT_LIMIT): string {
+  const clean = text.replace(/\r\n/g, '\n').trim()
+  if (clean.length <= limit) return clean
+  return `${clean.slice(0, limit).trimEnd()}…`
+}
+
+function selectionInside(elementId: string): string {
+  const selection = window.getSelection()
+  if (!selection || selection.isCollapsed || selection.rangeCount === 0) return ''
+  const text = selection.toString().trim()
+  if (!text) return ''
+  const root = document.getElementById(elementId)
+  if (!root) return ''
+  const anchor = selection.anchorNode
+  const focus = selection.focusNode
+  if ((anchor && root.contains(anchor)) || (focus && root.contains(focus))) return text
+  return ''
+}
+
+function TurnActions({
+  thread,
+  run,
+  threads,
+  onSendToThread,
+  handoff,
+}: {
+  thread: Thread
+  run: Run
+  threads: Thread[]
+  onSendToThread: (threadId: string) => void
+  handoff: (threadId: string, ref: ContextRef) => void
+}) {
+  const { t } = useI18n()
+  const now = useNow()
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const [active, setActive] = useState(0)
+  const [sending, setSending] = useState(false)
+  const selectionRef = useRef('')
+  const available = useMemo(() => filterThreads(threads, '', thread.thread_id), [threads, thread.thread_id])
+  const matched = useMemo(
+    () => filterThreads(threads, query, thread.thread_id).slice(0, 20),
+    [threads, query, thread.thread_id],
+  )
+
+  useEffect(() => {
+    setActive(0)
+  }, [query, open])
+
+  async function sendTo(target: Thread) {
+    if (sending) return
+    setSending(true)
+    try {
+      let excerpt = selectionRef.current
+      if (!excerpt) {
+        try {
+          excerpt = excerptFromRunOutput(await api.output(run.run_id))
+        } catch {
+          excerpt = ''
+        }
+      }
+      const bounded = boundExcerpt(excerpt)
+      handoff(target.thread_id, {
+        kind: 'turn',
+        thread_id: thread.thread_id,
+        run_id: run.run_id,
+        title: thread.title,
+        ...(bounded ? { excerpt: bounded } : {}),
+      })
+      setOpen(false)
+      setQuery('')
+      selectionRef.current = ''
+      onSendToThread(target.thread_id)
+    } finally {
+      setSending(false)
+    }
+  }
+
+  const step = (delta: number) => {
+    const count = Math.max(1, matched.length)
+    setActive(index => (index + delta + count) % count)
+  }
+
+  return (
+    <div className="turn-actions">
+      <Popover
+        open={open}
+        onOpenChange={next => {
+          setOpen(next)
+          if (!next) {
+            setQuery('')
+            selectionRef.current = ''
+          }
+        }}
+      >
+        <PopoverTrigger asChild>
+          <Button
+            type="button"
+            size="icon-xs"
+            variant="ghost"
+            className="turn-action-button"
+            aria-label={t('thread.sendToThread')}
+            title={t('thread.sendToThread')}
+            onMouseDown={() => {
+              selectionRef.current = selectionInside('turn-' + run.run_id)
+            }}
+          >
+            <Forward size={13}/>
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent side="bottom" align="start" className="send-thread-popover">
+          <div className="send-thread-search">
+            <Search size={13} className="shrink-0 text-subtle-foreground"/>
+            <input
+              autoFocus
+              value={query}
+              placeholder={t('thread.sendToThreadSearch')}
+              aria-label={t('thread.sendToThreadSearch')}
+              onChange={event => setQuery(event.target.value)}
+              onKeyDown={event => {
+                if (event.key === 'ArrowDown') {
+                  event.preventDefault()
+                  step(1)
+                } else if (event.key === 'ArrowUp') {
+                  event.preventDefault()
+                  step(-1)
+                } else if (event.key === 'Enter') {
+                  event.preventDefault()
+                  const target = matched[active]
+                  if (target) void sendTo(target)
+                }
+              }}
+            />
+          </div>
+          <div role="listbox" aria-label={t('thread.sendToThread')} className="send-thread-list">
+            {matched.length ? (
+              matched.map((target, idx) => {
+                const title = target.title.trim() || t('thread.untitled')
+                const time = formatRelativeTime(target.updated_at, t, now)
+                return (
+                  <button
+                    key={target.thread_id}
+                    type="button"
+                    role="option"
+                    aria-selected={idx === active}
+                    className="send-thread-item"
+                    data-active={idx === active}
+                    disabled={sending}
+                    onMouseEnter={() => setActive(idx)}
+                    onClick={() => void sendTo(target)}
+                  >
+                    <MessageSquare size={13} className="shrink-0 text-subtle-foreground"/>
+                    <span className="send-thread-title">{title}</span>
+                    {time && <span className="send-thread-time">{time}</span>}
+                  </button>
+                )
+              })
+            ) : (
+              <div className="send-thread-empty">
+                {available.length ? t('thread.sendToThreadNoMatch') : t('thread.sendToThreadEmpty')}
+              </div>
+            )}
+          </div>
+        </PopoverContent>
+      </Popover>
     </div>
   )
 }

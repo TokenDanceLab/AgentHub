@@ -107,9 +107,11 @@ func (s *Store) ApproveProjectCommand(ctx context.Context, projectID, commandHas
 func (s *Store) CreateThread(ctx context.Context, t domain.Thread) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `INSERT INTO threads(thread_id,project_id,title,goal,env_mode,runtime_mode,model,reasoning_effort,
-			workspace_path,branch_name,base_commit,target_branch,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			workspace_path,branch_name,base_commit,target_branch,state,created_at,updated_at,parent_thread_id,origin_kind,fork_after_run_id)
+			VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			t.ThreadID, t.ProjectID, t.Title, t.Goal, t.EnvMode, t.RuntimeMode, t.Model, t.ReasoningEffort,
-			t.WorkspacePath, t.BranchName, t.BaseCommit, t.TargetBranch, t.State, t.CreatedAt, t.UpdatedAt)
+			t.WorkspacePath, t.BranchName, t.BaseCommit, t.TargetBranch, t.State, t.CreatedAt, t.UpdatedAt,
+			t.ParentThreadID, t.OriginKind, t.ForkAfterRunID)
 		if err != nil {
 			return err
 		}
@@ -314,6 +316,9 @@ func (s *Store) transitionRun(ctx context.Context, runID string, expected domain
 			}
 			if err := cas(ctx, tx, domain.ErrCodeInvalidRequest, `INSERT INTO run_outputs(run_id,content,items_json,truncated,next_cursor)
 				VALUES(?,?,?,?,NULLIF(?,''))`, runID, output.Content, itemsRaw, output.Truncated, output.NextCursor); err != nil {
+				return err
+			}
+			if err := saveRunItemsTx(ctx, tx, r.ThreadID, runID, output.Items); err != nil {
 				return err
 			}
 		}

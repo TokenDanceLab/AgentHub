@@ -132,6 +132,28 @@ func (s *Server) routes() *http.ServeMux {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(out.Body)
 	})
+	mux.HandleFunc("GET /api/v1/threads/{id}/transcript", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		beforeAttempt, limit := 0, 0
+		if raw := q.Get("before_attempt"); raw != "" {
+			n, err := strconv.Atoi(raw)
+			if err != nil || n < 0 {
+				reject(w, domain.ErrCodeInvalidRequest)
+				return
+			}
+			beforeAttempt = n
+		}
+		if raw := q.Get("limit"); raw != "" {
+			n, err := strconv.Atoi(raw)
+			if err != nil || n <= 0 {
+				reject(w, domain.ErrCodeInvalidRequest)
+				return
+			}
+			limit = n
+		}
+		out, err := svc.GetThreadTranscript(r.Context(), r.PathValue("id"), beforeAttempt, limit)
+		writeJSON(w, http.StatusOK, out, err)
+	})
 	mux.HandleFunc("GET /api/v1/threads/{id}/diff", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		out, err := svc.GetLiveDiff(r.Context(), r.PathValue("id"), q.Get("repo"), q.Get("cursor"))

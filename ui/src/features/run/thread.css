@@ -904,6 +904,11 @@
   font-family: var(--font-mono);
   font-size: 11px;
 }
+.composer-menu-time {
+  color: var(--subtle-foreground);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
 .composer {
   padding: 12px 12px 10px;
   background: var(--surface-elevated);
@@ -1291,6 +1296,130 @@
 .attachment-remove:hover {
   background: color-mix(in srgb, var(--foreground) 10%, transparent);
   color: var(--foreground);
+}
+.composer-attachments + .composer-attachments {
+  padding-top: 0;
+}
+.context-chip {
+  border-color: transparent;
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+.context-chip:hover {
+  border-color: color-mix(in srgb, var(--primary) 28%, transparent);
+}
+.context-chip .attachment-remove {
+  color: inherit;
+}
+.context-chip .attachment-remove:hover {
+  background: color-mix(in srgb, var(--primary) 16%, transparent);
+  color: inherit;
+}
+
+.turn-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 6px;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.turn:hover .turn-actions,
+.turn:focus-within .turn-actions,
+.turn-actions:focus-within,
+.turn:has(.turn-action-button[data-state="open"]) .turn-actions {
+  opacity: 1;
+}
+@media (hover: none) {
+  .turn-actions { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .turn-actions { transition: none; }
+}
+.turn-action-button {
+  color: var(--subtle-foreground);
+}
+.turn-action-button:hover,
+.turn-action-button[data-state="open"] {
+  color: var(--foreground);
+}
+
+.send-thread-popover {
+  width: 280px;
+  max-width: calc(100vw - 24px);
+  padding: 0;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--surface-elevated);
+}
+.send-thread-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 11px;
+  border-bottom: 1px solid var(--border);
+}
+.send-thread-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 12.5px;
+}
+.send-thread-search input::placeholder {
+  color: var(--subtle-foreground);
+}
+.send-thread-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 5px;
+}
+.send-thread-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 100ms ease;
+}
+.send-thread-item:hover,
+.send-thread-item[data-active="true"] {
+  background: var(--surface-selected);
+}
+.send-thread-item:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.send-thread-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.send-thread-time {
+  flex: none;
+  color: var(--subtle-foreground);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.send-thread-empty {
+  padding: 12px 10px;
+  color: var(--muted-foreground);
+  font-size: 12px;
 }
 
 @container thread (max-width: 530px) {

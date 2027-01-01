@@ -1,6 +1,8 @@
-import { createContext, useContext, useEffect, useState, type PropsWithChildren } from 'react'
+import { createContext, useCallback, useContext, useEffect, useState, type PropsWithChildren } from 'react'
 import type { EngineSnapshot } from '@/lib/api'
 import type { HostBootstrap, WorkbenchState } from '@/lib/host'
+import type { ContextRef } from '@/types/protocol'
+import { addContextRef } from './composerTriggers'
 
 type Draft = {
   text: string
@@ -8,6 +10,7 @@ type Draft = {
   model?: string
   reasoningEffort?: string
   resume?: ReadonlyMap<string, boolean>
+  contextRefs?: ContextRef[]
   sending?: 'submitted' | 'edited'
 }
 
@@ -88,6 +91,7 @@ export function usePromptDraft(threadId: string) {
         const next = { ...latest, sending: undefined }
         if (accepted && latest === pending) {
           next.text = ''
+          next.contextRefs = []
           const choices = new Map(next.resume)
           choices.delete(harness)
           next.resume = choices
@@ -98,4 +102,18 @@ export function usePromptDraft(threadId: string) {
   }
 
   return { draft, edit, send }
+}
+
+export function usePromptDraftHandoff() {
+  const standalone = useDrafts()
+  const [drafts, setDrafts] = useContext(Drafts) ?? standalone
+  void drafts
+  return useCallback((threadId: string, ref: ContextRef) => {
+    setDrafts(current => {
+      const existing: Draft = current.get(threadId) ?? { text: '', selection: '' }
+      const contextRefs = addContextRef(existing.contextRefs, ref)
+      if (contextRefs === existing.contextRefs) return current
+      return new Map(current).set(threadId, { ...existing, contextRefs })
+    })
+  }, [setDrafts])
 }

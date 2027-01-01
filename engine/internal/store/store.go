@@ -23,6 +23,9 @@ import (
 //go:embed v0003.sql
 var schemaV3 string
 
+//go:embed v0004.sql
+var schemaV4 string
+
 type Store struct {
 	db        *sql.DB
 	lock      *os.File
@@ -147,15 +150,19 @@ func (s *Store) openDB(dir string) error {
 		}
 	case 3:
 		// Historical v3 databases (e.g. e8e6a532f) predate thread_queue and
-		// items_json. Verify the core table set first, then let idempotent v3
-		// migrations heal additive columns and tables before the final check.
+		// items_json. Verify the core table set first, then run idempotent
+		// migrations that heal additive columns and upgrade to v4.
 		if err := verifyV3CoreTables(db); err != nil {
 			return err
 		}
 		if err := applyMigrations(context.Background(), db, version); err != nil {
 			return err
 		}
-		if err := verifyV3Tables(db); err != nil {
+		if err := verifyV4Tables(db); err != nil {
+			return err
+		}
+	case 4:
+		if err := verifyV4Tables(db); err != nil {
 			return err
 		}
 	default:

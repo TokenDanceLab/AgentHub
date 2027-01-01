@@ -20,8 +20,8 @@ func TestLegacyV2ResetAndRejection(t *testing.T) {
 	must(t, db.Close())
 
 	s := open(t, emptyDir)
-	equal(t, scalar[int](t, s, "PRAGMA user_version"), 3)
-	equal(t, scalar[int](t, s, "SELECT count(*) FROM pragma_table_list WHERE schema='main' AND strict=1"), 13)
+	equal(t, scalar[int](t, s, "PRAGMA user_version"), 4)
+	equal(t, scalar[int](t, s, "SELECT count(*) FROM pragma_table_list WHERE schema='main' AND strict=1"), 14)
 	must(t, s.Close())
 
 	// Non-empty legacy v2 database is refused with SCHEMA_UNSUPPORTED so user data is never silently lost.

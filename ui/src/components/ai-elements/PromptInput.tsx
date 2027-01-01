@@ -1,19 +1,22 @@
 // Adapted from Vercel AI Elements prompt-input. Local changes and Apache-2.0 terms in LICENSE.
 import { useEffect, useMemo, useRef, useState, type ComponentProps, type HTMLAttributes, type ReactNode, type RefObject } from 'react'
-import { ArrowUp, CornerDownRight, Paperclip, Plus, RotateCcw, Shield, Square, X } from 'lucide-react'
+import { ArrowUp, CornerDownRight, Hash, Paperclip, Plus, RotateCcw, Shield, Square, X } from 'lucide-react'
 import { AttachmentTray, type AttachedFile } from '@/components/ai-elements/AttachmentTray'
 import { ComposerMenus } from '@/components/ai-elements/ComposerMenus'
 import { ModelPicker, type FavoriteModel } from '@/components/ai-elements/ModelPicker'
 import {
-  applyMentionInsert, applySkillInsert, detectMentionTrigger, detectSkillTrigger, detectSlashTrigger,
-  filterSkills, filterSlashCommands, stepPromptHistory, type HistoryNavState, type SlashAction,
+  addContextRef, applyMentionInsert, applySkillInsert, applyThreadMention, contextRefKey, detectMentionTrigger,
+  detectSkillTrigger, detectSlashTrigger, detectThreadTrigger, filterSkills, filterSlashCommands, filterThreads,
+  removeContextRef as dropContextRef, stepPromptHistory, type HistoryNavState, type SlashAction,
 } from '@/components/ai-elements/composerTriggers'
 import {
   Button, Popover, PopoverContent, PopoverTrigger, Textarea, Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui'
 import { i18nStore, translate, useI18n } from '@/i18n'
 import { cn } from '@/lib/utils'
-import type { AgentCommand, Harness, HarnessProbeResult, Run, RuntimeMode, SkillSummary } from '@/types/protocol'
+import type {
+  AgentCommand, ContextRef, Harness, HarnessProbeResult, Run, RuntimeMode, SkillSummary, Thread,
+} from '@/types/protocol'
 import type { usePromptDraft } from './PromptDrafts'
 import './prompt-input.css'
 
@@ -21,7 +24,9 @@ export type { AttachedFile, SlashAction }
 
 const EMPTY_SLASH_COMMANDS: SlashAction[] = []
 const EMPTY_SKILLS: SkillSummary[] = []
+const EMPTY_THREADS: Thread[] = []
 const SKILL_MENU_LIMIT = 10
+const THREAD_MENU_LIMIT = 10
 
 export function composeInstructionWithAttachments(text: string, attachments: AttachedFile[]): string {
   const trimmed = text.trim()
@@ -73,6 +78,8 @@ type Props = {
   onManageAgents?: () => void
   searchFiles?: (query: string, signal?: AbortSignal) => Promise<string[]>
   skills?: SkillSummary[]
+  threads?: Thread[]
+  currentThreadId?: string
   onUploadAttachment?: (file: File) => Promise<AttachedFile | null>
   slashCommands?: SlashAction[]
   harnessCommands?: Record<string, AgentCommand[]>
@@ -89,14 +96,14 @@ type Props = {
     instruction: string,
     resume: boolean,
     runtimeMode: RuntimeMode,
-    options?: { model?: string; reasoningEffort?: string },
+    options?: { model?: string; reasoningEffort?: string; contextRefs?: ContextRef[] },
   ) => Promise<boolean>
   enqueue?: (
     harness: string,
     instruction: string,
     resume: boolean,
     runtimeMode: RuntimeMode,
-    options?: { model?: string; reasoningEffort?: string },
+    options?: { model?: string; reasoningEffort?: string; contextRefs?: ContextRef[] },
   ) => Promise<boolean>
   cancel: () => void
 }
@@ -125,6 +132,8 @@ export function PromptInput({
   onManageAgents,
   searchFiles,
   skills = EMPTY_SKILLS,
+  threads = EMPTY_THREADS,
+  currentThreadId,
   onUploadAttachment,
   slashCommands = EMPTY_SLASH_COMMANDS,
   harnessCommands,
@@ -206,6 +215,14 @@ export function PromptInput({
     () => (skillQuery !== null ? filterSkills(skills, skillQuery).slice(0, SKILL_MENU_LIMIT) : []),
     [skills, skillQuery],
   )
+  const threadTrigger = !menuDismissed && !mentionTrigger && !skillTrigger && threads.length > 0 && canEditText
+    ? detectThreadTrigger(draft.text, cursor)
+    : null
+  const threadQuery = threadTrigger ? threadTrigger.query : null
+  const matchedThreads = useMemo(
+    () => (threadQuery !== null ? filterThreads(threads, threadQuery, currentThreadId).slice(0, THREAD_MENU_LIMIT) : []),
+    [threads, threadQuery, currentThreadId],
+  )
   const agentSlashCommands = useMemo<SlashAction[]>(() => {
     const list = harness?.id ? harnessCommands?.[harness.id] : undefined
     if (!list?.length) return []
@@ -223,7 +240,7 @@ export function PromptInput({
     () => [...slashCommands, ...agentSlashCommands],
     [slashCommands, agentSlashCommands],
   )
-  const slashQuery = !menuDismissed && !mentionTrigger && !skillTrigger && allSlashCommands.length > 0 && canEditText
+  const slashQuery = !menuDismissed && !mentionTrigger && !skillTrigger && !threadTrigger && allSlashCommands.length > 0 && canEditText
     ? detectSlashTrigger(draft.text, cursor)
     : null
   const matchedSlash = useMemo(
@@ -232,9 +249,10 @@ export function PromptInput({
   )
   const showMentionMenu = !!mentionTrigger && (mentionLoading || mentionFiles.length > 0)
   const showSkillMenu = skillQuery !== null && matchedSkills.length > 0
+  const showThreadMenu = !!threadTrigger && matchedThreads.length > 0
   const showSlashMenu = slashQuery !== null && matchedSlash.length > 0
 
-  useEffect(() => { setMenuIndex(0) }, [mentionTrigger?.query, skillQuery, slashQuery])
+  useEffect(() => { setMenuIndex(0) }, [mentionTrigger?.query, skillQuery, threadQuery, slashQuery])
 
   useEffect(() => {
     if (!mentionTrigger || !searchFiles) {
@@ -326,6 +344,29 @@ export function PromptInput({
     })
   }
 
+  function insertThread(thread: Thread) {
+    if (!threadTrigger) return
+    const next = applyThreadMention(draft.text, threadTrigger.start, cursor)
+    edit({
+      text: next.text,
+      contextRefs: addContextRef(draft.contextRefs, {
+        kind: 'thread',
+        thread_id: thread.thread_id,
+        title: thread.title,
+      }),
+    })
+    setCursor(next.cursor)
+    setMenuDismissed(false)
+    requestAnimationFrame(() => {
+      inputRef.current?.focus()
+      inputRef.current?.setSelectionRange(next.cursor, next.cursor)
+    })
+  }
+
+  function detachContextRef(key: string) {
+    edit({ contextRefs: dropContextRef(draft.contextRefs, key) })
+  }
+
   function runSlash(cmd: SlashAction) {
     if (cmd.insert !== undefined) {
       const next = cmd.insert
@@ -370,11 +411,14 @@ export function PromptInput({
         mentionFiles={mentionFiles}
         showSkillMenu={showSkillMenu}
         matchedSkills={matchedSkills}
+        showThreadMenu={showThreadMenu}
+        matchedThreads={matchedThreads}
         showSlashMenu={showSlashMenu}
         matchedSlash={matchedSlash}
         menuIndex={menuIndex}
         onSelectMention={insertMention}
         onSelectSkill={insertSkill}
+        onSelectThread={insertThread}
         onSelectSlash={runSlash}
       />
 
@@ -406,6 +450,7 @@ export function PromptInput({
           const opts = {
             model: selectedModel || undefined,
             reasoningEffort: selectedEffort || undefined,
+            ...(draft.contextRefs?.length ? { contextRefs: draft.contextRefs } : {}),
           }
           historyNavRef.current = { index: -1, stash: '' }
           let sent = false
@@ -428,6 +473,28 @@ export function PromptInput({
           uploadingCount={uploadingCount}
           onRemove={removeAttachment}
         />
+        {!!draft.contextRefs?.length && (
+          <div className="composer-attachments composer-contexts" aria-label={t('composer.contextRefsLabel')}>
+            {(draft.contextRefs ?? []).map(ref => {
+              const key = contextRefKey(ref)
+              const title = ref.title?.trim() || t('thread.untitled')
+              return (
+                <span key={key} className="attachment-chip context-chip" title={ref.excerpt || title}>
+                  <Hash size={12} className="shrink-0 text-subtle-foreground"/>
+                  <span className="attachment-name">{title}</span>
+                  <button
+                    type="button"
+                    className="attachment-remove"
+                    aria-label={t('composer.removeContextRef', { title })}
+                    onClick={() => detachContextRef(key)}
+                  >
+                    <X size={11}/>
+                  </button>
+                </span>
+              )
+            })}
+          </div>
+        )}
         <Textarea
           ref={inputRef}
           aria-label={t('composer.messageLabel')}
@@ -468,9 +535,11 @@ export function PromptInput({
               ? Math.min(mentionFiles.length, 10)
               : showSkillMenu
                 ? matchedSkills.length
-                : showSlashMenu
-                  ? matchedSlash.length
-                  : 0
+                : showThreadMenu
+                  ? matchedThreads.length
+                  : showSlashMenu
+                    ? matchedSlash.length
+                    : 0
             if (menuCount > 0) {
               if (event.key === 'ArrowDown') {
                 event.preventDefault()
@@ -491,6 +560,7 @@ export function PromptInput({
                 event.preventDefault()
                 if (showMentionMenu && mentionFiles[menuIndex]) insertMention(mentionFiles[menuIndex])
                 else if (showSkillMenu && matchedSkills[menuIndex]) insertSkill(matchedSkills[menuIndex].name)
+                else if (showThreadMenu && matchedThreads[menuIndex]) insertThread(matchedThreads[menuIndex])
                 else if (showSlashMenu && matchedSlash[menuIndex]) runSlash(matchedSlash[menuIndex])
                 return
               }

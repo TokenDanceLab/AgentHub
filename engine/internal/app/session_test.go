@@ -167,6 +167,10 @@ func (s *sessionStore) GetRunOutput(_ context.Context, runID string) (domain.Run
 	return page, nil
 }
 
+func (*sessionStore) ListRunItems(context.Context, string) ([]domain.RunItem, error) {
+	return nil, nil
+}
+
 func writeTestSkill(t *testing.T, root, name, description, body string) string {
 	t.Helper()
 	path := filepath.Join(root, name, "SKILL.md")

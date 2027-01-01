@@ -548,6 +548,8 @@ function Workbench({
                     key={detail.thread.thread_id}
                     detail={detail}
                     project={activeProject}
+                    threads={(snapshot?.threads ?? []).filter(thread => thread.project_id === detail.thread.project_id)}
+                    onSendToThread={choose}
                     harnesses={harnesses}
                     enabledHarnessIds={enabledHarnessIds}
                     harnessInstalled={harnessInstalled}
@@ -584,6 +586,7 @@ function Workbench({
                     project={activeProject}
                     environment={snapshot?.environment?.settings}
                     harnesses={harnesses}
+                    threads={(snapshot?.threads ?? []).filter(thread => thread.project_id === activeProject.project_id)}
                     harnessInstalled={harnessInstalled}
                     harnessStatus={harnessStatus}
                     harnessCommands={snapshot?.harness_commands}

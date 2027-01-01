@@ -160,6 +160,39 @@ func NewOutputFilter(env []string) (OutputFilter, error) {
 	return OutputFilter{secrets: secrets}, err
 }
 
+func secretEnvKey(key string) bool {
+	if deniedKey(key) {
+		return true
+	}
+	k := strings.ToUpper(key)
+	for _, needle := range []string{"TOKEN", "SECRET", "KEY", "PASS", "AUTH", "CREDENTIAL", "COOKIE", "PRIVATE", "BEARER"} {
+		if strings.Contains(k, needle) {
+			return true
+		}
+	}
+	return false
+}
+
+// EnvironmentFilter builds an output filter from the current process
+// environment for secret-bearing variables (including credentials denied to
+// child processes such as AWS_* and SESSION_*), while ignoring short or
+// non-secret shell control variables (such as SHLVL=1) that would otherwise
+// corrupt normal prose.
+func EnvironmentFilter(env []string) OutputFilter {
+	var f OutputFilter
+	for _, item := range env {
+		key, value, ok := strings.Cut(item, "=")
+		if !ok || !validKey.MatchString(key) || strings.ContainsRune(value, 0) {
+			continue
+		}
+		if len(value) < 8 || systemKey(envKey(key)) || !secretEnvKey(key) {
+			continue
+		}
+		f.AddSecrets(value)
+	}
+	return f
+}
+
 func (f *OutputFilter) Chunk(text string, final bool) string {
 	clean, rest := redactChunk(f.pending+text, f.secrets, final)
 	f.pending = strings.Clone(rest)

@@ -136,6 +136,69 @@ func TestSkillsEndpoint(t *testing.T) {
 	bad.do(t, bad.cli(t, "GET", "/api/v1/skills?project_id=missing", ""), 404, "NOT_FOUND")
 }
 
+func TestThreadTranscriptEndpoint(t *testing.T) {
+	transcript := &domain.ThreadTranscript{
+		ThreadID: "t1", TotalRuns: 3, HasMore: true, OldestAttempt: 2,
+		Turns: []domain.TranscriptTurn{{
+			Run:   domain.Run{RunID: "r2", ThreadID: "t1", Attempt: 2, Kind: domain.RunKindAgent, State: domain.RunStateCompleted},
+			Items: []domain.RunItem{{ItemID: "msg:1", Kind: domain.RunItemKindMessage, Text: "hello"}},
+		}},
+	}
+	svc := &fakeService{transcript: transcript}
+	l := start(t, svc, Options{})
+	res, raw := l.do(t, l.cli(t, "GET", "/api/v1/threads/t1/transcript?limit=5&before_attempt=9", ""), 200, "")
+	if res.Header.Get("Content-Type") != "application/json" {
+		t.Fatalf("content-type = %q", res.Header.Get("Content-Type"))
+	}
+	if svc.transcriptID != "t1" || svc.transcriptBefore != 9 || svc.transcriptLimit != 5 {
+		t.Fatalf("transcript params = id:%q before:%d limit:%d", svc.transcriptID, svc.transcriptBefore, svc.transcriptLimit)
+	}
+	var got domain.ThreadTranscript
+	if err := json.Unmarshal([]byte(raw), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.ThreadID != "t1" || got.TotalRuns != 3 || !got.HasMore || got.OldestAttempt != 2 ||
+		len(got.Turns) != 1 || got.Turns[0].Run.RunID != "r2" || len(got.Turns[0].Items) != 1 || got.Turns[0].Items[0].Text != "hello" {
+		t.Fatalf("transcript payload = %+v", got)
+	}
+
+	l.do(t, l.cli(t, "GET", "/api/v1/threads/t1/transcript", ""), 200, "")
+	if svc.transcriptBefore != 0 || svc.transcriptLimit != 0 {
+		t.Fatalf("default params = before:%d limit:%d, want 0/0", svc.transcriptBefore, svc.transcriptLimit)
+	}
+	for _, query := range []string{"?limit=abc", "?limit=0", "?limit=-1", "?before_attempt=abc", "?before_attempt=-1"} {
+		l.do(t, l.cli(t, "GET", "/api/v1/threads/t1/transcript"+query, ""), 400, "INVALID_REQUEST")
+	}
+	l.do(t, l.request(t, "GET", "/api/v1/threads/t1/transcript", ""), 401, "UNAUTHORIZED")
+	svc.transcriptErr = domain.NewError(domain.ErrCodeNotFound, "thread not found")
+	l.do(t, l.cli(t, "GET", "/api/v1/threads/t1/transcript", ""), 404, "NOT_FOUND")
+}
+
+func TestRunAndQueueEndpointsAcceptContextRefs(t *testing.T) {
+	var startIn domain.StartRunInput
+	var queueIn domain.EnqueueTurnInput
+	svc := &fakeService{startRunInput: &startIn, enqueueInput: &queueIn}
+	l := start(t, svc, Options{})
+	body := `{"harness_id":"h1","instruction":"continue","context_refs":[{"kind":"thread","thread_id":"t2","title":"Ref","excerpt":"selected"}]}`
+	_, raw := l.do(t, l.cli(t, "POST", "/api/v1/threads/t1/runs", body), 202, "")
+	if len(startIn.ContextRefs) != 1 || startIn.ContextRefs[0].Kind != "thread" || startIn.ContextRefs[0].ThreadID != "t2" ||
+		startIn.ContextRefs[0].Title != "Ref" || startIn.ContextRefs[0].Excerpt != "selected" || startIn.ThreadID != "t1" {
+		t.Fatalf("start run input = %+v", startIn)
+	}
+	_, raw = l.do(t, l.cli(t, "POST", "/api/v1/threads/t1/queue", body), 201, "")
+	if len(queueIn.ContextRefs) != 1 || queueIn.ContextRefs[0].ThreadID != "t2" || queueIn.ThreadID != "t1" {
+		t.Fatalf("enqueue input = %+v", queueIn)
+	}
+	var queued domain.QueuedTurn
+	if err := json.Unmarshal([]byte(raw), &queued); err != nil {
+		t.Fatal(err)
+	}
+	if len(queued.ContextRefs) != 1 || queued.ContextRefs[0].Kind != "thread" || queued.ContextRefs[0].Excerpt != "selected" {
+		t.Fatalf("queued response refs = %+v", queued.ContextRefs)
+	}
+	l.do(t, l.cli(t, "POST", "/api/v1/threads/t1/runs", `{"harness_id":"h1","instruction":"x","context_refs":[{"kind":"thread","thread_id":"t2","unknown":1}]}`), 400, "INVALID_REQUEST")
+}
+
 func TestThreadExportEndpoint(t *testing.T) {
 	secret := "fixture-secret-export-value"
 	svc := &fakeService{export: &domain.ThreadExport{
