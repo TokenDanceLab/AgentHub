@@ -39,7 +39,7 @@ func pairCookieFor(t *testing.T, inst *embedded.Instance) *http.Cookie {
 
 func cookieSnapshotStatus(t *testing.T, inst *embedded.Instance, cookie *http.Cookie) int {
 	t.Helper()
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, inst.URL()+"/v2/snapshot", nil)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, inst.URL()+"/api/v1/snapshot", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

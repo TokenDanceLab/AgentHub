@@ -1,9 +1,9 @@
 # RFC-007 · 通用 Project / Thread 模型与 ADE 第一阶段重塑
 
-> 何时读：查阅 `Project / Thread` 通用 ADE 重塑的历史设计背景时读；本 RFC 正文已冻结，现行契约见 [architecture.md](../architecture.md)、[storage.md](../architecture/storage.md)、[delivery.md](../architecture/delivery.md)、[desktop.md](../architecture/desktop.md) 与 [local-api.md](../reference/local-api.md)。
+> 何时读：查阅 `Project / Thread` 通用 ADE 重塑的历史设计背景时读；本 RFC 正文已冻结，现行契约见 [architecture.md](../../architecture.md)、[storage.md](../../architecture/storage.md)、[delivery.md](../../architecture/delivery.md)、[desktop.md](../../architecture/desktop.md) 与 [local-api.md](../../reference/local-api.md)。
 
 - **状态**：Implemented（历史定稿快照，已冻结；不再随代码更新）
-- **关联文档**：[architecture.md](../architecture.md) · [decisions.md](../decisions.md) · [ROADMAP.md](../../ROADMAP.md) · [RFC-005](005-remote-access-and-evolution.md) · [RFC-006](006-harness-ecosystem-and-builtin-agent.md)
+- **关联文档**：[architecture.md](../../architecture.md) · [decisions.md](../../decisions.md) · [ROADMAP.md](../../../ROADMAP.md) · [RFC-005](../005-remote-access-and-evolution.md) · [RFC-006](../006-harness-ecosystem-and-builtin-agent.md)
 
 ## 1. 背景与重构原则
 
@@ -51,7 +51,7 @@
 
 ## 5. 执行自主度（`RuntimeMode`）与安全护栏
 
-Thread 在输入框底部显式选择执行自主度，并与协议驱动的真实能力对齐（不伪造缺失模式，详见 [RFC-006](006-harness-ecosystem-and-builtin-agent.md)）：
+Thread 在输入框底部显式选择执行自主度，并与协议驱动的真实能力对齐（不伪造缺失模式，详见 [RFC-006](../006-harness-ecosystem-and-builtin-agent.md)）：
 
 | `runtime_mode` | 行为边界 |
 |---|---|
@@ -89,4 +89,4 @@ Thread 在输入框底部显式选择执行自主度，并与协议驱动的真�
 - **内置完整 PTY 终端模拟器**：Phase 1 由「打开系统终端」逃生舱覆盖，避免过早引入跨平台 ConPTY 复杂度。
 - **内置 Forge PR / Issue 托管与定时自动化**：Phase 1 坚持零外部账号与 Token 依赖，本地 Git 交付即止。
 - **每轮 Turn 隐藏 Git ref 自动回滚**：留待实时 Diff 与交付体验稳定后再评估，避免过早操作用户 `.git` 引用空间。
-- **Connect / Relay / IM 服务端实现**：Phase 1 仅保持 `environment_id`、`epoch` 与单调 `events.seq` 缝隙，阶段 2–6 详见 [RFC-005](005-remote-access-and-evolution.md)。
+- **Connect / Relay / IM 服务端实现**：Phase 1 仅保持 `environment_id`、`epoch` 与单调 `events.seq` 缝隙，阶段 2–6 详见 [RFC-005](../005-remote-access-and-evolution.md)。

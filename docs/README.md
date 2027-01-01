@@ -2,7 +2,7 @@
 
 > 何时读：按读者身份与任务快速定位 AgentHub 的权威文档时读；本文件只做索引，不重复陈述契约内容。
 
-文档按 Diátaxis 意图分为五类：用户指南、核心概念、架构与安全契约、接口参考、演进与提案。**文档生命周期**：`user/`、`concepts/`、`architecture/`、`reference/`、`governance/` 是随主干代码同步维护的活文档；`rfcs/` 保存提案与已冻结的历史快照，`decisions.md` 记录取舍背景，两者不随实现改动。使用已发布安装包时，请对照对应 Git 标签查看同版本说明。
+文档按 Diátaxis 意图分为五类：用户指南、核心概念、架构与安全契约、接口参考、演进与提案。**文档生命周期**：`user/`、`concepts/`、`architecture/`、`reference/`、`governance/` 是随主干代码同步维护的活文档；`rfcs/` 保存活跃提案，`rfcs/archive/` 保存已冻结的历史快照，`decisions.md` 以 ADR 编号记录取舍背景，两者不随实现改动。使用已发布安装包时，请对照对应 Git 标签查看同版本说明。
 
 ## 1. 用户指南（`user/`）
 
@@ -42,7 +42,7 @@
 ## 5. 演进路线与提案
 
 - [路线图](../ROADMAP.md) —— 当前阶段目标与跨设备、Agent IM 的未完成里程碑。
-- [RFC 索引](rfcs/README.md) —— 活跃方向（RFC-005、RFC-008）、讨论稿（RFC-006）与已冻结的历史设计快照（RFC-001–004、RFC-007）。
-- [决策记录](decisions.md) —— 自 WD-001 起的架构取舍及其背景。
+- [RFC 索引](rfcs/README.md) —— 活跃方向（RFC-005、RFC-008）、讨论稿（RFC-006）与归档于 `rfcs/archive/` 的已冻结历史设计快照（RFC-001–004、RFC-007）。
+- [决策记录](decisions.md) —— 自 ADR-001 起的架构决策记录（ADR）及其背景。
 
 贡献者与开发入口见[开发快速上手](developer-quickstart.md)（[English](developer-quickstart.en.md)）、[贡献指南](../CONTRIBUTING.md)、[仓库规则](../AGENTS.md)、[机器索引](../llms.txt)与[安全策略](../SECURITY.md)。

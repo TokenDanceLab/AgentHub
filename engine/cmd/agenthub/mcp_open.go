@@ -51,7 +51,7 @@ func runOpenCLI(ctx context.Context, args []string, stdout, stderr io.Writer) in
 }
 
 func requestPairURL(ctx context.Context, rt runtimeInfo) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+rt.Addr+"/v2/pair-code", bytes.NewReader([]byte("{}")))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+rt.Addr+"/api/v1/pair-code", bytes.NewReader([]byte("{}")))
 	if err != nil {
 		return "", err
 	}
@@ -214,7 +214,7 @@ func (c *httpMCPClient) GetSnapshot(ctx context.Context, selectedThreadID string
 	if selectedThreadID != "" {
 		q.Set("thread_id", selectedThreadID)
 	}
-	path := "/v2/snapshot"
+	path := "/api/v1/snapshot"
 	if enc := q.Encode(); enc != "" {
 		path += "?" + enc
 	}
@@ -224,13 +224,13 @@ func (c *httpMCPClient) GetSnapshot(ctx context.Context, selectedThreadID string
 
 func (c *httpMCPClient) CaptureRevision(ctx context.Context, threadID string) (domain.Revision, error) {
 	var out domain.Revision
-	err := c.do(ctx, http.MethodPost, "/v2/threads/"+url.PathEscape(threadID)+"/revisions", map[string]any{}, &out)
+	err := c.do(ctx, http.MethodPost, "/api/v1/threads/"+url.PathEscape(threadID)+"/revisions", map[string]any{}, &out)
 	return out, err
 }
 
 func (c *httpMCPClient) StartCheck(ctx context.Context, in domain.StartCheckInput) (domain.Check, error) {
 	var out domain.Check
-	err := c.do(ctx, http.MethodPost, "/v2/checks", in, &out)
+	err := c.do(ctx, http.MethodPost, "/api/v1/checks", in, &out)
 	return out, err
 }
 
@@ -246,7 +246,7 @@ func (c *httpMCPClient) GetRevisionDiff(ctx context.Context, req domain.DiffRequ
 	if req.Cursor != "" {
 		q.Set("cursor", req.Cursor)
 	}
-	path := "/v2/revisions/" + url.PathEscape(req.RevisionID) + "/diff"
+	path := "/api/v1/revisions/" + url.PathEscape(req.RevisionID) + "/diff"
 	if enc := q.Encode(); enc != "" {
 		path += "?" + enc
 	}

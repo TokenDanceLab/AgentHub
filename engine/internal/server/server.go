@@ -36,7 +36,6 @@ type Server struct {
 	streams        context.Context
 	stop           context.CancelFunc
 	bearer         string
-	session        string
 	sessionKey     []byte
 	envMu          sync.Mutex
 	envID          string
@@ -85,8 +84,7 @@ func New(svc domain.EngineService, opts Options) (*Server, error) {
 		allowedOrigins: allowedOrigins,
 	}
 	s.streams, s.stop = context.WithCancel(context.Background())
-	s.session, err = s.signedSession(context.Background(), time.Now())
-	if err != nil {
+	if _, err := s.environmentID(context.Background()); err != nil {
 		s.stop()
 		_ = ln.Close()
 		return nil, fmt.Errorf("server: resolve environment for sessions: %w", err)
@@ -120,7 +118,7 @@ const (
 )
 
 func isAttachmentUpload(r *http.Request) bool {
-	return r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/v2/") && strings.HasSuffix(r.URL.Path, "/attachments")
+	return r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/v1/") && strings.HasSuffix(r.URL.Path, "/attachments")
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -175,15 +173,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.URL.Path == "/auth/callback":
 		s.callback(w, r)
-	case r.Method == http.MethodPost && r.URL.Path == "/v2/pair":
+	case r.Method == http.MethodPost && r.URL.Path == "/api/v1/pair":
 		if len(origin) != 1 || origin[0] != "http://"+s.Addr() {
 			reject(w, domain.ErrCodeOriginDenied)
 			return
 		}
 		s.pair(w, r)
-	case r.Method == http.MethodPost && r.URL.Path == "/v2/pair-code":
+	case r.Method == http.MethodPost && r.URL.Path == "/api/v1/pair-code":
 		s.issuePairCodeHTTP(w, r)
-	case r.URL.Path == "/v2" || strings.HasPrefix(r.URL.Path, "/v2/"):
+	case r.URL.Path == "/api/v1" || strings.HasPrefix(r.URL.Path, "/api/v1/"):
 		if s.authorize(w, r) {
 			s.api.ServeHTTP(w, r)
 		}

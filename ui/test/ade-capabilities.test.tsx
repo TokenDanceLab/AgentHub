@@ -252,7 +252,7 @@ test('decideInteraction client serializes comment and remember_for_project while
   await api.decideInteraction(commandPermission, 'rejected', { comment: '  Use staging  ' })
   expect(network).toHaveBeenCalledTimes(1)
   const [rejectUrl, rejectInit] = network.mock.calls[0] as unknown as [string, RequestInit]
-  expect(rejectUrl).toBe('http://127.0.0.1:4321/v2/interactions/i-1/decide')
+  expect(rejectUrl).toBe('http://127.0.0.1:4321/api/v1/interactions/i-1/decide')
   expect(JSON.parse(String(rejectInit.body))).toEqual({
     run_id: 'r-1',
     decision: 'rejected',

@@ -200,7 +200,7 @@ func runSubmit(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		_, _ = fmt.Fprintln(stderr, "submit requires --thread <thread-id>")
 		return 2
 	}
-	return callEngine(ctx, *dataDir, http.MethodPost, "/v2/threads/"+url.PathEscape(thread)+"/revisions", map[string]any{}, stdout, stderr)
+	return callEngine(ctx, *dataDir, http.MethodPost, "/api/v1/threads/"+url.PathEscape(thread)+"/revisions", map[string]any{}, stdout, stderr)
 }
 
 func printHarnessUsage(w io.Writer) {
@@ -224,7 +224,7 @@ func runHarnessCLI(ctx context.Context, args []string, stdout, stderr io.Writer)
 		if code := rejectPositional("harness list", fs, stderr); code != 0 {
 			return code
 		}
-		return callEngine(ctx, *dataDir, http.MethodGet, "/v2/harnesses", nil, stdout, stderr)
+		return callEngine(ctx, *dataDir, http.MethodGet, "/api/v1/harnesses", nil, stdout, stderr)
 	case "probe":
 		fs := newFlagSet("harness probe", "harness probe --id <harness-id> [--data-dir <dir>]")
 		dataDir := fs.String("data-dir", defaultDataDir(), "engine data directory")
@@ -240,7 +240,7 @@ func runHarnessCLI(ctx context.Context, args []string, stdout, stderr io.Writer)
 			_, _ = fmt.Fprintln(stderr, "harness probe requires --id <harness-id>")
 			return 2
 		}
-		return callEngine(ctx, *dataDir, http.MethodPost, "/v2/harnesses/"+url.PathEscape(harnessID)+"/probe", map[string]any{}, stdout, stderr)
+		return callEngine(ctx, *dataDir, http.MethodPost, "/api/v1/harnesses/"+url.PathEscape(harnessID)+"/probe", map[string]any{}, stdout, stderr)
 	case "-h", "--help", "help":
 		printHarnessUsage(stdout)
 		return 0
@@ -278,7 +278,7 @@ func runThreadCLI(ctx context.Context, args []string, stdout, stderr io.Writer) 
 			return code
 		}
 		if *jsonOut {
-			return callEngine(ctx, *dataDir, http.MethodGet, "/v2/snapshot", nil, stdout, stderr)
+			return callEngine(ctx, *dataDir, http.MethodGet, "/api/v1/snapshot", nil, stdout, stderr)
 		}
 		client, err := loadEngineClient(*dataDir)
 		if err != nil {
@@ -286,7 +286,7 @@ func runThreadCLI(ctx context.Context, args []string, stdout, stderr io.Writer) 
 			return 1
 		}
 		defer client.close()
-		resp, err := client.do(ctx, http.MethodGet, "/v2/snapshot", nil)
+		resp, err := client.do(ctx, http.MethodGet, "/api/v1/snapshot", nil)
 		if err != nil {
 			_, _ = fmt.Fprintf(stderr, "%v\n", err)
 			return 1
@@ -349,7 +349,7 @@ func runThreadCLI(ctx context.Context, args []string, stdout, stderr io.Writer) 
 			_, _ = fmt.Fprintln(stderr, "thread create --start requires --harness <harness-id>")
 			return 2
 		}
-		return callEngine(ctx, *dataDir, http.MethodPost, "/v2/threads", domain.CreateThreadInput{
+		return callEngine(ctx, *dataDir, http.MethodPost, "/api/v1/threads", domain.CreateThreadInput{
 			ProjectID:       strings.TrimSpace(*projectID),
 			Title:           *title,
 			Goal:            *goal,
@@ -403,7 +403,7 @@ func runDeliverCLI(ctx context.Context, args []string, stdout, stderr io.Writer)
 		_, _ = fmt.Fprintln(stderr, "deliver: --digest must be a 64-character lowercase hex digest")
 		return 2
 	}
-	return callEngine(ctx, *dataDir, http.MethodPost, "/v2/deliveries", domain.DeliverInput{
+	return callEngine(ctx, *dataDir, http.MethodPost, "/api/v1/deliveries", domain.DeliverInput{
 		Op:                     "deliver",
 		Mode:                   domain.DeliveryMode(modeValue),
 		ThreadID:               thread,

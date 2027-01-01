@@ -1,6 +1,6 @@
 # RFC-003 · 修订指纹、双模式 Git 交付与本地协议
 
-> **Implemented · 历史定稿快照**　本文已冻结，不再随代码更新。现行契约见[修订与 Git 交付](../architecture/delivery.md)、[本机 HTTP 与 SSE](../reference/local-api.md) 和 [MCP 边界](../architecture.md)。
+> **Implemented · 历史定稿快照**　本文已冻结，不再随代码更新。现行契约见[修订与 Git 交付](../../architecture/delivery.md)、[本机 HTTP 与 SSE](../../reference/local-api.md) 和 [MCP 边界](../../architecture.md)。
 
 - **核心模块**：`engine/internal/adapter/git`、`engine/internal/server`、`engine/internal/mcp`
 

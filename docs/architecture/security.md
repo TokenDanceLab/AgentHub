@@ -44,7 +44,7 @@ AgentHub 是运行在本机操作系统用户会话内的单用户引擎，不�
 
 ## 4. 人类独占的审批与交付
 
-- **唯一决策者是人类**：审批（`POST /v2/interactions/{id}/decide`）、项目命令批准、修订决定与 Git 交付只接受经本机鉴权页面或 Bearer 发起的调用。任何 MCP 工具清单与子会话工具清单都不包含审批、交付、命令批准或设置写入。
+- **唯一决策者是人类**：审批（`POST /api/v1/interactions/{id}/decide`）、项目命令批准、修订决定与 Git 交付只接受经本机鉴权页面或 Bearer 发起的调用。任何 MCP 工具清单与子会话工具清单都不包含审批、交付、命令批准或设置写入。
 - **MCP 只读与暂存**：[内置 MCP 工具](../../engine/internal/mcp/tools.go)仅提供 `get_thread_status`、`get_revision_diff`、`stage_revision`、`run_check`，只绑定单个 Thread，不提供交付能力。
 - **子会话审批上浮**：RFC-008 协作模型下，子会话的审批请求以父会话徽标上浮并等待人类决定，MCP 与子代理永不代批；子任务完成只回传摘要，不改变父上下文或权限。
 - **指纹绑定**：检查、决定与交付绑定 `AHG1` 内容指纹与 `AHT1` 目标指纹，内容变动即 `409 STALE_REVISION`；交付中断后只允许只读 `probe` 核验，不重放写命令。

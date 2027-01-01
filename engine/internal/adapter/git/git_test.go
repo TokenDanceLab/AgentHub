@@ -115,7 +115,7 @@ func (f fixture) observe(t *testing.T, in domain.DeliveryIntent, want domain.Obs
 	}
 }
 
-func TestF03AHG1RestoredMtimeAndFrozenDiff(t *testing.T) {
+func TestRestoredMtimeAndFrozenDiff(t *testing.T) {
 	t.Parallel()
 	f := setup(t)
 	empty := f.snapshot(t)
@@ -193,7 +193,7 @@ func TestAHG1IndexOnlyAndUnsupportedGitlink(t *testing.T) {
 	checkCode(t, err, domain.ErrCodeUnsupportedSnapshot)
 }
 
-func TestF04BranchDelivery(t *testing.T) {
+func TestBranchDelivery(t *testing.T) {
 	t.Parallel()
 	f := setup(t)
 	if TargetDigest(domain.DeliveryModeBranch, "r", "refs/heads/main", zeros) != "5808bc995be7e9c36562a7286a859de88e4e37928462dfd2a743411148366d88" {
@@ -230,7 +230,7 @@ func TestF04BranchDelivery(t *testing.T) {
 	}
 }
 
-func TestF04LocalApplyInterrupted(t *testing.T) {
+func TestLocalApplyInterrupted(t *testing.T) {
 	t.Parallel()
 	f := setup(t)
 	put(t, f.work, "file", "approved\n")
@@ -260,7 +260,7 @@ func TestF04LocalApplyInterrupted(t *testing.T) {
 	f.observe(t, in, domain.ObservationOutcomeUnknown)
 }
 
-func TestF04LocalApplyAndSyncBase(t *testing.T) {
+func TestLocalApplyAndSyncBase(t *testing.T) {
 	t.Parallel()
 	f := setup(t)
 	put(t, f.work, "file", "approved\n")
@@ -317,7 +317,7 @@ func TestSyncBaseConflictAborts(t *testing.T) {
 	}
 }
 
-func TestF05AllowlistAndMainProtection(t *testing.T) {
+func TestAllowlistAndMainProtection(t *testing.T) {
 	t.Parallel()
 	repo := newRepo(t)
 	snapshots := filepath.Join(t.TempDir(), "private")
@@ -360,7 +360,7 @@ func TestF05AllowlistAndMainProtection(t *testing.T) {
 	}
 }
 
-func TestF05SymlinkEscape(t *testing.T) {
+func TestSymlinkEscape(t *testing.T) {
 	t.Parallel()
 	repo := newRepo(t)
 	outside := t.TempDir()
@@ -403,7 +403,7 @@ func TestF05SymlinkEscape(t *testing.T) {
 	}
 }
 
-func TestF05CleanupOnlyManagedCleanWorktree(t *testing.T) {
+func TestCleanupOnlyManagedCleanWorktree(t *testing.T) {
 	t.Parallel()
 	f := setup(t)
 	before := run(t, f.repo, "show-ref")
@@ -452,7 +452,7 @@ func TestFrozenBinaryAndCorruptObject(t *testing.T) {
 	checkCode(t, err, domain.ErrCodeUnsupportedSnapshot)
 }
 
-func TestF05OversizeAndRedirectedCheckout(t *testing.T) {
+func TestOversizeAndRedirectedCheckout(t *testing.T) {
 	t.Parallel()
 	f := setup(t)
 	put(t, f.work, "large", "")

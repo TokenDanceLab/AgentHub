@@ -66,9 +66,9 @@ func TestRunCLIPayloadsRegistrationAndHarnessDefault(t *testing.T) {
 		records = append(records, rec)
 		mu.Unlock()
 		switch {
-		case r.Method == http.MethodPost && r.URL.Path == "/v2/projects":
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/projects":
 			jsonReply(w, http.StatusCreated, domain.Project{ProjectID: "proj-1", Name: "demo", WorkspaceRoot: "x"})
-		case r.Method == http.MethodGet && r.URL.Path == "/v2/snapshot":
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/snapshot":
 			mu.Lock()
 			snapshotCalls++
 			snapshot := installed
@@ -77,7 +77,7 @@ func TestRunCLIPayloadsRegistrationAndHarnessDefault(t *testing.T) {
 				Harnesses:        []domain.HarnessProfile{{ID: "missing"}, {ID: "ready"}},
 				HarnessInstalled: snapshot,
 			})
-		case r.Method == http.MethodPost && r.URL.Path == "/v2/threads":
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/threads":
 			jsonReply(w, http.StatusCreated, createThreadResponse{
 				Thread: domain.Thread{ThreadID: "t1"},
 				Run:    &domain.Run{RunID: "r1", ThreadID: "t1", State: domain.RunStateRunning, HarnessID: "h1"},
@@ -104,7 +104,7 @@ func TestRunCLIPayloadsRegistrationAndHarnessDefault(t *testing.T) {
 	}
 	decodeCreate := func(t *testing.T, rec cliRequestRecord) domain.CreateThreadInput {
 		t.Helper()
-		if rec.method != http.MethodPost || rec.uri != "/v2/threads" {
+		if rec.method != http.MethodPost || rec.uri != "/api/v1/threads" {
 			t.Fatalf("unexpected request %s %s", rec.method, rec.uri)
 		}
 		var in domain.CreateThreadInput
@@ -131,7 +131,7 @@ func TestRunCLIPayloadsRegistrationAndHarnessDefault(t *testing.T) {
 			t.Fatalf("expected project + thread requests, got %+v", reqs)
 		}
 		var reg domain.RegisterProjectInput
-		if reqs[0].method != http.MethodPost || reqs[0].uri != "/v2/projects" || json.Unmarshal(reqs[0].body, &reg) != nil || reg.WorkspaceRoot != projectDir {
+		if reqs[0].method != http.MethodPost || reqs[0].uri != "/api/v1/projects" || json.Unmarshal(reqs[0].body, &reg) != nil || reg.WorkspaceRoot != projectDir {
 			t.Fatalf("unexpected project registration: %+v", reqs[0])
 		}
 		create := decodeCreate(t, reqs[1])
@@ -193,7 +193,7 @@ func TestRunCLIPayloadsRegistrationAndHarnessDefault(t *testing.T) {
 			t.Fatalf("code=%d stderr=%q", code, errOut)
 		}
 		reqs := drain()
-		if len(reqs) != 3 || reqs[1].uri != "/v2/snapshot" {
+		if len(reqs) != 3 || reqs[1].uri != "/api/v1/snapshot" {
 			t.Fatalf("expected project + snapshot + thread requests, got %+v", reqs)
 		}
 		create := decodeCreate(t, reqs[2])
@@ -210,7 +210,7 @@ func TestRunCLIPayloadsRegistrationAndHarnessDefault(t *testing.T) {
 		}
 		reqs := drain()
 		for _, req := range reqs {
-			if req.uri == "/v2/threads" {
+			if req.uri == "/api/v1/threads" {
 				t.Fatalf("thread created without harness: %+v", reqs)
 			}
 		}
@@ -246,7 +246,7 @@ func TestRunCLIPathDeniedHint(t *testing.T) {
 		mu.Lock()
 		paths = append(paths, r.Method+" "+r.URL.Path)
 		mu.Unlock()
-		if r.Method != http.MethodPost || r.URL.Path != "/v2/projects" {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/projects" {
 			http.NotFound(w, r)
 			return
 		}
@@ -279,7 +279,7 @@ func TestRunCLIPathDeniedHint(t *testing.T) {
 
 	mu.Lock()
 	defer mu.Unlock()
-	if len(paths) != 2 || paths[0] != "POST /v2/projects" || paths[1] != "POST /v2/projects" {
+	if len(paths) != 2 || paths[0] != "POST /api/v1/projects" || paths[1] != "POST /api/v1/projects" {
 		t.Fatalf("registration failure must stop before thread creation: %v", paths)
 	}
 }
@@ -305,7 +305,7 @@ func TestThreadListTableAndJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := newMockEngine(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || r.URL.Path != "/v2/snapshot" {
+		if r.Method != http.MethodGet || r.URL.Path != "/api/v1/snapshot" {
 			http.NotFound(w, r)
 			return
 		}
@@ -382,15 +382,15 @@ func TestThreadShowHumanAndJSON(t *testing.T) {
 	}
 	dir := newMockEngine(t, func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case r.Method == http.MethodGet && r.URL.Path == "/v2/snapshot":
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/snapshot":
 			if r.URL.Query().Get("thread_id") == "missing" {
 				jsonReply(w, http.StatusNotFound, problemBody("NOT_FOUND", "selected thread not found"))
 				return
 			}
 			jsonReply(w, http.StatusOK, snap)
-		case r.Method == http.MethodGet && r.URL.Path == "/v2/threads/t1/diff":
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/threads/t1/diff":
 			jsonReply(w, http.StatusOK, domain.LiveDiffResult{ThreadID: "t1", Summary: domain.DiffSummary{FilesChanged: 3}})
-		case r.Method == http.MethodGet && r.URL.Path == "/v2/threads/broken/diff":
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/threads/broken/diff":
 			jsonReply(w, http.StatusInternalServerError, problemBody("INTERNAL_ERROR", "diff unavailable"))
 		default:
 			http.NotFound(w, r)
@@ -431,12 +431,12 @@ func TestThreadShowHumanAndJSON(t *testing.T) {
 
 	brokenDir := newMockEngine(t, func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case r.Method == http.MethodGet && r.URL.Path == "/v2/snapshot":
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/snapshot":
 			jsonReply(w, http.StatusOK, domain.EngineSnapshot{
 				Projects: []domain.Project{{ProjectID: "p1", Name: "Demo"}},
 				Selected: &domain.ThreadDetail{Thread: domain.Thread{ThreadID: "broken", ProjectID: "p1", Title: "Broken", EnvMode: domain.EnvModeLocal, RuntimeMode: domain.RuntimeModeAutoEdit, State: domain.ThreadStateActive}},
 			})
-		case r.Method == http.MethodGet && r.URL.Path == "/v2/threads/broken/diff":
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/threads/broken/diff":
 			jsonReply(w, http.StatusInternalServerError, problemBody("INTERNAL_ERROR", "diff unavailable"))
 		default:
 			http.NotFound(w, r)
@@ -461,7 +461,7 @@ func TestThreadSendPayloadsAndQueueFallback(t *testing.T) {
 			*records = append(*records, rec)
 			mu.Unlock()
 			switch {
-			case r.Method == http.MethodGet && r.URL.Path == "/v2/snapshot":
+			case r.Method == http.MethodGet && r.URL.Path == "/api/v1/snapshot":
 				if r.URL.Query().Get("thread_id") != "t1" {
 					jsonReply(w, http.StatusNotFound, problemBody("NOT_FOUND", "selected thread not found"))
 					return
@@ -476,18 +476,18 @@ func TestThreadSendPayloadsAndQueueFallback(t *testing.T) {
 						Runs:   []domain.Run{{RunID: "old-run", Kind: domain.RunKindAgent, State: domain.RunStateRunning, HarnessID: "last-h"}},
 					},
 				})
-			case r.Method == http.MethodPost && r.URL.Path == "/v2/threads/t1/runs":
+			case r.Method == http.MethodPost && r.URL.Path == "/api/v1/threads/t1/runs":
 				if busy {
 					jsonReply(w, http.StatusConflict, problemBody("THREAD_BUSY", "another agent is active"))
 					return
 				}
 				jsonReply(w, http.StatusAccepted, domain.Run{RunID: "r-new", ThreadID: "t1", State: domain.RunStateRunning, HarnessID: "last-h", Instruction: "hello there"})
-			case r.Method == http.MethodPost && r.URL.Path == "/v2/threads/t1/queue":
+			case r.Method == http.MethodPost && r.URL.Path == "/api/v1/threads/t1/queue":
 				jsonReply(w, http.StatusCreated, domain.QueuedTurn{QueueID: "q1", ThreadID: "t1", Position: 2, HarnessID: "last-h", Instruction: "queued msg"})
-			case r.Method == http.MethodPost && r.URL.Path == "/v2/threads/missing/runs":
+			case r.Method == http.MethodPost && r.URL.Path == "/api/v1/threads/missing/runs":
 				jsonReply(w, http.StatusNotFound, problemBody("NOT_FOUND", "thread not found"))
 				return
-			case r.Method == http.MethodGet && r.URL.Path == "/v2/snapshot" && r.URL.Query().Get("thread_id") == "missing":
+			case r.Method == http.MethodGet && r.URL.Path == "/api/v1/snapshot" && r.URL.Query().Get("thread_id") == "missing":
 				jsonReply(w, http.StatusNotFound, problemBody("NOT_FOUND", "thread not found"))
 			default:
 				http.NotFound(w, r)
@@ -515,7 +515,7 @@ func TestThreadSendPayloadsAndQueueFallback(t *testing.T) {
 		t.Fatalf("unexpected send json: %q", out)
 	}
 	reqs := drain()
-	if len(reqs) != 2 || reqs[0].method != http.MethodGet || reqs[0].uri != "/v2/snapshot?thread_id=t1" || reqs[1].uri != "/v2/threads/t1/runs" {
+	if len(reqs) != 2 || reqs[0].method != http.MethodGet || reqs[0].uri != "/api/v1/snapshot?thread_id=t1" || reqs[1].uri != "/api/v1/threads/t1/runs" {
 		t.Fatalf("unexpected request sequence: %+v", reqs)
 	}
 	var start domain.StartRunInput
@@ -552,7 +552,7 @@ func TestThreadSendPayloadsAndQueueFallback(t *testing.T) {
 		t.Fatalf("unexpected queued output: %q", out)
 	}
 	reqs = drain()
-	if len(reqs) != 3 || reqs[1].uri != "/v2/threads/t1/runs" || reqs[2].uri != "/v2/threads/t1/queue" {
+	if len(reqs) != 3 || reqs[1].uri != "/api/v1/threads/t1/runs" || reqs[2].uri != "/api/v1/threads/t1/queue" {
 		t.Fatalf("unexpected busy request sequence: %+v", reqs)
 	}
 	var enqueue domain.EnqueueTurnInput
@@ -604,7 +604,7 @@ func TestThreadCancelAndApprovePayloads(t *testing.T) {
 		records = append(records, rec)
 		mu.Unlock()
 		switch {
-		case r.Method == http.MethodGet && r.URL.Path == "/v2/snapshot":
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/snapshot":
 			snap := snapshot
 			if idle {
 				snap.Selected = &domain.ThreadDetail{
@@ -613,11 +613,11 @@ func TestThreadCancelAndApprovePayloads(t *testing.T) {
 				}
 			}
 			jsonReply(w, http.StatusOK, snap)
-		case r.Method == http.MethodPost && r.URL.Path == "/v2/runs/r-run/cancel":
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/runs/r-run/cancel":
 			jsonReply(w, http.StatusAccepted, map[string]bool{"ok": true})
-		case r.Method == http.MethodPost && r.URL.Path == "/v2/interactions/i1/decide":
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/interactions/i1/decide":
 			jsonReply(w, http.StatusOK, map[string]bool{"ok": true})
-		case r.Method == http.MethodPost && r.URL.Path == "/v2/interactions/closed/decide":
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/interactions/closed/decide":
 			jsonReply(w, http.StatusConflict, problemBody("INTERACTION_CLOSED", "interaction closed"))
 		default:
 			http.NotFound(w, r)
@@ -644,7 +644,7 @@ func TestThreadCancelAndApprovePayloads(t *testing.T) {
 		t.Fatalf("unexpected cancel json: %q", out)
 	}
 	reqs := drain()
-	if len(reqs) != 2 || reqs[0].uri != "/v2/snapshot?thread_id=t1" || reqs[1].method != http.MethodPost || reqs[1].uri != "/v2/runs/r-run/cancel" {
+	if len(reqs) != 2 || reqs[0].uri != "/api/v1/snapshot?thread_id=t1" || reqs[1].method != http.MethodPost || reqs[1].uri != "/api/v1/runs/r-run/cancel" {
 		t.Fatalf("unexpected cancel requests: %+v", reqs)
 	}
 	code, out, errOut = runCLI(t, "thread", "cancel", "t1", "--data-dir", dir)
@@ -688,7 +688,7 @@ func TestThreadCancelAndApprovePayloads(t *testing.T) {
 			t.Fatalf("%v: code=%d stdout=%q stderr=%q", args, code, out, errOut)
 		}
 		reqs := drain()
-		if len(reqs) != 1 || reqs[0].method != http.MethodPost || reqs[0].uri != "/v2/interactions/i1/decide" {
+		if len(reqs) != 1 || reqs[0].method != http.MethodPost || reqs[0].uri != "/api/v1/interactions/i1/decide" {
 			t.Fatalf("%v: unexpected requests %+v", args, reqs)
 		}
 		var decided domain.DecideInteractionInput
@@ -891,7 +891,7 @@ func setupMainLoopEnv(t *testing.T) mainLoopEnv {
 
 func (e mainLoopEnv) selected(t *testing.T, threadID string) domain.ThreadDetail {
 	t.Helper()
-	status, raw := apiJSON(t, e.addr, e.token, http.MethodGet, "/v2/snapshot?thread_id="+url.QueryEscape(threadID), nil)
+	status, raw := apiJSON(t, e.addr, e.token, http.MethodGet, "/api/v1/snapshot?thread_id="+url.QueryEscape(threadID), nil)
 	if status != http.StatusOK {
 		t.Fatalf("snapshot %s: HTTP %d %s", threadID, status, raw)
 	}
@@ -918,7 +918,7 @@ func (e mainLoopEnv) threadByTitle(t *testing.T, title string) domain.Thread {
 	t.Helper()
 	var found domain.Thread
 	e.waitFor(t, "thread "+title, func() bool {
-		status, raw := apiJSON(t, e.addr, e.token, http.MethodGet, "/v2/snapshot", nil)
+		status, raw := apiJSON(t, e.addr, e.token, http.MethodGet, "/api/v1/snapshot", nil)
 		if status != http.StatusOK {
 			return false
 		}
@@ -1084,7 +1084,7 @@ func TestRunWaitExitCodesFailWaitingAndApproveEndToEnd(t *testing.T) {
 		}
 		return false
 	})
-	status, raw := apiJSON(t, env.addr, env.token, http.MethodGet, "/v2/runs/"+url.PathEscape(waiting.RunID)+"/output", nil)
+	status, raw := apiJSON(t, env.addr, env.token, http.MethodGet, "/api/v1/runs/"+url.PathEscape(waiting.RunID)+"/output", nil)
 	if status != http.StatusOK || !strings.Contains(string(raw), "approved") {
 		t.Fatalf("approved run output: HTTP %d %s", status, raw)
 	}

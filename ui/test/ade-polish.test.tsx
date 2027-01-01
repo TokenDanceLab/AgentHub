@@ -322,7 +322,7 @@ test('FilesPane offers a same-origin download link in the browser host', async (
   await screen.findByText('GPU')
 
   const link = screen.getByRole('link', { name: 'Download file' })
-  expect(link.getAttribute('href')).toBe('/v2/threads/t-files/files/raw?path=budget.xlsx&download=1')
+  expect(link.getAttribute('href')).toBe('/api/v1/threads/t-files/files/raw?path=budget.xlsx&download=1')
   expect(link.getAttribute('download')).toBe('budget.xlsx')
   expect(screen.queryByRole('button', { name: 'Open in default app' })).toBeNull()
 })

@@ -41,12 +41,12 @@ func TestRawFileHTMLPreviewSandbox(t *testing.T) {
 	for _, tc := range []struct {
 		name, url, wantType, wantCSP, wantBody string
 	}{
-		{"raw html preview", "/v2/threads/t1/file?path=index.html&raw=1&preview=html", "text/html; charset=utf-8", "sandbox allow-scripts", "<script>"},
-		{"files/raw html preview", "/v2/projects/p1/files/raw?path=page.htm&preview=html", "text/html; charset=utf-8", "sandbox allow-scripts", "<p>ok</p>"},
-		{"uppercase extension", "/v2/projects/p1/files/raw?path=upper.HTML&preview=html", "text/html; charset=utf-8", "sandbox allow-scripts", "<p>upper</p>"},
-		{"non-html ignores preview", "/v2/threads/t1/file?path=notes.txt&raw=1&preview=html", "text/plain; charset=utf-8", "sandbox", "plain"},
-		{"files/raw non-html strict sandbox", "/v2/projects/p1/files/raw?path=notes.txt&preview=html", "text/plain; charset=utf-8", "sandbox", "plain"},
-		{"html without preview stays strict", "/v2/threads/t1/files/raw?path=index.html", "text/html; charset=utf-8", "sandbox", "<script>"},
+		{"raw html preview", "/api/v1/threads/t1/file?path=index.html&raw=1&preview=html", "text/html; charset=utf-8", "sandbox allow-scripts", "<script>"},
+		{"files/raw html preview", "/api/v1/projects/p1/files/raw?path=page.htm&preview=html", "text/html; charset=utf-8", "sandbox allow-scripts", "<p>ok</p>"},
+		{"uppercase extension", "/api/v1/projects/p1/files/raw?path=upper.HTML&preview=html", "text/html; charset=utf-8", "sandbox allow-scripts", "<p>upper</p>"},
+		{"non-html ignores preview", "/api/v1/threads/t1/file?path=notes.txt&raw=1&preview=html", "text/plain; charset=utf-8", "sandbox", "plain"},
+		{"files/raw non-html strict sandbox", "/api/v1/projects/p1/files/raw?path=notes.txt&preview=html", "text/plain; charset=utf-8", "sandbox", "plain"},
+		{"html without preview stays strict", "/api/v1/threads/t1/files/raw?path=index.html", "text/html; charset=utf-8", "sandbox", "<script>"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			resp, body := l.do(t, l.cli(t, "GET", tc.url, ""), 200, "")
@@ -100,13 +100,13 @@ func TestRawFileDownloadDisposition(t *testing.T) {
 	for _, tc := range []struct {
 		name, url, wantType, wantCSP, wantDisposition string
 	}{
-		{"raw download", "/v2/threads/t1/file?path=report.pdf&raw=1&download=1", "application/pdf", "sandbox", `attachment; filename="report.pdf"`},
-		{"files/raw download", "/v2/projects/p1/files/raw?path=notes.txt&download=1", "text/plain; charset=utf-8", "sandbox", `attachment; filename="notes.txt"`},
-		{"no download flag", "/v2/projects/p1/files/raw?path=notes.txt", "text/plain; charset=utf-8", "sandbox", ""},
-		{"download only with 1", "/v2/projects/p1/files/raw?path=notes.txt&download=true", "text/plain; charset=utf-8", "sandbox", ""},
-		{"html preview wins over download", "/v2/threads/t1/file?path=index.html&raw=1&preview=html&download=1", "text/html; charset=utf-8", "sandbox allow-scripts", ""},
-		{"preview html ignores download on non-html", "/v2/threads/t1/file?path=notes.txt&raw=1&preview=html&download=1", "text/plain; charset=utf-8", "sandbox", ""},
-		{"sanitized filename", "/v2/threads/t1/file?path=sub%2Freport%22%0A.pdf&raw=1&download=1", "application/pdf", "sandbox", `attachment; filename="report__.pdf"`},
+		{"raw download", "/api/v1/threads/t1/file?path=report.pdf&raw=1&download=1", "application/pdf", "sandbox", `attachment; filename="report.pdf"`},
+		{"files/raw download", "/api/v1/projects/p1/files/raw?path=notes.txt&download=1", "text/plain; charset=utf-8", "sandbox", `attachment; filename="notes.txt"`},
+		{"no download flag", "/api/v1/projects/p1/files/raw?path=notes.txt", "text/plain; charset=utf-8", "sandbox", ""},
+		{"download only with 1", "/api/v1/projects/p1/files/raw?path=notes.txt&download=true", "text/plain; charset=utf-8", "sandbox", ""},
+		{"html preview wins over download", "/api/v1/threads/t1/file?path=index.html&raw=1&preview=html&download=1", "text/html; charset=utf-8", "sandbox allow-scripts", ""},
+		{"preview html ignores download on non-html", "/api/v1/threads/t1/file?path=notes.txt&raw=1&preview=html&download=1", "text/plain; charset=utf-8", "sandbox", ""},
+		{"sanitized filename", "/api/v1/threads/t1/file?path=sub%2Freport%22%0A.pdf&raw=1&download=1", "application/pdf", "sandbox", `attachment; filename="report__.pdf"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			resp, _ := l.do(t, l.cli(t, "GET", tc.url, ""), 200, "")
@@ -129,7 +129,7 @@ func TestRawFileDownloadDisposition(t *testing.T) {
 func TestDecideInteractionRequestFields(t *testing.T) {
 	var got domain.DecideInteractionInput
 	l := start(t, &fakeService{decided: &got}, Options{})
-	l.do(t, l.cli(t, "POST", "/v2/interactions/i/decide", `{"run_id":"r","decision":"approved_once","comment":"use staging","remember_for_project":true}`), 200, "")
+	l.do(t, l.cli(t, "POST", "/api/v1/interactions/i/decide", `{"run_id":"r","decision":"approved_once","comment":"use staging","remember_for_project":true}`), 200, "")
 	want := domain.DecideInteractionInput{
 		InteractionID: "i", RunID: "r", Decision: domain.InteractionStateApprovedOnce,
 		Comment: "use staging", RememberForProject: true,
@@ -137,7 +137,7 @@ func TestDecideInteractionRequestFields(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("decoded input = %+v, want %+v", got, want)
 	}
-	l.do(t, l.cli(t, "POST", "/v2/interactions/i/decide", `{"run_id":"r","decision":"approved_once","unexpected":true}`), 400, "INVALID_REQUEST")
+	l.do(t, l.cli(t, "POST", "/api/v1/interactions/i/decide", `{"run_id":"r","decision":"approved_once","unexpected":true}`), 400, "INVALID_REQUEST")
 }
 
 func TestApproveCommandRequestFields(t *testing.T) {
@@ -153,12 +153,12 @@ func TestApproveCommandRequestFields(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var got domain.ApproveCommandInput
 			l := start(t, &fakeService{approved: &got}, Options{})
-			l.do(t, l.cli(t, "POST", "/v2/projects/p1/approve-command", tc.body), 200, "")
+			l.do(t, l.cli(t, "POST", "/api/v1/projects/p1/approve-command", tc.body), 200, "")
 			if !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("decoded input = %+v, want %+v", got, tc.want)
 			}
 		})
 	}
 	l := start(t, &fakeService{}, Options{})
-	l.do(t, l.cli(t, "POST", "/v2/projects/p1/approve-command", `{"command_parts":["pnpm","test"],"unexpected":true}`), 400, "INVALID_REQUEST")
+	l.do(t, l.cli(t, "POST", "/api/v1/projects/p1/approve-command", `{"command_parts":["pnpm","test"],"unexpected":true}`), 400, "INVALID_REQUEST")
 }

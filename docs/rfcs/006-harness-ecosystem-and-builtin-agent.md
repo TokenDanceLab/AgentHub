@@ -3,7 +3,7 @@
 > 何时读：评估内置 `tdagent` 运行器方案、通用 ACP/CLI 协议边界、或主流 Harness 深度适配判据时读；当前接入规范见 [harnesses.md](../reference/harnesses.md)。
 
 - **状态**：Draft（讨论稿，未排期）
-- **关联文档**：[运行器接入参考](../reference/harnesses.md) · [RFC-007 ADE 重塑](007-project-thread-ade-model.md) · [RFC-002 历史背景](002-harness-drivers-and-process-tree.md)
+- **关联文档**：[运行器接入参考](../reference/harnesses.md) · [RFC-007 ADE 重塑](archive/007-project-thread-ade-model.md) · [RFC-002 历史背景](archive/002-harness-drivers-and-process-tree.md)
 
 本提案讨论两个方向的后续演进：一是将可选的第一方 `tdagent`（基于 TokenDance Agent SDK）作为多进程内置运行器随单二进制分发，降低零配置上手门槛；二是确立多 Harness 接入的长期工程铁律与渐进深化判据。
 

@@ -20,7 +20,7 @@ func (unavailableRunStore) CreateRun(context.Context, domain.Run) (domain.Run, e
 	return domain.Run{}, domain.NewError(domain.ErrCodeStoreBusy, "run insert busy")
 }
 
-func TestFirstWorkFailureRecovery(t *testing.T) {
+func TestFirstRunFailureRecovery(t *testing.T) {
 	root := initTempGitRepo(t)
 	data := t.TempDir()
 	st, err := store.Open(data)
@@ -51,14 +51,14 @@ func TestFirstWorkFailureRecovery(t *testing.T) {
 	in := domain.CreateThreadInput{ProjectID: repo.ProjectID, Title: "First work", EnvMode: domain.EnvModeWorktree, StartRun: true}
 	for _, id := range []string{"", "unknown"} {
 		in.HarnessID = id
-		status, _ := apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/v2/threads", in)
+		status, _ := apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/api/v1/threads", in)
 		works, err := st.ListThreads(t.Context(), repo.ProjectID)
 		if status < 400 || err != nil || len(works) != 0 {
 			t.Fatalf("invalid harness %q left %d works, HTTP %d, err %v", id, len(works), status, err)
 		}
 	}
 	in.HarnessID = "local"
-	status, body := apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/v2/threads", in)
+	status, body := apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/api/v1/threads", in)
 	var problem struct {
 		Code    string
 		Details map[string]string

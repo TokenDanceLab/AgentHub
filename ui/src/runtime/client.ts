@@ -39,7 +39,7 @@ export function createEngineClient(getConfig: () => Readonly<TransportConfig>) {
     const cfg = getConfig()
     const base = normalizedBase(cfg)
     const method: Method = options?.method ?? (options?.body ? 'POST' : 'GET')
-    const url = `${base}/v2/${path}`
+    const url = `${base}/api/v1/${path}`
     const headers: Record<string, string> = {}
     if (cfg.bearerToken) {
       headers['Authorization'] = `Bearer ${cfg.bearerToken}`
@@ -74,7 +74,7 @@ export function createEngineClient(getConfig: () => Readonly<TransportConfig>) {
   async function fetchBinary(path: string, signal?: AbortSignal): Promise<Blob> {
     const cfg = getConfig()
     const base = normalizedBase(cfg)
-    const url = `${base}/v2/${path}`
+    const url = `${base}/api/v1/${path}`
     const headers: Record<string, string> = {}
     if (cfg.bearerToken) {
       headers['Authorization'] = `Bearer ${cfg.bearerToken}`
@@ -107,7 +107,7 @@ export function createEngineClient(getConfig: () => Readonly<TransportConfig>) {
     exportThread: async (threadId: string, format: 'md' | 'json'): Promise<string> => {
       const cfg = getConfig()
       const base = normalizedBase(cfg)
-      const url = `${base}/v2/threads/${enc(threadId)}/export?format=${enc(format)}`
+      const url = `${base}/api/v1/threads/${enc(threadId)}/export?format=${enc(format)}`
       const headers: Record<string, string> = {}
       if (cfg.bearerToken) {
         headers['Authorization'] = `Bearer ${cfg.bearerToken}`
@@ -244,7 +244,7 @@ export function createEngineClient(getConfig: () => Readonly<TransportConfig>) {
       const cfg = getConfig()
       const base = normalizedBase(cfg)
       const prefix = scope === 'project' ? 'projects/' : 'threads/'
-      const url = `${base}/v2/${prefix}${enc(targetId)}/attachments`
+      const url = `${base}/api/v1/${prefix}${enc(targetId)}/attachments`
       const headers: Record<string, string> = { 'X-AgentHub-CSRF': '1' }
       if (cfg.bearerToken) {
         headers['Authorization'] = `Bearer ${cfg.bearerToken}`

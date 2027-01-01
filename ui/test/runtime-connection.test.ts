@@ -25,9 +25,9 @@ describe('Multi-environment client runtime & connection supervisor', () => {
 
     const call1 = fetchMock.mock.calls[0]
     const call2 = fetchMock.mock.calls[1]
-    expect(call1[0]).toBe('http://127.0.0.1:8001/v2/health')
+    expect(call1[0]).toBe('http://127.0.0.1:8001/api/v1/health')
     expect((call1[1]?.headers as Record<string, string>)['Authorization']).toBe('Bearer tok-local')
-    expect(call2[0]).toBe('https://devbox.example.com:8002/v2/health')
+    expect(call2[0]).toBe('https://devbox.example.com:8002/api/v1/health')
     expect((call2[1]?.headers as Record<string, string>)['Authorization']).toBe('Bearer tok-remote')
   })
 

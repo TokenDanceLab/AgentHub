@@ -30,7 +30,7 @@ func openCount(t *testing.T) int {
 	return int(count)
 }
 
-const f01Flag = "-test.run=^TestF01Helper$"
+const hostDeathFlag = "-test.run=^TestHostDeathHelper$"
 
 type readiness struct {
 	Grandchild uint32
@@ -42,7 +42,7 @@ func lockByte(f *os.File) error {
 	return windows.LockFileEx(windows.Handle(f.Fd()), windows.LOCKFILE_EXCLUSIVE_LOCK|windows.LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &windows.Overlapped{})
 }
 
-func TestF01Helper(t *testing.T) {
+func TestHostDeathHelper(t *testing.T) {
 	args := os.Args
 	if len(args) < 4 || args[len(args)-3] != "--" {
 		return
@@ -55,7 +55,7 @@ func TestF01Helper(t *testing.T) {
 	case "host":
 		s := NewSupervisor()
 		defer func() { _ = s.Close() }()
-		streams, err := s.Start(t.Context(), domain.ProcSpec{Executable: args[0], Args: []string{f01Flag, "--", "child", path}})
+		streams, err := s.Start(t.Context(), domain.ProcSpec{Executable: args[0], Args: []string{hostDeathFlag, "--", "child", path}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -69,7 +69,7 @@ func TestF01Helper(t *testing.T) {
 		_, _ = s.WaitQuiescent(t.Context())
 	case "child":
 		// #nosec G204 -- re-exec this test with a fixed role and the fixture path.
-		grandchild := exec.Command(args[0], f01Flag, "--", "grandchild", path)
+		grandchild := exec.Command(args[0], hostDeathFlag, "--", "grandchild", path)
 		grandchild.Stdout, grandchild.Stderr = os.Stdout, os.Stderr
 		if err := grandchild.Run(); err != nil {
 			t.Fatal(err)
@@ -103,7 +103,7 @@ func TestF01Helper(t *testing.T) {
 	}
 }
 
-func TestF01HostDeathReclaimsGrandchildPortAndLock(t *testing.T) {
+func TestHostDeathReclaimsGrandchildPortAndLock(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "held.lock")
 	f, err := os.Create(path)
 	if err != nil {
@@ -113,7 +113,7 @@ func TestF01HostDeathReclaimsGrandchildPortAndLock(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	// #nosec G204 -- re-exec this test binary, with a test-owned temporary file.
-	host := exec.CommandContext(ctx, os.Args[0], f01Flag, "--", "host", path)
+	host := exec.CommandContext(ctx, os.Args[0], hostDeathFlag, "--", "host", path)
 	host.Stderr = os.Stderr
 	output, err := host.StdoutPipe()
 	if err != nil {
@@ -191,7 +191,7 @@ func TestF01HostDeathReclaimsGrandchildPortAndLock(t *testing.T) {
 		}
 		select {
 		case <-deadline.Done():
-			t.Fatalf("F01 exceeded 5s: grandchild state=%d scope=%+v", state, proof)
+			t.Fatalf("host death exceeded 5s: grandchild state=%d scope=%+v", state, proof)
 		case <-poll.C:
 		}
 	}

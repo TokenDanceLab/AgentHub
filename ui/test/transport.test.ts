@@ -27,8 +27,8 @@ test('desktop bootstrap keeps the bearer out of URLs and handles fragmented UTF-
     await vi.waitFor(() => expect(delta).toHaveBeenCalledWith('r', '变更', 2))
     await api.liveDiff('t1')
     expect(network.mock.calls.map(([url]) => url)).toEqual([
-      'http://127.0.0.1:4321/v2/events',
-      'http://127.0.0.1:4321/v2/threads/t1/diff',
+      'http://127.0.0.1:4321/api/v1/events',
+      'http://127.0.0.1:4321/api/v1/threads/t1/diff',
     ])
     for (const [, init] of network.mock.calls) {
       expect(init.redirect).toBe('error')
@@ -78,7 +78,7 @@ test('desktop host routes demo switching, folder picker and escape hatches clean
     canExitDemo: true,
   })
   await api.liveDiff('t-demo')
-  expect(network).toHaveBeenLastCalledWith('http://127.0.0.1:5001/v2/threads/t-demo/diff', expect.objectContaining({
+  expect(network).toHaveBeenLastCalledWith('http://127.0.0.1:5001/api/v1/threads/t-demo/diff', expect.objectContaining({
     headers: expect.objectContaining({ Authorization: 'Bearer demo-token' }),
   }))
 

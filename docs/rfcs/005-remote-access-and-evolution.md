@@ -1,9 +1,9 @@
 # RFC-005 · 多环境执行、中心化中继与六阶段演进架构
 
-> 何时读：设计或评估阶段 2–6 的跨设备访问、多环境路由、权限委派、无状态 Relay、端到端加密或团队 `@Agent` 协作边界时读；Phase 1 单机模型见 [RFC-007](007-project-thread-ade-model.md)，当前主干契约见 [architecture.md](../architecture.md)。
+> 何时读：设计或评估阶段 2–6 的跨设备访问、多环境路由、权限委派、无状态 Relay、端到端加密或团队 `@Agent` 协作边界时读；Phase 1 单机模型见 [RFC-007](archive/007-project-thread-ade-model.md)，当前主干契约见 [architecture.md](../architecture.md)。
 
 - **状态**：Active Direction
-- **关联文档**：[ROADMAP.md](../../ROADMAP.md) · [architecture.md](../architecture.md) · [RFC-007](007-project-thread-ade-model.md) · [storage.md](../architecture/storage.md) · [local-api.md](../reference/local-api.md)
+- **关联文档**：[ROADMAP.md](../../ROADMAP.md) · [architecture.md](../architecture.md) · [RFC-007](archive/007-project-thread-ade-model.md) · [storage.md](../architecture/storage.md) · [local-api.md](../reference/local-api.md)
 
 本 RFC 定义 AgentHub v2 从单机 ADE 向多设备、多环境、中心化 Relay、多用户 IM 及多用户 Agent IM 演进的统一架构与复杂度边界。核心原则：**每台 Engine 是独立的 Environment 真源，远程访问统一经过无状态 Relay，共享消息由 IM 保存，私有会话与执行回执永远留在各自的 Engine。**
 
@@ -38,7 +38,7 @@
 
 | 阶段 | 状态 | 新增的核心工程问题 | 阶段目标与边界 |
 |---|---|---|---|
-| **1 · 单机 ADE** | **当前主线** | 通用 Project/Thread、多格式预览、进程管理、持久化、UI | 单人多 Agent/Bot 并行协作，覆盖任意文件夹产物预览与 Git 仓库按需交付；零云端与数据库依赖（见 [RFC-007](007-project-thread-ade-model.md)） |
+| **1 · 单机 ADE** | **当前主线** | 通用 Project/Thread、多格式预览、进程管理、持久化、UI | 单人多 Agent/Bot 并行协作，覆盖任意文件夹产物预览与 Git 仓库按需交付；零云端与数据库依赖（见 [RFC-007](archive/007-project-thread-ade-model.md)） |
 | **2 · 单用户多设备** | 后续候选 | 断线重连、连接监督、状态恢复 | 手机/平板访问同一台本机 Engine，先验证只读追踪与恢复，再评估远程审批与续跑 |
 | **3 · 单用户多环境** | 后续候选 | 环境路由、连接注册表、能力协商 | 在同一客户端切换个人电脑与多台远程开发机，按 `environment_id` 隔离项目、线程与设置 |
 | **4 · 中心化 Relay** | 后续候选 | 配对、鉴权、背压、E2EE 通道 | 引入 `Connect` + 无状态 `Relay`，主机主动出站连接，无需开放入站端口 |

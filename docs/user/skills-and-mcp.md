@@ -51,7 +51,7 @@ description: 汇总本轮变更并生成发布说明草稿
 - 环境级 `disabled_skills` 对所有项目生效；
 - 项目级 `disabled_skills` 只影响该项目，并叠加在环境级之上。
 
-在工作台 **Settings → Skills & MCP** 中可直接开关环境级 Skill 与配置 `${ENV}` 出向 MCP Server；也可以通过设置接口同时维护环境级与项目级覆盖：环境级用 `PATCH /v2/environment/settings`，项目级用 `PATCH /v2/projects/{id}` 的 `settings`（新建项目时在 `POST /v2/projects` 的 `settings` 中传入）。`disabled_skills` 省略时保留原值，显式传 `[]` 清空：
+在工作台 **Settings → Skills & MCP** 中可直接开关环境级 Skill 与配置 `${ENV}` 出向 MCP Server；也可以通过设置接口同时维护环境级与项目级覆盖：环境级用 `PATCH /api/v1/environment/settings`，项目级用 `PATCH /api/v1/projects/{id}` 的 `settings`（新建项目时在 `POST /api/v1/projects` 的 `settings` 中传入）。`disabled_skills` 省略时保留原值，显式传 `[]` 清空：
 
 ```json
 {
@@ -59,15 +59,15 @@ description: 汇总本轮变更并生成发布说明草稿
 }
 ```
 
-- 禁用不会删除磁盘上的 Skill；`GET /v2/skills?project_id=<id>` 仍会列出它并标记 `"disabled": true`，但 `$skill` 调用直接忽略它。
+- 禁用不会删除磁盘上的 Skill；`GET /api/v1/skills?project_id=<id>` 仍会列出它并标记 `"disabled": true`，但 `$skill` 调用直接忽略它。
 - 省略 `project_id` 时只扫描数据目录与用户目录，且只应用环境级禁用。列表字段与错误码见[本机 HTTP 与 SSE API](../reference/local-api.md#skills-and-export)。
 
 ## 配置出向 MCP Server
 
 引擎只会把**已配置且本轮可解析**的外部 MCP Server 注入声明了 MCP 能力的运行器会话，不按运行器名字分支，也不通过提示词伪装 MCP。配置位于两处：
 
-- 环境级：`PATCH /v2/environment/settings` 的 `mcp_servers` 数组；
-- 项目级：`POST /v2/projects` 或 `PATCH /v2/projects/{id}` 的 `settings.mcp_servers` 数组。
+- 环境级：`PATCH /api/v1/environment/settings` 的 `mcp_servers` 数组；
+- 项目级：`POST /api/v1/projects` 或 `PATCH /api/v1/projects/{id}` 的 `settings.mcp_servers` 数组。
 
 两层按 `name` 合并：项目级同名定义**整体替换**环境级定义（包括用 `enabled: false` 关闭环境级 server）；未提供字段保持原值，`[]` 清空。`name` 必须匹配 `^[a-z][a-z0-9_-]*$` 且不超过 48 字符；`agenthub`、`agenthub-collab`、`agenthub_collab` 为保留名。支持 `stdio` 与 `http` 两种传输：
 
@@ -127,6 +127,6 @@ description: 汇总本轮变更并生成发布说明草稿
 
 需要 JSON 或由脚本调用本机 API 时：
 
-- `GET /v2/threads/{id}/export?format=md`（省略 `format` 时的默认值，也接受 `markdown`）或 `format=json`；追加 `&download=1` 会附加 `Content-Disposition` 附件下载头。
+- `GET /api/v1/threads/{id}/export?format=md`（省略 `format` 时的默认值，也接受 `markdown`）或 `format=json`；追加 `&download=1` 会附加 `Content-Disposition` 附件下载头。
 - JSON 顶层包含 `schema: "agenthub.thread_export.v1"`、`exported_at`、`thread`、可选 `active_session_ref` 与按顺序展开的 `runs[]`（含每轮的 `instruction` 与 `items[]`）；Markdown 按 Turn 展开 `Message`、`Reasoning`、`Notice`、`Tool`、`Plan`、`Usage` 小节。
 - 某轮输出窗口已不可用时该轮列表为空；输出因尾窗被截断时会以 `truncated`（Markdown 中为提示行）标注。未知线程返回 404，`format` 非 `md` / `markdown` / `json` 返回 400 `INVALID_REQUEST`。字段定义见[本机 HTTP 与 SSE API](../reference/local-api.md#skills-and-export)，安全边界见[安全模型与信任边界](../architecture/security.md)。

@@ -313,8 +313,8 @@ func TestLoopbackOnly(t *testing.T) {
 	if body != "mounted" || res.Header.Get("Content-Security-Policy") != "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-src 'self' blob:; frame-ancestors 'none'" || res.Header.Get("Referrer-Policy") != "no-referrer" {
 		t.Fatal("missing static handler or browser protection")
 	}
-	l.do(t, l.request(t, "GET", "/v2/unknown", ""), 401, "UNAUTHORIZED")
-	l.do(t, l.cli(t, "GET", "/v2/unknown", ""), 404, "NOT_FOUND")
+	l.do(t, l.request(t, "GET", "/api/v1/unknown", ""), 401, "UNAUTHORIZED")
+	l.do(t, l.cli(t, "GET", "/api/v1/unknown", ""), 404, "NOT_FOUND")
 }
 
 func TestAllowedOriginsCORS(t *testing.T) {
@@ -335,30 +335,34 @@ func TestAllowedOriginsCORS(t *testing.T) {
 		return resp
 	}
 	// Preflight from allowed desktop origin succeeds with CORS headers.
-	opt := l.request(t, "OPTIONS", "/v2/snapshot", "")
+	opt := l.request(t, "OPTIONS", "/api/v1/snapshot", "")
 	opt.Header.Set("Origin", "http://mygo.localhost")
 	res := send(opt, 204)
 	if res.Header.Get("Access-Control-Allow-Origin") != "http://mygo.localhost" {
 		t.Fatalf("missing ACAO header: %q", res.Header.Get("Access-Control-Allow-Origin"))
 	}
 	// Bearer API call from allowed desktop origin succeeds.
-	req := l.cli(t, "GET", "/v2/snapshot", "")
+	req := l.cli(t, "GET", "/api/v1/snapshot", "")
 	req.Header.Set("Origin", "http://mygo.localhost")
 	res = send(req, 200)
 	if res.Header.Get("Access-Control-Allow-Origin") != "http://mygo.localhost" {
 		t.Fatalf("missing ACAO on GET: %q", res.Header.Get("Access-Control-Allow-Origin"))
 	}
 	// Desktop IPC must present a Bearer, even with a valid browser cookie.
-	cookieReq := l.request(t, "GET", "/v2/snapshot", "")
+	session, err := l.signedSession(t.Context(), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookieReq := l.request(t, "GET", "/api/v1/snapshot", "")
 	cookieReq.Header.Set("Origin", "http://mygo.localhost")
-	cookieReq.AddCookie(&http.Cookie{Name: sessionCookie, Value: l.session})
+	cookieReq.AddCookie(&http.Cookie{Name: sessionCookie, Value: session})
 	send(cookieReq, 401)
 	// Unknown cross-origin is still rejected with no ACAO header.
-	bad := l.cli(t, "GET", "/v2/snapshot", "")
+	bad := l.cli(t, "GET", "/api/v1/snapshot", "")
 	bad.Header.Set("Origin", "https://evil.example")
 	l.do(t, bad, 403, "ORIGIN_DENIED")
-	// Cross-origin /v2/pair remains forbidden even for allowed desktop origins.
-	pairReq := l.request(t, "POST", "/v2/pair", `{"code":"abc"}`)
+	// Cross-origin /api/v1/pair remains forbidden even for allowed desktop origins.
+	pairReq := l.request(t, "POST", "/api/v1/pair", `{"code":"abc"}`)
 	pairReq.Header.Set("Origin", "http://mygo.localhost")
 	send(pairReq, 403)
 }
@@ -405,16 +409,16 @@ func TestCallbackRefreshAndRestart(t *testing.T) {
 		if !strings.Contains(html, "AgentHub") {
 			t.Fatal("missing placeholder")
 		}
-		l.do(t, l.request(t, "GET", "/v2/snapshot", ""), 200, "")
+		l.do(t, l.request(t, "GET", "/api/v1/snapshot", ""), 200, "")
 	}
 	next := start(t, &fakeService{}, Options{})
 	next.client.Jar = jar
-	req := next.request(t, "GET", "/v2/snapshot", "")
+	req := next.request(t, "GET", "/api/v1/snapshot", "")
 	if len(jar.Cookies(req.URL)) != 1 {
 		t.Fatal("missing previous cookie")
 	}
 	next.do(t, req, 401, "UNAUTHORIZED")
-	req = next.request(t, "GET", "/v2/snapshot", "")
+	req = next.request(t, "GET", "/api/v1/snapshot", "")
 	req.Header.Set("Authorization", "Bearer "+l.BearerToken())
 	next.do(t, req, 401, "UNAUTHORIZED")
 }
@@ -423,9 +427,9 @@ func TestManualPairAndGuards(t *testing.T) {
 	l := start(t, &fakeService{}, Options{})
 	code, _ := l.IssuePairCode()
 	body := fmt.Sprintf(`{"code":%q}`, code)
-	req := l.request(t, "POST", "/v2/pair", body)
+	req := l.request(t, "POST", "/api/v1/pair", body)
 	l.do(t, req, 403, "ORIGIN_DENIED")
-	req = l.request(t, "POST", "/v2/pair", body)
+	req = l.request(t, "POST", "/api/v1/pair", body)
 	req.Header.Set("Origin", l.url)
 	resp, got := l.do(t, req, 200, "")
 	checkCookie(t, resp)
@@ -438,16 +442,16 @@ func TestManualPairAndGuards(t *testing.T) {
 	if len(token) != 32 || err != nil || cookie.Value == l.BearerToken() {
 		t.Fatal("invalid bearer")
 	}
-	l.do(t, l.request(t, "GET", "/v2/snapshot", ""), 401, "UNAUTHORIZED")
-	req = l.cli(t, "GET", "/v2/snapshot", "")
+	l.do(t, l.request(t, "GET", "/api/v1/snapshot", ""), 401, "UNAUTHORIZED")
+	req = l.cli(t, "GET", "/api/v1/snapshot", "")
 	req.Host = "127.0.0.1:1"
 	l.do(t, req, 403, "HOST_DENIED")
 	for _, origin := range []string{"null", "https://example.com", l.url + "/", "", "http://localhost:8080"} {
-		req = l.cli(t, "GET", "/v2/snapshot", "")
+		req = l.cli(t, "GET", "/api/v1/snapshot", "")
 		req.Header.Set("Origin", origin)
 		l.do(t, req, 403, "ORIGIN_DENIED")
 	}
-	req = l.cli(t, "POST", "/v2/projects", "{}")
+	req = l.cli(t, "POST", "/api/v1/projects", "{}")
 	req.Header.Add("Origin", l.url)
 	req.Header.Add("Origin", "null")
 	l.do(t, req, 403, "ORIGIN_DENIED")
@@ -459,7 +463,7 @@ func TestManualPairAndGuards(t *testing.T) {
 		{"", "1", 403, "CSRF_REQUIRED"}, {l.url, "", 403, "CSRF_REQUIRED"}, {l.url, "0", 403, "CSRF_REQUIRED"},
 		{"null", "1", 403, "ORIGIN_DENIED"}, {l.url, "1", 201, ""},
 	} {
-		req = l.request(t, "POST", "/v2/projects", `{"workspace_root":"repo"}`)
+		req = l.request(t, "POST", "/api/v1/projects", `{"workspace_root":"repo"}`)
 		req.AddCookie(cookie)
 		if tc.origin != "" {
 			req.Header.Set("Origin", tc.origin)
@@ -469,10 +473,10 @@ func TestManualPairAndGuards(t *testing.T) {
 		}
 		l.do(t, req, tc.status, tc.code)
 	}
-	req = l.request(t, "GET", "/v2/snapshot", "")
+	req = l.request(t, "GET", "/api/v1/snapshot", "")
 	req.Header.Set("Authorization", "Bearer "+cookie.Value)
 	l.do(t, req, 401, "UNAUTHORIZED")
-	req = l.cli(t, "POST", "/v2/projects", "{}")
+	req = l.cli(t, "POST", "/api/v1/projects", "{}")
 	req.Header.Set("Origin", l.url)
 	l.do(t, req, 201, "")
 }
@@ -486,7 +490,7 @@ func TestConcurrentSingleUseAndExpiry(t *testing.T) {
 	for i := range attempts {
 		req := l.request(t, "GET", "/auth/callback?code="+code, "")
 		if i%2 == 0 {
-			req = l.request(t, "POST", "/v2/pair", fmt.Sprintf(`{"code":%q}`, code))
+			req = l.request(t, "POST", "/api/v1/pair", fmt.Sprintf(`{"code":%q}`, code))
 			req.Header.Set("Origin", l.url)
 		}
 		go func() {
@@ -538,23 +542,23 @@ func TestConcurrentSingleUseAndExpiry(t *testing.T) {
 func TestRequestBounds(t *testing.T) {
 	l := start(t, &fakeService{}, Options{})
 	for _, body := range []string{"", "null", "[]", `{"extra":true}`, "{}{}", "{}garbage", "{", " {} \n 0", `{"workspace_root":3}`} {
-		l.do(t, l.cli(t, "POST", "/v2/projects", body), 400, "INVALID_REQUEST")
+		l.do(t, l.cli(t, "POST", "/api/v1/projects", body), 400, "INVALID_REQUEST")
 	}
 	for path, body := range map[string]string{
-		"/v2/runs/r/cancel":         `{"extra":1}`,
-		"/v2/threads/w/runs":        `{"thread_id":"other"}`,
-		"/v2/interactions/i/decide": `{"interaction_id":"other"}`,
-		"/v2/deliveries":            `{"op":"unknown"}`,
+		"/api/v1/runs/r/cancel":         `{"extra":1}`,
+		"/api/v1/threads/w/runs":        `{"thread_id":"other"}`,
+		"/api/v1/interactions/i/decide": `{"interaction_id":"other"}`,
+		"/api/v1/deliveries":            `{"op":"unknown"}`,
 	} {
 		l.do(t, l.cli(t, "POST", path, body), 400, "INVALID_REQUEST")
 	}
 	full := "{}" + strings.Repeat(" ", (1<<20)-2)
-	l.do(t, l.cli(t, "POST", "/v2/projects", full), 201, "")
-	l.do(t, l.cli(t, "POST", "/v2/projects", full+" "), 413, "REQUEST_TOO_LARGE")
-	req := l.cli(t, "POST", "/v2/runs/r/cancel", "!"+full)
+	l.do(t, l.cli(t, "POST", "/api/v1/projects", full), 201, "")
+	l.do(t, l.cli(t, "POST", "/api/v1/projects", full+" "), 413, "REQUEST_TOO_LARGE")
+	req := l.cli(t, "POST", "/api/v1/runs/r/cancel", "!"+full)
 	req.ContentLength = -1
 	l.do(t, req, 413, "REQUEST_TOO_LARGE")
-	req = l.cli(t, "GET", "/v2/snapshot", full+" ")
+	req = l.cli(t, "GET", "/api/v1/snapshot", full+" ")
 	req.ContentLength = -1
 	l.do(t, req, 413, "REQUEST_TOO_LARGE")
 }
@@ -566,31 +570,31 @@ func TestBearerREST(t *testing.T) {
 		status             int
 		want               any
 	}{
-		{"GET", "/v2/snapshot?thread_id=w", "", 200, domain.EngineSnapshot{Seq: 7, Threads: []domain.Thread{{ThreadID: "w"}}}},
-		{"PATCH", "/v2/environment/settings", `{"default_env_mode":"worktree","branch_prefix":"ah/"}`, 200, domain.EnvironmentMeta{EnvironmentID: "local", Settings: domain.EnvironmentSettings{DefaultEnvMode: domain.EnvModeWorktree, BranchPrefix: "ah/"}}},
-		{"GET", "/v2/threads/w/diff?repo=api", "", 200, domain.LiveDiffResult{ThreadID: "w", RepoRelPath: "api", Files: []domain.DiffFile{}}},
-		{"GET", "/v2/revisions/v/diff?thread_id=w&content_digest=d&cursor=a%2Bb", "", 200, domain.RevisionDiff{RevisionID: "v", ThreadID: "w", ContentDigest: "d", NextCursor: "a+b"}},
-		{"GET", "/v2/runs/r/output?cursor=2", "", 200, domain.RunOutputPage{RunID: "r", Content: "2"}},
-		{"GET", "/v2/harnesses", "", 200, map[string]any{"harnesses": []domain.HarnessProfile{{ID: "h"}}}},
-		{"POST", "/v2/harnesses/h/probe", "", 200, domain.ProbeResult{HarnessID: "h", Available: true}},
-		{"POST", "/v2/projects", `{"workspace_root":"repo","name":"demo"}`, 201, domain.Project{WorkspaceRoot: "repo", Name: "demo"}},
-		{"PATCH", "/v2/projects/p1", `{"name":"renamed"}`, 200, domain.Project{ProjectID: "p1", Name: "renamed"}},
-		{"POST", "/v2/projects/p1/git-init", "", 200, domain.Project{ProjectID: "p1", Vcs: domain.ProjectVcs{Kind: domain.VcsKindGit}}},
-		{"POST", "/v2/projects/p1/approve-command", `{"command_text":"go test ./..."}`, 200, domain.Project{ProjectID: "p1"}},
-		{"DELETE", "/v2/projects/p1", "", 200, map[string]bool{"ok": true}},
-		{"POST", "/v2/threads", `{"project_id":"repo","title":"title","goal":"goal","start_run":true,"harness_id":"h"}`, 201, map[string]any{"thread": domain.Thread{ProjectID: "repo", Title: "title", Goal: "goal"}, "run": domain.Run{HarnessID: "h"}}},
-		{"POST", "/v2/threads", `{"project_id":"repo"}`, 201, map[string]any{"thread": domain.Thread{ProjectID: "repo"}, "run": nil}},
-		{"PATCH", "/v2/threads/w", `{"title":"updated"}`, 200, domain.Thread{ThreadID: "w", Title: "updated"}},
-		{"DELETE", "/v2/threads/w", "", 200, map[string]bool{"ok": true}},
-		{"POST", "/v2/threads/w/runs", `{"instruction":"fix","harness_id":"h"}`, 202, domain.Run{ThreadID: "w", Instruction: "fix", HarnessID: "h"}},
-		{"POST", "/v2/runs/r/cancel", "", 202, map[string]bool{"ok": true}},
-		{"POST", "/v2/threads/w/revisions", "{}", 201, domain.Revision{ThreadID: "w", Source: domain.RevisionSourceSubmit}},
-		{"POST", "/v2/threads/w/sync-base", "", 201, domain.Revision{ThreadID: "w", Source: domain.RevisionSourceSyncBase}},
-		{"POST", "/v2/interactions/i/decide", `{"run_id":"r","decision":"approved_once"}`, 200, map[string]bool{"ok": true}},
-		{"POST", "/v2/checks", `{"thread_id":"w","revision_id":"v","expected_revision_digest":"d","check_name":"lint"}`, 202, domain.Check{CheckName: "lint", RevisionID: "v", ContentDigest: "d"}},
-		{"POST", "/v2/decisions", `{"verdict":"accept","target_digest":"t","expected_revision_digest":"d"}`, 201, domain.Decision{Verdict: "accept", TargetDigest: "t", ContentDigest: "d"}},
-		{"POST", "/v2/deliveries", `{"op":"deliver","mode":"branch","thread_id":"w","idempotency_key":"k"}`, 202, domain.Delivery{Mode: "branch", ThreadID: "w", IdempotencyKey: "k"}},
-		{"POST", "/v2/deliveries", `{"op":"probe","delivery_id":"del","thread_id":"w"}`, 200, domain.Delivery{ThreadID: "w", DeliveryID: "del"}},
+		{"GET", "/api/v1/snapshot?thread_id=w", "", 200, domain.EngineSnapshot{Seq: 7, Threads: []domain.Thread{{ThreadID: "w"}}}},
+		{"PATCH", "/api/v1/environment/settings", `{"default_env_mode":"worktree","branch_prefix":"ah/"}`, 200, domain.EnvironmentMeta{EnvironmentID: "local", Settings: domain.EnvironmentSettings{DefaultEnvMode: domain.EnvModeWorktree, BranchPrefix: "ah/"}}},
+		{"GET", "/api/v1/threads/w/diff?repo=api", "", 200, domain.LiveDiffResult{ThreadID: "w", RepoRelPath: "api", Files: []domain.DiffFile{}}},
+		{"GET", "/api/v1/revisions/v/diff?thread_id=w&content_digest=d&cursor=a%2Bb", "", 200, domain.RevisionDiff{RevisionID: "v", ThreadID: "w", ContentDigest: "d", NextCursor: "a+b"}},
+		{"GET", "/api/v1/runs/r/output?cursor=2", "", 200, domain.RunOutputPage{RunID: "r", Content: "2"}},
+		{"GET", "/api/v1/harnesses", "", 200, map[string]any{"harnesses": []domain.HarnessProfile{{ID: "h"}}}},
+		{"POST", "/api/v1/harnesses/h/probe", "", 200, domain.ProbeResult{HarnessID: "h", Available: true}},
+		{"POST", "/api/v1/projects", `{"workspace_root":"repo","name":"demo"}`, 201, domain.Project{WorkspaceRoot: "repo", Name: "demo"}},
+		{"PATCH", "/api/v1/projects/p1", `{"name":"renamed"}`, 200, domain.Project{ProjectID: "p1", Name: "renamed"}},
+		{"POST", "/api/v1/projects/p1/git-init", "", 200, domain.Project{ProjectID: "p1", Vcs: domain.ProjectVcs{Kind: domain.VcsKindGit}}},
+		{"POST", "/api/v1/projects/p1/approve-command", `{"command_text":"go test ./..."}`, 200, domain.Project{ProjectID: "p1"}},
+		{"DELETE", "/api/v1/projects/p1", "", 200, map[string]bool{"ok": true}},
+		{"POST", "/api/v1/threads", `{"project_id":"repo","title":"title","goal":"goal","start_run":true,"harness_id":"h"}`, 201, map[string]any{"thread": domain.Thread{ProjectID: "repo", Title: "title", Goal: "goal"}, "run": domain.Run{HarnessID: "h"}}},
+		{"POST", "/api/v1/threads", `{"project_id":"repo"}`, 201, map[string]any{"thread": domain.Thread{ProjectID: "repo"}, "run": nil}},
+		{"PATCH", "/api/v1/threads/w", `{"title":"updated"}`, 200, domain.Thread{ThreadID: "w", Title: "updated"}},
+		{"DELETE", "/api/v1/threads/w", "", 200, map[string]bool{"ok": true}},
+		{"POST", "/api/v1/threads/w/runs", `{"instruction":"fix","harness_id":"h"}`, 202, domain.Run{ThreadID: "w", Instruction: "fix", HarnessID: "h"}},
+		{"POST", "/api/v1/runs/r/cancel", "", 202, map[string]bool{"ok": true}},
+		{"POST", "/api/v1/threads/w/revisions", "{}", 201, domain.Revision{ThreadID: "w", Source: domain.RevisionSourceSubmit}},
+		{"POST", "/api/v1/threads/w/sync-base", "", 201, domain.Revision{ThreadID: "w", Source: domain.RevisionSourceSyncBase}},
+		{"POST", "/api/v1/interactions/i/decide", `{"run_id":"r","decision":"approved_once"}`, 200, map[string]bool{"ok": true}},
+		{"POST", "/api/v1/checks", `{"thread_id":"w","revision_id":"v","expected_revision_digest":"d","check_name":"lint"}`, 202, domain.Check{CheckName: "lint", RevisionID: "v", ContentDigest: "d"}},
+		{"POST", "/api/v1/decisions", `{"verdict":"accept","target_digest":"t","expected_revision_digest":"d"}`, 201, domain.Decision{Verdict: "accept", TargetDigest: "t", ContentDigest: "d"}},
+		{"POST", "/api/v1/deliveries", `{"op":"deliver","mode":"branch","thread_id":"w","idempotency_key":"k"}`, 202, domain.Delivery{Mode: "branch", ThreadID: "w", IdempotencyKey: "k"}},
+		{"POST", "/api/v1/deliveries", `{"op":"probe","delivery_id":"del","thread_id":"w"}`, 200, domain.Delivery{ThreadID: "w", DeliveryID: "del"}},
 	} {
 		resp, body := l.do(t, l.cli(t, tc.method, tc.path, tc.body), tc.status, "")
 		expected, err := json.Marshal(tc.want)
@@ -619,14 +623,14 @@ func TestDomainErrors(t *testing.T) {
 		de := domain.WrapError(tc.code, "public message", errors.New("private cause"))
 		de.Details = map[string]any{"revision": "v"}
 		l := start(t, &fakeService{snapshotErr: fmt.Errorf("private wrapper: %w", de)}, Options{})
-		_, body := l.do(t, l.cli(t, "GET", "/v2/snapshot", ""), tc.status, string(tc.code))
+		_, body := l.do(t, l.cli(t, "GET", "/api/v1/snapshot", ""), tc.status, string(tc.code))
 		var p problem
 		if err := json.Unmarshal([]byte(body), &p); err != nil || p.Message != "public message" || p.Details["revision"] != "v" || strings.Contains(body, "private") {
 			t.Fatal(body)
 		}
 	}
 	l := start(t, &fakeService{snapshotErr: errors.New("internal failure detail")}, Options{})
-	_, body := l.do(t, l.cli(t, "GET", "/v2/snapshot", ""), 500, "INTERNAL_ERROR")
+	_, body := l.do(t, l.cli(t, "GET", "/api/v1/snapshot", ""), 500, "INTERNAL_ERROR")
 	if strings.Contains(body, "internal failure detail") {
 		t.Fatal(body)
 	}
@@ -645,7 +649,7 @@ func TestSSE(t *testing.T) {
 			l := start(t, f, opts)
 			code, _ := l.IssuePairCode()
 			pair, _ := l.do(t, l.request(t, "GET", "/auth/callback?code="+code, ""), 302, "")
-			req := l.request(t, "GET", "/v2/events", "")
+			req := l.request(t, "GET", "/api/v1/events", "")
 			req.AddCookie(pair.Cookies()[0])
 			resp, err := l.client.Do(req)
 			if err != nil {
@@ -725,13 +729,13 @@ func TestSSE(t *testing.T) {
 
 func TestSubscribeFailure(t *testing.T) {
 	l := start(t, &fakeService{subscribeErr: domain.NewError(domain.ErrCodeStoreBusy, "busy")}, Options{})
-	l.do(t, l.cli(t, "GET", "/v2/events", ""), 503, "STORE_BUSY")
+	l.do(t, l.cli(t, "GET", "/api/v1/events", ""), 503, "STORE_BUSY")
 }
 
 func TestPairCodeBearerOnly(t *testing.T) {
 	l := start(t, &fakeService{}, Options{})
 	// CLI Bearer succeeds and returns a valid loopback callback URL.
-	_, raw := l.do(t, l.cli(t, "POST", "/v2/pair-code", "{}"), 201, "")
+	_, raw := l.do(t, l.cli(t, "POST", "/api/v1/pair-code", "{}"), 201, "")
 	var resp struct {
 		Code string `json:"code"`
 		URL  string `json:"url"`
@@ -750,7 +754,7 @@ func TestPairCodeBearerOnly(t *testing.T) {
 	}
 	_, _ = io.Copy(io.Discard, r.Body)
 	_ = r.Body.Close()
-	req, _ := http.NewRequest("POST", "http://"+l.Addr()+"/v2/pair-code", strings.NewReader("{}"))
+	req, _ := http.NewRequest("POST", "http://"+l.Addr()+"/api/v1/pair-code", strings.NewReader("{}"))
 	req.Header.Set("Origin", "http://"+l.Addr())
 	req.Header.Set("X-AgentHub-CSRF", "1")
 	out, err := browser.Do(req)
@@ -760,7 +764,7 @@ func TestPairCodeBearerOnly(t *testing.T) {
 	_, _ = io.Copy(io.Discard, out.Body)
 	_ = out.Body.Close()
 	if out.StatusCode != 403 {
-		t.Fatalf("cookie /v2/pair-code status = %d, want 403", out.StatusCode)
+		t.Fatalf("cookie /api/v1/pair-code status = %d, want 403", out.StatusCode)
 	}
 }
 
@@ -778,7 +782,7 @@ func TestAttachmentUploadMultipart(t *testing.T) {
 	if err := mw.Close(); err != nil {
 		t.Fatal(err)
 	}
-	req, err := http.NewRequest(http.MethodPost, "http://"+l.Addr()+"/v2/threads/t1/attachments", &body)
+	req, err := http.NewRequest(http.MethodPost, "http://"+l.Addr()+"/api/v1/threads/t1/attachments", &body)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -790,10 +794,10 @@ func TestAttachmentUploadMultipart(t *testing.T) {
 	}
 
 	// Non-multipart body must return 400 INVALID_REQUEST.
-	l.do(t, l.cli(t, http.MethodPost, "/v2/threads/t1/attachments", "{}"), 400, "INVALID_REQUEST")
+	l.do(t, l.cli(t, http.MethodPost, "/api/v1/threads/t1/attachments", "{}"), 400, "INVALID_REQUEST")
 
 	// Lightweight health probe returns environment_id, epoch, and seq.
-	_, healthRaw := l.do(t, l.cli(t, http.MethodGet, "/v2/health", ""), 200, "")
+	_, healthRaw := l.do(t, l.cli(t, http.MethodGet, "/api/v1/health", ""), 200, "")
 	if !strings.Contains(healthRaw, `"ok":true`) || !strings.Contains(healthRaw, `"environment_id":"env-1"`) {
 		t.Fatalf("unexpected health response: %s", healthRaw)
 	}

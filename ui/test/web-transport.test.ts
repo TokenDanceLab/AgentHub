@@ -31,20 +31,20 @@ test('mutating requests use same-origin CSRF and typed errors preserve engine de
   await expect(api.captureRevision('t1')).rejects.toMatchObject({
     status: 409, code: 'THREAD_BUSY', message: 'Conflict', details: { thread_id: 't1' },
   })
-  expect(fetch.mock.calls[0]).toEqual(['/v2/threads/t1/revisions', expect.objectContaining({
+  expect(fetch.mock.calls[0]).toEqual(['/api/v1/threads/t1/revisions', expect.objectContaining({
     mode: 'same-origin', redirect: 'error', method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-AgentHub-CSRF': '1' },
     body: '{}',
   })])
 
   await api.deleteThread('t1', true)
-  expect(fetch.mock.calls[1]).toEqual(['/v2/threads/t1?force=true', expect.objectContaining({
+  expect(fetch.mock.calls[1]).toEqual(['/api/v1/threads/t1?force=true', expect.objectContaining({
     method: 'DELETE',
     headers: { 'X-AgentHub-CSRF': '1' },
   })])
 
   await api.updateThread('t1', { title: 'Renamed' })
-  expect(fetch.mock.calls[2]).toEqual(['/v2/threads/t1', expect.objectContaining({
+  expect(fetch.mock.calls[2]).toEqual(['/api/v1/threads/t1', expect.objectContaining({
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json', 'X-AgentHub-CSRF': '1' },
   })])
@@ -56,7 +56,7 @@ test('EventSource merges changes over 50ms, forwards deltas immediately and clos
   const handlers = { refresh: vi.fn(), connection: vi.fn(), delta: vi.fn() }
   const close = subscribe(handlers)
   const stream = Stream.current
-  expect(stream.url).toBe('/v2/events')
+  expect(stream.url).toBe('/api/v1/events')
   stream.onopen?.()
   stream.emit('change')
   vi.advanceTimersByTime(25)

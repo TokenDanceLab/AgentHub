@@ -121,7 +121,7 @@ function ArtifactPreview({
 
   const desktop = isDesktopHost()
   const resolvedPath = preview.path
-  const downloadHref = `/v2/threads/${encodeURIComponent(threadId)}/files/raw?path=${encodeURIComponent(resolvedPath)}&download=1`
+  const downloadHref = `/api/v1/threads/${encodeURIComponent(threadId)}/files/raw?path=${encodeURIComponent(resolvedPath)}&download=1`
   const downloadName = resolvedPath.slice(resolvedPath.lastIndexOf('/') + 1) || 'download'
 
   async function openInDefaultApp() {
@@ -189,7 +189,7 @@ function ArtifactPreview({
           blobUrl,
           htmlPreviewUrl:
             !isDesktopHost() && preview.kind === 'html' && !preview.truncated
-              ? `/v2/threads/${encodeURIComponent(threadId)}/files/raw?path=${encodeURIComponent(preview.path)}&preview=html`
+              ? `/api/v1/threads/${encodeURIComponent(threadId)}/files/raw?path=${encodeURIComponent(preview.path)}&preview=html`
               : undefined,
           showSource,
           sheetIdx,

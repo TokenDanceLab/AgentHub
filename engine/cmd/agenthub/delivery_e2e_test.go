@@ -22,8 +22,8 @@ import (
 	"github.com/TokenDanceLab/AgentHub/engine/internal/store"
 )
 
-func TestM1HelperProcess(t *testing.T) {
-	switch os.Getenv("AH_M1_TEST_ROLE") {
+func TestDeliveryHelperProcess(t *testing.T) {
+	switch os.Getenv("AH_TEST_ROLE") {
 	case "cli-edit":
 		// Drain stdin before exiting so PromptMode="stdin" never hits EPIPE/broken pipe.
 		_, _ = io.ReadAll(os.Stdin)
@@ -31,18 +31,18 @@ func TestM1HelperProcess(t *testing.T) {
 		if err := os.WriteFile("hello.txt", []byte("from-cli-v1\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		_, _ = io.WriteString(os.Stdout, "edited hello.txt\n"+os.Getenv("AH_M1_TEST_ROLE")+"\n")
+		_, _ = io.WriteString(os.Stdout, "edited hello.txt\n"+os.Getenv("AH_TEST_ROLE")+"\n")
 		os.Exit(0)
 	}
 }
 
 var (
-	m1CheckFlag   = flag.Bool("ah-m1-check", false, "run as check verifier subprocess")
-	m1VerboseFlag = flag.Bool("ah-m1-verbose", false, "emit >128KiB stdout during check")
+	checkVerifierFlag        = flag.Bool("ah-check", false, "run as check verifier subprocess")
+	checkVerifierVerboseFlag = flag.Bool("ah-verbose", false, "emit >128KiB stdout during check")
 )
 
-func TestM1CheckVerifier(t *testing.T) {
-	if !*m1CheckFlag {
+func TestDeliveryCheckVerifier(t *testing.T) {
+	if !*checkVerifierFlag {
 		return
 	}
 	if os.Getenv("OPENAI_API_KEY") != "" {
@@ -52,7 +52,7 @@ func TestM1CheckVerifier(t *testing.T) {
 	if err != nil || len(raw) == 0 {
 		t.Fatalf("expected worktree hello.txt in check cwd, err=%v", err)
 	}
-	if *m1VerboseFlag {
+	if *checkVerifierVerboseFlag {
 		// Emit 192 KiB (> OS pipe buffer) to verify stdout is fully drained without deadlock.
 		chunk := strings.Repeat("check-output-line-0123456789abcdef\n", 5600)
 		_, _ = io.WriteString(os.Stdout, chunk)
@@ -110,7 +110,7 @@ func apiJSON(t *testing.T, addr, token, method, path string, body any) (int, []b
 	return resp.StatusCode, out
 }
 
-func TestM1E2E_J1_And_F03_StaleRejection_BranchDelivery(t *testing.T) {
+func TestDeliveryE2E_StaleRejectionAndBranchDelivery(t *testing.T) {
 	repoDir := initTempGitRepo(t)
 	dataDir := t.TempDir()
 	st, err := store.Open(dataDir)
@@ -133,15 +133,15 @@ func TestM1E2E_J1_And_F03_StaleRejection_BranchDelivery(t *testing.T) {
 			DisplayName:  "Test CLI Harness",
 			Protocol:     "cli",
 			Executable:   testBin,
-			Args:         []string{"-test.run=^TestM1HelperProcess$"},
+			Args:         []string{"-test.run=^TestDeliveryHelperProcess$"},
 			PromptMode:   "stdin",
 			OutputFormat: "text",
-			AuthEnvKeys:  []string{"AH_M1_TEST_ROLE"},
+			AuthEnvKeys:  []string{"AH_TEST_ROLE"},
 		},
 	}
 	t.Setenv("OPENAI_API_KEY", "dummy-provider-token-for-strip-test")
 	envBuilder := func(authKeys []string) ([]string, error) {
-		base := append(os.Environ(), "AH_M1_TEST_ROLE=cli-edit")
+		base := append(os.Environ(), "AH_TEST_ROLE=cli-edit")
 		return proc.SanitizeEnv(base, authKeys, nil)
 	}
 	svc, err := newEngineService(engineServiceOptions{
@@ -151,7 +151,7 @@ func TestM1E2E_J1_And_F03_StaleRejection_BranchDelivery(t *testing.T) {
 		EnvBuilder:  envBuilder,
 		Supervisors: proc.NewSupervisor,
 		Checks: map[string]checkTemplate{
-			"smoke": {Name: "smoke", Executable: testBin, Args: []string{"-test.run=^TestM1CheckVerifier$", "-ah-m1-check", "-ah-m1-verbose"}, Timeout: 15 * time.Second},
+			"smoke": {Name: "smoke", Executable: testBin, Args: []string{"-test.run=^TestDeliveryCheckVerifier$", "-ah-check", "-ah-verbose"}, Timeout: 15 * time.Second},
 		},
 	})
 	if err != nil {
@@ -167,7 +167,7 @@ func TestM1E2E_J1_And_F03_StaleRejection_BranchDelivery(t *testing.T) {
 	t.Cleanup(func() { _ = srv.Shutdown(context.Background()) })
 
 	// 1. Register repo and create work via REST API.
-	status, raw := apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/v2/projects", domain.RegisterProjectInput{
+	status, raw := apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/api/v1/projects", domain.RegisterProjectInput{
 		WorkspaceRoot: repoDir,
 	})
 	if status != http.StatusCreated {
@@ -178,7 +178,7 @@ func TestM1E2E_J1_And_F03_StaleRejection_BranchDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	status, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/v2/threads", domain.CreateThreadInput{
+	status, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/api/v1/threads", domain.CreateThreadInput{
 		ProjectID: repo.ProjectID, Title: "Ship hello", Goal: "update hello.txt", EnvMode: domain.EnvModeWorktree, StartRun: true, HarnessID: "test-cli",
 	})
 	if status != http.StatusCreated {
@@ -196,7 +196,7 @@ func TestM1E2E_J1_And_F03_StaleRejection_BranchDelivery(t *testing.T) {
 	var rev1 domain.Revision
 	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
-		_, snapRaw := apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodGet, "/v2/snapshot?thread_id="+created.Work.ThreadID, nil)
+		_, snapRaw := apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodGet, "/api/v1/snapshot?thread_id="+created.Work.ThreadID, nil)
 		var snap domain.EngineSnapshot
 		if json.Unmarshal(snapRaw, &snap) == nil && snap.Selected != nil {
 			if len(snap.Selected.Revisions) == 1 {
@@ -227,18 +227,18 @@ func TestM1E2E_J1_And_F03_StaleRejection_BranchDelivery(t *testing.T) {
 	if err != nil || len(runs) != 1 || runs[0].ProcessScopeJSON == nil || *runs[0].ProcessScopeJSON == "" {
 		t.Fatalf("expected persisted process_scope_json on agent run, got %+v err=%v", runs, err)
 	}
-	status, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodGet, "/v2/runs/"+runs[0].RunID+"/output", nil)
+	status, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodGet, "/api/v1/runs/"+runs[0].RunID+"/output", nil)
 	var output domain.RunOutputPage
 	if status != http.StatusOK || json.Unmarshal(raw, &output) != nil || output.Content != "edited hello.txt\n[REDACTED]\n" {
 		t.Fatalf("unexpected output HTTP %d: %s", status, raw)
 	}
-	status, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodGet, "/v2/revisions/"+rev1.RevisionID+"/diff?content_digest="+rev1.ContentDigest, nil)
+	status, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodGet, "/api/v1/revisions/"+rev1.RevisionID+"/diff?content_digest="+rev1.ContentDigest, nil)
 	if status != http.StatusOK || !strings.Contains(string(raw), "from-cli-v1") {
 		t.Fatalf("revision diff HTTP %d: %s", status, raw)
 	}
 
 	// 3. Run check on V1 and wait for pass.
-	status, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/v2/checks", domain.StartCheckInput{
+	status, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/api/v1/checks", domain.StartCheckInput{
 		ThreadID: created.Work.ThreadID, RevisionID: rev1.RevisionID, ExpectedRevisionDigest: rev1.ContentDigest, CheckName: "smoke",
 	})
 	if status != http.StatusAccepted {
@@ -247,7 +247,7 @@ func TestM1E2E_J1_And_F03_StaleRejection_BranchDelivery(t *testing.T) {
 	deadline = time.Now().Add(10 * time.Second)
 	verified := false
 	for time.Now().Before(deadline) {
-		_, snapRaw := apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodGet, "/v2/snapshot?thread_id="+created.Work.ThreadID, nil)
+		_, snapRaw := apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodGet, "/api/v1/snapshot?thread_id="+created.Work.ThreadID, nil)
 		var snap domain.EngineSnapshot
 		if json.Unmarshal(snapRaw, &snap) == nil && snap.Selected != nil && len(snap.Selected.Revisions) == 1 && snap.Selected.Revisions[0].State == domain.RevisionStateVerified {
 			verified = true
@@ -262,7 +262,7 @@ func TestM1E2E_J1_And_F03_StaleRejection_BranchDelivery(t *testing.T) {
 	// 4. Approve V1 for branch delivery.
 	deliveryRef := "refs/heads/agenthub/" + created.Work.ThreadID
 	targetDigest := gitadapter.TargetDigest(domain.DeliveryModeBranch, repo.ProjectID, "refs/heads/main", created.Work.BaseCommit)
-	status, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/v2/decisions", domain.RecordDecisionInput{
+	status, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/api/v1/decisions", domain.RecordDecisionInput{
 		ThreadID: created.Work.ThreadID, RevisionID: rev1.RevisionID, ExpectedRevisionDigest: rev1.ContentDigest,
 		TargetDigest: targetDigest, Verdict: domain.DecisionVerdictAccept, Comment: "looks good",
 	})
@@ -274,7 +274,7 @@ func TestM1E2E_J1_And_F03_StaleRejection_BranchDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 5. F03: Modify 1 byte in hello.txt keeping same length AND restoring original mtime!
+	// 5. Modify 1 byte in hello.txt keeping same length AND restoring original mtime!
 	targetFile := filepath.Join(created.Work.WorkspacePath, "hello.txt")
 	info, err := os.Stat(targetFile)
 	if err != nil {
@@ -289,17 +289,17 @@ func TestM1E2E_J1_And_F03_StaleRejection_BranchDelivery(t *testing.T) {
 	}
 
 	// Attempting to deliver V1 MUST fail with HTTP 409 STALE_REVISION!
-	status, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/v2/deliveries", domain.DeliverInput{
+	status, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/api/v1/deliveries", domain.DeliverInput{
 		Op: "deliver", Mode: domain.DeliveryModeBranch, ThreadID: created.Work.ThreadID,
 		RevisionID: rev1.RevisionID, ExpectedRevisionDigest: rev1.ContentDigest, DecisionID: dec1.DecisionID,
 		IdempotencyKey: "idem-v1-stale",
 	})
 	if status != http.StatusConflict || !strings.Contains(string(raw), string(domain.ErrCodeStaleRevision)) {
-		t.Fatalf("F03 expected 409 STALE_REVISION, got HTTP %d: %s", status, raw)
+		t.Fatalf("stale revision expected 409 STALE_REVISION, got HTTP %d: %s", status, raw)
 	}
 
 	// 6. Verify V2 was created and V1 is stale, then check + approve + deliver V2 in branch mode!
-	_, snapRaw := apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodGet, "/v2/snapshot?thread_id="+created.Work.ThreadID, nil)
+	_, snapRaw := apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodGet, "/api/v1/snapshot?thread_id="+created.Work.ThreadID, nil)
 	var snap domain.EngineSnapshot
 	if err := json.Unmarshal(snapRaw, &snap); err != nil {
 		t.Fatal(err)
@@ -309,7 +309,7 @@ func TestM1E2E_J1_And_F03_StaleRejection_BranchDelivery(t *testing.T) {
 	}
 	rev2 := snap.Selected.Revisions[1]
 
-	status, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/v2/checks", domain.StartCheckInput{
+	status, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/api/v1/checks", domain.StartCheckInput{
 		ThreadID: created.Work.ThreadID, RevisionID: rev2.RevisionID, ExpectedRevisionDigest: rev2.ContentDigest, CheckName: "smoke",
 	})
 	if status != http.StatusAccepted {
@@ -317,13 +317,13 @@ func TestM1E2E_J1_And_F03_StaleRejection_BranchDelivery(t *testing.T) {
 	}
 	deadline = time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
-		_, snapRaw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodGet, "/v2/snapshot?thread_id="+created.Work.ThreadID, nil)
+		_, snapRaw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodGet, "/api/v1/snapshot?thread_id="+created.Work.ThreadID, nil)
 		if json.Unmarshal(snapRaw, &snap) == nil && snap.Selected.Revisions[1].State == domain.RevisionStateVerified {
 			break
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
-	status, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/v2/decisions", domain.RecordDecisionInput{
+	status, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/api/v1/decisions", domain.RecordDecisionInput{
 		ThreadID: created.Work.ThreadID, RevisionID: rev2.RevisionID, ExpectedRevisionDigest: rev2.ContentDigest,
 		TargetDigest: targetDigest, Verdict: domain.DecisionVerdictAccept, Comment: "verified v2",
 	})
@@ -335,7 +335,7 @@ func TestM1E2E_J1_And_F03_StaleRejection_BranchDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	status, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/v2/deliveries", domain.DeliverInput{
+	status, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/api/v1/deliveries", domain.DeliverInput{
 		Op: "deliver", Mode: domain.DeliveryModeBranch, ThreadID: created.Work.ThreadID,
 		RevisionID: rev2.RevisionID, ExpectedRevisionDigest: rev2.ContentDigest, DecisionID: dec2.DecisionID,
 		IdempotencyKey: "idem-v2-ship",
@@ -362,7 +362,7 @@ func TestM1E2E_J1_And_F03_StaleRejection_BranchDelivery(t *testing.T) {
 
 	// Idempotent retry with same IdempotencyKey MUST replay the committed delivery cleanly;
 	// reusing the key with different bindings MUST return 409 IDEMPOTENCY_KEY_CONFLICT!
-	status, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/v2/deliveries", domain.DeliverInput{
+	status, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/api/v1/deliveries", domain.DeliverInput{
 		Op: "deliver", Mode: domain.DeliveryModeBranch, ThreadID: created.Work.ThreadID,
 		RevisionID: rev2.RevisionID, ExpectedRevisionDigest: rev2.ContentDigest, DecisionID: dec2.DecisionID,
 		IdempotencyKey: "idem-v2-ship",
@@ -374,7 +374,7 @@ func TestM1E2E_J1_And_F03_StaleRejection_BranchDelivery(t *testing.T) {
 	if err := json.Unmarshal(raw, &replayed); err != nil || replayed.DeliveryID != del.DeliveryID || replayed.State != domain.DeliveryStateCommitted {
 		t.Fatalf("expected exact replayed delivery %s, got %+v err=%v", del.DeliveryID, replayed, err)
 	}
-	status, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/v2/deliveries", domain.DeliverInput{
+	status, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/api/v1/deliveries", domain.DeliverInput{
 		Op: "deliver", Mode: domain.DeliveryModeBranch, ThreadID: created.Work.ThreadID,
 		RevisionID: rev1.RevisionID, ExpectedRevisionDigest: rev1.ContentDigest, DecisionID: dec1.DecisionID,
 		IdempotencyKey: "idem-v2-ship",
@@ -384,7 +384,7 @@ func TestM1E2E_J1_And_F03_StaleRejection_BranchDelivery(t *testing.T) {
 	}
 }
 
-func TestM1E2E_ExternalSubmit_And_LocalApply_And_F02_Reconcile(t *testing.T) {
+func TestDeliveryE2E_ExternalSubmitLocalApplyAndReconcile(t *testing.T) {
 	repoDir := initTempGitRepo(t)
 	dataDir := t.TempDir()
 	st, err := store.Open(dataDir)
@@ -406,7 +406,7 @@ func TestM1E2E_ExternalSubmit_And_LocalApply_And_F02_Reconcile(t *testing.T) {
 		Adapter:     adapter,
 		Supervisors: proc.NewSupervisor,
 		Checks: map[string]checkTemplate{
-			"smoke": {Name: "smoke", Executable: testBin, Args: []string{"-test.run=^TestM1CheckVerifier$", "-ah-m1-check", "-ah-m1-verbose"}, Timeout: 15 * time.Second},
+			"smoke": {Name: "smoke", Executable: testBin, Args: []string{"-test.run=^TestDeliveryCheckVerifier$", "-ah-check", "-ah-verbose"}, Timeout: 15 * time.Second},
 		},
 	})
 	if err != nil {
@@ -419,10 +419,10 @@ func TestM1E2E_ExternalSubmit_And_LocalApply_And_F02_Reconcile(t *testing.T) {
 	go func() { _ = srv.Serve() }()
 
 	// Create repo & work, perform an external edit (simulating IDE/T3/Claude Code), then submit!
-	_, raw := apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/v2/projects", domain.RegisterProjectInput{WorkspaceRoot: repoDir})
+	_, raw := apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/api/v1/projects", domain.RegisterProjectInput{WorkspaceRoot: repoDir})
 	var repo domain.Project
 	_ = json.Unmarshal(raw, &repo)
-	_, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/v2/threads", domain.CreateThreadInput{ProjectID: repo.ProjectID, Title: "External edit", Goal: "submit test", EnvMode: domain.EnvModeWorktree})
+	_, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/api/v1/threads", domain.CreateThreadInput{ProjectID: repo.ProjectID, Title: "External edit", Goal: "submit test", EnvMode: domain.EnvModeWorktree})
 	var created struct {
 		Work domain.Thread `json:"thread"`
 	}
@@ -431,19 +431,19 @@ func TestM1E2E_ExternalSubmit_And_LocalApply_And_F02_Reconcile(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(created.Work.WorkspacePath, "hello.txt"), []byte("external-submit\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	status, raw := apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/v2/threads/"+created.Work.ThreadID+"/revisions", map[string]any{})
+	status, raw := apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/api/v1/threads/"+created.Work.ThreadID+"/revisions", map[string]any{})
 	if status != http.StatusCreated {
 		t.Fatalf("submit HTTP %d: %s", status, raw)
 	}
 	var rev domain.Revision
 	_ = json.Unmarshal(raw, &rev)
 
-	_, _ = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/v2/checks", domain.StartCheckInput{
+	_, _ = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/api/v1/checks", domain.StartCheckInput{
 		ThreadID: created.Work.ThreadID, RevisionID: rev.RevisionID, ExpectedRevisionDigest: rev.ContentDigest, CheckName: "smoke",
 	})
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
-		_, sRaw := apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodGet, "/v2/snapshot?thread_id="+created.Work.ThreadID, nil)
+		_, sRaw := apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodGet, "/api/v1/snapshot?thread_id="+created.Work.ThreadID, nil)
 		var snap domain.EngineSnapshot
 		if json.Unmarshal(sRaw, &snap) == nil && snap.Selected.Revisions[0].State == domain.RevisionStateVerified {
 			break
@@ -451,14 +451,14 @@ func TestM1E2E_ExternalSubmit_And_LocalApply_And_F02_Reconcile(t *testing.T) {
 		time.Sleep(25 * time.Millisecond)
 	}
 	targetDigest := gitadapter.TargetDigest(domain.DeliveryModeLocalApply, repo.ProjectID, "refs/heads/main", created.Work.BaseCommit)
-	_, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/v2/decisions", domain.RecordDecisionInput{
+	_, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/api/v1/decisions", domain.RecordDecisionInput{
 		ThreadID: created.Work.ThreadID, RevisionID: rev.RevisionID, ExpectedRevisionDigest: rev.ContentDigest,
 		TargetDigest: targetDigest, Verdict: domain.DecisionVerdictAccept, Comment: "apply local",
 	})
 	var dec domain.Decision
 	_ = json.Unmarshal(raw, &dec)
 
-	status, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/v2/deliveries", domain.DeliverInput{
+	status, raw = apiJSON(t, srv.Addr(), srv.BearerToken(), http.MethodPost, "/api/v1/deliveries", domain.DeliverInput{
 		Op: "deliver", Mode: domain.DeliveryModeLocalApply, ThreadID: created.Work.ThreadID,
 		RevisionID: rev.RevisionID, ExpectedRevisionDigest: rev.ContentDigest, DecisionID: dec.DecisionID,
 		IdempotencyKey: "idem-local-apply",
@@ -474,19 +474,19 @@ func TestM1E2E_ExternalSubmit_And_LocalApply_And_F02_Reconcile(t *testing.T) {
 		t.Fatalf("main checkout hello.txt = %q, want %q", string(gotMain), "external-submit\n")
 	}
 
-	// F02: Persist a pending permission interaction on a live run, simulate restart, verify fail-closed + 409 INTERACTION_CLOSED!
+	// Persist a pending permission interaction on a live run, simulate restart, verify fail-closed + 409 INTERACTION_CLOSED!
 	now := domain.NowMillis()
 	started := now
 	r, err := st.CreateRun(context.Background(), domain.Run{
 		RunID: domain.NewUUIDv7(), ThreadID: created.Work.ThreadID, WorkspacePath: created.Work.WorkspacePath, Kind: domain.RunKindAgent, HarnessID: "codex-acp",
-		Instruction: "test f02", State: domain.RunStateRunning, ResourceState: domain.ResourceStateActive, CreatedAt: now, StartedAt: &started,
+		Instruction: "test reconcile", State: domain.RunStateRunning, ResourceState: domain.ResourceStateActive, CreatedAt: now, StartedAt: &started,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	interID := domain.NewUUIDv7()
 	if err := st.CreateInteraction(context.Background(), domain.Interaction{
-		InteractionID: interID, RunID: r.RunID, RequestID: "req-f02", Kind: domain.InteractionKindPermission,
+		InteractionID: interID, RunID: r.RunID, RequestID: "req-reconcile", Kind: domain.InteractionKindPermission,
 		Tier: domain.PermissionTierT2, ActionSummary: "danger", PayloadJSON: `{}`, State: domain.InteractionStatePending, CreatedAt: now,
 	}); err != nil {
 		t.Fatal(err)
@@ -511,7 +511,7 @@ func TestM1E2E_ExternalSubmit_And_LocalApply_And_F02_Reconcile(t *testing.T) {
 		t.Fatal(err)
 	}
 	if rep.RejectedInteractions != 1 || rep.InterruptedRuns != 1 {
-		t.Fatalf("F02 expected 1 rejected interaction + 1 interrupted run, got %+v", rep)
+		t.Fatalf("reconcile expected 1 rejected interaction + 1 interrupted run, got %+v", rep)
 	}
 	svc2, err := newEngineService(engineServiceOptions{Store: st2, Adapter: adapter, Supervisors: proc.NewSupervisor})
 	if err != nil {
@@ -526,22 +526,22 @@ func TestM1E2E_ExternalSubmit_And_LocalApply_And_F02_Reconcile(t *testing.T) {
 	t.Cleanup(func() { _ = srv2.Shutdown(context.Background()) })
 
 	// Late decide on restarted engine MUST fail with 409 INTERACTION_CLOSED!
-	status, raw = apiJSON(t, srv2.Addr(), srv2.BearerToken(), http.MethodPost, "/v2/interactions/"+interID+"/decide", domain.DecideInteractionInput{
+	status, raw = apiJSON(t, srv2.Addr(), srv2.BearerToken(), http.MethodPost, "/api/v1/interactions/"+interID+"/decide", domain.DecideInteractionInput{
 		RunID: r.RunID, Decision: domain.InteractionStateApprovedOnce,
 	})
 	if status != http.StatusConflict || !strings.Contains(string(raw), string(domain.ErrCodeInteractionClosed)) {
-		t.Fatalf("F02 late decide expected 409 INTERACTION_CLOSED, got HTTP %d: %s", status, raw)
+		t.Fatalf("late decide expected 409 INTERACTION_CLOSED, got HTTP %d: %s", status, raw)
 	}
 
 	// Runs interrupted before a checkpoint are distinguishable from empty output.
-	status, raw = apiJSON(t, srv2.Addr(), srv2.BearerToken(), http.MethodGet, "/v2/runs/"+r.RunID+"/output", nil)
+	status, raw = apiJSON(t, srv2.Addr(), srv2.BearerToken(), http.MethodGet, "/api/v1/runs/"+r.RunID+"/output", nil)
 	var page domain.RunOutputPage
 	if status != http.StatusOK || json.Unmarshal(raw, &page) != nil || !page.Unavailable {
 		t.Fatalf("interrupted output HTTP %d: %s", status, raw)
 	}
 
-	// Verify the built-in harnesses are listed via GET /v2/harnesses.
-	status, raw = apiJSON(t, srv2.Addr(), srv2.BearerToken(), http.MethodGet, "/v2/harnesses", nil)
+	// Verify the built-in harnesses are listed via GET /api/v1/harnesses.
+	status, raw = apiJSON(t, srv2.Addr(), srv2.BearerToken(), http.MethodGet, "/api/v1/harnesses", nil)
 	if status != http.StatusOK {
 		t.Fatalf("list harnesses HTTP %d: %s", status, raw)
 	}

@@ -8,8 +8,9 @@ Enforces the documentation invariants stated in AGENTS.md:
 - living contracts and user guides under docs/user/, docs/architecture/, docs/concepts/, and docs/reference/
   declare a one-line routing header ('> 何时读：...' or '> When to read: ...');
 - every tracked contract doc is linked from docs/README.md;
-- every tracked RFC is listed in docs/rfcs/README.md without duplicate numbers, active RFCs are linked from
-  llms.txt, and implemented/frozen RFCs are not;
+- every tracked RFC is registered in docs/rfcs/README.md; active RFCs live in docs/rfcs/ and are listed in
+  the active table and llms.txt, frozen Implemented RFCs live in docs/rfcs/archive/ and are listed in the
+  historical table and not in llms.txt, and 3-digit RFC numbers are unique across both directories;
 - paths named in AGENTS.md exist;
 - backticked repo paths in tracked docs exist on disk;
 - docs/governance/verifier-map.md is owned by AGENTS.md and points at real scripts;
@@ -43,7 +44,8 @@ CONTRACT_PREFIXES = ("docs/user/", "docs/architecture/", "docs/concepts/", "docs
 ROUTING_HEADER = re.compile(r"^>\s*(?:何时读：|When to read:)\s*\S")
 VERIFIER_MAP = "docs/governance/verifier-map.md"
 RFC_README = "docs/rfcs/README.md"
-RFC_FILE = re.compile(r"^docs/rfcs/(\d{3})-[^/]+\.md$")
+RFC_ARCHIVE_PREFIX = "docs/rfcs/archive/"
+RFC_FILE = re.compile(r"^docs/rfcs/(?:archive/)?(\d{3})-[^/]+\.md$")
 HISTORICAL_SECTION = re.compile(r"历史|history|historical|frozen|implemented|archive", re.IGNORECASE)
 STATUS_HEADER = re.compile(r"^(?:状态|Status)$", re.IGNORECASE)
 IMPLEMENTED = re.compile(r"\bImplemented\b")
@@ -204,6 +206,8 @@ def check_rfc_registry(stats: dict[str, int]) -> None:
         fail("llms.txt must exist and be tracked")
 
     rfc_files = sorted(path for path in docs if RFC_FILE.match(path))
+    active_files = [path for path in rfc_files if not path.startswith(RFC_ARCHIVE_PREFIX)]
+    archived_files = [path for path in rfc_files if path.startswith(RFC_ARCHIVE_PREFIX)]
     by_number: dict[str, list[str]] = {}
     for path in rfc_files:
         match = RFC_FILE.match(path)
@@ -211,7 +215,10 @@ def check_rfc_registry(stats: dict[str, int]) -> None:
         by_number.setdefault(match.group(1), []).append(path)
     duplicate_files = {number: paths for number, paths in by_number.items() if len(paths) > 1}
     if duplicate_files:
-        fail(f"duplicate RFC number in docs/rfcs/: {duplicate_files}; keep one file per 3-digit RFC number")
+        fail(
+            f"duplicate RFC number across docs/rfcs/ and docs/rfcs/archive/: {duplicate_files}; "
+            "keep one file per 3-digit RFC number"
+        )
 
     readme = read(RFC_README)
     linked = {
@@ -220,7 +227,10 @@ def check_rfc_registry(stats: dict[str, int]) -> None:
     }
     unlisted = [path for path in rfc_files if path not in linked]
     if unlisted:
-        fail(f"RFC files missing from {RFC_README}: {unlisted}; list every RFC in its status table")
+        fail(
+            f"RFC files missing from {RFC_README}: {unlisted}; "
+            "list active RFCs in the active table and archived RFCs in the historical table"
+        )
 
     table_numbers: dict[str, int] = {}
     entries: list[tuple[str, bool]] = []
@@ -260,13 +270,33 @@ def check_rfc_registry(stats: dict[str, int]) -> None:
     if repeated:
         fail(f"{RFC_README} tables list duplicate RFC numbers: {repeated}; keep one table row per RFC")
 
+    misplaced_active = sorted(
+        path for path, historical in entries if historical and not path.startswith(RFC_ARCHIVE_PREFIX)
+    )
+    if misplaced_active:
+        fail(
+            f"active RFCs must be listed in the active table, not the historical table: {misplaced_active}; "
+            "move frozen RFCs under docs/rfcs/archive/ and keep active RFCs in docs/rfcs/"
+        )
+    misplaced_archived = sorted(
+        path for path, historical in entries if not historical and path.startswith(RFC_ARCHIVE_PREFIX)
+    )
+    if misplaced_archived:
+        fail(
+            f"archived RFCs must be listed in the historical table: {misplaced_archived}; "
+            "move them to the active table or out of docs/rfcs/archive/"
+        )
+
     llms_targets = {posixpath.normpath(target) for target in local_link_targets(read("llms.txt"))}
-    active_missing = sorted({path for path, implemented in entries if not implemented and path not in llms_targets})
+    active_missing = sorted(path for path in active_files if path not in llms_targets)
     if active_missing:
         fail(f"active RFCs missing from llms.txt: {active_missing}; add them to llms.txt")
-    frozen_leaked = sorted({path for path, implemented in entries if implemented and path in llms_targets})
-    if frozen_leaked:
-        fail(f"implemented/frozen RFCs must not be linked from llms.txt: {frozen_leaked}; remove them from llms.txt")
+    archived_leaked = sorted(path for path in archived_files if path in llms_targets)
+    if archived_leaked:
+        fail(
+            f"archived/frozen RFCs must not be linked from llms.txt: {archived_leaked}; "
+            "remove them from llms.txt"
+        )
     stats["rfcs"] = len(rfc_files)
 
 
@@ -450,17 +480,74 @@ def run_self_test() -> None:
             "active RFCs missing from llms.txt",
         ),
         (
-            "rfc-frozen-in-llms",
+            "rfc-archived-in-llms",
             {
                 "docs/rfcs/README.md": (
                     "# RFCs\n\n## 已落地的历史快照\n\n以下均为 **Implemented**。\n\n"
-                    "| 历史设计 | 现行契约 |\n|---|---|\n| [RFC-001](001-old.md) | [arch](../architecture.md) |\n"
+                    "| 历史设计 | 现行契约 |\n|---|---|\n| [RFC-001](archive/001-old.md) | [arch](../architecture.md) |\n"
                 ),
-                "docs/rfcs/001-old.md": "# RFC-001\n",
-                "llms.txt": "- [RFC-001](docs/rfcs/001-old.md)\n",
+                "docs/rfcs/archive/001-old.md": "# RFC-001\n",
+                "llms.txt": "- [RFC-001](docs/rfcs/archive/001-old.md)\n",
             },
             check_rfc_registry,
             "must not be linked from llms.txt",
+        ),
+        (
+            "rfc-archived-unlisted",
+            {
+                "docs/rfcs/README.md": (
+                    "# RFCs\n\n## Active\n\n| Doc | Status | Scope |\n|---|---|---|\n"
+                    "| [RFC-008](008-x.md) | Draft | x |\n"
+                ),
+                "docs/rfcs/008-x.md": "# RFC-008\n",
+                "docs/rfcs/archive/001-old.md": "# RFC-001\n",
+                "llms.txt": "- [RFC-008](docs/rfcs/008-x.md)\n",
+            },
+            check_rfc_registry,
+            "001-old.md",
+        ),
+        (
+            "rfc-duplicate-number-across-archive",
+            {
+                "docs/rfcs/README.md": (
+                    "# RFCs\n\n## Active\n\n| Doc | Status | Scope |\n|---|---|---|\n"
+                    "| [RFC-009](009-new.md) | Draft | x |\n\n"
+                    "## 已落地的历史快照\n\n以下均为 **Implemented**。\n\n"
+                    "| 历史设计 | 现行契约 |\n|---|---|\n"
+                    "| [RFC-009](archive/009-old.md) | [arch](../architecture.md) |\n"
+                ),
+                "docs/rfcs/009-new.md": "# RFC-009\n",
+                "docs/rfcs/archive/009-old.md": "# RFC-009\n",
+                "llms.txt": "- [RFC-009](docs/rfcs/009-new.md)\n",
+            },
+            check_rfc_registry,
+            "duplicate RFC number",
+        ),
+        (
+            "rfc-archived-in-active-table",
+            {
+                "docs/rfcs/README.md": (
+                    "# RFCs\n\n## Active\n\n| Doc | Status | Scope |\n|---|---|---|\n"
+                    "| [RFC-001](archive/001-old.md) | Archived | x |\n"
+                ),
+                "docs/rfcs/archive/001-old.md": "# RFC-001\n",
+                "llms.txt": "# AgentHub\n",
+            },
+            check_rfc_registry,
+            "archived RFCs must be listed in the historical table",
+        ),
+        (
+            "rfc-active-in-history-table",
+            {
+                "docs/rfcs/README.md": (
+                    "# RFCs\n\n## 已落地的历史快照\n\n以下均为 **Implemented**。\n\n"
+                    "| 历史设计 | 现行契约 |\n|---|---|\n| [RFC-009](009-new.md) | [arch](../architecture.md) |\n"
+                ),
+                "docs/rfcs/009-new.md": "# RFC-009\n",
+                "llms.txt": "- [RFC-009](docs/rfcs/009-new.md)\n",
+            },
+            check_rfc_registry,
+            "active RFCs must be listed in the active table",
         ),
         ("root-rule-file", {"CLAUDE.md": "# duplicate rules\n"}, check_root_rule_surface, "must not exist"),
         ("readme-entrypoint", {"README.md": "# no entry points\n"}, check_readme_entrypoints, "entry point"),
@@ -492,9 +579,33 @@ def run_self_test() -> None:
                         raise AssertionError(f"{label}: failed for the wrong reason: {exc}") from exc
                 else:
                     raise AssertionError(f"{label}: not rejected")
+        with tempfile.TemporaryDirectory(prefix="agenthub-doc-ssot-") as fixture:
+            ROOT = fixture
+            subprocess.run(["git", "init", "-q", fixture], check=True, capture_output=True)
+            files = {
+                "docs/rfcs/README.md": (
+                    "# RFCs\n\n## 方向与提案\n\n| 文档 | 状态 | 讨论范围 |\n|---|---|---|\n"
+                    "| [RFC-008](008-x.md) | Active Direction | x |\n\n"
+                    "## 已落地的历史快照\n\n以下均为 **Implemented**。\n\n"
+                    "| 历史设计 | 现行契约 |\n|---|---|\n| [RFC-001](archive/001-old.md) | [arch](../architecture.md) |\n"
+                ),
+                "docs/rfcs/008-x.md": "# RFC-008\n",
+                "docs/rfcs/archive/001-old.md": "# RFC-001\n",
+                "llms.txt": "- [RFC-008](docs/rfcs/008-x.md)\n",
+            }
+            for relative, content in files.items():
+                target = os.path.join(fixture, *relative.split("/"))
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                with open(target, "w", encoding="utf-8", newline="\n") as handle:
+                    handle.write(content)
+            subprocess.run(["git", "-C", fixture, "add", "-A"], check=True, capture_output=True)
+            try:
+                check_rfc_registry({})
+            except RuntimeError as exc:
+                raise AssertionError(f"valid-archive-layout: rejected: {exc}") from exc
     finally:
         ROOT = original
-    print(f"doc SSOT self-test ok ({len(cases)} negative cases)")
+    print(f"doc SSOT self-test ok ({len(cases)} negative cases, 1 positive case)")
 
 
 def main() -> int:

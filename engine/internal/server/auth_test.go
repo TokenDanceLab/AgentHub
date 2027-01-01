@@ -62,7 +62,7 @@ func pairCookie(t *testing.T, l *loopback) *http.Cookie {
 
 func snapshotStatus(t *testing.T, l *loopback, cookie *http.Cookie) int {
 	t.Helper()
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, l.url+"/v2/snapshot", nil)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, l.url+"/api/v1/snapshot", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,10 +119,10 @@ func TestPersistentSessionSurvivesRestart(t *testing.T) {
 		t.Fatal("session key changed across restart")
 	}
 	// CSRF protection is unchanged for signed cookies.
-	req := restarted.request(t, "POST", "/v2/projects", `{"workspace_root":"repo"}`)
+	req := restarted.request(t, "POST", "/api/v1/projects", `{"workspace_root":"repo"}`)
 	req.AddCookie(cookie)
 	restarted.do(t, req, 403, "CSRF_REQUIRED")
-	req = restarted.request(t, "POST", "/v2/projects", `{"workspace_root":"repo"}`)
+	req = restarted.request(t, "POST", "/api/v1/projects", `{"workspace_root":"repo"}`)
 	req.AddCookie(cookie)
 	req.Header.Set("Origin", restarted.url)
 	req.Header.Set("X-AgentHub-CSRF", "1")

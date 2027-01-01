@@ -46,9 +46,9 @@
 [connection.ts](../../ui/src/runtime/connection.ts) 的 `createConnectionSupervisor` 为每个环境提供唯一连接监督器，经 [events.ts](../../ui/src/lib/events.ts) 的 `subscribe` 接入、由 [controls.ts](../../ui/src/features/shell/controls.ts) 的 `useEngine` 消费；[client.ts](../../ui/src/runtime/client.ts) 的 `createEngineClient` 不持有全局单例，可按 `TransportConfig` 并实例化多个环境客户端。以下不变量由 [runtime-connection.test.ts](../../ui/test/runtime-connection.test.ts) 守卫：
 
 - **单一重连所有权**：传输重试只归监督器所有，页面与状态层不得自建并发重连循环。同源浏览器使用原生 `EventSource`；带 Bearer 或自定义 `baseURL` 的连接使用 `fetch` SSE 流，断流后按 `computeBackoffMs` 执行抖动指数退避（300ms 起、25% 随机抖动、封顶 5s），仅在流成功建立后归零。
-- **前台探活优先**：页面回到前台（`visibilitychange`）或触发 `online` 时，先经 `probeHealth` 探测 `/v2/health`；探活成功且当前在线只补一次刷新，不拆健康流重连；仅探活失败或确未在线时才重开流（探活失败先标记 `reconnecting`）。
+- **前台探活优先**：页面回到前台（`visibilitychange`）或触发 `online` 时，先经 `probeHealth` 探测 `/api/v1/health`；探活成功且当前在线只补一次刷新，不拆健康流重连；仅探活失败或确未在线时才重开流（探活失败先标记 `reconnecting`）。
 - **连通性与新鲜度分离**：传输层 `online` 只表达 SSE 连接是否连通；`syncing` 独立表达选中切换、写命令提交后或快照刷新中的同步状态，`locked = busy || syncing || !online`。瞬时快照刷新失败只令 `online` 为假并锁住写入，不立即展示告警：重连横幅 `reconnecting` 仅在曾成功连接后、持续离线超过 1.5s 宽限期才置位（`scheduleReconnecting`），短暂抖动不闪黄色提示条；恢复连通时立即清除。
-- **重连只补读，不重放写命令**：连接建立、流恢复与 SSE `change` 帧只经 50ms 去抖触发 `refreshSoon` → `/v2/snapshot` 重读当前快照，`delta` 帧携带 `seq` 交由状态层按序应用；每次 `refresh` 以新的 `AbortController` 中止未完成的旧请求，过期响应不得覆盖新状态。写操作只能通过 `submit()` 显式发起，要求当前 `online`、非写入中且持有连接；重连流程绝不静默重放待处理的写命令。
+- **重连只补读，不重放写命令**：连接建立、流恢复与 SSE `change` 帧只经 50ms 去抖触发 `refreshSoon` → `/api/v1/snapshot` 重读当前快照，`delta` 帧携带 `seq` 交由状态层按序应用；每次 `refresh` 以新的 `AbortController` 中止未完成的旧请求，过期响应不得覆盖新状态。写操作只能通过 `submit()` 显式发起，要求当前 `online`、非写入中且持有连接；重连流程绝不静默重放待处理的写命令。
 
 ## 前端可扩展注册表缝隙（UI Extension Seams）
 

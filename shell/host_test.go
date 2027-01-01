@@ -87,7 +87,7 @@ func TestCallerAndExternal(t *testing.T) {
 
 func snapshot(t *testing.T, b BootstrapInfo, origin, token string, status int) string {
 	t.Helper()
-	endpoint := b.BaseURL + "/v2/snapshot"
+	endpoint := b.BaseURL + "/api/v1/snapshot"
 	if b.DemoThreadID != "" {
 		endpoint += "?thread_id=" + url.QueryEscape(b.DemoThreadID)
 	}

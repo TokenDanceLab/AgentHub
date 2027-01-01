@@ -121,7 +121,7 @@ test('Export Markdown fetches through the authenticated client and downloads a r
   await waitFor(() => expect(revokeUrl).toHaveBeenCalledWith('blob:export-md'))
   expect(network).toHaveBeenCalledTimes(1)
   const [url, init] = network.mock.calls[0] as unknown as [string, RequestInit]
-  expect(url).toBe('http://127.0.0.1:8899/v2/threads/t-session-1/export?format=md')
+  expect(url).toBe('http://127.0.0.1:8899/api/v1/threads/t-session-1/export?format=md')
   expect(init).toMatchObject({
     mode: 'cors',
     redirect: 'error',
@@ -169,19 +169,19 @@ test('runtime client reads thread detail and exports text in bearer and cookie m
 
   await expect(api.getThread('t-session-1')).resolves.toEqual(detail)
   await expect(api.exportThread('t-session-1', 'json')).resolves.toBe('# exported')
-  expect(network.mock.calls[0][0]).toBe('http://127.0.0.1:8899/v2/threads/t-session-1')
+  expect(network.mock.calls[0][0]).toBe('http://127.0.0.1:8899/api/v1/threads/t-session-1')
   expect(network.mock.calls[0][1]).toMatchObject({
     mode: 'cors',
     redirect: 'error',
     headers: { Authorization: 'Bearer bearer-get' },
   })
-  expect(network.mock.calls[1][0]).toBe('http://127.0.0.1:8899/v2/threads/t-session-1/export?format=json')
+  expect(network.mock.calls[1][0]).toBe('http://127.0.0.1:8899/api/v1/threads/t-session-1/export?format=json')
 
   configureTransport({ baseURL: '', bearerToken: null })
   const cookieNetwork = vi.fn().mockResolvedValue(new Response('# cookie', { status: 200 }))
   vi.stubGlobal('fetch', cookieNetwork)
   await expect(api.exportThread('t-session-1', 'md')).resolves.toBe('# cookie')
-  expect(cookieNetwork).toHaveBeenCalledWith('/v2/threads/t-session-1/export?format=md', {
+  expect(cookieNetwork).toHaveBeenCalledWith('/api/v1/threads/t-session-1/export?format=md', {
     mode: 'same-origin',
     redirect: 'error',
   })

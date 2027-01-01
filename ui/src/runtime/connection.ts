@@ -98,7 +98,7 @@ export function createConnectionSupervisor({ getConfig, probeHealth, handlers }:
   }
 
   function startEventSource() {
-    const source = new EventSource('/v2/events')
+    const source = new EventSource('/api/v1/events')
     eventSource = source
     source.onopen = () => {
       if (closed) return
@@ -128,7 +128,7 @@ export function createConnectionSupervisor({ getConfig, probeHealth, handlers }:
       headers['Authorization'] = `Bearer ${bearerToken}`
     }
     try {
-      const response = await fetch(`${base}/v2/events`, {
+      const response = await fetch(`${base}/api/v1/events`, {
         mode: base ? 'cors' : 'same-origin',
         redirect: 'error',
         headers,

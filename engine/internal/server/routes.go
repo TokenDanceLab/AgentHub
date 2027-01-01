@@ -95,28 +95,28 @@ func (s *Server) routes() *http.ServeMux {
 	mux := http.NewServeMux()
 	svc := s.svc
 
-	mux.HandleFunc("GET /v2/health", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/v1/health", func(w http.ResponseWriter, r *http.Request) {
 		out, err := svc.GetHealth(r.Context())
 		writeJSON(w, http.StatusOK, out, err)
 	})
-	mux.HandleFunc("GET /v2/snapshot", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/v1/snapshot", func(w http.ResponseWriter, r *http.Request) {
 		out, err := svc.GetSnapshot(r.Context(), r.URL.Query().Get("thread_id"))
 		writeJSON(w, http.StatusOK, out, err)
 	})
-	mux.HandleFunc("GET /v2/skills", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/v1/skills", func(w http.ResponseWriter, r *http.Request) {
 		list, err := svc.ListSkills(r.Context(), r.URL.Query().Get("project_id"))
 		if list == nil {
 			list = []domain.SkillSummary{}
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"skills": list}, err)
 	})
-	mux.HandleFunc("PATCH /v2/environment/settings", command(http.StatusOK, svc.UpdateEnvironmentSettings))
+	mux.HandleFunc("PATCH /api/v1/environment/settings", command(http.StatusOK, svc.UpdateEnvironmentSettings))
 
-	mux.HandleFunc("GET /v2/threads/{id}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/v1/threads/{id}", func(w http.ResponseWriter, r *http.Request) {
 		out, err := svc.GetThreadDetail(r.Context(), r.PathValue("id"))
 		writeJSON(w, http.StatusOK, out, err)
 	})
-	mux.HandleFunc("GET /v2/threads/{id}/export", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/v1/threads/{id}/export", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		out, err := svc.ExportThread(r.Context(), r.PathValue("id"), q.Get("format"))
 		if err != nil {
@@ -132,18 +132,18 @@ func (s *Server) routes() *http.ServeMux {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(out.Body)
 	})
-	mux.HandleFunc("GET /v2/threads/{id}/diff", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/v1/threads/{id}/diff", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		out, err := svc.GetLiveDiff(r.Context(), r.PathValue("id"), q.Get("repo"), q.Get("cursor"))
 		writeJSON(w, http.StatusOK, out, err)
 	})
-	mux.HandleFunc("GET /v2/threads/{id}/files", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/v1/threads/{id}/files", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		limit, _ := strconv.Atoi(q.Get("limit"))
 		out, err := svc.ListFiles(r.Context(), "thread", r.PathValue("id"), q.Get("q"), limit)
 		writeJSON(w, http.StatusOK, out, err)
 	})
-	mux.HandleFunc("GET /v2/projects/{id}/files", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/v1/projects/{id}/files", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		limit, _ := strconv.Atoi(q.Get("limit"))
 		out, err := svc.ListFiles(r.Context(), "project", r.PathValue("id"), q.Get("q"), limit)
@@ -192,10 +192,10 @@ func (s *Server) routes() *http.ServeMux {
 			writeJSON(w, http.StatusOK, out, err)
 		}
 	}
-	mux.HandleFunc("GET /v2/threads/{id}/file", serveWorkspaceFile("thread", false))
-	mux.HandleFunc("GET /v2/projects/{id}/file", serveWorkspaceFile("project", false))
-	mux.HandleFunc("GET /v2/threads/{id}/files/raw", serveWorkspaceFile("thread", true))
-	mux.HandleFunc("GET /v2/projects/{id}/files/raw", serveWorkspaceFile("project", true))
+	mux.HandleFunc("GET /api/v1/threads/{id}/file", serveWorkspaceFile("thread", false))
+	mux.HandleFunc("GET /api/v1/projects/{id}/file", serveWorkspaceFile("project", false))
+	mux.HandleFunc("GET /api/v1/threads/{id}/files/raw", serveWorkspaceFile("thread", true))
+	mux.HandleFunc("GET /api/v1/projects/{id}/files/raw", serveWorkspaceFile("project", true))
 	uploadAttachment := func(scope string) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			mr, err := r.MultipartReader()
@@ -235,8 +235,8 @@ func (s *Server) routes() *http.ServeMux {
 			}
 		}
 	}
-	mux.HandleFunc("POST /v2/threads/{id}/attachments", uploadAttachment("thread"))
-	mux.HandleFunc("POST /v2/projects/{id}/attachments", uploadAttachment("project"))
+	mux.HandleFunc("POST /api/v1/threads/{id}/attachments", uploadAttachment("thread"))
+	mux.HandleFunc("POST /api/v1/projects/{id}/attachments", uploadAttachment("project"))
 	serveAttachment := func(scope string) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			abs, mimeType, size, err := svc.OpenAttachment(r.Context(), scope, r.PathValue("id"), r.PathValue("name"))
@@ -259,9 +259,9 @@ func (s *Server) routes() *http.ServeMux {
 			_, _ = io.Copy(w, io.LimitReader(f, size))
 		}
 	}
-	mux.HandleFunc("GET /v2/threads/{id}/attachments/{name}", serveAttachment("thread"))
-	mux.HandleFunc("GET /v2/projects/{id}/attachments/{name}", serveAttachment("project"))
-	mux.HandleFunc("GET /v2/revisions/{id}/diff", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/v1/threads/{id}/attachments/{name}", serveAttachment("thread"))
+	mux.HandleFunc("GET /api/v1/projects/{id}/attachments/{name}", serveAttachment("project"))
+	mux.HandleFunc("GET /api/v1/revisions/{id}/diff", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		out, err := svc.GetRevisionDiff(r.Context(), domain.DiffRequest{
 			ThreadID: q.Get("thread_id"), RevisionID: r.PathValue("id"),
@@ -269,23 +269,23 @@ func (s *Server) routes() *http.ServeMux {
 		})
 		writeJSON(w, http.StatusOK, out, err)
 	})
-	mux.HandleFunc("GET /v2/runs/{id}/output", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/v1/runs/{id}/output", func(w http.ResponseWriter, r *http.Request) {
 		out, err := svc.GetRunOutput(r.Context(), r.PathValue("id"), r.URL.Query().Get("cursor"))
 		writeJSON(w, http.StatusOK, out, err)
 	})
-	mux.HandleFunc("GET /v2/events", s.events)
-	mux.HandleFunc("GET /v2/harnesses", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/v1/events", s.events)
+	mux.HandleFunc("GET /api/v1/harnesses", func(w http.ResponseWriter, r *http.Request) {
 		profiles, err := svc.ListHarnesses(r.Context())
 		if profiles == nil {
 			profiles = []domain.HarnessProfile{}
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"harnesses": profiles}, err)
 	})
-	mux.HandleFunc("POST /v2/harnesses/{id}/probe", action(http.StatusOK, svc.ProbeHarness))
+	mux.HandleFunc("POST /api/v1/harnesses/{id}/probe", action(http.StatusOK, svc.ProbeHarness))
 
 	// Projects
-	mux.HandleFunc("POST /v2/projects", command(http.StatusCreated, svc.RegisterProject))
-	mux.HandleFunc("PATCH /v2/projects/{id}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/v1/projects", command(http.StatusCreated, svc.RegisterProject))
+	mux.HandleFunc("PATCH /api/v1/projects/{id}", func(w http.ResponseWriter, r *http.Request) {
 		var in domain.UpdateProjectInput
 		if !decode(w, r, &in) {
 			return
@@ -298,11 +298,11 @@ func (s *Server) routes() *http.ServeMux {
 		out, err := svc.UpdateProject(r.Context(), in)
 		writeJSON(w, http.StatusOK, out, err)
 	})
-	mux.HandleFunc("DELETE /v2/projects/{id}", action(http.StatusOK, func(ctx context.Context, id string) (any, error) {
+	mux.HandleFunc("DELETE /api/v1/projects/{id}", action(http.StatusOK, func(ctx context.Context, id string) (any, error) {
 		return okResponse, svc.DeleteProject(ctx, id)
 	}))
-	mux.HandleFunc("POST /v2/projects/{id}/git-init", action(http.StatusOK, svc.InitProjectGit))
-	mux.HandleFunc("POST /v2/projects/{id}/approve-command", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/v1/projects/{id}/git-init", action(http.StatusOK, svc.InitProjectGit))
+	mux.HandleFunc("POST /api/v1/projects/{id}/approve-command", func(w http.ResponseWriter, r *http.Request) {
 		var in domain.ApproveCommandInput
 		if !decode(w, r, &in) {
 			return
@@ -317,7 +317,7 @@ func (s *Server) routes() *http.ServeMux {
 	})
 
 	// Threads
-	mux.HandleFunc("POST /v2/threads", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/v1/threads", func(w http.ResponseWriter, r *http.Request) {
 		var in domain.CreateThreadInput
 		if !decode(w, r, &in) {
 			return
@@ -325,7 +325,7 @@ func (s *Server) routes() *http.ServeMux {
 		thread, run, err := svc.CreateThread(r.Context(), in)
 		writeJSON(w, http.StatusCreated, map[string]any{"thread": thread, "run": run}, err)
 	})
-	mux.HandleFunc("PATCH /v2/threads/{id}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("PATCH /api/v1/threads/{id}", func(w http.ResponseWriter, r *http.Request) {
 		var in domain.UpdateThreadInput
 		if !decode(w, r, &in) {
 			return
@@ -338,14 +338,14 @@ func (s *Server) routes() *http.ServeMux {
 		out, err := svc.UpdateThread(r.Context(), in)
 		writeJSON(w, http.StatusOK, out, err)
 	})
-	mux.HandleFunc("DELETE /v2/threads/{id}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("DELETE /api/v1/threads/{id}", func(w http.ResponseWriter, r *http.Request) {
 		if !decode(w, r, nil) {
 			return
 		}
 		force := r.URL.Query().Get("force") == "true" || r.URL.Query().Get("force") == "1"
 		writeJSON(w, http.StatusOK, okResponse, svc.DeleteThread(r.Context(), r.PathValue("id"), force))
 	})
-	mux.HandleFunc("POST /v2/threads/{id}/runs", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/v1/threads/{id}/runs", func(w http.ResponseWriter, r *http.Request) {
 		var in domain.StartRunInput
 		if !decode(w, r, &in) {
 			return
@@ -358,7 +358,7 @@ func (s *Server) routes() *http.ServeMux {
 		out, err := svc.StartRun(r.Context(), in)
 		writeJSON(w, http.StatusAccepted, out, err)
 	})
-	mux.HandleFunc("POST /v2/threads/{id}/queue", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/v1/threads/{id}/queue", func(w http.ResponseWriter, r *http.Request) {
 		var in domain.EnqueueTurnInput
 		if !decode(w, r, &in) {
 			return
@@ -371,7 +371,7 @@ func (s *Server) routes() *http.ServeMux {
 		out, err := svc.EnqueueTurn(r.Context(), in)
 		writeJSON(w, http.StatusCreated, out, err)
 	})
-	mux.HandleFunc("PATCH /v2/threads/{id}/queue/{qid}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("PATCH /api/v1/threads/{id}/queue/{qid}", func(w http.ResponseWriter, r *http.Request) {
 		var in domain.UpdateQueuedTurnInput
 		if !decode(w, r, &in) {
 			return
@@ -385,18 +385,18 @@ func (s *Server) routes() *http.ServeMux {
 		out, err := svc.UpdateQueuedTurn(r.Context(), in)
 		writeJSON(w, http.StatusOK, out, err)
 	})
-	mux.HandleFunc("DELETE /v2/threads/{id}/queue/{qid}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("DELETE /api/v1/threads/{id}/queue/{qid}", func(w http.ResponseWriter, r *http.Request) {
 		if !decode(w, r, nil) {
 			return
 		}
 		writeJSON(w, http.StatusOK, okResponse, svc.DeleteQueuedTurn(r.Context(), r.PathValue("id"), r.PathValue("qid")))
 	})
-	mux.HandleFunc("POST /v2/runs/{id}/cancel", action(http.StatusAccepted, func(ctx context.Context, id string) (any, error) {
+	mux.HandleFunc("POST /api/v1/runs/{id}/cancel", action(http.StatusAccepted, func(ctx context.Context, id string) (any, error) {
 		return okResponse, svc.CancelRun(ctx, id)
 	}))
-	mux.HandleFunc("POST /v2/threads/{id}/revisions", action(http.StatusCreated, svc.CaptureRevision))
-	mux.HandleFunc("POST /v2/threads/{id}/sync-base", action(http.StatusCreated, svc.SyncBase))
-	mux.HandleFunc("POST /v2/interactions/{id}/decide", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/v1/threads/{id}/revisions", action(http.StatusCreated, svc.CaptureRevision))
+	mux.HandleFunc("POST /api/v1/threads/{id}/sync-base", action(http.StatusCreated, svc.SyncBase))
+	mux.HandleFunc("POST /api/v1/interactions/{id}/decide", func(w http.ResponseWriter, r *http.Request) {
 		var in domain.DecideInteractionInput
 		if !decode(w, r, &in) {
 			return
@@ -408,9 +408,9 @@ func (s *Server) routes() *http.ServeMux {
 		in.InteractionID = r.PathValue("id")
 		writeJSON(w, http.StatusOK, okResponse, svc.DecideInteraction(r.Context(), in))
 	})
-	mux.HandleFunc("POST /v2/checks", command(http.StatusAccepted, svc.StartCheck))
-	mux.HandleFunc("POST /v2/decisions", command(http.StatusCreated, svc.RecordDecision))
-	mux.HandleFunc("POST /v2/deliveries", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/v1/checks", command(http.StatusAccepted, svc.StartCheck))
+	mux.HandleFunc("POST /api/v1/decisions", command(http.StatusCreated, svc.RecordDecision))
+	mux.HandleFunc("POST /api/v1/deliveries", func(w http.ResponseWriter, r *http.Request) {
 		var in domain.DeliverInput
 		if !decode(w, r, &in) {
 			return

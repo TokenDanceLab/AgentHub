@@ -12,7 +12,7 @@ Clients
     ├─ Browser host     same-origin Cookie + CSRF over loopback HTTP/SSE
     └─ MyGo desktop      shell/ trusted-origin IPC + embedded engine
                                       │
-                                      │  HTTP + SSE (/v2/*)  ·  loopback + Host/Origin/CSRF/HMAC boundary
+                                      │  HTTP + SSE (/api/v1/*)  ·  loopback + Host/Origin/CSRF/HMAC boundary
                                       ▼
 engine/embedded (sole composition root; assembles app on demand)
   server/      routes, pairing & auth, SSE, static UI embedding

@@ -3,13 +3,13 @@
 > 何时读：设计或实现会话谱系与 Fork / Handoff、开放 `SKILL.md` 技能、出向与协作 MCP、多会话与多 Bot 协作，或评估 SQLite `v0004` 迁移时读；现行契约见[运行架构](../architecture.md)与[安全模型](../architecture/security.md)，长期演进边界见 [RFC-005](005-remote-access-and-evolution.md)。
 
 - **状态**：Active Direction
-- **关联文档**：[architecture.md](../architecture.md) · [security.md](../architecture/security.md) · [glossary.md](../concepts/glossary.md) · [decisions.md](../decisions.md) · [storage.md](../architecture/storage.md) · [harnesses.md](../reference/harnesses.md) · [local-api.md](../reference/local-api.md) · [ROADMAP.md](../../ROADMAP.md) · [RFC-005](005-remote-access-and-evolution.md) · [RFC-006](006-harness-ecosystem-and-builtin-agent.md) · [RFC-007](007-project-thread-ade-model.md)
+- **关联文档**：[architecture.md](../architecture.md) · [security.md](../architecture/security.md) · [glossary.md](../concepts/glossary.md) · [decisions.md](../decisions.md) · [storage.md](../architecture/storage.md) · [harnesses.md](../reference/harnesses.md) · [local-api.md](../reference/local-api.md) · [ROADMAP.md](../../ROADMAP.md) · [RFC-005](005-remote-access-and-evolution.md) · [RFC-006](006-harness-ecosystem-and-builtin-agent.md) · [RFC-007](archive/007-project-thread-ade-model.md)
 
 本提案定义 AgentHub 在单机 ADE 基座上长出「可长期承载多会话、多 Bot 协作」的四个正交原语，并把它们安放在同一套只缩不扩、人类独占审批的安全模型内。它是 RFC-007 落地后的下一段主干工程，也是 RFC-005 阶段 2–6 在单机引擎内必须先完成的前置抽象。
 
 ## 1. 背景与动机
 
-RFC-007 把 AgentHub 从 Git 强绑定审稿机重塑为通用 `Environment → Project → Thread → Turn` 工作台，WD-008 至 WD-010 又补齐了多格式预览、开放前端注册表与连接运行时。今天单会话日常使用已经成立，但四类跨会话能力要么缺失、要么被临时结构卡住：
+RFC-007 把 AgentHub 从 Git 强绑定审稿机重塑为通用 `Environment → Project → Thread → Turn` 工作台，ADR-008 至 ADR-010 又补齐了多格式预览、开放前端注册表与连接运行时。今天单会话日常使用已经成立，但四类跨会话能力要么缺失、要么被临时结构卡住：
 
 | 能力维度 | 现状与真实障碍 | 直接后果 |
 |---|---|---|
@@ -48,7 +48,7 @@ RFC-007 把 AgentHub 从 Git 强绑定审稿机重塑为通用 `Environment → 
 | # | 重构 | 落点与深模块边界 | 为什么必须先做 |
 |---|---|---|---|
 | 1 | 收敛 `app.Service` 协作者 | 保持单包与编译守卫不变，在 `engine/internal/app` 内抽出 `runDirector`（运行态、取消、队列派发、子任务级联）、`threadWriter`（线程锁、谱系、Fork / Handoff）、`approvalGate`（权限与来源校验）；对协作 MCP 只暴露 5–6 个方法的窄接口 `CollabClient` | 委派、级联取消与只缩不扩都要在同一事务边界里改线程与运行态；对外包接口保持窄，`internal/mcp` 仍只依赖领域接口 |
-| 2 | 增量线程刷新与 SSE 游标补读 | 新增 `GET /v2/threads/{id}` 复用现有线程详情读取；`GET /v2/events` 支持 `Last-Event-ID` / `?since=<seq>` 从既有 `events` 表补读；订阅缓冲溢出改发显式 `{kind:"reset"}`；前端状态改为 `{summaries, details}` | 多会话并发与子线程事件会让「全量快照 + 粗粒度 change」放大成 O(N²) 重拉；重置语义保证丢帧永不静默漂移 |
+| 2 | 增量线程刷新与 SSE 游标补读 | 新增 `GET /api/v1/threads/{id}` 复用现有线程详情读取；`GET /api/v1/events` 支持 `Last-Event-ID` / `?since=<seq>` 从既有 `events` 表补读；订阅缓冲溢出改发显式 `{kind:"reset"}`；前端状态改为 `{summaries, details}` | 多会话并发与子线程事件会让「全量快照 + 粗粒度 change」放大成 O(N²) 重拉；重置语义保证丢帧永不静默漂移 |
 | 3 | 声明式能力位与 `SessionSpec` | `HarnessCapabilities` 扩充 `MCPServers{stdio,http}`、`NativeSkills`、`SessionFork`、`Steer`，由 `Probe` / `initialize` 填充；`app` 统一物化 `domain.SessionSpec`（MCP、Skills、模式上限、谱系、种子上下文）嵌入 `TurnRequest`；驱动只消费 spec 不碰存储；从 `acp/client.go` 抽出 `acp/approvalMapper.go` | 编排层判断必须只读能力位；否则 Skills 透传与 MCP 注入会立刻退化成按运行器名字分支 |
 | 4 | 事务迁移器 `store/migrate.go` | 顺序编号迁移表，每个迁移在单个 `BEGIN IMMEDIATE` 事务内执行，配 `pragma_table_info` / `IF NOT EXISTS` 幂等守卫，并同步 `PRAGMA user_version`；以迁移取代手写补列，同时修正完整性检查与实际表集合的漂移 | `v0004` 要动既有 `threads` 表并新增两张表；没有可审计的迁移器就不能承诺零数据丢失升级 |
 | 5 | 瘦身 `ExecutionPane` 与开放注册表 | 抽出 `useComposer.ts`（带类型 `contextRecords`：`file | response | skill | thread`）与 `useThreadFind.ts`；`PreviewRegistry` 从封闭联合升级为开放 `Map<string, PreviewRenderer>` + `registerPreviewRenderer(kind, renderer)` | `$skill`、`#thread` 与引用卡片都落在输入框；先收口状态与注册表，Phase B/C 只加数据源不改壳层 |
@@ -75,11 +75,11 @@ internal/mcp       -> domain                        (协作 MCP 端点与令牌�
 
 **预算化 Handoff。** Handoff 在同一 Thread 内把后续 Turn 迁移到另一 Harness / 模型：引擎按固定预算（默认 16,000 token，可在环境设置收窄，不扩大）从 `run_items` 生成确定性摘要——目标与约束、关键决定、已改文件与当前 Diff 摘要、未完成事项、可回读引用（`run_item_id` 与文件路径）——绝不包含已脱敏剥离的密钥或未脱敏原始输出。新会话绑定成功后更新 `active_session_ref`，旧会话引用只留在历史 Run 行。摘要不超过预算时保留完整引用清单；超出时按优先级截断并在运行项 `notice` 中记录被省略区间。
 
-**全量 `run_items`。** 每个结构化工作流项（`reasoning`、`tool`、`message`、`plan`、`usage`、`notice`）在产生时落 `run_items`，以 `(run_id, item_id)` 为主键、`seq` 为 Run 内顺序；`plan` 与 `usage` 同类原地覆盖并更新 `updated_at`。`run_outputs` 降级为流式与终态尾窗缓存（保留 256 KiB / 1,024 帧语义，用于 `GET /v2/runs/{id}/output` 与 SSE `delta`），不再是历史真源；终态读取、搜索、Fork、Handoff、上下文用量检查与导出统一读 `run_items`。
+**全量 `run_items`。** 每个结构化工作流项（`reasoning`、`tool`、`message`、`plan`、`usage`、`notice`）在产生时落 `run_items`，以 `(run_id, item_id)` 为主键、`seq` 为 Run 内顺序；`plan` 与 `usage` 同类原地覆盖并更新 `updated_at`。`run_outputs` 降级为流式与终态尾窗缓存（保留 256 KiB / 1,024 帧语义，用于 `GET /api/v1/runs/{id}/output` 与 SSE `delta`），不再是历史真源；终态读取、搜索、Fork、Handoff、上下文用量检查与导出统一读 `run_items`。
 
-**Transcript Export。** `GET /v2/threads/{id}/export?format=markdown` 输出单线程 Markdown：头部元数据（Thread ID、标题、项目、时间范围、各 Run 的 Harness / 模型 / 自主度 / 状态），正文按 Turn 顺序展开结构化项，工具调用保留名称与摘要、省略大块原始输出。导出只含已脱敏落盘内容，不触达运行器私有历史。
+**Transcript Export。** `GET /api/v1/threads/{id}/export?format=markdown` 输出单线程 Markdown：头部元数据（Thread ID、标题、项目、时间范围、各 Run 的 Harness / 模型 / 自主度 / 状态），正文按 Turn 顺序展开结构化项，工具调用保留名称与摘要、省略大块原始输出。导出只含已脱敏落盘内容，不触达运行器私有历史。
 
-**全局搜索。** `GET /v2/search?q=&project_id=&limit=` 在 `run_items` 上按 Thread 聚合检索（最小查询长度 2，结果含 `thread_id`、`run_id`、`item_id`、`kind` 与不超过 200 字符的命中片段）。SQLite 构建带 FTS5 时使用后端维护的 `run_items_fts` 虚拟表与触发器加速；缺失时对 `message` / `reasoning` / `notice` / `tool` 做有上限的扫描，结果按 `updated_at` 倒序稳定排序。归档线程默认排除；搜索永不返回未脱敏文本。
+**全局搜索。** `GET /api/v1/search?q=&project_id=&limit=` 在 `run_items` 上按 Thread 聚合检索（最小查询长度 2，结果含 `thread_id`、`run_id`、`item_id`、`kind` 与不超过 200 字符的命中片段）。SQLite 构建带 FTS5 时使用后端维护的 `run_items_fts` 虚拟表与触发器加速；缺失时对 `message` / `reasoning` / `notice` / `tool` 做有上限的扫描，结果按 `updated_at` 倒序稳定排序。归档线程默认排除；搜索永不返回未脱敏文本。
 
 ### 4.2 原语二：开放 Skills
 
@@ -212,12 +212,12 @@ CREATE INDEX IF NOT EXISTS delegations_parent_run ON delegations(parent_run_id);
 - 带 `MCPServers{stdio:true, http:false}` 的桩驱动收到 `session/new|load|resume` 的 `mcpServers` 且 HTTP server 被过滤；未声明能力的运行器不收到注入，正负例均测。
 - 含 `${ENV}` 的配置物化成功并把值从输出流遮盖；缺失变量时整台 server 被跳过并产生 `notice`；含明文密钥的配置返回 `mcp_config_secret_literal`。
 - `SKILL.md` 发现覆盖三个根与优先级；越界符号链接与坏 frontmatter 被跳过且有诊断；仓库 Skill 未启用时不出现在有效集合；`$5` / `$10k` 不被解析为技能；禁用列表严格只减。
-- 断线重连带 `since` 补读事件；缓冲溢出发出 `{kind:"reset"}` 并触发快照重建；`GET /v2/threads/{id}` 不回传全量快照。
+- 断线重连带 `since` 补读事件；缓冲溢出发出 `{kind:"reset"}` 并触发快照重建；`GET /api/v1/threads/{id}` 不回传全量快照。
 - 导出文件不含任何测试注入的密钥片段；前端边界测试与 `make ui-check` 通过。
 
 ### Phase B · `v0004` 与协作闭环
 
-范围：事务迁移器与 `v0004`（前置 4）；`run_items` 写入与回退读取；真 Fork 与预算化 Handoff；协作 MCP 四工具（`delegate_task` / `task_status` / `task_cancel` / `thread_read`）；`delegations` 异步唤醒与级联取消；`GET /v2/search`；上下文用量检查器（读 `usage` 与 `run_items` 估算并给出压缩 / Handoff 建议）；随功能更新术语、安全、参考文档与升级 runbook。
+范围：事务迁移器与 `v0004`（前置 4）；`run_items` 写入与回退读取；真 Fork 与预算化 Handoff；协作 MCP 四工具（`delegate_task` / `task_status` / `task_cancel` / `thread_read`）；`delegations` 异步唤醒与级联取消；`GET /api/v1/search`；上下文用量检查器（读 `usage` 与 `run_items` 估算并给出压缩 / Handoff 建议）；随功能更新术语、安全、参考文档与升级 runbook。
 
 验收标准：
 
@@ -226,7 +226,7 @@ CREATE INDEX IF NOT EXISTS delegations_parent_run ON delegations(parent_run_id);
 - Handoff 摘要不超预算且包含可回读引用；切换 Harness 后旧会话引用仅存在于历史 Run。
 - 协作 MCP：令牌与其它 Run / 引擎 Bearer 交叉使用全部 401；子会话试图传更高 `runtime_mode` 返回 `runtime_mode_escalation_denied`；超过深度与 8 个活跃子任务被拒；`CancelRun(parent)` 级联取消所有后代并等进程静默后释放写锁；子终态恰好入队一条父唤醒且重启后不重复；没有阻塞等待工具。
 - 工具清单负例断言：任何 MCP / 子会话清单不出现审批、交付、命令批准或设置写入工具。
-- `GET /v2/search` 在有无 FTS5 两种构建下返回稳定排序和脱敏片段；归档线程默认不出现在结果。
+- `GET /api/v1/search` 在有无 FTS5 两种构建下返回稳定排序和脱敏片段；归档线程默认不出现在结果。
 
 ### Phase C · 多 Bot 身份与阶段 5 就绪
 
