@@ -5,6 +5,7 @@ import {
 } from 'lucide-react'
 import { CopyButton } from '@/components/ai-elements/Message'
 import { Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui'
+import { useI18n } from '@/i18n'
 import { api, type DiffFile, type Project, type Thread } from '@/lib/api'
 import { useControls } from '../shell/controls'
 import { diffLinePair, type InlineSegment } from './inlineDiff'
@@ -79,28 +80,30 @@ function highlight(text: string) {
 }
 
 function Cell({ line, side }: { line?: Line; side?: 'old' | 'next' }) {
+  const { t } = useI18n()
   const kind = !line ? 'empty' : line.next == null ? 'del' : line.old == null ? 'add' : 'context'
   const markClass = kind === 'add' ? 'review-word-add' : 'review-word-del'
   return <div className="review-cell" data-kind={kind}>
-    {side !== 'next' && <span className="review-number" title="Original line">{line?.old}</span>}
-    {side !== 'old' && <span className="review-number" title="New line">{line?.next}</span>}
+    {side !== 'next' && <span className="review-number" title={t('diff.originalLine')}>{line?.old}</span>}
+    {side !== 'old' && <span className="review-number" title={t('diff.newLine')}>{line?.next}</span>}
     <code>
       {line?.inline
         ? line.inline.map((seg, i) =>
             seg.changed ? <mark key={i} className={markClass}>{seg.text}</mark> : <span key={i}>{highlight(seg.text)}</span>,
           )
         : line && highlight(line.text)}
-      {line?.noNewline && <span className="block text-muted-foreground italic">\ No newline at end of file</span>}
+      {line?.noNewline && <span className="block text-muted-foreground italic">{t('diff.noNewline')}</span>}
     </code>
   </div>
 }
 
 export const Patch = memo(function Patch({ patch, split, context = true }: { patch: string; split: boolean; context?: boolean }) {
+  const { t } = useI18n()
   const { headers, lines } = rows(patch, split)
   const modes = headers.filter(line => /^(old|new|deleted file|new file) mode /.test(line))
-  return <div className="review-patch" data-split={split} aria-label={split ? 'Split diff' : 'Unified diff'} role="region" tabIndex={0}>
+  return <div className="review-patch" data-split={split} aria-label={split ? t('diff.splitDiff') : t('diff.unifiedDiff')} role="region" tabIndex={0}>
     {headers.length > 0 && (lines.length ? <details className="review-git">
-      <summary><ChevronRight size={13}/>{modes.join(' · ') || 'Git headers'}</summary>
+      <summary><ChevronRight size={13}/>{modes.join(' · ') || t('diff.gitHeaders')}</summary>
       <pre>{headers.join('\n')}</pre>
     </details> : <pre className="review-git">{headers.join('\n')}</pre>)}
     {lines.map(({ header, left, right }, i) => {
@@ -136,6 +139,7 @@ function FilePath({ file }: { file: DiffFile }) {
 
 export function Diff({ thread, project, seq }: { thread: Thread; project?: Project; seq?: number }) {
   const { report } = useControls()
+  const { t } = useI18n()
   const childRepos = project?.vcs.kind === 'multi_repo' ? (project.vcs.repositories ?? []) : []
   const [repoRel, setRepoRel] = useState(childRepos[0]?.rel_path ?? '')
   const [page, setPage] = useState<{ files: DiffFile[]; next?: string; baseRef?: string }>()
@@ -189,7 +193,7 @@ export function Diff({ thread, project, seq }: { thread: Thread; project?: Proje
 
   const retryButton = (
     <Button size="sm" variant="secondary" onClick={() => { setFailed(false); setCursor(''); setRetry(n => n + 1) }}>
-      <RefreshCw size={13}/> Retry
+      <RefreshCw size={13}/> {t('diff.retry')}
     </Button>
   )
 
@@ -197,9 +201,9 @@ export function Diff({ thread, project, seq }: { thread: Thread; project?: Proje
     <div className="review-changes">
       {childRepos.length > 1 && (
         <div className="px-3 py-2 border-b flex items-center gap-2">
-          <span className="text-xs text-muted-foreground">Repository</span>
+          <span className="text-xs text-muted-foreground">{t('diff.repository')}</span>
           <Select value={activeRepo} onValueChange={setRepoRel}>
-            <SelectTrigger size="sm" aria-label="Child repository" className="h-7 text-xs flex-1">
+            <SelectTrigger size="sm" aria-label={t('diff.childRepository')} className="h-7 text-xs flex-1">
               <SelectValue/>
             </SelectTrigger>
             <SelectContent>
@@ -214,29 +218,29 @@ export function Diff({ thread, project, seq }: { thread: Thread; project?: Proje
       {!page ? (
         failed ? (
           <div className="review-empty">
-            <h3>Could not load diff</h3>
+            <h3>{t('diff.loadFailed')}</h3>
             {retryButton}
           </div>
         ) : (
-          <p className="review-empty" role="status">Loading changes…</p>
+          <p className="review-empty" role="status">{t('diff.loading')}</p>
         )
       ) : !page.files.length && !page.next ? (
         <div className="review-empty">
           <FileDiff size={22}/>
-          <h3>Working tree clean</h3>
-          <p>Uncommitted edits will appear here live as the agent works.</p>
+          <h3>{t('diff.cleanTitle')}</h3>
+          <p>{t('diff.cleanBody')}</p>
         </div>
       ) : (() => {
         const { files, next } = page
         const safeIndex = Math.min(index, Math.max(0, files.length - 1))
         const file = files[safeIndex]
         const multiple = files.length > 1 || !!next
-        const count = files.length + (files.length === 1 ? ' file' : ' files') + (next ? '+' : '')
+        const count = (files.length === 1 ? t('files.fileCountOne') : t('files.fileCountMany', { count: files.length })) + (next ? '+' : '')
         const totals = files.reduce(
           (sum, item) => ({ additions: sum.additions + item.additions, deletions: sum.deletions + item.deletions }),
           { additions: 0, deletions: 0 },
         )
-        const contextLabel = context ? 'Hide context' : 'Show context'
+        const contextLabel = context ? t('diff.hideContext') : t('diff.showContext')
 
         return (
           <>
@@ -252,23 +256,23 @@ export function Diff({ thread, project, seq }: { thread: Thread; project?: Proje
                 <Counts {...totals}/>
               </div>
               <div className="flex items-center gap-1">
-                <Button size="icon-xs" variant="ghost" aria-label="Refresh diff" title="Refresh diff"
+                <Button size="icon-xs" variant="ghost" aria-label={t('diff.refreshDiff')} title={t('diff.refreshDiff')}
                   onClick={() => { setCursor(''); setRetry(n => n + 1) }}>
                   <RefreshCw size={13}/>
                 </Button>
                 {file?.patch && !file.binary && (
-                  <div role="group" aria-label="Diff layout" className="review-layout">
-                    <Button size="xs" variant="ghost" aria-label="Unified" title="Unified" aria-pressed={!split}
-                      onClick={() => setSplit(false)}><Rows3 size={13}/><span>Unified</span></Button>
-                    <Button size="xs" variant="ghost" aria-label="Split" title="Split" aria-pressed={split}
-                      onClick={() => setSplit(true)}><Columns2 size={13}/><span>Split</span></Button>
+                  <div role="group" aria-label={t('diff.layoutLabel')} className="review-layout">
+                    <Button size="xs" variant="ghost" aria-label={t('diff.unified')} title={t('diff.unified')} aria-pressed={!split}
+                      onClick={() => setSplit(false)}><Rows3 size={13}/><span>{t('diff.unified')}</span></Button>
+                    <Button size="xs" variant="ghost" aria-label={t('diff.split')} title={t('diff.split')} aria-pressed={split}
+                      onClick={() => setSplit(true)}><Columns2 size={13}/><span>{t('diff.split')}</span></Button>
                   </div>
                 )}
               </div>
             </div>
 
             {multiple && (
-              <nav className="review-files" id={listId} aria-label="Changed files" hidden={!listOpen}>
+              <nav className="review-files" id={listId} aria-label={t('diff.changedFiles')} hidden={!listOpen}>
                 {files.map((item, i) => (
                   <button
                     key={item.path}
@@ -280,18 +284,18 @@ export function Diff({ thread, project, seq }: { thread: Thread; project?: Proje
                     onClick={() => select(i)}
                   >
                     <FilePath file={item}/>
-                    {item.binary ? <span className="text-muted-foreground">Binary</span> : <Counts {...item}/>}
+                    {item.binary ? <span className="text-muted-foreground">{t('diff.binary')}</span> : <Counts {...item}/>}
                   </button>
                 ))}
                 {next && !failed && (
                   <Button size="sm" variant="ghost" disabled={cursor === next} onClick={() => setCursor(next)}>
-                    Load more files
+                    {t('diff.loadMore')}
                   </Button>
                 )}
               </nav>
             )}
 
-            {failed && <div className="review-notice ah-warning">Could not load more files.{retryButton}</div>}
+            {failed && <div className="review-notice ah-warning">{t('diff.loadMoreFailed')}{retryButton}</div>}
 
             {file && (
               <>
@@ -302,7 +306,7 @@ export function Diff({ thread, project, seq }: { thread: Thread; project?: Proje
                       <FilePath file={file}/>
                     </button>
                   </h3>
-                  <CopyButton value={file.path} label="Copy file path"/>
+                  <CopyButton value={file.path} label={t('diff.copyFilePath')}/>
                   {multiple && !listOpen && !file.binary && <Counts {...file}/>}
                   {expanded && !file.binary && file.patch?.includes('\n ') && (
                     <Button variant="ghost" size="xs" aria-label={contextLabel} title={contextLabel} aria-expanded={context}
@@ -312,21 +316,21 @@ export function Diff({ thread, project, seq }: { thread: Thread; project?: Proje
                   )}
                   {files.length > 1 && (
                     <>
-                      <Button variant="ghost" size="icon-xs" title="Previous file" aria-label="Previous file"
+                      <Button variant="ghost" size="icon-xs" title={t('diff.previousFile')} aria-label={t('diff.previousFile')}
                         disabled={safeIndex === 0} onClick={() => select(safeIndex - 1)}><ChevronLeft size={14}/></Button>
-                      <Button variant="ghost" size="icon-xs" title="Next file" aria-label="Next file"
+                      <Button variant="ghost" size="icon-xs" title={t('diff.nextFile')} aria-label={t('diff.nextFile')}
                         disabled={safeIndex === files.length - 1} onClick={() => select(safeIndex + 1)}><ChevronRight size={14}/></Button>
                     </>
                   )}
                 </div>
-                {file.truncated && <p className="ah-warning shrink-0">Patch truncated at the preview limit.</p>}
+                {file.truncated && <p className="ah-warning shrink-0">{t('diff.patchTruncated')}</p>}
                 <div key={file.path} className="review-preview" id={previewId} hidden={!expanded}>
                   {file.binary ? (
-                    <p className="review-empty">Binary file · no text preview</p>
+                    <p className="review-empty">{t('diff.binaryPreview')}</p>
                   ) : file.patch ? (
                     <Patch patch={file.patch} split={split} context={context}/>
                   ) : (
-                    <p className="review-empty">No text changes.</p>
+                    <p className="review-empty">{t('diff.noTextChanges')}</p>
                   )}
                 </div>
               </>

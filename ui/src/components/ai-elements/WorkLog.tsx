@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import {
   Brain, ChevronRight, CircleAlert, Eye, FilePenLine, LoaderCircle, Search, Terminal, Wrench,
 } from 'lucide-react'
-import { useI18n } from '@/i18n'
+import { useI18n, type MessageKey } from '@/i18n'
 import type { RunItem } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
@@ -23,7 +23,9 @@ function formatDuration(items: RunItem[]): string {
   return rem ? `${min}m ${rem}s` : `${min}m`
 }
 
-function summarizeGroup(items: RunItem[]): { label: string; failed: number } {
+type Translate = (key: MessageKey, vars?: Record<string, string | number>) => string
+
+function summarizeGroup(items: RunItem[], t: Translate): { label: string; failed: number } {
   let reads = 0
   let edits = 0
   let cmds = 0
@@ -56,17 +58,17 @@ function summarizeGroup(items: RunItem[]): { label: string; failed: number } {
     }
   }
   const parts: string[] = []
-  if (reads) parts.push(`${reads} ${reads === 1 ? 'read' : 'reads'}`)
-  if (edits) parts.push(`${edits} ${edits === 1 ? 'edit' : 'edits'}`)
-  if (cmds) parts.push(`${cmds} ${cmds === 1 ? 'command' : 'commands'}`)
-  if (searches) parts.push(`${searches} ${searches === 1 ? 'search' : 'searches'}`)
-  if (other) parts.push(`${other} ${other === 1 ? 'tool' : 'tools'}`)
+  if (reads) parts.push(reads === 1 ? t('worklog.readOne') : t('worklog.readMany', { count: reads }))
+  if (edits) parts.push(edits === 1 ? t('worklog.editOne') : t('worklog.editMany', { count: edits }))
+  if (cmds) parts.push(cmds === 1 ? t('worklog.cmdOne') : t('worklog.cmdMany', { count: cmds }))
+  if (searches) parts.push(searches === 1 ? t('worklog.searchOne') : t('worklog.searchMany', { count: searches }))
+  if (other) parts.push(other === 1 ? t('worklog.toolOne') : t('worklog.toolMany', { count: other }))
   if (!parts.length && thoughts) {
-    parts.push(`${thoughts} ${thoughts === 1 ? 'thought' : 'thoughts'}`)
+    parts.push(thoughts === 1 ? t('worklog.thoughtOne') : t('worklog.thoughtMany', { count: thoughts }))
   }
   const dur = formatDuration(items)
   const stepCount = items.length
-  const head = `${stepCount} ${stepCount === 1 ? 'step' : 'steps'}`
+  const head = stepCount === 1 ? t('worklog.stepOne') : t('worklog.stepMany', { count: stepCount })
   const detail = parts.length ? ` · ${parts.join(', ')}` : ''
   const time = dur ? ` · ${dur}` : ''
   return { label: head + detail + time, failed }
@@ -211,9 +213,7 @@ export function WorkGroup({ items, active }: { items: RunItem[]; active: boolean
     stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 28
   }
 
-  const { label, failed } = summarizeGroup(items)
-  const stepText = items.length === 1 ? t('worklog.stepOne') : t('worklog.stepMany', { count: items.length })
-  const displayLabel = label.replace(/^\d+\s+steps?/, stepText)
+  const { label: displayLabel, failed } = summarizeGroup(items, t)
 
   return (
     <div className="worklog-group" data-active={active} data-expanded={expanded}>

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { api, type Project, type ThreadDetail } from '@/lib/api'
 import type { LiveDiffSummary } from '@/types/workbench'
 
-export type InspectorView = 'conversation' | 'diff' | 'files' | 'checks'
+export type InspectorView = 'conversation' | 'overview' | 'diff' | 'files' | 'checks'
 
 export function useReviewPanel(detail?: ThreadDetail, project?: Project, snapshotSeq?: number) {
   const threadId = detail?.thread.thread_id
@@ -39,13 +39,15 @@ export function useReviewPanel(detail?: ThreadDetail, project?: Project, snapsho
   const defaultTab = supportsDiff ? 'diff' : 'files'
   const visible = supportsInspector && (selected ? selected !== 'conversation' : supportsDiff && (changes?.files ?? 0) > 0)
   const resolvedTab =
-    selected === 'files'
-      ? 'files'
-      : selected === 'checks'
-        ? 'checks'
-        : selected === 'diff' && supportsDiff
-          ? 'diff'
-          : defaultTab
+    selected === 'overview'
+      ? 'overview'
+      : selected === 'files'
+        ? 'files'
+        : selected === 'checks'
+          ? 'checks'
+          : selected === 'diff' && supportsDiff
+            ? 'diff'
+            : defaultTab
 
   function show(view?: InspectorView) {
     setChoice(threadId && view ? { thread: threadId, view } : undefined)

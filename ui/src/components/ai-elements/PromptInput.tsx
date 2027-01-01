@@ -462,34 +462,35 @@ export function PromptInput({
         />
         {hint && <p id={hintId} role="status" className="mt-1 px-1.5 text-xs text-muted-foreground">{hint}</p>}
         <div className="composer-footer">
-          <PromptInputTools className="flex-1 flex-wrap gap-1.5">
-            {onUploadAttachment && (
-              <>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  multiple
-                  className="sr-only"
-                  aria-hidden="true"
-                  tabIndex={-1}
-                  onChange={e => {
-                    if (e.target.files?.length) void handleAttachFiles(e.target.files)
-                    e.target.value = ''
-                  }}
-                />
-                <Button
-                  type="button"
-                  size="icon-xs"
-                  variant="ghost"
-                  disabled={!canEditText}
-                  aria-label="Attach files or images"
-                  title={t('composer.attachTooltip')}
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  <Paperclip size={13}/>
-                </Button>
-              </>
-            )}
+          {onUploadAttachment && (
+            <>
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                className="sr-only"
+                aria-hidden="true"
+                tabIndex={-1}
+                onChange={e => {
+                  if (e.target.files?.length) void handleAttachFiles(e.target.files)
+                  e.target.value = ''
+                }}
+              />
+              <Button
+                type="button"
+                size="icon-xs"
+                variant="ghost"
+                disabled={!canEditText}
+                aria-label="Attach files or images"
+                title={t('composer.attachTooltip')}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <Paperclip size={13}/>
+              </Button>
+            </>
+          )}
+
+          <div className="ml-auto flex items-center gap-1.5">
             <ModelPicker
               harnesses={harnesses}
               enabledHarnessIds={enabledHarnessIds}
@@ -509,20 +510,6 @@ export function PromptInput({
               onProbeHarness={onProbeHarness}
               onManageAgents={onManageAgents}
             />
-            {extraTools}
-            {onRuntimeModeChange && (
-              <Select disabled={!canEditText} value={runtimeMode} onValueChange={v => onRuntimeModeChange(v as RuntimeMode)}>
-                <PromptInputSelectTrigger aria-label="Autonomy" className="gap-1.5 px-2 text-xs" size="sm">
-                  <Shield size={13} className="shrink-0 text-subtle-foreground"/>
-                  <SelectValue>{t(`composer.autonomy.${runtimeMode}`)}</SelectValue>
-                </PromptInputSelectTrigger>
-                <SelectContent side="top">
-                  <SelectItem value="supervised">{t('composer.autonomy.supervisedDesc')}</SelectItem>
-                  <SelectItem value="auto_edit">{t('composer.autonomy.auto_editDesc')}</SelectItem>
-                  <SelectItem value="full_access">{t('composer.autonomy.full_accessDesc')}</SelectItem>
-                </SelectContent>
-              </Select>
-            )}
             {resumable && !active && (
               <button
                 type="button"
@@ -538,40 +525,59 @@ export function PromptInput({
                 <span>{resume ? t('composer.resume') : t('composer.fresh')}</span>
               </button>
             )}
-          </PromptInputTools>
 
-          {active ? (
-            <div className="flex items-center gap-1.5">
-              {readyToQueue && (
-                <Button
-                  type="submit"
-                  size="sm"
-                  variant="secondary"
-                  className="queue-submit-button"
-                  aria-label="Queue follow-up"
-                  title="Queue for next turn (Enter)"
-                >
-                  <CornerDownRight size={12}/> {t('composer.queue')}
+            {active ? (
+              <>
+                {readyToQueue && (
+                  <Button
+                    type="submit"
+                    size="sm"
+                    variant="secondary"
+                    className="queue-submit-button"
+                    aria-label="Queue follow-up"
+                    title="Queue for next turn (Enter)"
+                  >
+                    <CornerDownRight size={12}/> {t('composer.queue')}
+                  </Button>
+                )}
+                <Button variant="secondary" className="stop-button" size="sm" disabled={!canCancel} onClick={cancel}>
+                  <Square size={10} fill="currentColor"/> {t('composer.stop')}
                 </Button>
-              )}
-              <Button variant="secondary" className="stop-button" size="sm" disabled={!canCancel} onClick={cancel}>
-                <Square size={10} fill="currentColor"/> {t('composer.stop')}
+              </>
+            ) : (
+              <Button
+                type="submit"
+                size="icon"
+                className="send-button"
+                disabled={!readyToStart}
+                aria-label={run ? 'Send message' : 'Start thread'}
+                title="Send (Enter)"
+              >
+                <ArrowUp size={17} strokeWidth={2.3}/>
               </Button>
-            </div>
-          ) : (
-            <Button
-              type="submit"
-              size="icon"
-              className="send-button"
-              disabled={!readyToStart}
-              aria-label={run ? 'Send message' : 'Start thread'}
-              title="Send (Enter)"
-            >
-              <ArrowUp size={17} strokeWidth={2.3}/>
-            </Button>
-          )}
+            )}
+          </div>
         </div>
       </form>
+
+      {(onRuntimeModeChange || extraTools) && (
+        <div className="composer-subbar flex flex-wrap items-center gap-2 px-1 pt-2">
+          {extraTools}
+          {onRuntimeModeChange && (
+            <Select disabled={!canEditText} value={runtimeMode} onValueChange={v => onRuntimeModeChange(v as RuntimeMode)}>
+              <PromptInputSelectTrigger aria-label="Autonomy" className="gap-1.5 px-2 text-xs" size="sm">
+                <Shield size={13} className="shrink-0 text-subtle-foreground"/>
+                <SelectValue>{t(`composer.autonomy.${runtimeMode}`)}</SelectValue>
+              </PromptInputSelectTrigger>
+              <SelectContent side="top">
+                <SelectItem value="supervised">{t('composer.autonomy.supervisedDesc')}</SelectItem>
+                <SelectItem value="auto_edit">{t('composer.autonomy.auto_editDesc')}</SelectItem>
+                <SelectItem value="full_access">{t('composer.autonomy.full_accessDesc')}</SelectItem>
+              </SelectContent>
+            </Select>
+          )}
+        </div>
+      )}
     </div>
   )
 }

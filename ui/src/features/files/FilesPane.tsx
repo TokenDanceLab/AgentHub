@@ -89,7 +89,7 @@ function ArtifactPreview({
       })
       .catch(err => {
         if (controller.signal.aborted) return
-        setError(err instanceof Error ? err.message : 'Could not load file preview.')
+        setError(err instanceof Error ? err.message : t('files.loadPreviewError'))
         setLoading(false)
       })
 
@@ -100,10 +100,10 @@ function ArtifactPreview({
   }, [threadId, filePath, reloadKey])
 
   if (loading) {
-    return <p className="files-empty" role="status">Loading preview…</p>
+    return <p className="files-empty" role="status">{t('files.loadingPreview')}</p>
   }
   if (error || !preview) {
-    return <p className="files-empty text-destructive" role="alert">{error || 'Preview unavailable.'}</p>
+    return <p className="files-empty text-destructive" role="alert">{error || t('files.previewUnavailable')}</p>
   }
 
   return (
@@ -121,11 +121,11 @@ function ArtifactPreview({
             {showSource ? <><Eye size={12}/> {t('files.preview')}</> : <><Code2 size={12}/> {t('files.source')}</>}
           </Button>
         )}
-        <CopyButton value={`@${preview.path}`} label="Copy @file mention"/>
+        <CopyButton value={`@${preview.path}`} label={t('files.copyMention')}/>
       </div>
 
       {preview.truncated && (
-        <p className="ah-warning text-xs shrink-0">Large file preview truncated to keep the workbench responsive.</p>
+        <p className="ah-warning text-xs shrink-0">{t('files.truncatedWarning')}</p>
       )}
 
       <div className="file-preview-body">
@@ -141,21 +141,35 @@ function ArtifactPreview({
   )
 }
 
-export function FilesPane({ thread, seq }: { thread: Thread; seq?: number }) {
+export function FilesPane({
+  thread,
+  seq,
+  requestedPath,
+}: {
+  thread: Thread
+  seq?: number
+  requestedPath?: string
+}) {
   const { report } = useControls()
   const { t } = useI18n()
   const [query, setQuery] = useState('')
   const [files, setFiles] = useState<string[]>([])
   const [truncated, setTruncated] = useState(false)
   const [loading, setLoading] = useState(true)
-  const [selectedPath, setSelectedPath] = useState('')
+  const [selectedPath, setSelectedPath] = useState(requestedPath ?? '')
   const [listOpen, setListOpen] = useState(true)
   const [reloadKey, setReloadKey] = useState(0)
 
   useEffect(() => {
-    setSelectedPath('')
+    setSelectedPath(requestedPath ?? '')
     setQuery('')
   }, [thread.thread_id])
+
+  useEffect(() => {
+    if (requestedPath) {
+      setSelectedPath(requestedPath)
+    }
+  }, [requestedPath])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -186,7 +200,7 @@ export function FilesPane({ thread, seq }: { thread: Thread; seq?: number }) {
         <Search size={13} className="shrink-0 text-subtle-foreground"/>
         <input
           type="text"
-          aria-label="Filter workspace files"
+          aria-label={t('files.filterLabel')}
           placeholder={t('files.filterPlaceholder')}
           value={query}
           onChange={e => setQuery(e.target.value)}
@@ -195,8 +209,8 @@ export function FilesPane({ thread, seq }: { thread: Thread; seq?: number }) {
           type="button"
           size="icon-xs"
           variant="ghost"
-          aria-label="Refresh files"
-          title="Refresh files"
+          aria-label={t('files.refresh')}
+          title={t('files.refresh')}
           onClick={() => setReloadKey(n => n + 1)}
         >
           <RefreshCw size={12}/>
@@ -212,20 +226,20 @@ export function FilesPane({ thread, seq }: { thread: Thread; seq?: number }) {
         >
           {listOpen ? <ChevronDown size={13}/> : <ChevronRight size={13}/>}
           <span>
-            {files.length} {files.length === 1 ? 'file' : 'files'}
+            {files.length === 1 ? t('files.fileCountOne') : t('files.fileCountMany', { count: files.length })}
             {truncated ? '+' : ''}
           </span>
         </button>
       </div>
 
       {listOpen && (
-        <nav className="files-list" aria-label="Workspace files">
+        <nav className="files-list" aria-label={t('files.workspaceFiles')}>
           {loading && !files.length ? (
-            <p className="px-3 py-3 text-xs text-muted-foreground" role="status">Scanning workspace…</p>
+            <p className="px-3 py-3 text-xs text-muted-foreground" role="status">{t('files.scanning')}</p>
           ) : !files.length ? (
             <div className="files-empty">
               <FolderOpen size={20}/>
-              <p>{query ? `No files match “${query}”.` : 'No files in this folder yet.'}</p>
+              <p>{query ? t('files.noMatchQuery', { query }) : t('files.emptyFolder')}</p>
             </div>
           ) : (
             files.map(filePath => {

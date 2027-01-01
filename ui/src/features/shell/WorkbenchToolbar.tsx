@@ -60,7 +60,7 @@ export function WorkbenchToolbar({
     <header className="ah-toolbar app-drag">
       <div className="compact-nav">
         {railToggle}
-        <Button size="icon-xs" variant="ghost" aria-label="Search" onClick={onSearch}>
+        <Button size="icon-xs" variant="ghost" aria-label={t('nav.search')} onClick={onSearch}>
           <Search size={15}/>
         </Button>
       </div>
@@ -95,11 +95,11 @@ export function WorkbenchToolbar({
 
       {!settingsOpen && desktop && workspacePath && (
         <div className="toolbar-actions app-no-drag">
-          <Button size="icon-xs" variant="ghost" title="Open folder" aria-label="Open folder"
+          <Button size="icon-xs" variant="ghost" title={t('nav.openFolder')} aria-label={t('nav.openFolder')}
             onClick={() => onOpenDirectory(workspacePath)}>
             <FolderOpen size={14}/>
           </Button>
-          <Button size="icon-xs" variant="ghost" title="Open terminal" aria-label="Open terminal"
+          <Button size="icon-xs" variant="ghost" title={t('nav.openTerminal')} aria-label={t('nav.openTerminal')}
             onClick={() => onOpenTerminal(workspacePath)}>
             <Terminal size={14}/>
           </Button>

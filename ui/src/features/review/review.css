@@ -14,6 +14,10 @@
   outline: 2px solid var(--ring);
   outline-offset: -2px;
 }
+.review-panel, .review-files, .review-preview {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
 .review-panel { flex: 1; min-height: 0; overflow: auto; }
 .review-panel:not([hidden]) { display: flex; flex-direction: column; }
 .review-header, .review-version, .review-fingerprint, .review-notice,
@@ -27,24 +31,34 @@
 /* Keep revision identity available on both tabs. */
 .review-header {
   justify-content: space-between;
+  height: var(--toolbar-height, 44px);
+  min-height: var(--toolbar-height, 44px);
   padding: 0 10px 0 16px;
-  min-height: 44px;
   border-bottom: 1px solid var(--border);
+  background: var(--surface);
 }
 .review-tabs {
-  gap: 18px;
+  height: 100%;
+  gap: 16px;
   padding: 0;
   border: 0;
   background: transparent;
   white-space: nowrap;
 }
 .review-tabs [role="tab"] {
-  padding: 0 1px;
-  min-height: 44px;
-  font-size: 13px;
+  padding: 0 2px;
+  min-height: 100%;
+  font-size: 12.5px;
+  font-weight: 520;
+  letter-spacing: -0.01em;
+  color: var(--muted-foreground);
   border-radius: 0;
   background: transparent;
   box-shadow: none;
+  transition: color 120ms ease-out;
+}
+.review-tabs [role="tab"]:hover {
+  color: var(--foreground);
 }
 .review-tabs [role="tab"][data-state="active"] {
   color: var(--foreground);
@@ -56,10 +70,12 @@
   max-width: 100%;
   padding: 5px 21px 5px 6px;
   appearance: none;
-  border-radius: 5px;
+  border-radius: 6px;
   font-size: 12px;
   font-weight: 500;
+  font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 .review-version option { background: var(--surface); color: var(--foreground); }
 .review-version select:hover, .review-version [aria-expanded="true"] {
@@ -91,9 +107,12 @@
 /* File navigator and active file */
 .review-changes { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .review-summary {
-  min-height: 44px;
-  padding: 6px 12px;
+  min-height: 40px;
+  padding: 6px 12px 6px 16px;
   justify-content: space-between;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface-dim) 45%, var(--surface));
+  font-size: 12.5px;
   font-weight: 600;
 }
 .review-summary button, .review-current h3 button, .review-file, .review-pane summary {
@@ -106,25 +125,45 @@
   display: inline-flex;
   gap: 7px;
   font: 500 12px/1.5 var(--font-mono);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.review-layout { gap: 1px; }
-.review-layout button { padding: 0 8px; font-size: 12px; }
-.review-layout [aria-pressed="true"] { background: var(--primary-soft); color: var(--diff-hunk-text); }
+.review-layout {
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-dim);
+}
+.review-layout button {
+  height: 24px;
+  min-height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+  transition: background-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
+}
+.review-layout button:hover { color: var(--foreground); }
+.review-layout [aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--foreground);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--foreground) 10%, transparent);
+}
 .review-files {
   flex: none;
   max-height: min(24dvh, 174px);
-  padding: 0 6px 6px;
+  padding: 6px 8px 8px;
   overflow: auto;
-  scrollbar-width: thin;
 }
 .review-file {
   width: 100%;
   text-align: left;
   padding: 5px 9px;
   gap: 8px;
-  border-radius: 5px;
+  border-radius: 6px;
   font-size: 12px;
+  transition: background-color 110ms ease, color 110ms ease;
 }
 .review-file:hover, .review-pane summary:hover { background: var(--surface-hover); }
 .review-file[aria-current="true"] { background: var(--primary-soft); }
@@ -140,9 +179,10 @@
 .review-file .review-path strong { flex-shrink: 0; max-width: 100%; }
 .review-current {
   gap: 2px;
-  padding: 4px 9px 4px 12px;
+  min-height: 34px;
+  padding: 4px 8px 4px 12px;
   border-block: 1px solid var(--border);
-  background: color-mix(in srgb, var(--surface-dim) 50%, var(--surface));
+  background: color-mix(in srgb, var(--surface-dim) 55%, var(--surface));
 }
 .review-current h3 { flex: 1; min-width: 0; }
 .review-current h3 button { width: 100%; overflow-wrap: anywhere; }
@@ -158,20 +198,23 @@
   font: 12px/20px var(--font-mono);
   font-variant-ligatures: none;
   font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
   tab-size: 2;
   overflow-wrap: anywhere;
 }
 .review-patch[data-split="true"] { grid-template-columns: repeat(2, max-content minmax(0, 1fr)); }
 .review-git, .review-hunk, .review-line { grid-column: 1 / -1; }
 .review-git { color: var(--muted-foreground); font-size: 11.5px; }
-.review-git summary, .review-git pre, pre.review-git { padding: 3px 12px; white-space: pre-wrap; }
+.review-git summary, .review-git pre, pre.review-git { padding: 4px 12px; white-space: pre-wrap; }
 .review-pane summary { list-style: none; }
 .review-pane summary::-webkit-details-marker { display: none; }
 .review-pane details[open] > summary > svg { transform: rotate(90deg); }
 .review-hunk {
-  padding: 3px 12px;
+  padding: 4px 12px;
+  border-block: 1px solid color-mix(in srgb, currentColor 12%, transparent);
   background: var(--diff-hunk-bg);
   color: var(--diff-hunk-text);
+  font-size: 11.5px;
   white-space: pre-wrap;
 }
 .review-line, .review-cell { display: grid; grid-template-columns: subgrid; }
@@ -186,7 +229,7 @@
   min-width: 4.5ch;
   padding: 0 6px 0 4px;
   text-align: right;
-  color: var(--muted-foreground);
+  color: var(--subtle-foreground);
   font-size: 11px;
   user-select: none;
 }
@@ -219,7 +262,7 @@
 .review-checks section { padding: 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .review-checks section + section { border-top: 1px solid var(--border); }
 .review-section-title { flex-wrap: wrap; gap: 6px; }
-.review-section-title h3 { font-size: 13px; font-weight: 600; margin-right: auto; }
+.review-section-title h3 { font-size: 13px; font-weight: 600; letter-spacing: -0.012em; margin-right: auto; }
 .review-section-title h3 svg, .review-check summary svg { color: var(--muted-foreground); }
 .review-checks button { max-width: 100%; }
 .review-check + .review-check { margin-top: -8px; }

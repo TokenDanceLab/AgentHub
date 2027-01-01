@@ -9,7 +9,9 @@ import { Conversation, ConversationContent, ConversationScrollButton } from '@/c
 import { CopyButton, Message, MessageContent } from '@/components/ai-elements/Message'
 import { usePromptDraft } from '@/components/ai-elements/PromptDrafts'
 import { isStoppedTurn, PromptInput } from '@/components/ai-elements/PromptInput'
+import { TurnScrubber } from '@/components/ai-elements/TurnScrubber'
 import { Button, Popover, PopoverContent, PopoverTrigger } from '@/components/ui'
+import { useI18n } from '@/i18n'
 import { api, type QueuedTurn, type Run, type RuntimeMode, type Thread } from '@/lib/api'
 import { formatEffortName, formatModelName } from '@/lib/modelFormat'
 import type { ExecutionPaneProps } from '@/types/workbench'
@@ -41,11 +43,14 @@ export function ExecutionPane({
   onReview,
   onOpenDirectory,
   onOpenTerminal,
+  onPreviewFile,
 }: ExecutionPaneProps) {
+  const { t } = useI18n()
   const { thread, interactions, allowed_actions } = detail
   const queue = detail.queue ?? []
   const agents = detail.runs?.filter(r => r.kind === 'agent' && (r.thread_id === undefined || r.thread_id === thread.thread_id)) ?? []
   const [visible, setVisible] = useState(4)
+  const [activeTurnId, setActiveTurnId] = useState<string | undefined>()
   const [runtimeMode, setRuntimeMode] = useState<RuntimeMode>(thread.runtime_mode || 'auto_edit')
   const run = agents.find(r => r.resource_state !== 'quiescent') ?? agents.at(-1)
   const activeRun = run && run.resource_state !== 'quiescent'
@@ -68,14 +73,14 @@ export function ExecutionPane({
         size="xs"
         className="mt-2"
         disabled={!canStart || occupied || !!composer.draft.sending}
-        aria-label={attempt === undefined ? 'Edit prompt' : 'Reuse prompt from turn ' + attempt}
-        title={occupied ? 'Clear the composer first' : 'Edit and resend'}
+        aria-label={attempt === undefined ? t('thread.editPrompt') : t('thread.reusePromptFromTurn', { attempt })}
+        title={occupied ? t('thread.clearComposerFirst') : t('thread.editAndResend')}
         onClick={() => {
           composer.edit({ text })
           input.current?.focus()
         }}
       >
-        <PencilLine size={13}/> Reuse prompt
+        <PencilLine size={13}/> {t('thread.reusePrompt')}
       </Button>
     )
   }
@@ -168,41 +173,61 @@ export function ExecutionPane({
   )
 
   const slashCommands = useMemo(() => [
-    ...(onReview ? [{ id: 'diff', label: 'Changes', description: 'Open live workspace diff', run: onReview }] : []),
-    ...(onOpenFiles ? [{ id: 'files', label: 'Files', description: 'Browse & preview workspace files (PDF, Office, docs, code)', run: onOpenFiles }] : []),
-    ...(onOpenChecks ? [{ id: 'checks', label: 'Checks', description: 'Open checks and delivery panel', run: onOpenChecks }] : []),
-    ...(onNewThread ? [{ id: 'new', label: 'New thread', description: 'Start a new thread in this project', run: onNewThread }] : []),
-    ...(onManageAgents ? [{ id: 'agents', label: 'Agents', description: 'Manage local agents and models', run: onManageAgents }] : []),
-    ...(onOpenSettings ? [{ id: 'settings', label: 'Settings', description: 'Open workbench settings', run: onOpenSettings }] : []),
+    ...(onReview ? [{ id: 'diff', label: t('nav.changes'), description: t('composer.slash.diffDesc'), run: onReview }] : []),
+    ...(onOpenFiles ? [{ id: 'files', label: t('nav.files'), description: t('composer.slash.filesDesc'), run: onOpenFiles }] : []),
+    ...(onOpenChecks ? [{ id: 'checks', label: t('nav.checks'), description: t('composer.slash.checksDesc'), run: onOpenChecks }] : []),
+    ...(onNewThread ? [{ id: 'new', label: t('nav.newThread'), description: t('composer.slash.newDesc'), run: onNewThread }] : []),
+    ...(onManageAgents ? [{ id: 'agents', label: t('nav.agents'), description: t('composer.slash.agentsDesc'), run: onManageAgents }] : []),
+    ...(onOpenSettings ? [{ id: 'settings', label: t('nav.settings'), description: t('composer.slash.settingsDesc'), run: onOpenSettings }] : []),
     ...(activeRun && run && allowed('cancel_run')
-      ? [{ id: 'stop', label: 'Stop', description: 'Cancel the running turn', run: () => { void submit('cancel_run', () => api.cancelRun(run.run_id)) } }]
+      ? [{ id: 'stop', label: t('composer.stop'), description: t('composer.slash.stopDesc'), run: () => { void submit('cancel_run', () => api.cancelRun(run.run_id)) } }]
       : []),
-  ], [onReview, onOpenFiles, onOpenChecks, onNewThread, onManageAgents, onOpenSettings, activeRun, run, online, busy, allowed_actions])
+  ], [onReview, onOpenFiles, onOpenChecks, onNewThread, onManageAgents, onOpenSettings, activeRun, run, online, busy, allowed_actions, t])
 
   const hidden = Math.max(0, agents.length - visible)
+  const visibleTurns = agents.slice(-visible)
+  const scrubberItems = useMemo(
+    () =>
+      visibleTurns.map((turn, idx) => ({
+        id: turn.run_id,
+        attempt: turn.attempt,
+        label: (turn.instruction || (!hidden && idx === 0 ? thread.goal : '') || '').slice(0, 80),
+        state: turn.resource_state === 'active' ? 'running' : turn.state,
+      })),
+    [visibleTurns, hidden, thread.goal],
+  )
+  const jumpToTurn = useCallback((runId: string) => {
+    setActiveTurnId(runId)
+    document.getElementById('turn-' + runId)?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
+  }, [])
   return (
-    <section aria-label="Conversation" className="execution">
+    <section aria-label={t('nav.conversation')} className="execution">
+      <TurnScrubber
+        items={scrubberItems}
+        activeId={activeTurnId ?? visibleTurns.at(-1)?.run_id}
+        onJump={jumpToTurn}
+      />
       <Conversation>
         <ConversationContent>
           {hidden > 0 && (
             <Button size="sm" variant="ghost" className="self-center" onClick={() => setVisible(n => n + 4)}>
-              Show earlier turns ({hidden})
+              {t('thread.showEarlierTurns', { count: hidden })}
             </Button>
           )}
           {!run && (
             <div className="manual-start">
-              {thread.goal && <UserMessage text={thread.goal}/>}
-              <p>Send a message below to start working in this workspace.</p>
+              {thread.goal && <UserMessage text={thread.goal} onPreviewFile={onPreviewFile}/>}
+              <p>{t('thread.manualStartHint')}</p>
               {draftAction(thread.goal ?? '')}
             </div>
           )}
-          {agents.slice(-visible).map((turn, index) => {
+          {visibleTurns.map((turn, index) => {
             const current = turn.run_id === run?.run_id
             const harness = harnesses.find(h => h.id === turn.harness_id)
             const prompt = turn.instruction || (!hidden && index === 0 ? thread.goal : '')
             return (
-              <article key={turn.run_id} className="turn" aria-label={'Turn ' + turn.attempt}>
-                {prompt && <UserMessage text={prompt}/>}
+              <article key={turn.run_id} id={'turn-' + turn.run_id} className="turn" aria-label={t('thread.turnLabel', { attempt: turn.attempt })}>
+                {prompt && <UserMessage text={prompt} onPreviewFile={onPreviewFile}/>}
                 <Message from="assistant">
                   <TurnHeader
                     run={turn}
@@ -231,10 +256,10 @@ export function ExecutionPane({
           {changes && changes.files > 0 && onReview && (
             <button type="button" className="change-receipt" onClick={onReview}>
               <FileDiff size={15}/>
-              <span>{changes.files} {changes.files === 1 ? 'file' : 'files'} changed</span>
+              <span>{changes.files === 1 ? t('thread.fileChangedOne') : t('thread.fileChangedMany', { count: changes.files })}</span>
               <span className="text-diff-add-text">+{changes.additions}</span>
               <span className="text-diff-del-text">−{changes.deletions}</span>
-              <span className="ml-auto text-muted-foreground">View diff</span>
+              <span className="ml-auto text-muted-foreground">{t('thread.viewDiff')}</span>
               <ChevronRight size={14}/>
             </button>
           )}
@@ -260,10 +285,10 @@ export function ExecutionPane({
         )}
 
         {queue.length > 0 && (
-          <div className="queue-stack" aria-label="Queued follow-ups">
+          <div className="queue-stack" aria-label={t('composer.queuedFollowUps')}>
             <div className="queue-stack-head">
               <CornerDownRight size={12}/>
-              <span>Queued next ({queue.length})</span>
+              <span>{t('composer.queuedNext', { count: queue.length })}</span>
             </div>
             {queue.map(item => (
               <div key={item.queue_id} className="queue-row">
@@ -277,8 +302,8 @@ export function ExecutionPane({
                       type="button"
                       size="icon-xs"
                       variant="ghost"
-                      aria-label="Send queued message now"
-                      title="Send now"
+                      aria-label={t('composer.sendQueuedNow')}
+                      title={t('composer.sendNow')}
                       disabled={busy}
                       onClick={() => sendQueuedNow(item)}
                     >
@@ -289,8 +314,8 @@ export function ExecutionPane({
                     type="button"
                     size="icon-xs"
                     variant="ghost"
-                    aria-label="Edit queued message"
-                    title={composer.draft.text.trim() ? 'Clear composer to edit' : 'Move to composer to edit'}
+                    aria-label={t('composer.editQueued')}
+                    title={composer.draft.text.trim() ? t('composer.clearComposerToEdit') : t('composer.moveToComposerToEdit')}
                     disabled={busy || !!composer.draft.text.trim()}
                     onClick={() => editQueuedItem(item)}
                   >
@@ -300,8 +325,8 @@ export function ExecutionPane({
                     type="button"
                     size="icon-xs"
                     variant="ghost"
-                    aria-label="Remove queued message"
-                    title="Remove from queue"
+                    aria-label={t('composer.removeQueued')}
+                    title={t('composer.removeFromQueue')}
                     disabled={busy}
                     onClick={() => void enqueueAction(() => api.deleteQueuedTurn(thread.thread_id, item.queue_id))}
                   >
@@ -368,25 +393,65 @@ export function ExecutionPane({
           cancel={() => {
             if (run) void submit('cancel_run', () => api.cancelRun(run.run_id))
           }}
+          extraTools={
+            <WorkspaceInfo
+              thread={thread}
+              desktop={desktop}
+              onOpenDirectory={onOpenDirectory}
+              onOpenTerminal={onOpenTerminal}
+            />
+          }
         />
-        <div className="composer-meta">
-          <WorkspaceInfo
-            thread={thread}
-            desktop={desktop}
-            onOpenDirectory={onOpenDirectory}
-            onOpenTerminal={onOpenTerminal}
-          />
-          {!online && <span className="sr-only">Offline</span>}
-        </div>
+        {!online && <span className="sr-only">{t('nav.offline')}</span>}
       </div>
     </section>
   )
 }
 
-function UserMessage({ text }: { text: string }) {
+const USER_FILE_MENTION = /(^|\s)@([A-Za-z0-9._-]+(?:[\\/][A-Za-z0-9._-]+)*\.[A-Za-z0-9_-]+)/g
+
+type UserMessagePart = { kind: 'text'; value: string } | { kind: 'mention'; path: string }
+
+function splitUserMessage(text: string): UserMessagePart[] | null {
+  const parts: UserMessagePart[] = []
+  let last = 0
+  let matched = false
+  USER_FILE_MENTION.lastIndex = 0
+  let match: RegExpExecArray | null
+  while ((match = USER_FILE_MENTION.exec(text)) !== null) {
+    matched = true
+    const start = match.index
+    parts.push({ kind: 'text', value: text.slice(last, start + match[1].length) })
+    parts.push({ kind: 'mention', path: match[2] })
+    last = start + match[0].length
+  }
+  if (!matched) return null
+  if (last < text.length) parts.push({ kind: 'text', value: text.slice(last) })
+  return parts
+}
+
+function UserMessage({ text, onPreviewFile }: { text: string; onPreviewFile?: (path: string) => void }) {
+  const { t } = useI18n()
+  const parts = useMemo(() => (onPreviewFile ? splitUserMessage(text) : null), [text, onPreviewFile])
   return (
     <Message from="user">
-      <MessageContent className="user-bubble">{text}</MessageContent>
+      <MessageContent className="user-bubble">
+        {parts
+          ? parts.map((part, index) =>
+              part.kind === 'mention' ? (
+                <button
+                  key={index}
+                  type="button"
+                  className="user-file-pill"
+                  title={t('thread.previewFileTooltip', { path: part.path })}
+                  onClick={() => onPreviewFile?.(part.path)}
+                >@{part.path}</button>
+              ) : (
+                <span key={index}>{part.value}</span>
+              ),
+            )
+          : text}
+      </MessageContent>
     </Message>
   )
 }
@@ -415,6 +480,7 @@ function ElapsedTimer({ startedAt, finishedAt, active }: { startedAt?: number; f
 }
 
 function TurnHeader({ run, name, waiting }: { run: Run; name: string; waiting: boolean }) {
+  const { t } = useI18n()
   const active = run.resource_state === 'active'
   const done = run.state === 'completed' && !active
   const demo = run.harness_id === 'demo'
@@ -432,17 +498,17 @@ function TurnHeader({ run, name, waiting }: { run: Run; name: string; waiting: b
       <strong>{demo ? 'AgentHub' : name.replace(/ \(ACP\)$/, '')}</strong>
       {formattedModel && <span className="text-subtle-foreground">{formattedModel}</span>}
       {formattedEffort && <span className="text-subtle-foreground">· {formattedEffort}</span>}
-      {demo && <span className="text-subtle-foreground">Demo</span>}
+      {demo && <span className="text-subtle-foreground">{t('nav.demo')}</span>}
       {run.resource_state === 'draining' ? (
-        <span className="text-muted-foreground">Stopping…</span>
+        <span className="text-muted-foreground">{t('thread.stopping')}</span>
       ) : waiting ? (
-        <span className="text-warning">Needs input</span>
+        <span className="text-warning">{t('status.needs_input')}</span>
       ) : done ? (
-        <Check size={14} className="text-success" aria-label="Completed"/>
+        <Check size={14} className="text-success" aria-label={t('thread.completed')}/>
       ) : (
         <span className="inline-flex items-center gap-1.5">
           {active && <LoaderCircle size={13} className="motion-safe:animate-spin"/>}
-          {run.state === 'running' ? 'Working' : run.state.replaceAll('_', ' ')}
+          {run.state === 'running' ? t('worklog.working') : run.state.replaceAll('_', ' ')}
         </span>
       )}
       <ElapsedTimer startedAt={run.created_at} finishedAt={run.finished_at} active={active}/>
@@ -466,39 +532,40 @@ function WorkspaceInfo({
   onOpenDirectory?: (path: string) => void
   onOpenTerminal?: (path: string) => void
 }) {
+  const { t } = useI18n()
   const isWorktree = thread.env_mode === 'worktree'
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button variant="ghost" size="xs" className="min-w-0 max-w-full shrink px-1.5 text-muted-foreground" aria-label="Workspace details">
+        <Button variant="ghost" size="xs" className="min-w-0 max-w-full shrink px-1.5 text-muted-foreground" aria-label={t('thread.workspaceDetails')}>
           {isWorktree ? <GitBranch size={12}/> : <Laptop size={12}/>}
           <span className="truncate">
-            {isWorktree ? (thread.target_branch || 'Worktree') : 'Local workspace'}
+            {isWorktree ? (thread.target_branch || t('draft.worktree')) : t('thread.localWorkspace')}
           </span>
           <ChevronDown size={11}/>
         </Button>
       </PopoverTrigger>
       <PopoverContent side="top" align="start" className="w-[min(24rem,90vw)] p-4">
         <div className="flex items-center justify-between gap-2">
-          <strong className="text-sm">{isWorktree ? 'Isolated worktree' : 'Local workspace'}</strong>
+          <strong className="text-sm">{isWorktree ? t('thread.isolatedWorktree') : t('thread.localWorkspace')}</strong>
           {isWorktree && thread.target_branch && (
-            <span className="text-xs text-muted-foreground">Base · {thread.target_branch}</span>
+            <span className="text-xs text-muted-foreground">{t('thread.baseBranch', { branch: thread.target_branch })}</span>
           )}
         </div>
         <div className="mt-2.5 flex items-center gap-2 rounded-lg border bg-surface-dim px-2.5 py-2">
           <code className="flex-1 text-xs break-all">{thread.workspace_path}</code>
-          <CopyButton value={thread.workspace_path} label="Copy workspace path"/>
+          <CopyButton value={thread.workspace_path} label={t('thread.copyWorkspacePath')}/>
         </div>
         {desktop && (onOpenDirectory || onOpenTerminal) && (
           <div className="mt-3 flex items-center gap-2">
             {onOpenDirectory && (
               <Button size="sm" variant="secondary" onClick={() => onOpenDirectory(thread.workspace_path)}>
-                <FolderOpen size={13}/> Open folder
+                <FolderOpen size={13}/> {t('nav.openFolder')}
               </Button>
             )}
             {onOpenTerminal && (
               <Button size="sm" variant="secondary" onClick={() => onOpenTerminal(thread.workspace_path)}>
-                <Terminal size={13}/> Open terminal
+                <Terminal size={13}/> {t('nav.openTerminal')}
               </Button>
             )}
           </div>

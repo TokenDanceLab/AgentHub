@@ -1,17 +1,31 @@
 import { useState } from 'react'
 import { Input } from '@/components/ui'
+import { useI18n } from '@/i18n'
 
-export type Command = { label: string; run: () => void; disabled?: boolean }
+export type Command = {
+  label: string
+  run: () => void
+  disabled?: boolean
+  description?: string
+  keywords?: string[]
+}
 
 export function Palette({ commands }: { commands: Command[] }) {
+  const { t } = useI18n()
   const [query, setQuery] = useState('')
   const [index, setIndex] = useState(0)
-  const items = commands.filter(c => !c.disabled && c.label.toLowerCase().includes(query.trim().toLowerCase()))
+  const needle = query.trim().toLowerCase()
+  const items = commands.filter(c => {
+    if (c.disabled) return false
+    if (!needle) return true
+    const haystack = [c.label, c.description ?? '', ...(c.keywords ?? [])]
+    return haystack.some(text => text.toLowerCase().includes(needle))
+  })
   return (
     <div className="mt-4">
       <Input
-        aria-label="Search commands"
-        placeholder="Search threads and actions…"
+        aria-label={t('nav.searchCommands')}
+        placeholder={t('nav.searchCommandsPlaceholder')}
         value={query}
         onChange={e => { setQuery(e.target.value); setIndex(0) }}
         onKeyDown={e => {
@@ -26,7 +40,7 @@ export function Palette({ commands }: { commands: Command[] }) {
         }}
       />
       <div className="max-h-[50dvh] overflow-auto mt-3">
-        {!items.length && <p className="py-3 text-xs text-muted-foreground">No matching commands.</p>}
+        {!items.length && <p className="py-3 text-xs text-muted-foreground">{t('nav.noMatchingCommands')}</p>}
         {items.map((item, i) => (
           <button
             key={i}

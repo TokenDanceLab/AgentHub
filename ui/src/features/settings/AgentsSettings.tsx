@@ -1,12 +1,18 @@
 import { useState } from 'react'
-import { Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { Plus, RefreshCw, Star, Trash2 } from 'lucide-react'
 import { HarnessIcon, HarnessProbeInfo, harnessSetupHint, ModelIcon } from '@/components/HarnessIcon'
 import { CopyButton } from '@/components/ai-elements/Message'
 import type { FavoriteModel } from '@/components/ai-elements/ModelPicker'
 import { Badge, Button, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui'
-import { api, type CustomHarnessProfile, type EnvironmentSettings, type HarnessProbeResult } from '@/lib/api'
+import { api, type CustomHarnessProfile, type EnvironmentSettings, type Harness, type HarnessProbeResult } from '@/lib/api'
 import { formatModelName } from '@/lib/modelFormat'
+import { cn } from '@/lib/utils'
 import { useControls } from '@/features/shell/controls'
+import { useI18n } from '@/i18n'
+
+function agentName(h: Harness): string {
+  return (h.display_name || h.id).replace(/\s*\(ACP\)$/i, '')
+}
 
 export function AgentsSettings({
   envDefaults,
@@ -26,9 +32,11 @@ export function AgentsSettings({
   onToggleFavorite: (harnessId: string, modelId: string, label?: string) => void
 }) {
   const { snapshot, online, locked, submit } = useControls()
+  const { t } = useI18n()
   const harnesses = snapshot?.harnesses ?? []
   const installed = snapshot?.harness_installed
 
+  const [selectedId, setSelectedId] = useState(harnesses[0]?.id ?? '')
   const [addingAgent, setAddingAgent] = useState(false)
   const [customName, setCustomName] = useState('')
   const [customId, setCustomId] = useState('')
@@ -37,11 +45,17 @@ export function AgentsSettings({
   const [customArgs, setCustomArgs] = useState('')
   const [customAuthKeys, setCustomAuthKeys] = useState('')
 
+  const activeHarness = harnesses.find(h => h.id === selectedId) ?? harnesses[0]
+
   const explicitEnabled = envDefaults.enabled_harnesses ?? []
   const isAgentEnabled = (id: string) => {
     if (explicitEnabled.length > 0) return explicitEnabled.includes(id)
     if (installed) return !!installed[id]
     return true
+  }
+
+  function probeOf(h: Harness): HarnessProbeResult | undefined {
+    return harnessStatus[h.id] ?? snapshot?.harness_status?.[h.id]
   }
 
   function toggleAgentEnabled(id: string) {
@@ -89,12 +103,16 @@ export function AgentsSettings({
       setCustomArgs('')
       setCustomAuthKeys('')
       setAddingAgent(false)
+      setSelectedId(slug)
     }
   }
 
   function removeCustomAgent(id: string) {
     const updatedCustom = (envDefaults.custom_harnesses ?? []).filter(c => c.id !== id)
     const updatedEnabled = envDefaults.enabled_harnesses?.filter(x => x !== id)
+    if (activeHarness?.id === id) {
+      setSelectedId(harnesses.find(h => h.id !== id)?.id ?? '')
+    }
     void submit(async () => {
       await api.updateEnvironmentSettings({
         ...envDefaults,
@@ -104,15 +122,27 @@ export function AgentsSettings({
     })
   }
 
+  const activeProbe = activeHarness ? probeOf(activeHarness) : undefined
+  const activeOnPath = activeHarness ? installed?.[activeHarness.id] : undefined
+  const activeEnabled = activeHarness ? isAgentEnabled(activeHarness.id) : false
+  const activeChecking = activeHarness ? probingHarnessId === activeHarness.id : false
+  const activeHint = activeHarness ? harnessSetupHint(activeHarness) : {}
+  const activeCommand = activeProbe?.auth_required
+    ? activeHint.login
+    : activeOnPath === false
+      ? activeHint.install
+      : undefined
+  const activeCustomProfile = activeHarness?.custom
+    ? envDefaults.custom_harnesses?.find(c => c.id === activeHarness.id)
+    : undefined
+
   return (
     <div>
       <header className="settings-header">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h1>Agents &amp; Models</h1>
-            <p>
-              Selectively connect local coding agents. AgentHub checks PATH passively and only probes an agent when you select or check it.
-            </p>
+            <h1>{t('settings.agents')}</h1>
+            <p>{t('settings.agentsDesc')}</p>
           </div>
           {!demo && (
             <Button
@@ -122,7 +152,7 @@ export function AgentsSettings({
               disabled={locked || !online}
               onClick={() => setAddingAgent(v => !v)}
             >
-              <Plus size={13}/> Add custom agent
+              <Plus size={13}/> {t('settings.agents.addCustom')}
             </Button>
           )}
         </div>
@@ -131,57 +161,57 @@ export function AgentsSettings({
       {addingAgent && (
         <form className="custom-agent-form" onSubmit={e => void saveCustomAgent(e)}>
           <div className="settings-group-head">
-            <h2>New custom agent</h2>
-            <p>Register any local ACP or CLI agent immediately without restarting AgentHub.</p>
+            <h2>{t('settings.agents.newCustomTitle')}</h2>
+            <p>{t('settings.agents.newCustomDesc')}</p>
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="settings-field">
-              <label htmlFor="custom-agent-name">Display name</label>
+              <label htmlFor="custom-agent-name">{t('rail.displayName')}</label>
               <Input
                 id="custom-agent-name"
                 value={customName}
                 onChange={e => setCustomName(e.target.value)}
-                placeholder="e.g. DeepSeek CLI"
+                placeholder={t('settings.agents.namePlaceholder')}
                 required
               />
             </div>
             <div className="settings-field">
-              <label htmlFor="custom-agent-id">ID (optional)</label>
+              <label htmlFor="custom-agent-id">{t('settings.agents.idOptional')}</label>
               <Input
                 id="custom-agent-id"
                 className="font-mono text-xs"
                 value={customId}
                 onChange={e => setCustomId(e.target.value)}
-                placeholder="auto-generated slug"
+                placeholder={t('settings.agents.idPlaceholder')}
               />
             </div>
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div className="settings-field">
-              <label>Protocol</label>
+              <label>{t('settings.agents.protocol')}</label>
               <Select value={customProto} onValueChange={v => setCustomProto(v as 'acp' | 'cli')}>
                 <SelectTrigger className="w-full"><SelectValue/></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="acp">ACP (interactive)</SelectItem>
-                  <SelectItem value="cli">CLI (stream-json)</SelectItem>
+                  <SelectItem value="acp">{t('settings.agents.protoAcp')}</SelectItem>
+                  <SelectItem value="cli">{t('settings.agents.protoCli')}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
             <div className="settings-field sm:col-span-2">
-              <label htmlFor="custom-agent-exe">Executable</label>
+              <label htmlFor="custom-agent-exe">{t('settings.agents.executable')}</label>
               <Input
                 id="custom-agent-exe"
                 className="font-mono text-xs"
                 value={customExe}
                 onChange={e => setCustomExe(e.target.value)}
-                placeholder="e.g. my-agent or C:\Tools\agent.exe"
+                placeholder={t('settings.agents.exePlaceholder')}
                 required
               />
             </div>
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="settings-field">
-              <label htmlFor="custom-agent-args">Arguments (space-separated)</label>
+              <label htmlFor="custom-agent-args">{t('settings.agents.args')}</label>
               <Input
                 id="custom-agent-args"
                 className="font-mono text-xs"
@@ -191,7 +221,7 @@ export function AgentsSettings({
               />
             </div>
             <div className="settings-field">
-              <label htmlFor="custom-agent-env">Auth env keys (comma-separated)</label>
+              <label htmlFor="custom-agent-env">{t('settings.agents.authEnvKeys')}</label>
               <Input
                 id="custom-agent-env"
                 className="font-mono text-xs"
@@ -203,52 +233,111 @@ export function AgentsSettings({
           </div>
           <div className="settings-actions">
             <Button type="submit" size="sm" disabled={locked || !online || !customName.trim() || !customExe.trim()}>
-              Save agent
+              {t('settings.agents.saveAgent')}
             </Button>
             <Button type="button" size="sm" variant="ghost" onClick={() => setAddingAgent(false)}>
-              Cancel
+              {t('review.cancel')}
             </Button>
           </div>
         </form>
       )}
 
       <div className="settings-group">
-        {harnesses.map(h => {
-          const probe = harnessStatus[h.id] ?? snapshot?.harness_status?.[h.id]
-          const onPath = installed?.[h.id]
-          const enabled = isAgentEnabled(h.id)
-          const checking = probingHarnessId === h.id
-          const hint = harnessSetupHint(h)
-          const command = probe?.auth_required ? hint.login : onPath === false ? hint.install : undefined
-          return (
-            <div key={h.id} className="agent-card">
-              <div className="agent-card-top">
+        <div className="agents-split-card">
+          <div className="agents-master" role="tablist" aria-label={t('settings.agents')}>
+            {harnesses.map(h => {
+              const probe = probeOf(h)
+              const onPath = installed?.[h.id]
+              const enabled = isAgentEnabled(h.id)
+              const checking = probingHarnessId === h.id
+              const ready = !!probe?.available && !probe.auth_required
+              const needsAuth = !!probe?.available && !!probe.auth_required
+              const dotState = !enabled
+                ? 'disabled'
+                : checking
+                  ? 'checking'
+                  : ready
+                    ? 'ready'
+                    : needsAuth
+                      ? 'signin'
+                      : probe && !probe.available
+                        ? 'unavailable'
+                        : onPath === false
+                          ? 'missing'
+                          : 'installed'
+              const statusText = !enabled
+                ? t('settings.agents.disabled')
+                : checking
+                  ? t('model.checking')
+                  : ready
+                    ? probe?.models?.length
+                      ? t('settings.agents.modelsCount', { count: probe.models.length })
+                      : t('status.ready')
+                    : needsAuth
+                      ? t('settings.agents.signIn')
+                      : probe && !probe.available
+                        ? t('model.unavailable')
+                        : onPath === false
+                          ? t('settings.agents.notOnPath')
+                          : t('settings.agents.installed')
+              const active = h.id === activeHarness?.id
+              return (
+                <button
+                  key={h.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  data-active={active}
+                  className="agents-master-item"
+                  onClick={() => setSelectedId(h.id)}
+                >
+                  <HarnessIcon id={h.id} size={18}/>
+                  <span className="min-w-0 flex-1 text-left">
+                    <span className="flex items-center gap-1.5 min-w-0">
+                      <span className="truncate font-medium text-xs text-foreground">{agentName(h)}</span>
+                      {probe?.version && (
+                        <span className="shrink-0 text-[10px] text-subtle-foreground">{probe.version}</span>
+                      )}
+                    </span>
+                    <span className="mt-0.5 inline-flex items-center gap-1.5 text-[11px] text-muted-foreground truncate">
+                      <span className="agents-status-dot" data-state={dotState}/>
+                      <span className="truncate">{statusText}</span>
+                    </span>
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+
+          {activeHarness && (
+            <div className="agents-detail">
+              <div className="agents-detail-head">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <HarnessIcon id={h.id} size={20}/>
+                  <HarnessIcon id={activeHarness.id} size={22}/>
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <strong className="text-sm font-medium">{h.display_name || h.id}</strong>
-                      {h.protocol && <Badge variant="outline">{h.protocol.toUpperCase()}</Badge>}
-                      {h.custom && <Badge variant="secondary">Custom</Badge>}
-                      {probe?.available && !probe.auth_required && <Badge variant="success">Ready</Badge>}
-                      {probe?.available && probe.auth_required && <Badge variant="warning">Sign in</Badge>}
-                      {probe && !probe.available && <Badge variant="destructive">Unavailable</Badge>}
-                      {!probe && onPath === true && <Badge variant="secondary">Installed</Badge>}
-                      {!probe && onPath === false && <Badge variant="outline">Not on PATH</Badge>}
+                      <strong className="text-sm font-medium text-foreground truncate">{agentName(activeHarness)}</strong>
+                      {activeHarness.protocol && <Badge variant="outline">{activeHarness.protocol.toUpperCase()}</Badge>}
+                      {activeHarness.custom && <Badge variant="secondary">{t('settings.agents.customBadge')}</Badge>}
+                      {!activeEnabled && <Badge variant="outline">{t('settings.agents.disabled')}</Badge>}
+                      {activeEnabled && activeProbe?.available && !activeProbe.auth_required && (
+                        <Badge variant="success">{t('status.ready')}</Badge>
+                      )}
+                      {activeEnabled && activeProbe?.available && activeProbe.auth_required && (
+                        <Badge variant="warning">{t('settings.agents.signIn')}</Badge>
+                      )}
+                      {activeEnabled && activeProbe && !activeProbe.available && (
+                        <Badge variant="destructive">{t('model.unavailable')}</Badge>
+                      )}
+                      {activeEnabled && !activeProbe && activeOnPath === true && (
+                        <Badge variant="secondary">{t('settings.agents.installed')}</Badge>
+                      )}
+                      {activeEnabled && !activeProbe && activeOnPath === false && (
+                        <Badge variant="outline">{t('settings.agents.notOnPath')}</Badge>
+                      )}
                     </div>
-                    <p role="status" className="mt-1 text-xs text-muted-foreground">
-                      {!online
-                        ? 'Offline'
-                        : checking
-                          ? 'Discovering models and thinking levels…'
-                          : probe
-                            ? <HarnessProbeInfo result={probe}/>
-                            : onPath === false
-                              ? 'Executable not found on PATH.'
-                              : 'Installed locally. Click Check or pick it in the composer to discover models.'}
-                    </p>
-                    {hint.config_path && (
-                      <p className="mt-1 text-xs text-subtle-foreground font-mono">{hint.config_path}</p>
+                    {activeProbe?.version && (
+                      <p className="mt-0.5 text-[11px] text-subtle-foreground">{activeProbe.version}</p>
                     )}
                   </div>
                 </div>
@@ -259,19 +348,19 @@ export function AgentsSettings({
                     size="xs"
                     variant="secondary"
                     disabled={!online || !!probingHarnessId}
-                    onClick={() => onProbeHarness(h.id)}
+                    onClick={() => onProbeHarness(activeHarness.id)}
                   >
-                    <RefreshCw size={12} className={checking ? 'motion-safe:animate-spin' : ''}/>
-                    {checking ? 'Checking…' : probe ? 'Recheck' : 'Check'}
+                    <RefreshCw size={12} className={activeChecking ? 'motion-safe:animate-spin' : ''}/>
+                    {activeChecking ? t('model.checking') : activeProbe ? t('settings.agents.recheck') : t('settings.agents.check')}
                   </Button>
-                  {h.custom && (
+                  {activeHarness.custom && (
                     <Button
                       type="button"
                       size="icon-xs"
                       variant="ghost"
-                      aria-label={`Delete custom agent ${h.display_name || h.id}`}
+                      aria-label={t('settings.agents.deleteCustom', { name: agentName(activeHarness) })}
                       disabled={locked || !online}
-                      onClick={() => removeCustomAgent(h.id)}
+                      onClick={() => removeCustomAgent(activeHarness.id)}
                     >
                       <Trash2 size={12}/>
                     </Button>
@@ -279,56 +368,151 @@ export function AgentsSettings({
                   <button
                     type="button"
                     role="switch"
-                    aria-checked={enabled}
-                    aria-label={`Show ${h.display_name || h.id} in model picker`}
+                    aria-checked={activeEnabled}
+                    aria-label={t('settings.agents.showInPicker', { name: agentName(activeHarness) })}
+                    title={t('settings.agents.enabledInPickerDesc')}
                     disabled={locked || !online}
                     className="settings-switch"
-                    onClick={() => toggleAgentEnabled(h.id)}
+                    onClick={() => toggleAgentEnabled(activeHarness.id)}
                   >
                     <span className="settings-switch-thumb"/>
                   </button>
                 </div>
               </div>
 
-              {command && (
-                <div className="agent-setup-strip">
-                  <code className="truncate">{command}</code>
-                  <CopyButton value={command} label={`Copy setup command for ${h.display_name || h.id}`}/>
+              <div className="agents-detail-body">
+                <div className="settings-card-row">
+                  <div className="min-w-0 flex-1">
+                    <p role="status" className="text-xs text-muted-foreground">
+                      {!online
+                        ? t('nav.offline')
+                        : activeChecking
+                          ? t('settings.agents.discoveringLevels')
+                          : activeProbe
+                            ? <HarnessProbeInfo result={activeProbe}/>
+                            : activeOnPath === false
+                              ? t('settings.agents.exeNotFound')
+                              : t('settings.agents.installedHint')}
+                    </p>
+                  </div>
                 </div>
-              )}
+
+                {activeCommand && (
+                  <div className="settings-card-row">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-medium text-foreground">{t('settings.agents.setupCommand')}</p>
+                      <div className="agent-setup-strip mt-1.5">
+                        <code className="truncate">{activeCommand}</code>
+                        <CopyButton
+                          value={activeCommand}
+                          label={t('settings.agents.copySetupCommand', { name: agentName(activeHarness) })}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {activeHint.config_path && (
+                  <div className="settings-card-row">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-medium text-foreground">{t('settings.agents.configPath')}</p>
+                      <p className="mt-1 font-mono text-xs text-muted-foreground break-all">{activeHint.config_path}</p>
+                    </div>
+                  </div>
+                )}
+
+                {activeCustomProfile && (
+                  <div className="settings-card-row">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-medium text-foreground">{t('settings.agents.launchConfig')}</p>
+                      <p className="mt-1 font-mono text-xs text-muted-foreground break-all">
+                        {[activeCustomProfile.executable, ...(activeCustomProfile.args ?? [])].join(' ')}
+                      </p>
+                      {!!activeCustomProfile.auth_env_keys?.length && (
+                        <p className="mt-1 font-mono text-[11px] text-subtle-foreground break-all">
+                          {activeCustomProfile.auth_env_keys.join(', ')}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {!!activeProbe?.models?.length && (
+                  <div className="settings-card-row">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-medium text-foreground">{t('settings.agents.discoveredModels')}</p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">{t('settings.agents.discoveredModelsDesc')}</p>
+                      <div className="agents-models-grid mt-2">
+                        {activeProbe.models.map(m => {
+                          const displayName = formatModelName(m.id, m.name)
+                          const starred = favorites.some(f => f.harnessId === activeHarness.id && f.modelId === m.id)
+                          return (
+                            <div key={m.id} className="agents-model-item" data-active={starred}>
+                              <ModelIcon
+                                vendor={m.vendor}
+                                modelId={m.id}
+                                modelName={displayName}
+                                harnessId={activeHarness.id}
+                                size={15}
+                              />
+                              <span className="truncate text-xs text-foreground" title={m.description || m.id}>
+                                {displayName}
+                              </span>
+                              <Button
+                                type="button"
+                                size="icon-xs"
+                                variant="ghost"
+                                className={cn('ml-auto shrink-0', starred && 'text-warning')}
+                                aria-label={starred
+                                  ? t('model.unstar', { name: displayName })
+                                  : t('model.star', { name: displayName })}
+                                onClick={() => onToggleFavorite(activeHarness.id, m.id, displayName)}
+                              >
+                                <Star size={12} className={starred ? 'fill-current' : ''}/>
+                              </Button>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
-          )
-        })}
+          )}
+        </div>
       </div>
 
       <div className="settings-group">
         <div className="settings-group-head">
-          <h2>Pinned favorites</h2>
-          <p>Star models in the composer picker to pin them here and switch with Ctrl+1–9.</p>
+          <h2>{t('settings.agents.pinnedFavorites')}</h2>
+          <p>{t('settings.agents.pinnedFavoritesDesc')}</p>
         </div>
-        {!favorites.length ? (
-          <p className="text-xs text-muted-foreground">No favorite models pinned yet.</p>
-        ) : (
-          <div className="favorites-list">
-            {favorites.map((fav, idx) => (
-              <div key={`${fav.harnessId}:${fav.modelId}`} className="favorite-item">
-                <ModelIcon modelId={fav.modelId} modelName={fav.label} harnessId={fav.harnessId} size={15}/>
-                <span className="font-medium text-xs truncate">{formatModelName(fav.modelId, fav.label)}</span>
-                <span className="text-xs text-subtle-foreground truncate">{fav.harnessId}</span>
-                {idx < 9 && <kbd className="shortcut-kbd ml-auto">Ctrl+{idx + 1}</kbd>}
-                <Button
-                  type="button"
-                  size="icon-xs"
-                  variant="ghost"
-                  aria-label={`Remove ${formatModelName(fav.modelId, fav.label)} from favorites`}
-                  onClick={() => onToggleFavorite(fav.harnessId, fav.modelId, fav.label)}
-                >
-                  <Trash2 size={12}/>
-                </Button>
-              </div>
-            ))}
-          </div>
-        )}
+        <div className="settings-card">
+          {!favorites.length ? (
+            <p className="p-3 text-xs text-muted-foreground">{t('settings.agents.noFavorites')}</p>
+          ) : (
+            <div className="favorites-list">
+              {favorites.map((fav, idx) => (
+                <div key={`${fav.harnessId}:${fav.modelId}`} className="favorite-item">
+                  <ModelIcon modelId={fav.modelId} modelName={fav.label} harnessId={fav.harnessId} size={15}/>
+                  <span className="font-medium text-xs truncate">{formatModelName(fav.modelId, fav.label)}</span>
+                  <span className="text-xs text-subtle-foreground truncate">{fav.harnessId}</span>
+                  {idx < 9 && <kbd className="shortcut-kbd ml-auto">Ctrl+{idx + 1}</kbd>}
+                  <Button
+                    type="button"
+                    size="icon-xs"
+                    variant="ghost"
+                    aria-label={t('model.removeFavorite', { name: formatModelName(fav.modelId, fav.label) })}
+                    onClick={() => onToggleFavorite(fav.harnessId, fav.modelId, fav.label)}
+                  >
+                    <Trash2 size={12}/>
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   )

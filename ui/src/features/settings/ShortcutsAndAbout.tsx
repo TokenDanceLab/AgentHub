@@ -2,47 +2,55 @@ import { FolderOpen, Sparkles } from 'lucide-react'
 import { Badge, Button } from '@/components/ui'
 import type { HostBootstrap } from '@/lib/host'
 import { useControls } from '@/features/shell/controls'
+import { useI18n, type MessageKey } from '@/i18n'
 import logo from '@/assets/agenthub-icon.svg'
 
-const shortcuts = [
-  { group: 'Navigation', keys: ['Ctrl', 'K'], label: 'Open command palette' },
-  { group: 'Navigation', keys: ['Ctrl', ','], label: 'Open settings' },
-  { group: 'Navigation', keys: ['Ctrl', 'B'], label: 'Toggle sidebar' },
-  { group: 'Navigation', keys: ['Ctrl', 'N'], label: 'New thread in active project' },
-  { group: 'Navigation', keys: ['Ctrl', 'Shift', 'D'], label: 'Toggle changes inspector' },
-  { group: 'Models', keys: ['Ctrl', '1–9'], label: 'Switch to pinned favorite model' },
-  { group: 'Composer', keys: ['Enter'], label: 'Send message (or queue while running)' },
-  { group: 'Composer', keys: ['Shift', 'Enter'], label: 'Insert new line' },
-  { group: 'Composer', keys: ['↑', '↓'], label: 'Cycle previous prompts in composer' },
-  { group: 'Composer', keys: ['@'], label: 'Mention workspace file' },
-  { group: 'Composer', keys: ['/'], label: 'Quick slash commands' },
-  { group: 'Composer', keys: ['Esc'], label: 'Close settings or dismiss menu' },
+const shortcutGroups = [
+  'settings.shortcuts.group.navigation',
+  'settings.shortcuts.group.models',
+  'settings.shortcuts.group.composer',
+] as const
+
+type ShortcutGroup = typeof shortcutGroups[number]
+
+const shortcuts: { group: ShortcutGroup; keys: string[]; labelKey: MessageKey }[] = [
+  { group: 'settings.shortcuts.group.navigation', keys: ['Ctrl', 'K'], labelKey: 'settings.shortcuts.openPalette' },
+  { group: 'settings.shortcuts.group.navigation', keys: ['Ctrl', ','], labelKey: 'settings.shortcuts.openSettings' },
+  { group: 'settings.shortcuts.group.navigation', keys: ['Ctrl', 'B'], labelKey: 'settings.shortcuts.toggleSidebar' },
+  { group: 'settings.shortcuts.group.navigation', keys: ['Ctrl', 'N'], labelKey: 'settings.shortcuts.newThread' },
+  { group: 'settings.shortcuts.group.navigation', keys: ['Ctrl', 'Shift', 'D'], labelKey: 'settings.shortcuts.toggleInspector' },
+  { group: 'settings.shortcuts.group.models', keys: ['Ctrl', '1–9'], labelKey: 'settings.shortcuts.switchFavorite' },
+  { group: 'settings.shortcuts.group.composer', keys: ['Enter'], labelKey: 'settings.shortcuts.sendOrQueue' },
+  { group: 'settings.shortcuts.group.composer', keys: ['Shift', 'Enter'], labelKey: 'settings.shortcuts.newLine' },
+  { group: 'settings.shortcuts.group.composer', keys: ['↑', '↓'], labelKey: 'settings.shortcuts.cyclePrompts' },
+  { group: 'settings.shortcuts.group.composer', keys: ['@'], labelKey: 'settings.shortcuts.mentionFile' },
+  { group: 'settings.shortcuts.group.composer', keys: ['/'], labelKey: 'settings.shortcuts.slashCommands' },
+  { group: 'settings.shortcuts.group.composer', keys: ['Esc'], labelKey: 'settings.shortcuts.closeOrDismiss' },
 ]
 
 export function ShortcutsSettings() {
+  const { t } = useI18n()
   return (
     <div>
       <header className="settings-header">
-        <h1>Keyboard shortcuts</h1>
-        <p>Navigate projects, mention files, switch favorite models, and review diffs without leaving the keyboard.</p>
+        <h1>{t('settings.shortcuts.title')}</h1>
+        <p>{t('settings.shortcuts.desc')}</p>
       </header>
 
-      {['Navigation', 'Models', 'Composer'].map(group => (
-        <div key={group} className="settings-group">
-          <div className="settings-group-head">
-            <h2>{group}</h2>
-          </div>
-          <div className="shortcut-table">
+      {shortcutGroups.map(group => (
+        <section key={group} className="settings-section">
+          <h2 className="settings-section-title">{t(group)}</h2>
+          <div className="settings-card">
             {shortcuts.filter(s => s.group === group).map(item => (
-              <div key={item.label} className="shortcut-row">
-                <span>{item.label}</span>
+              <div key={item.labelKey} className="settings-card-row shortcut-row">
+                <span>{t(item.labelKey)}</span>
                 <span className="shortcut-keys">
                   {item.keys.map(k => <kbd key={k} className="shortcut-kbd">{k}</kbd>)}
                 </span>
               </div>
             ))}
           </div>
-        </div>
+        </section>
       ))}
     </div>
   )
@@ -62,69 +70,70 @@ export function AboutSettings({
   onExitDemo?: () => void
 }) {
   const { snapshot, online, locked } = useControls()
+  const { t } = useI18n()
   const desktop = host.mode === 'desktop'
 
   return (
     <div>
       <header className="settings-header">
-        <h1>About AgentHub</h1>
-        <p>Local-first, multi-harness agentic development environment.</p>
+        <h1>{t('settings.about.title')}</h1>
+        <p>{t('settings.about.desc')}</p>
       </header>
 
-      <div className="about-hero">
+      <div className="settings-card about-hero">
         <img src={logo} alt="" width="40" height="40"/>
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <strong className="text-base font-semibold">AgentHub</strong>
             <Badge variant="secondary">{host.appVersion || '0.1.0-rc.1'}</Badge>
-            {demo && <Badge variant="default">Demo</Badge>}
+            {demo && <Badge variant="default">{t('nav.demo')}</Badge>}
           </div>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            TokenDanceLab · {desktop ? 'Native desktop host' : 'Browser workbench'}
+            TokenDanceLab · {desktop ? t('settings.about.desktopHost') : t('settings.about.browserHost')}
           </p>
         </div>
       </div>
 
-      <div className="settings-group">
-        <div className="settings-group-head">
-          <h2>Runtime diagnostics</h2>
-        </div>
-        <div className="diag-list">
-          <div className="diag-row">
-            <span className="diag-label">Engine</span>
+      <section className="settings-section">
+        <h2 className="settings-section-title">{t('settings.about.diagnostics')}</h2>
+        <div className="settings-card">
+          <div className="settings-card-row diag-row">
+            <span className="diag-label">{t('settings.about.engine')}</span>
             <code className="diag-value">{host.baseURL || window.location.origin}</code>
-            <span className="text-xs text-muted-foreground">{online ? 'Connected' : 'Reconnecting'} · seq #{snapshot?.seq ?? 0}</span>
+            <span className="text-xs text-muted-foreground">{online ? t('nav.connected') : t('nav.reconnecting')} · seq #{snapshot?.seq ?? 0}</span>
           </div>
           {desktop && host.dataDir && (
-            <div className="diag-row">
-              <span className="diag-label">Data directory</span>
-              <code className="diag-value truncate">{host.dataDir}</code>
+            <div className="settings-card-row diag-row">
+              <span className="diag-label">{t('settings.about.dataDir')}</span>
+              <code className="diag-value">{host.dataDir}</code>
               <Button type="button" size="xs" variant="ghost" onClick={() => onOpenDirectory(host.dataDir!)}>
-                <FolderOpen size={13}/> Open
+                <FolderOpen size={13}/> {t('settings.about.open')}
               </Button>
             </div>
           )}
         </div>
-      </div>
+      </section>
 
       {desktop && (
-        <div className="settings-group">
-          <div className="settings-row">
-            <div className="settings-row-info">
-              <strong>Offline demo sandbox</strong>
-              <p>Explore threads, diffs, checks, and branch delivery in a disposable temp repository.</p>
+        <section className="settings-section">
+          <div className="settings-card">
+            <div className="settings-card-row">
+              <div className="settings-row-info">
+                <strong>{t('settings.about.demoTitle')}</strong>
+                <p>{t('settings.about.demoDesc')}</p>
+              </div>
+              {host.canExitDemo && onExitDemo ? (
+                <Button type="button" size="sm" variant="secondary" disabled={locked} onClick={onExitDemo}>
+                  {t('nav.exitDemo')}
+                </Button>
+              ) : !demo && onLaunchDemo ? (
+                <Button type="button" size="sm" variant="secondary" disabled={locked} onClick={onLaunchDemo}>
+                  <Sparkles size={13}/> {t('nav.tryOfflineDemo')}
+                </Button>
+              ) : null}
             </div>
-            {host.canExitDemo && onExitDemo ? (
-              <Button type="button" size="sm" variant="secondary" disabled={locked} onClick={onExitDemo}>
-                Exit demo
-              </Button>
-            ) : !demo && onLaunchDemo ? (
-              <Button type="button" size="sm" variant="secondary" disabled={locked} onClick={onLaunchDemo}>
-                <Sparkles size={13}/> Try offline demo
-              </Button>
-            ) : null}
           </div>
-        </div>
+        </section>
       )}
     </div>
   )

@@ -55,7 +55,7 @@ export function GeneralSettings({
   }
 
   async function browseDir() {
-    const picked = await pickDirectory('Choose worktree directory')
+    const picked = await pickDirectory(t('settings.project.chooseWorktreeDir'))
     if (picked) setWorktreeRoot(picked)
   }
 
@@ -66,128 +66,139 @@ export function GeneralSettings({
         <p>{t('settings.generalDesc')}</p>
       </header>
 
-      <div className="settings-group">
-        <div className="settings-row">
-          <div className="settings-row-info">
-            <strong>{t('settings.language')}</strong>
-            <p>{t('settings.languageDesc')}</p>
-          </div>
-          <div className="settings-segmented" role="group" aria-label={t('settings.language')}>
-            <button type="button" aria-pressed={preference === 'auto'} onClick={() => setLocale('auto')}>
-              <Globe size={13}/> {t('settings.languageAuto')}
-            </button>
-            {locales.map(loc => (
-              <button key={loc.id} type="button" aria-pressed={preference === loc.id} onClick={() => setLocale(loc.id)}>
-                {loc.label}
+      <section className="settings-section">
+        <h2 className="settings-section-title">{t('settings.general.interface')}</h2>
+        <div className="settings-card">
+          <div className="settings-card-row">
+            <div className="settings-row-info">
+              <strong>{t('settings.language')}</strong>
+              <p>{t('settings.languageDesc')}</p>
+            </div>
+            <div className="settings-segmented" role="group" aria-label={t('settings.language')}>
+              <button type="button" aria-pressed={preference === 'auto'} onClick={() => setLocale('auto')}>
+                <Globe size={13}/> {t('settings.languageAuto')}
               </button>
-            ))}
+              {locales.map(loc => (
+                <button key={loc.id} type="button" aria-pressed={preference === loc.id} onClick={() => setLocale(loc.id)}>
+                  {loc.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="settings-card-row">
+            <div className="settings-row-info">
+              <strong>{t('settings.appearance')}</strong>
+              <p>{t('settings.appearanceDesc')}</p>
+            </div>
+            <div className="settings-segmented" role="group" aria-label={t('settings.appearance')}>
+              <button type="button" aria-pressed={dark} onClick={() => onSetDark(true)}>
+                <Moon size={13}/> {t('settings.dark')}
+              </button>
+              <button type="button" aria-pressed={!dark} onClick={() => onSetDark(false)}>
+                <Sun size={13}/> {t('settings.light')}
+              </button>
+            </div>
           </div>
         </div>
+      </section>
 
-        <div className="settings-row">
-          <div className="settings-row-info">
-            <strong>{t('settings.appearance')}</strong>
-            <p>{t('settings.appearanceDesc')}</p>
+      <section className="settings-section">
+        <h2 className="settings-section-title">{t('settings.general.workspaceDefaults')}</h2>
+        <div className="settings-card">
+          <div className="settings-card-row">
+            <div className="settings-row-info">
+              <strong>{t('settings.defaultMode')}</strong>
+              <p>{t('settings.defaultModeDesc')}</p>
+            </div>
+            <div className="settings-segmented" role="group" aria-label={t('settings.defaultMode')}>
+              <button type="button" aria-pressed={envMode === 'local'} onClick={() => setEnvMode('local')}>
+                <Laptop size={13}/> {t('draft.local')}
+              </button>
+              <button type="button" aria-pressed={envMode === 'worktree'} onClick={() => setEnvMode('worktree')}>
+                <GitBranch size={13}/> {t('draft.worktree')}
+              </button>
+            </div>
           </div>
-          <div className="settings-segmented" role="group" aria-label="Theme">
-            <button type="button" aria-pressed={dark} onClick={() => onSetDark(true)}>
-              <Moon size={13}/> {t('settings.dark')}
-            </button>
-            <button type="button" aria-pressed={!dark} onClick={() => onSetDark(false)}>
-              <Sun size={13}/> {t('settings.light')}
-            </button>
+
+          <div className="settings-card-row settings-card-row-stack">
+            <div className="settings-row-info">
+              <strong>{t('settings.defaultAutonomy')}</strong>
+              <p>{t('settings.defaultAutonomyDesc')}</p>
+            </div>
+            <div className="autonomy-grid" role="radiogroup" aria-label={t('settings.defaultAutonomy')}>
+              {([
+                { id: 'supervised', title: t('composer.autonomy.supervised'), desc: t('settings.general.autonomySupervisedDesc') },
+                { id: 'auto_edit', title: t('composer.autonomy.auto_edit'), desc: t('settings.general.autonomyAutoEditDesc') },
+                { id: 'full_access', title: t('composer.autonomy.full_access'), desc: t('settings.general.autonomyFullAccessDesc') },
+              ] as const).map(opt => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={runtimeMode === opt.id}
+                  className="autonomy-card"
+                  onClick={() => setRuntimeMode(opt.id)}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 font-medium text-sm">
+                      <Shield size={13}/> {opt.title}
+                    </span>
+                    {runtimeMode === opt.id && <Check size={14} className="text-primary"/>}
+                  </div>
+                  <p>{opt.desc}</p>
+                </button>
+              ))}
+            </div>
           </div>
         </div>
+      </section>
 
-        <div className="settings-row">
-          <div className="settings-row-info">
-            <strong>{t('settings.defaultMode')}</strong>
-            <p>{t('settings.defaultModeDesc')}</p>
+      <section className="settings-section">
+        <h2 className="settings-section-title">{t('settings.gitWorktrees')}</h2>
+        <p className="settings-section-desc">{t('settings.gitWorktreesDesc')}</p>
+        <div className="settings-card">
+          <div className="settings-card-row settings-card-row-stack">
+            <label htmlFor="settings-wt-root" className="settings-row-title">{t('settings.worktreeDir')}</label>
+            <div className="flex items-center gap-2">
+              <Input
+                id="settings-wt-root"
+                className="flex-1 font-mono text-xs"
+                value={worktreeRoot}
+                onChange={e => setWorktreeRoot(e.target.value)}
+                placeholder={t('settings.general.worktreePlaceholder')}
+              />
+              {desktop && (
+                <Button type="button" size="sm" variant="secondary" onClick={() => void browseDir()}>
+                  <FolderOpen size={14}/> {t('settings.browse')}
+                </Button>
+              )}
+            </div>
+            <div className="settings-presets">
+              <span>{t('settings.general.presets')}</span>
+              <button type="button" className="preset-chip" onClick={() => setWorktreeRoot('')}>
+                {t('settings.general.presetAppData')}
+              </button>
+              <button type="button" className="preset-chip" onClick={() => setWorktreeRoot('.worktrees')}>
+                {t('settings.general.presetInRepo')}
+              </button>
+            </div>
           </div>
-          <div className="settings-segmented" role="group" aria-label="Default workspace mode">
-            <button type="button" aria-pressed={envMode === 'local'} onClick={() => setEnvMode('local')}>
-              <Laptop size={13}/> Local
-            </button>
-            <button type="button" aria-pressed={envMode === 'worktree'} onClick={() => setEnvMode('worktree')}>
-              <GitBranch size={13}/> Worktree
-            </button>
-          </div>
-        </div>
-      </div>
 
-      <div className="settings-group">
-        <div className="settings-group-head">
-          <h2>Default autonomy</h2>
-          <p>Controls when agents pause to ask for permission during a turn.</p>
-        </div>
-        <div className="autonomy-grid" role="radiogroup" aria-label="Default autonomy">
-          {(
-            [
-              { id: 'supervised', title: 'Supervised', desc: 'Ask before edits and test commands.' },
-              { id: 'auto_edit', title: 'Auto-edit', desc: 'Allow workspace edits; ask on high-risk actions.' },
-              { id: 'full_access', title: 'Full access', desc: 'Autonomous execution inside workspace boundaries.' },
-            ] as const
-          ).map(opt => (
-            <button
-              key={opt.id}
-              type="button"
-              role="radio"
-              aria-checked={runtimeMode === opt.id}
-              className="autonomy-card"
-              onClick={() => setRuntimeMode(opt.id)}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 font-medium text-sm">
-                  <Shield size={13}/> {opt.title}
-                </span>
-                {runtimeMode === opt.id && <Check size={14} className="text-primary"/>}
-              </div>
-              <p>{opt.desc}</p>
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="settings-group">
-        <div className="settings-group-head">
-          <h2>Git worktrees</h2>
-          <p>Where isolated thread worktrees are created and how their branches are named.</p>
-        </div>
-
-        <div className="settings-field">
-          <label htmlFor="settings-wt-root">Worktree directory</label>
-          <div className="flex items-center gap-2">
+          <div className="settings-card-row">
+            <div className="settings-row-info">
+              <label htmlFor="settings-branch-prefix" className="settings-row-title">{t('settings.branchPrefix')}</label>
+            </div>
             <Input
-              id="settings-wt-root"
-              className="flex-1 font-mono text-xs"
-              value={worktreeRoot}
-              onChange={e => setWorktreeRoot(e.target.value)}
-              placeholder="Default (AgentHub data directory) or .worktrees"
+              id="settings-branch-prefix"
+              className="settings-control font-mono text-xs"
+              value={branchPrefix}
+              onChange={e => setBranchPrefix(e.target.value)}
+              placeholder="agenthub/"
             />
-            {desktop && (
-              <Button type="button" size="sm" variant="secondary" onClick={() => void browseDir()}>
-                <FolderOpen size={14}/> Browse
-              </Button>
-            )}
-          </div>
-          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-subtle-foreground">
-            <span>Presets:</span>
-            <button type="button" className="preset-chip" onClick={() => setWorktreeRoot('')}>App data dir</button>
-            <button type="button" className="preset-chip" onClick={() => setWorktreeRoot('.worktrees')}>.worktrees (in-repo)</button>
           </div>
         </div>
-
-        <div className="settings-field">
-          <label htmlFor="settings-branch-prefix">Branch prefix</label>
-          <Input
-            id="settings-branch-prefix"
-            className="max-w-xs font-mono text-xs"
-            value={branchPrefix}
-            onChange={e => setBranchPrefix(e.target.value)}
-            placeholder="agenthub/"
-          />
-        </div>
-      </div>
+      </section>
 
       <div className="settings-actions">
         <Button type="submit" disabled={locked || !online || !dirty}>{t('settings.saveChanges')}</Button>

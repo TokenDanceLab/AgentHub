@@ -1,6 +1,7 @@
 import { Button, Input } from '@/components/ui'
 import { api } from '@/lib/api'
 import type { HostBootstrap } from '@/lib/host'
+import { useI18n } from '@/i18n'
 import logo from '@/assets/agenthub-icon.svg'
 
 export type ConnectionState =
@@ -22,11 +23,13 @@ export function ConnectionGate({
   onPairFailed: () => void
   onReconnect: () => void
 }) {
+  const { t } = useI18n()
   const heading =
     connection.status === 'pairing' || (connection.status === 'disconnected' && connection.reason === 'expired')
-      ? 'Reconnect to AgentHub'
-      : 'Connecting to AgentHub…'
+      ? t('gate.reconnectTitle')
+      : t('gate.connectingTitle')
   const alert = connection.status === 'pairing' || connection.status === 'disconnected' ? connection.error : ''
+  const [pairPromptBefore, pairPromptAfter = ''] = t('gate.pairPrompt').split('agenthub open')
 
   return (
     <main className="grid place-items-center h-full p-5">
@@ -50,13 +53,13 @@ export function ConnectionGate({
               }
             }}
           >
-            <p>Run <code>agenthub open</code> or enter a one-time pairing code.</p>
-            <label>Pairing code<Input name="code" type="password" autoComplete="off" required/></label>
-            <Button variant="default" disabled={connection.submitting} type="submit">Pair</Button>
+            <p>{pairPromptBefore}<code>agenthub open</code>{pairPromptAfter}</p>
+            <label>{t('gate.pairingCode')}<Input name="code" type="password" autoComplete="off" required/></label>
+            <Button variant="default" disabled={connection.submitting} type="submit">{t('gate.pairButton')}</Button>
           </form>
         ) : (
           connection.status === 'disconnected' && (
-            <Button onClick={onReconnect}>Reconnect</Button>
+            <Button onClick={onReconnect}>{t('gate.reconnectButton')}</Button>
           )
         )}
       </div>

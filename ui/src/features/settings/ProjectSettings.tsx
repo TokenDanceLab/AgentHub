@@ -5,6 +5,7 @@ import { api, type EnvMode, type EnvironmentSettings, type Project, type Runtime
 import { pickDirectory } from '@/lib/host'
 import { projectName } from '@/features/projects/ProjectsRail'
 import { useControls } from '@/features/shell/controls'
+import { useI18n } from '@/i18n'
 
 export function ProjectSettings({
   project,
@@ -22,6 +23,7 @@ export function ProjectSettings({
   onOpenTerminal: (path: string) => void
 }) {
   const { online, locked, submit } = useControls()
+  const { t } = useI18n()
   const [projName, setProjName] = useState(project.name)
   const [projEnvMode, setProjEnvMode] = useState<string>(project.settings?.default_env_mode || 'inherit')
   const [projRuntimeMode, setProjRuntimeMode] = useState<string>(project.settings?.default_runtime_mode || 'inherit')
@@ -59,7 +61,7 @@ export function ProjectSettings({
   }
 
   async function browseDir() {
-    const picked = await pickDirectory('Choose worktree directory')
+    const picked = await pickDirectory(t('settings.project.chooseWorktreeDir'))
     if (picked) setProjWorktreeRoot(picked)
   }
 
@@ -72,20 +74,20 @@ export function ProjectSettings({
             {project.vcs.kind === 'git'
               ? `Git${project.vcs.default_branch ? ' · ' + project.vcs.default_branch : ''}`
               : project.vcs.kind === 'multi_repo'
-                ? `${project.vcs.repositories?.length ?? 0} repos`
-                : 'Plain folder'}
+                ? t('draft.reposCount', { count: project.vcs.repositories?.length ?? 0 })
+                : t('settings.project.plainFolder')}
           </Badge>
         </div>
         <p className="font-mono text-xs">{project.workspace_root}</p>
       </header>
 
       {desktop && (
-        <div className="flex items-center gap-2 mb-6">
+        <div className="settings-toolbar">
           <Button type="button" size="sm" variant="secondary" onClick={() => onOpenDirectory(project.workspace_root)}>
-            <FolderOpen size={14}/> Open folder
+            <FolderOpen size={14}/> {t('nav.openFolder')}
           </Button>
           <Button type="button" size="sm" variant="secondary" onClick={() => onOpenTerminal(project.workspace_root)}>
-            <Terminal size={14}/> Open terminal
+            <Terminal size={14}/> {t('nav.openTerminal')}
           </Button>
           {project.vcs.kind === 'none' && !demo && (
             <Button
@@ -95,92 +97,116 @@ export function ProjectSettings({
               disabled={locked}
               onClick={() => void submit(() => api.initProjectGit(project.project_id))}
             >
-              <GitBranch size={14}/> Initialize Git
+              <GitBranch size={14}/> {t('rail.initGit')}
             </Button>
           )}
         </div>
       )}
 
-      <div className="settings-group">
-        <div className="settings-field">
-          <label htmlFor="proj-name">Display name</label>
-          <Input id="proj-name" value={projName} onChange={e => setProjName(e.target.value)} placeholder={project.name}/>
-        </div>
-
-        <div className="settings-field">
-          <label>Default workspace mode</label>
-          <Select value={projEnvMode} onValueChange={setProjEnvMode}>
-            <SelectTrigger className="w-full"><SelectValue/></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="inherit">Inherit global default ({envDefaults.default_env_mode})</SelectItem>
-              <SelectItem value="local">Local · edit in place</SelectItem>
-              <SelectItem value="worktree">Worktree · isolate each thread</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-
-        <div className="settings-field">
-          <label>Default autonomy</label>
-          <Select value={projRuntimeMode} onValueChange={setProjRuntimeMode}>
-            <SelectTrigger className="w-full"><SelectValue/></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="inherit">Inherit global default ({envDefaults.default_runtime_mode})</SelectItem>
-              <SelectItem value="supervised">Supervised · ask before writes</SelectItem>
-              <SelectItem value="auto_edit">Auto-edit · ask on high risk</SelectItem>
-              <SelectItem value="full_access">Full access · autonomous</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-
-        <div className="settings-field">
-          <label htmlFor="proj-wt-root">Worktree directory override</label>
-          <div className="flex items-center gap-2">
+      <section className="settings-section">
+        <h2 className="settings-section-title">{t('settings.general')}</h2>
+        <div className="settings-card">
+          <div className="settings-card-row">
+            <div className="settings-row-info">
+              <label htmlFor="proj-name" className="settings-row-title">{t('rail.displayName')}</label>
+            </div>
             <Input
-              id="proj-wt-root"
-              className="flex-1 font-mono text-xs"
-              value={projWorktreeRoot}
-              onChange={e => setProjWorktreeRoot(e.target.value)}
-              placeholder="Inherit global worktree directory"
+              id="proj-name"
+              className="settings-control"
+              value={projName}
+              onChange={e => setProjName(e.target.value)}
+              placeholder={project.name}
             />
-            {desktop && (
-              <Button type="button" size="sm" variant="secondary" onClick={() => void browseDir()}>
-                <FolderOpen size={14}/> Browse
-              </Button>
-            )}
+          </div>
+
+          <div className="settings-card-row">
+            <div className="settings-row-info">
+              <span className="settings-row-title">{t('settings.defaultMode')}</span>
+            </div>
+            <Select value={projEnvMode} onValueChange={setProjEnvMode}>
+              <SelectTrigger className="settings-control"><SelectValue/></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="inherit">{t('settings.project.inheritGlobal', { value: envDefaults.default_env_mode })}</SelectItem>
+                <SelectItem value="local">{t('settings.project.localInPlace')}</SelectItem>
+                <SelectItem value="worktree">{t('settings.project.worktreeIsolate')}</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="settings-card-row">
+            <div className="settings-row-info">
+              <span className="settings-row-title">{t('settings.defaultAutonomy')}</span>
+            </div>
+            <Select value={projRuntimeMode} onValueChange={setProjRuntimeMode}>
+              <SelectTrigger className="settings-control"><SelectValue/></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="inherit">{t('settings.project.inheritGlobal', { value: envDefaults.default_runtime_mode })}</SelectItem>
+                <SelectItem value="supervised">{t('composer.autonomy.supervisedDesc')}</SelectItem>
+                <SelectItem value="auto_edit">{t('composer.autonomy.auto_editDesc')}</SelectItem>
+                <SelectItem value="full_access">{t('composer.autonomy.full_accessDesc')}</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
         </div>
+      </section>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div className="settings-field">
-            <label htmlFor="proj-prefix">Branch prefix override</label>
+      <section className="settings-section">
+        <h2 className="settings-section-title">{t('settings.gitWorktrees')}</h2>
+        <p className="settings-section-desc">{t('settings.gitWorktreesDesc')}</p>
+        <div className="settings-card">
+          <div className="settings-card-row settings-card-row-stack">
+            <label htmlFor="proj-wt-root" className="settings-row-title">{t('settings.project.worktreeOverride')}</label>
+            <div className="flex items-center gap-2">
+              <Input
+                id="proj-wt-root"
+                className="flex-1 font-mono text-xs"
+                value={projWorktreeRoot}
+                onChange={e => setProjWorktreeRoot(e.target.value)}
+                placeholder={t('settings.project.inheritWorktreeDir')}
+              />
+              {desktop && (
+                <Button type="button" size="sm" variant="secondary" onClick={() => void browseDir()}>
+                  <FolderOpen size={14}/> {t('settings.browse')}
+                </Button>
+              )}
+            </div>
+          </div>
+
+          <div className="settings-card-row">
+            <div className="settings-row-info">
+              <label htmlFor="proj-prefix" className="settings-row-title">{t('settings.project.branchPrefixOverride')}</label>
+            </div>
             <Input
               id="proj-prefix"
-              className="font-mono text-xs"
+              className="settings-control font-mono text-xs"
               value={projBranchPrefix}
               onChange={e => setProjBranchPrefix(e.target.value)}
               placeholder={envDefaults.branch_prefix || 'agenthub/'}
             />
           </div>
+
           {project.vcs.kind === 'git' && (
-            <div className="settings-field">
-              <label htmlFor="proj-branch">Default base branch</label>
+            <div className="settings-card-row">
+              <div className="settings-row-info">
+                <label htmlFor="proj-branch" className="settings-row-title">{t('settings.project.defaultBaseBranch')}</label>
+              </div>
               <Input
                 id="proj-branch"
-                className="font-mono text-xs"
+                className="settings-control font-mono text-xs"
                 value={projDefaultBranch}
                 onChange={e => setProjDefaultBranch(e.target.value)}
-                placeholder={project.vcs.default_branch || 'Auto-detect'}
+                placeholder={project.vcs.default_branch || t('settings.project.autoDetect')}
               />
             </div>
           )}
         </div>
-      </div>
+      </section>
 
       <div className="settings-actions">
-        <Button type="submit" disabled={locked || !online}>Save project settings</Button>
+        <Button type="submit" disabled={locked || !online}>{t('settings.project.save')}</Button>
         {saved && (
           <span role="status" className="inline-flex items-center gap-1 text-xs text-success">
-            <Check size={13}/> Saved
+            <Check size={13}/> {t('settings.saved')}
           </span>
         )}
       </div>

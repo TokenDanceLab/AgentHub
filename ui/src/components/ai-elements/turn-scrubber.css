@@ -1,0 +1,69 @@
+/* Vertical turn timeline rail pinned to the left edge of the execution surface. */
+.turn-scrubber {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 4px 2px;
+}
+
+.turn-scrubber-tick {
+  position: relative;
+  display: block;
+  width: 10px;
+  height: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--border-strong);
+  cursor: pointer;
+  transition: width 120ms ease, background-color 120ms ease;
+}
+
+/* Enlarge the pointer target without adding visible chrome. */
+.turn-scrubber-tick::before {
+  content: '';
+  position: absolute;
+  inset: -5px -6px;
+}
+
+.turn-scrubber-tick:hover {
+  width: 16px;
+  background: var(--muted-foreground);
+}
+
+.turn-scrubber-tick[data-state="running"] {
+  background: var(--primary);
+}
+
+.turn-scrubber-tick[data-state="failed"],
+.turn-scrubber-tick[data-state="error"] {
+  background: var(--destructive);
+}
+
+.turn-scrubber-tick[data-active="true"] {
+  width: 16px;
+  background: var(--foreground);
+}
+
+.turn-scrubber-tick:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .turn-scrubber-tick {
+    transition: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .turn-scrubber {
+    display: none;
+  }
+}

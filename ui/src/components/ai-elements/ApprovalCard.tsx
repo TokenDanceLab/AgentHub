@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ShieldAlert, MessageCircleQuestion } from 'lucide-react'
 import { Badge, Button, Input } from '@/components/ui'
+import { useI18n } from '@/i18n'
 import type { Interaction, InteractionDecision } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
@@ -29,6 +30,7 @@ type Props = {
 }
 
 export function ApprovalCard({ item, boundary, disabled, decide }: Props) {
+  const { t } = useI18n()
   const [answer, setAnswer] = useState('')
   const [submitted, setSubmitted] = useState(false)
   const question = item.kind === 'clarification'
@@ -43,19 +45,19 @@ export function ApprovalCard({ item, boundary, disabled, decide }: Props) {
 
   return (
     <section
-      aria-label={question ? 'Agent question' : 'Permission required'}
+      aria-label={question ? t('approval.questionLabel') : t('approval.permissionLabel')}
       className={cn('approval', high && 'high-risk')}
     >
       <div className="approval-heading">
         {question ? (
           <>
-            <MessageCircleQuestion size={16}/> Agent needs your input
+            <MessageCircleQuestion size={16}/> {t('approval.agentNeedsInput')}
           </>
         ) : (
           <>
             <ShieldAlert size={16} className={high ? 'text-destructive' : 'text-warning'}/>
-            Permission required
-            {high && <Badge variant="destructive">High risk</Badge>}
+            {t('approval.permissionLabel')}
+            {high && <Badge variant="destructive">{t('approval.highRisk')}</Badge>}
           </>
         )}
       </div>
@@ -65,12 +67,12 @@ export function ApprovalCard({ item, boundary, disabled, decide }: Props) {
       )}
       {boundary && (
         <div className="approval-scope">
-          <span>Workspace</span>
+          <span>{t('approval.workspace')}</span>
           <code className="truncate">{boundary}</code>
         </div>
       )}
       {submitted ? (
-        <p role="status" className="text-xs text-muted-foreground">Response sent</p>
+        <p role="status" className="text-xs text-muted-foreground">{t('approval.responseSent')}</p>
       ) : question ? (
         <form
           className="flex gap-2"
@@ -81,13 +83,13 @@ export function ApprovalCard({ item, boundary, disabled, decide }: Props) {
         >
           <Input
             required
-            aria-label="Reply"
-            placeholder="Type your answer…"
+            aria-label={t('approval.replyLabel')}
+            placeholder={t('approval.replyPlaceholder')}
             disabled={locked}
             value={answer}
             onChange={e => setAnswer(e.target.value)}
           />
-          <Button type="submit" variant="default" disabled={locked || !answer.trim()}>Reply</Button>
+          <Button type="submit" variant="default" disabled={locked || !answer.trim()}>{t('approval.replyLabel')}</Button>
         </form>
       ) : (
         <div
@@ -103,13 +105,13 @@ export function ApprovalCard({ item, boundary, disabled, decide }: Props) {
           }}
         >
           <Button variant="default" size="sm" disabled={locked} aria-keyshortcuts="Alt+A" title="Alt+A"
-            onClick={() => void send('approved_once')}>Allow once</Button>
+            onClick={() => void send('approved_once')}>{t('approval.allowOnce')}</Button>
           {item.tier === 'T1' && (
             <Button variant="secondary" size="sm" disabled={locked} aria-keyshortcuts="Alt+R" title="Alt+R"
-              onClick={() => void send('approved_for_run')}>Allow for run</Button>
+              onClick={() => void send('approved_for_run')}>{t('approval.allowForRun')}</Button>
           )}
           <Button variant="ghost" size="sm" className="text-destructive" disabled={locked} aria-keyshortcuts="Alt+D" title="Alt+D"
-            onClick={() => void send('rejected')}>Deny</Button>
+            onClick={() => void send('rejected')}>{t('approval.deny')}</Button>
         </div>
       )}
     </section>

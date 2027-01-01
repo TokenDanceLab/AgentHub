@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Cpu, FolderPlus, Moon, PanelLeft, Settings, Sparkles, Sun } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Cpu, FolderPlus, Moon, PanelLeft, Settings, Sparkles, Sun } from 'lucide-react'
 import { PromptDrafts } from '@/components/ai-elements/PromptDrafts'
 import { Button, Dialog, DialogContent, DialogTitle } from '@/components/ui'
 import { api, type HarnessProbeResult, type Project } from '@/lib/api'
@@ -18,8 +18,9 @@ import { DraftThreadCanvas } from '@/features/run/DraftThreadCanvas'
 import { ExecutionPane } from '@/features/run/ExecutionPane'
 import { SettingsView } from '@/features/settings/SettingsView'
 import { ConnectionGate, type ConnectionState } from '@/features/shell/ConnectionGate'
+import { resolveCommands } from '@/features/shell/commandRegistry'
 import { Engine, useEngine } from '@/features/shell/controls'
-import { Palette, type Command } from '@/features/shell/Dialogs'
+import { Palette } from '@/features/shell/Dialogs'
 import {
   useInspectorEntrance, useInspectorResize, useUnreadThreadTracker, useWorkbenchShortcuts,
 } from '@/features/shell/useWorkbenchEffects'
@@ -29,6 +30,7 @@ import '@/styles/theme.css'
 import '@/features/shell/workbench.css'
 
 export function App() {
+  const { t } = useI18n()
   const [connection, setConnection] = useState<ConnectionState>({ status: 'connecting' })
   const [attempt, setAttempt] = useState(0)
   const unauthorized = useCallback(() => {
@@ -53,7 +55,7 @@ export function App() {
     bootstrapHost()
       .then(host => { if (active) setConnection({ status: 'ready', host }) })
       .catch(() => {
-        if (active) setConnection({ status: 'disconnected', reason: 'error', error: 'Could not connect to the desktop host.' })
+        if (active) setConnection({ status: 'disconnected', reason: 'error', error: t('gate.desktopHostError') })
       })
     return () => { active = false }
   }, [attempt])
@@ -80,7 +82,7 @@ export function App() {
       onPairFailed={() =>
         setConnection(prev =>
           prev.status === 'pairing'
-            ? { ...prev, submitting: false, error: 'Pairing failed. Try a fresh code.' }
+            ? { ...prev, submitting: false, error: t('gate.pairingFailed') }
             : prev,
         )
       }
@@ -89,11 +91,11 @@ export function App() {
   )
 }
 
-function modalTitle(modal: ModalState): string {
+function modalTitle(modal: ModalState, t: ReturnType<typeof useI18n>['t']): string {
   switch (modal.kind) {
-    case 'folder': return 'Open folder'
-    case 'commands': return 'Command palette'
-    case 'rail': return 'Projects'
+    case 'folder': return t('nav.openFolder')
+    case 'commands': return t('nav.commandPalette')
+    case 'rail': return t('nav.projects')
   }
 }
 
@@ -125,6 +127,8 @@ function Workbench({
   const favorites = useStore(harnessStore, s => s.favorites)
   const shellRef = useRef<HTMLElement>(null)
   const inspector = useRef<HTMLElement>(null)
+  const [requestedFilePath, setRequestedFilePath] = useState<string | undefined>()
+  const [navHistory, setNavHistory] = useState<{ ids: string[]; index: number }>({ ids: [], index: -1 })
   const desktop = host.mode === 'desktop'
   const detail = draftProjectID ? undefined : snapshot?.selected
   const harnesses = snapshot?.harnesses ?? []
@@ -181,6 +185,51 @@ function Workbench({
     onToggleInspector: review.toggle,
   })
 
+  const selectedThreadId = detail?.thread.thread_id
+  useEffect(() => {
+    if (!selectedThreadId) return
+    setNavHistory(prev => {
+      if (prev.ids[prev.index] === selectedThreadId) return prev
+      const nextIds = [...prev.ids.slice(0, prev.index + 1), selectedThreadId].slice(-30)
+      return { ids: nextIds, index: nextIds.length - 1 }
+    })
+  }, [selectedThreadId])
+
+  const canGoBack = navHistory.index > 0
+  const canGoForward = navHistory.index >= 0 && navHistory.index < navHistory.ids.length - 1
+
+  const goBack = useCallback(() => {
+    if (navHistory.index <= 0) return
+    const nextIdx = navHistory.index - 1
+    const targetId = navHistory.ids[nextIdx]
+    if (!targetId) return
+    setNavHistory(prev => ({ ...prev, index: nextIdx }))
+    workbenchActions.closeSettings()
+    setRequestedFilePath(undefined)
+    select(targetId)
+  }, [navHistory, select])
+
+  const goForward = useCallback(() => {
+    if (navHistory.index < 0 || navHistory.index >= navHistory.ids.length - 1) return
+    const nextIdx = navHistory.index + 1
+    const targetId = navHistory.ids[nextIdx]
+    if (!targetId) return
+    setNavHistory(prev => ({ ...prev, index: nextIdx }))
+    workbenchActions.closeSettings()
+    setRequestedFilePath(undefined)
+    select(targetId)
+  }, [navHistory, select])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
+      if (e.key === 'ArrowLeft') { e.preventDefault(); goBack() }
+      if (e.key === 'ArrowRight') { e.preventDefault(); goForward() }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [goBack, goForward])
+
   function openSettings(section: SettingsSection, project?: Project) {
     workbenchActions.openSettings(section, project?.project_id)
   }
@@ -189,9 +238,15 @@ function Workbench({
     workbenchActions.setModal(undefined)
     workbenchActions.closeSettings()
     workbenchActions.clearThreadUnread(threadId)
+    setRequestedFilePath(undefined)
     review.show()
     select(threadId, message)
   }
+
+  const openFileInInspector = useCallback((path: string) => {
+    setRequestedFilePath(path)
+    review.show('files')
+  }, [review])
 
   function registered(project: Project) {
     workbenchActions.setModal(undefined)
@@ -235,35 +290,31 @@ function Workbench({
   function safeOpenTerminal(path: string) { void openTerminal(path).catch(report) }
 
   const workspacePath = detail?.thread.workspace_path || activeProject?.workspace_root || ''
-  const commands: Command[] = [
-    ...(activeProject ? [{ label: `New thread in ${projectName(activeProject)}`, run: () => newThread(activeProject.project_id), disabled: locked }] : []),
-    { label: 'Open folder', run: addFolder, disabled: locked || demo },
-    { label: 'Start scratch thread', run: startScratch, disabled: locked || demo },
-    ...(desktop && !demo ? [{ label: 'Try offline demo', run: launchDemo, disabled: locked }] : []),
-    ...(desktop && host.canExitDemo ? [{ label: 'Exit demo', run: leaveDemo, disabled: locked }] : []),
-    ...(detail
-      ? [
-          {
-            label: review.visible
-              ? (review.supportsDiff ? 'Hide changes & files' : 'Hide files')
-              : (review.supportsDiff ? 'Show changes' : 'Show workspace files'),
-            run: () => { workbenchActions.setModal(undefined); review.toggle() },
-          },
-          ...(review.supportsDiff
-            ? [{ label: 'Browse workspace files', run: () => { workbenchActions.setModal(undefined); review.show('files') } }]
-            : []),
-        ]
-      : []),
-    { label: 'Settings', run: () => openSettings('general') },
-    { label: 'Agents & Models', run: () => openSettings('agents') },
-    { label: 'Keyboard shortcuts', run: () => openSettings('shortcuts') },
-    { label: 'About AgentHub', run: () => openSettings('about') },
-    { label: 'Toggle theme', run: () => { toggle(); workbenchActions.setModal(undefined) } },
-    ...(snapshot?.threads ?? []).filter(t => t.state !== 'archived').map(t => ({
-      label: 'Switch to ' + t.title,
-      run: () => choose(t.thread_id),
-    })),
-  ]
+  const commands = resolveCommands({
+    t,
+    activeProjectId: activeProject?.project_id,
+    activeProjectName: activeProject ? projectName(activeProject) : undefined,
+    hasDetail: !!detail,
+    reviewVisible: review.visible,
+    supportsDiff: review.supportsDiff,
+    desktop,
+    demo,
+    canExitDemo: !!host.canExitDemo,
+    locked,
+    threads: snapshot?.threads ?? [],
+    actions: {
+      newThread,
+      addFolder,
+      startScratch,
+      launchDemo,
+      leaveDemo,
+      toggleReview: () => { workbenchActions.setModal(undefined); review.toggle() },
+      openFiles: () => { workbenchActions.setModal(undefined); review.show('files') },
+      openSettings: section => openSettings(section),
+      toggleTheme: () => { toggle(); workbenchActions.setModal(undefined) },
+      chooseThread: choose,
+    },
+  })
 
   const rail = (
     <ProjectsRail
@@ -308,8 +359,8 @@ function Workbench({
     <Button
       variant="ghost"
       size="icon-xs"
-      aria-label="Toggle sidebar"
-      title="Toggle sidebar"
+      aria-label={t('nav.toggleSidebar')}
+      title={t('nav.toggleSidebar')}
       onClick={() => {
         if (window.innerWidth < 1120) workbenchActions.setModal({ kind: 'rail' })
         else workbenchActions.toggleCollapsed()
@@ -328,7 +379,15 @@ function Workbench({
               <img src={logo} alt="" width="22"/>
               <strong>AgentHub</strong>
             </div>
-            {railToggle}
+            <div className="rail-history">
+              <Button size="icon-xs" variant="ghost" aria-label={t('nav.back')} title={`${t('nav.back')} (Alt+←)`} disabled={!canGoBack} onClick={goBack}>
+                <ArrowLeft size={13}/>
+              </Button>
+              <Button size="icon-xs" variant="ghost" aria-label={t('nav.forward')} title={`${t('nav.forward')} (Alt+→)`} disabled={!canGoForward} onClick={goForward}>
+                <ArrowRight size={13}/>
+              </Button>
+              {railToggle}
+            </div>
           </div>
           {rail}
           {tray}
@@ -365,142 +424,144 @@ function Workbench({
           )}
 
           {!settingsView && detail && review.supportsInspector && (
-            <nav className="ah-mobile" aria-label="View switch">
+            <nav className="ah-mobile" aria-label={t('nav.viewSwitch')}>
               <Button variant={review.pane === 'run' ? 'secondary' : 'ghost'} size="sm" aria-pressed={review.pane === 'run'}
-                onClick={() => review.show('conversation')}>Conversation</Button>
+                onClick={() => review.show('conversation')}>{t('nav.conversation')}</Button>
               <Button variant={review.pane === 'review' ? 'secondary' : 'ghost'} size="sm" aria-pressed={review.pane === 'review'}
                 onClick={() => review.show(review.supportsDiff ? 'diff' : 'files')}>
-                {review.supportsDiff ? 'Changes & Files' : 'Files'}
+                {review.supportsDiff ? t('nav.changesAndFiles') : t('nav.files')}
               </Button>
             </nav>
           )}
 
-          {settingsView ? (
-            <SettingsView
-              section={settingsView.section}
-              onSectionChange={section => workbenchActions.setSettingsSection(section)}
-              project={settingsView.projectId ? projects.find(p => p.project_id === settingsView.projectId) : undefined}
-              host={host}
-              dark={dark}
-              onSetDark={onSetDark}
-              harnessStatus={harnessStatus}
-              probingHarnessId={probingHarnessId}
-              favorites={favorites}
-              onProbeHarness={probeHarness}
-              onToggleFavorite={toggleFavorite}
-              onOpenDirectory={safeOpenDirectory}
-              onOpenTerminal={safeOpenTerminal}
-              onLaunchDemo={desktop && !demo ? launchDemo : undefined}
-              onExitDemo={desktop && host.canExitDemo ? leaveDemo : undefined}
-              onClose={() => workbenchActions.closeSettings()}
-            />
-          ) : (
-            <div className="ah-grid">
-              <div className="ah-run">
-                <PromptDrafts snapshot={snapshot} recovery={host.recovery}>
-                  {detail ? (
-                    <ExecutionPane
-                      key={detail.thread.thread_id}
-                      detail={detail}
-                      project={activeProject}
-                      harnesses={harnesses}
-                      enabledHarnessIds={enabledHarnessIds}
-                      harnessInstalled={harnessInstalled}
-                      harnessStatus={harnessStatus}
-                      probingHarnessId={probingHarnessId}
-                      favorites={favorites}
-                      defaultHarnessId={defaultHarness}
-                      online={online}
-                      desktop={desktop}
-                      liveDelta={liveDelta}
-                      onChanged={refresh}
-                      onError={report}
-                      onToggleFavorite={toggleFavorite}
-                      onProbeHarness={probeHarness}
-                      onManageAgents={() => openSettings('agents')}
-                      onOpenSettings={() => openSettings('general')}
-                      onNewThread={activeProject ? () => newThread(activeProject.project_id) : undefined}
-                      onOpenChecks={review.supportsDiff ? () => review.show('checks') : undefined}
-                      onOpenFiles={() => review.show('files')}
-                      changes={review.changes}
-                      onReview={review.supportsDiff ? () => review.show('diff') : undefined}
-                      onOpenDirectory={desktop ? safeOpenDirectory : undefined}
-                      onOpenTerminal={desktop ? safeOpenTerminal : undefined}
-                    />
-                  ) : activeProject ? (
-                    <DraftThreadCanvas
-                      key={activeProject.project_id}
-                      project={activeProject}
-                      environment={snapshot?.environment?.settings}
-                      harnesses={harnesses}
-                      harnessInstalled={harnessInstalled}
-                      harnessStatus={harnessStatus}
-                      probingHarnessId={probingHarnessId}
-                      favorites={favorites}
-                      defaultHarnessId={defaultHarness}
-                      online={online}
-                      locked={locked}
-                      onCreated={choose}
-                      onInitGit={() => void submit(() => api.initProjectGit(activeProject.project_id))}
-                      onError={report}
-                      onToggleFavorite={toggleFavorite}
-                      onProbeHarness={probeHarness}
-                      onManageAgents={() => openSettings('agents')}
-                      onOpenSettings={() => openSettings('general')}
-                    />
-                  ) : (
-                    <div className="welcome">
-                      <img src={logo} alt="" width="44"/>
-                      <h1>{t('welcome.title')}</h1>
-                      <p>{t('welcome.subtitle')}</p>
-                      <div className="flex flex-wrap items-center justify-center gap-2.5">
-                        <Button variant="default" size="lg" disabled={locked} onClick={addFolder}>
-                          <FolderPlus size={16}/> {t('nav.openFolder')}
-                        </Button>
-                        <Button variant="secondary" size="lg" disabled={locked} onClick={startScratch}>
-                          <Sparkles size={15}/> {t('nav.scratchThread')}
-                        </Button>
-                        {desktop && !demo && (
-                          <Button variant="ghost" size="lg" disabled={locked} onClick={launchDemo}>
-                            {t('nav.tryOfflineDemo')}
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </PromptDrafts>
-              </div>
-
-              <aside ref={inspector} className="ah-review" id="changes" hidden={!review.visible}>
-                {review.visible && (
-                  <div
-                    role="separator"
-                    aria-orientation="vertical"
-                    aria-label="Resize changes inspector"
-                    className="ah-splitter"
-                    onPointerDown={startInspectorResize}
-                  />
-                )}
-                {review.visible && detail && (
-                  <Review
+          <div className="ah-grid">
+            <div className="ah-run">
+              <PromptDrafts snapshot={snapshot} recovery={host.recovery}>
+                {detail ? (
+                  <ExecutionPane
                     key={detail.thread.thread_id}
                     detail={detail}
                     project={activeProject}
-                    seq={snapshot?.seq}
-                    tab={review.tab}
-                    onTab={tab => review.show(tab === 'checks' ? 'checks' : tab === 'files' ? 'files' : 'diff')}
+                    harnesses={harnesses}
+                    enabledHarnessIds={enabledHarnessIds}
+                    harnessInstalled={harnessInstalled}
+                    harnessStatus={harnessStatus}
+                    probingHarnessId={probingHarnessId}
+                    favorites={favorites}
+                    defaultHarnessId={defaultHarness}
+                    online={online}
+                    desktop={desktop}
+                    liveDelta={liveDelta}
+                    onChanged={refresh}
+                    onError={report}
+                    onToggleFavorite={toggleFavorite}
+                    onProbeHarness={probeHarness}
+                    onManageAgents={() => openSettings('agents')}
+                    onOpenSettings={() => openSettings('general')}
+                    onNewThread={activeProject ? () => newThread(activeProject.project_id) : undefined}
+                    onOpenChecks={review.supportsDiff ? () => review.show('checks') : undefined}
+                    onOpenFiles={() => review.show('files')}
+                    onPreviewFile={openFileInInspector}
+                    changes={review.changes}
+                    onReview={review.supportsDiff ? () => review.show('diff') : undefined}
+                    onOpenDirectory={desktop ? safeOpenDirectory : undefined}
+                    onOpenTerminal={desktop ? safeOpenTerminal : undefined}
                   />
+                ) : activeProject ? (
+                  <DraftThreadCanvas
+                    key={activeProject.project_id}
+                    project={activeProject}
+                    environment={snapshot?.environment?.settings}
+                    harnesses={harnesses}
+                    harnessInstalled={harnessInstalled}
+                    harnessStatus={harnessStatus}
+                    probingHarnessId={probingHarnessId}
+                    favorites={favorites}
+                    defaultHarnessId={defaultHarness}
+                    online={online}
+                    locked={locked}
+                    onCreated={choose}
+                    onInitGit={() => void submit(() => api.initProjectGit(activeProject.project_id))}
+                    onError={report}
+                    onToggleFavorite={toggleFavorite}
+                    onProbeHarness={probeHarness}
+                    onManageAgents={() => openSettings('agents')}
+                    onOpenSettings={() => openSettings('general')}
+                  />
+                ) : (
+                  <div className="welcome">
+                    <img src={logo} alt="" width="44"/>
+                    <h1>{t('welcome.title')}</h1>
+                    <p>{t('welcome.subtitle')}</p>
+                    <div className="flex flex-wrap items-center justify-center gap-2.5">
+                      <Button variant="default" size="lg" disabled={locked} onClick={addFolder}>
+                        <FolderPlus size={16}/> {t('nav.openFolder')}
+                      </Button>
+                      <Button variant="secondary" size="lg" disabled={locked} onClick={startScratch}>
+                        <Sparkles size={15}/> {t('nav.scratchThread')}
+                      </Button>
+                      {desktop && !demo && (
+                        <Button variant="ghost" size="lg" disabled={locked} onClick={launchDemo}>
+                          {t('nav.tryOfflineDemo')}
+                        </Button>
+                      )}
+                    </div>
+                  </div>
                 )}
-              </aside>
+              </PromptDrafts>
             </div>
-          )}
+
+            <aside ref={inspector} className="ah-review" id="changes" hidden={!review.visible}>
+              {review.visible && (
+                <div
+                  role="separator"
+                  aria-orientation="vertical"
+                  aria-label={t('nav.resizeInspector')}
+                  className="ah-splitter"
+                  onPointerDown={startInspectorResize}
+                />
+              )}
+              {review.visible && detail && (
+                <Review
+                  key={detail.thread.thread_id}
+                  detail={detail}
+                  project={activeProject}
+                  seq={snapshot?.seq}
+                  tab={review.tab}
+                  requestedFilePath={requestedFilePath}
+                  onTab={tab => review.show(tab === 'overview' ? 'overview' : tab === 'checks' ? 'checks' : tab === 'files' ? 'files' : 'diff')}
+                />
+              )}
+            </aside>
+          </div>
         </div>
       </main>
+
+      {settingsView && (
+        <SettingsView
+          section={settingsView.section}
+          onSectionChange={section => workbenchActions.setSettingsSection(section)}
+          project={settingsView.projectId ? projects.find(p => p.project_id === settingsView.projectId) : undefined}
+          host={host}
+          dark={dark}
+          onSetDark={onSetDark}
+          harnessStatus={harnessStatus}
+          probingHarnessId={probingHarnessId}
+          favorites={favorites}
+          onProbeHarness={probeHarness}
+          onToggleFavorite={toggleFavorite}
+          onOpenDirectory={safeOpenDirectory}
+          onOpenTerminal={safeOpenTerminal}
+          onLaunchDemo={desktop && !demo ? launchDemo : undefined}
+          onExitDemo={desktop && host.canExitDemo ? leaveDemo : undefined}
+          onClose={() => workbenchActions.closeSettings()}
+        />
+      )}
 
       <Dialog open={!!modal} onOpenChange={open => !open && workbenchActions.setModal(undefined)}>
         {modal && (
           <DialogContent aria-describedby={undefined} className={modal.kind === 'rail' ? 'ah-drawer' : 'ah-dialog'}>
-            <DialogTitle className={modal.kind === 'rail' ? 'sr-only' : 'pr-6'}>{modalTitle(modal)}</DialogTitle>
+            <DialogTitle className={modal.kind === 'rail' ? 'sr-only' : 'pr-6'}>{modalTitle(modal, t)}</DialogTitle>
             {notice && <p role="alert" className="ah-warning rounded-lg text-xs">{notice}</p>}
             {modal.kind === 'rail' && <>{rail}{tray}</>}
             {modal.kind === 'folder' && <AddFolderForm registered={registered}/>}

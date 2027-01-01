@@ -9,8 +9,10 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 10px;
+  min-height: 40px;
+  padding: 6px 12px;
   border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface-dim) 45%, var(--surface));
   flex: none;
 }
 
@@ -32,7 +34,7 @@
 .files-section-bar {
   display: flex;
   align-items: center;
-  padding: 4px 10px;
+  padding: 5px 12px;
   border-bottom: 1px solid var(--border);
   flex: none;
 }
@@ -41,18 +43,20 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 2px 4px;
+  padding: 3px 5px;
   border: 0;
-  border-radius: 5px;
+  border-radius: 6px;
   background: transparent;
   color: var(--muted-foreground);
   font: inherit;
   font-size: 12px;
   font-weight: 540;
   cursor: pointer;
+  transition: background-color 110ms ease, color 110ms ease;
 }
 
 .files-section-toggle:hover {
+  background: var(--surface-hover);
   color: var(--foreground);
 }
 
@@ -60,9 +64,10 @@
   flex: none;
   max-height: min(30dvh, 210px);
   overflow-y: auto;
-  padding: 4px 6px 6px;
+  padding: 6px 8px 8px;
   border-bottom: 1px solid var(--border);
   scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
 }
 
 .files-row {
@@ -79,7 +84,7 @@
   font-size: 12px;
   text-align: left;
   cursor: pointer;
-  transition: background-color 110ms ease;
+  transition: background-color 110ms ease, color 110ms ease;
 }
 
 .files-row:hover {
@@ -114,12 +119,19 @@
 .files-row-tag {
   flex-shrink: 0;
   padding: 1px 5px;
-  border-radius: 4px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
   background: var(--surface-hover);
-  color: var(--muted-foreground);
+  color: var(--subtle-foreground);
   font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 560;
+  letter-spacing: 0.01em;
+}
+
+.files-row[aria-current="true"] .files-row-tag {
+  background: color-mix(in srgb, var(--surface) 55%, transparent);
+  color: var(--foreground);
 }
 
 .files-preview-area {
@@ -141,9 +153,10 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 10px;
+  min-height: 40px;
+  padding: 6px 10px 6px 12px;
   border-bottom: 1px solid var(--border);
-  background: color-mix(in srgb, var(--surface-dim) 55%, var(--surface));
+  background: color-mix(in srgb, var(--surface-dim) 45%, var(--surface));
   flex: none;
 }
 
@@ -153,6 +166,8 @@
   overflow: auto;
   display: flex;
   flex-direction: column;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
 }
 
 .file-pdf-frame,
@@ -180,9 +195,10 @@
 }
 
 .file-doc-prose {
-  padding: 16px 18px 28px;
+  padding: 18px 20px 32px;
   font-size: 13.5px;
-  line-height: 1.68;
+  line-height: 1.72;
+  letter-spacing: -0.006em;
 }
 
 .file-code-view {
@@ -190,10 +206,14 @@
   padding: 14px 16px;
   font-family: var(--font-mono);
   font-size: 12px;
-  line-height: 1.6;
+  line-height: 1.65;
+  letter-spacing: -0.01em;
+  tab-size: 2;
   white-space: pre;
   overflow: auto;
   flex: 1;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
 }
 
 .file-table-shell {
@@ -209,9 +229,10 @@
   gap: 4px;
   padding: 6px 10px;
   border-bottom: 1px solid var(--border);
-  background: var(--surface-dim);
+  background: color-mix(in srgb, var(--surface-dim) 60%, var(--surface));
   overflow-x: auto;
   flex: none;
+  scrollbar-width: thin;
 }
 
 .file-sheet-tab {
@@ -225,6 +246,7 @@
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
+  transition: background-color 110ms ease, color 110ms ease, box-shadow 110ms ease;
 }
 
 .file-sheet-tab:hover {
@@ -235,12 +257,15 @@
 .file-sheet-tab[aria-selected="true"] {
   background: var(--surface);
   color: var(--foreground);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--foreground) 9%, transparent);
 }
 
 .file-table-scroll {
   flex: 1;
   min-height: 0;
   overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
 }
 
 .file-table {
@@ -252,12 +277,16 @@
 
 .file-table th,
 .file-table td {
-  padding: 6px 10px;
+  padding: 7px 10px;
   border: 1px solid var(--border);
   text-align: left;
   vertical-align: top;
   max-width: 260px;
   overflow-wrap: anywhere;
+}
+
+.file-table tbody tr:hover td {
+  background: color-mix(in srgb, var(--surface-hover) 70%, transparent);
 }
 
 .file-table thead th {
@@ -266,6 +295,7 @@
   background: var(--surface-dim);
   font-weight: 600;
   color: var(--foreground);
+  box-shadow: inset 0 -1px 0 var(--border);
 }
 
 .file-table-rownum {
@@ -273,11 +303,12 @@
   text-align: right;
   color: var(--subtle-foreground);
   background: var(--surface-dim);
+  font-variant-numeric: tabular-nums;
   user-select: none;
 }
 
 .file-slides-deck {
-  padding: 14px;
+  padding: 16px;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -285,7 +316,8 @@
 
 .file-slide-card {
   padding: 14px 16px;
-  border-radius: 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
   background: var(--surface-dim);
   display: flex;
   flex-direction: column;
