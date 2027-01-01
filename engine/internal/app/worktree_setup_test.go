@@ -319,15 +319,22 @@ func TestMaybeRunWorktreeSetupRejectsShellOperators(t *testing.T) {
 
 type runFlowStore struct {
 	setupStore
-	mu     sync.Mutex
-	thread domain.Thread
-	final  domain.Run
-	output domain.RunOutputPage
-	done   chan struct{}
+	mu       sync.Mutex
+	thread   domain.Thread
+	final    domain.Run
+	output   domain.RunOutputPage
+	done     chan struct{}
+	doneOnce sync.Once
 }
 
 func (s *runFlowStore) GetIdleThread(context.Context, string) (domain.Thread, error) {
 	return s.thread, nil
+}
+
+func (s *runFlowStore) ListRunsByThread(ctx context.Context, threadID string) ([]domain.Run, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.setupStore.ListRunsByThread(ctx, threadID)
 }
 
 func (s *runFlowStore) CreateRun(_ context.Context, r domain.Run) (domain.Run, error) {
@@ -340,13 +347,12 @@ func (s *runFlowStore) CreateRun(_ context.Context, r domain.Run) (domain.Run, e
 
 func (s *runFlowStore) TransitionRunWithOutput(_ context.Context, runID string, _ domain.RunState, next domain.Run, output domain.RunOutputPage, _ *domain.Revision) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	next.RunID = runID
 	s.final = next
 	s.output = output
+	s.mu.Unlock()
 	if s.done != nil {
-		close(s.done)
-		s.done = nil
+		s.doneOnce.Do(func() { close(s.done) })
 	}
 	return nil
 }
