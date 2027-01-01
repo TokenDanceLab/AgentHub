@@ -1,11 +1,12 @@
 // Framework-agnostic, instantiable EngineClient supporting single-machine
 // and future multi-environment connections without global transport lock-in.
 import type {
-  Check, ContextRef, CreateThreadInput, DecideInteractionOptions, Delivery, EngineSnapshot, EnvironmentMeta,
-  EnvironmentSettings, ForkThreadInput, HarnessProbeResult, HealthStatus, Interaction, InteractionDecision,
-  LiveDiffResult, MergeBackInput, MergeBackResult, Mode, Project, QueuedTurn, Revision, RevisionDiff, Run,
-  RunOutputPage, RuntimeMode, SkillSummary, Thread, ThreadDetail, ThreadTranscript, UpdateProjectInput,
-  UpdateThreadInput, WorkspaceAttachment, WorkspaceFilePreview, WorkspaceFilesResult,
+  Check, ContextRef, CreateThreadInput, DecideInteractionOptions, DelegateTaskInput, DelegateTaskResult,
+  DelegationSummary, Delivery, EngineSnapshot, EnvironmentMeta, EnvironmentSettings, ForkThreadInput,
+  HarnessProbeResult, HealthStatus, Interaction, InteractionDecision, LiveDiffResult, MergeBackInput,
+  MergeBackResult, Mode, Project, QueuedTurn, Revision, RevisionDiff, Run, RunOutputPage, RuntimeMode,
+  SendToThreadInput, SendToThreadResult, SkillSummary, Thread, ThreadDetail, ThreadTranscript,
+  UpdateProjectInput, UpdateThreadInput, WorkspaceAttachment, WorkspaceFilePreview, WorkspaceFilesResult,
 } from '@/types/protocol'
 
 export type TransportConfig = {
@@ -161,6 +162,14 @@ export function createEngineClient(getConfig: () => Readonly<TransportConfig>) {
       request<{ thread: Thread }>('threads/' + enc(threadId) + '/fork', { body: input ?? {} }),
     mergeBackThread: (threadId: string, input?: MergeBackInput) =>
       request<MergeBackResult>('threads/' + enc(threadId) + '/merge-back', { body: input ?? {} }),
+    delegateTask: (parentThreadId: string, input: DelegateTaskInput) =>
+      request<DelegateTaskResult>('threads/' + enc(parentThreadId) + '/delegate', { body: input }),
+    listChildDelegations: (parentThreadId: string, signal?: AbortSignal) =>
+      request<{ children: DelegationSummary[] }>('threads/' + enc(parentThreadId) + '/children', { signal }),
+    sendToThread: (threadId: string, input: SendToThreadInput) =>
+      request<SendToThreadResult>('threads/' + enc(threadId) + '/send', { body: input }),
+    cancelThreadTree: (threadId: string) =>
+      request<{ cancelled_runs: number }>('threads/' + enc(threadId) + '/cancel-tree', { body: {} }),
     deleteThread: (threadId: string, force = false) =>
       request<{ ok: boolean }>('threads/' + enc(threadId) + (force ? '?force=true' : ''), { method: 'DELETE' }),
     startRun: (

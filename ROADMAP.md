@@ -6,22 +6,20 @@
 
 ## Now · Multi-Agent Workbench
 
-目标：用一个工作台高效驱动本机编码智能体，覆盖日常开发的完整闭环。
+目标：用一个工作台高效驱动本机编码智能体，让上下文在 Agent 与线程之间自然流动。
 
 - **多 Agent 并行编排**：在同一工作台里运行 Claude Code、Codex、OpenCode、Antigravity、Pi、TokenDance Agent 与自定义 ACP / CLI Agent，跨项目与任意文件夹并行推进任务。
-- **快速上下文与 Agent 切换**：每条线程独立选择 Agent、模型、思考强度与自主权限，切换上下文不丢现场，运行中也能把后续指令排入队列。
-- **Skills 与 MCP**：复用 `SKILL.md` 技能，接入外部 MCP 服务，让不同 Agent 共享同一套工作流与工具。
-- **流畅的审阅与交付**：实时 Diff、文件与富文档预览、Git worktree 隔离与受控分支交付。
-- **原生桌面体验**：MyGo 原生桌面宿主打包，与浏览器工作台保持一致。
+- **无感切换与上下文流动**：输入区直接切换 Agent 无感续接（Handoff）、任意回答一键分叉（Fork）与带回原线程（Merge-back）、`@ / $ #` 四符号引用与一键「发送到线程…」、持久完整历史与运行中原子排队。
+- **轻量委派与协作 MCP**：`/delegate` 派发子任务（共享目录或独立 Worktree）、主线程内联查看与回收结果，并提供 6 工具协作 MCP（`agenthub mcp --collab`）供 Agent 同源协作。
+- **Skills、MCP 与流畅审阅**：复用 `SKILL.md` 与外部 MCP 服务，实时 Diff、文件与富文档预览，以及 MyGo 原生桌面打包。
 
-## Next · Fluid Context & Cross-Thread Collaboration ([RFC-008](docs/rfcs/008-session-primitives-open-skills-dual-mcp.md))
+## Next · Deepening Daily Orchestration ([RFC-008](docs/rfcs/008-session-primitives-open-skills-dual-mcp.md))
 
-目标：让上下文在 Agent 与会话之间自由流动，多个线程协同完成同一件事。
+目标：继续提升长会话与多任务并行下的日常流畅度。
 
-- **会话 Handoff**：线程中途切换 Agent 时携带已有上下文，长会话可以平滑迁移到另一个模型。
-- **线程 Fork**：从任意历史节点分叉探索不同方案，不影响原线程。
-- **完整持久历史**：重启后保留完整对话与运行记录，支持全局搜索与导出。
-- **跨线程委派与通信**：线程之间异步委派任务并回传结果，并行 Agent 可以分工协作、清晰交接。
+- **全仓搜索与历史增量同步**：命令面板跨线程检索持久历史、按线程增量刷新与事件补读。
+- **跨平台桌面打包闭环**：Windows 安装器自动发布与 macOS / Linux 原生宿主验收。
+- **自动唤醒与结果汇总**：自主委派完成后自动合并回传多路子任务结果，兼顾上下文预算与低打扰体验。
 
 ## Later · Cross-Device & Multi-Environment ([RFC-005](docs/rfcs/005-remote-access-and-evolution.md))
 

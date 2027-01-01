@@ -249,6 +249,11 @@ type EngineService interface {
 	DeleteThread(ctx context.Context, threadID string, force bool) error
 	ForkThread(ctx context.Context, in ForkThreadInput) (Thread, error)
 	MergeBackContext(ctx context.Context, in MergeBackInput) (MergeBackResult, error)
+	DelegateTask(ctx context.Context, in DelegateTaskInput) (DelegateTaskResult, error)
+	ListChildDelegations(ctx context.Context, parentThreadID string) ([]DelegationSummary, error)
+	GetDelegationStatus(ctx context.Context, childThreadID string) (DelegationSummary, error)
+	SendToThread(ctx context.Context, in SendToThreadInput) (SendToThreadResult, error)
+	CancelThreadTree(ctx context.Context, threadID string) (int, error)
 	StartRun(ctx context.Context, in StartRunInput) (Run, error)
 	EnqueueTurn(ctx context.Context, in EnqueueTurnInput) (QueuedTurn, error)
 	UpdateQueuedTurn(ctx context.Context, in UpdateQueuedTurnInput) (QueuedTurn, error)

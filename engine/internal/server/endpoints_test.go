@@ -199,6 +199,90 @@ func TestRunAndQueueEndpointsAcceptContextRefs(t *testing.T) {
 	l.do(t, l.cli(t, "POST", "/api/v1/threads/t1/runs", `{"harness_id":"h1","instruction":"x","context_refs":[{"kind":"thread","thread_id":"t2","unknown":1}]}`), 400, "INVALID_REQUEST")
 }
 
+func TestDelegationEndpoints(t *testing.T) {
+	var delegateIn domain.DelegateTaskInput
+	var sendIn domain.SendToThreadInput
+	svc := &fakeService{
+		delegateInput:   &delegateIn,
+		sendInput:       &sendIn,
+		children:        []domain.DelegationSummary{{Thread: domain.Thread{ThreadID: "c1", ParentThreadID: "t1", OriginKind: domain.OriginKindDelegate}, WorkState: domain.WorkStateResultAvailable, Summary: "done", TouchedFiles: []string{"a.go"}}},
+		cancelTreeCount: 3,
+	}
+	l := start(t, svc, Options{})
+
+	// POST /threads/{id}/delegate
+	_, raw := l.do(t, l.cli(t, "POST", "/api/v1/threads/t1/delegate", `{"task":"do the work","title":"Child","isolation":"worktree","runtime_mode":"supervised","parent_run_id":"r0"}`), 201, "")
+	if delegateIn.ParentThreadID != "t1" || delegateIn.Task != "do the work" || delegateIn.Title != "Child" ||
+		delegateIn.Isolation != "worktree" || delegateIn.RuntimeMode != domain.RuntimeModeSupervised || delegateIn.ParentRunID != "r0" {
+		t.Fatalf("delegate input = %+v", delegateIn)
+	}
+	var delegated domain.DelegateTaskResult
+	if err := json.Unmarshal([]byte(raw), &delegated); err != nil {
+		t.Fatal(err)
+	}
+	if delegated.Thread.ThreadID != "child-thread" || delegated.Thread.ParentThreadID != "t1" || delegated.Thread.OriginKind != domain.OriginKindDelegate || delegated.Run.RunID != "r-delegate" {
+		t.Fatalf("delegate payload = %+v", delegated)
+	}
+	l.do(t, l.cli(t, "POST", "/api/v1/threads/t1/delegate", `{"parent_thread_id":"other","task":"x"}`), 400, "INVALID_REQUEST")
+	l.do(t, l.cli(t, "POST", "/api/v1/threads/t1/delegate", `{"task":""}`), 400, "INVALID_REQUEST")
+	l.do(t, l.request(t, "POST", "/api/v1/threads/t1/delegate", `{"task":"x"}`), 401, "UNAUTHORIZED")
+
+	// GET /threads/{id}/children
+	res, raw := l.do(t, l.cli(t, "GET", "/api/v1/threads/t1/children", ""), 200, "")
+	if res.Header.Get("Content-Type") != "application/json" || svc.childrenParent != "t1" {
+		t.Fatalf("children headers/parent = %v %q", res.Header, svc.childrenParent)
+	}
+	var children struct {
+		Children []domain.DelegationSummary `json:"children"`
+	}
+	if err := json.Unmarshal([]byte(raw), &children); err != nil {
+		t.Fatal(err)
+	}
+	if len(children.Children) != 1 || children.Children[0].Thread.ThreadID != "c1" || children.Children[0].WorkState != domain.WorkStateResultAvailable ||
+		children.Children[0].Summary != "done" || len(children.Children[0].TouchedFiles) != 1 {
+		t.Fatalf("children payload = %+v", children)
+	}
+	empty := start(t, &fakeService{}, Options{})
+	_, raw = empty.do(t, empty.cli(t, "GET", "/api/v1/threads/t1/children", ""), 200, "")
+	if strings.TrimSpace(raw) != `{"children":[]}` {
+		t.Fatalf("empty children body = %q", raw)
+	}
+
+	// POST /threads/{id}/send
+	_, raw = l.do(t, l.cli(t, "POST", "/api/v1/threads/t1/send", `{"instruction":"continue","mode":"queue","resume_session":false,"runtime_mode":"supervised"}`), 201, "")
+	if sendIn.ThreadID != "t1" || sendIn.Instruction != "continue" || sendIn.Mode != "queue" ||
+		sendIn.ResumeSession == nil || *sendIn.ResumeSession || sendIn.RuntimeMode != domain.RuntimeModeSupervised {
+		t.Fatalf("send input = %+v", sendIn)
+	}
+	var sent domain.SendToThreadResult
+	if err := json.Unmarshal([]byte(raw), &sent); err != nil {
+		t.Fatal(err)
+	}
+	if sent.Delivery != domain.DeliveryStarted || sent.Run == nil || sent.Run.RunID != "r-send" || sent.Run.Instruction != "continue" {
+		t.Fatalf("send payload = %+v", sent)
+	}
+	l.do(t, l.cli(t, "POST", "/api/v1/threads/t1/send", `{"thread_id":"other","instruction":"x"}`), 400, "INVALID_REQUEST")
+	l.do(t, l.cli(t, "POST", "/api/v1/threads/t1/send", `{"instruction":""}`), 400, "INVALID_REQUEST")
+
+	// POST /threads/{id}/cancel-tree
+	_, raw = l.do(t, l.cli(t, "POST", "/api/v1/threads/t1/cancel-tree", `{}`), 200, "")
+	if svc.cancelTreeID != "t1" || strings.TrimSpace(raw) != `{"cancelled_runs":3}` {
+		t.Fatalf("cancel-tree id=%q body=%q", svc.cancelTreeID, raw)
+	}
+	l.do(t, l.cli(t, "POST", "/api/v1/threads/t1/cancel-tree", "[]"), 400, "INVALID_REQUEST")
+	l.do(t, l.request(t, "POST", "/api/v1/threads/t1/cancel-tree", `{}`), 401, "UNAUTHORIZED")
+
+	// Domain errors map to problem responses.
+	forbidden := start(t, &fakeService{delegateErr: domain.NewError(domain.ErrCodeForbidden, "cannot widen")}, Options{})
+	forbidden.do(t, forbidden.cli(t, "POST", "/api/v1/threads/t1/delegate", `{"task":"x","runtime_mode":"full_access"}`), 403, "FORBIDDEN")
+	notFound := start(t, &fakeService{childrenErr: domain.NewError(domain.ErrCodeNotFound, "thread not found")}, Options{})
+	notFound.do(t, notFound.cli(t, "GET", "/api/v1/threads/missing/children", ""), 404, "NOT_FOUND")
+	sendErr := start(t, &fakeService{sendErr: domain.NewError(domain.ErrCodeInvalidRequest, "thread is archived")}, Options{})
+	sendErr.do(t, sendErr.cli(t, "POST", "/api/v1/threads/t1/send", `{"instruction":"x"}`), 400, "INVALID_REQUEST")
+	cancelErr := start(t, &fakeService{cancelTreeErr: domain.NewError(domain.ErrCodeNotFound, "thread not found")}, Options{})
+	cancelErr.do(t, cancelErr.cli(t, "POST", "/api/v1/threads/missing/cancel-tree", `{}`), 404, "NOT_FOUND")
+}
+
 func TestForkAndMergeBackEndpoints(t *testing.T) {
 	var forkIn domain.ForkThreadInput
 	var mergeIn domain.MergeBackInput

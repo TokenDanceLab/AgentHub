@@ -49,6 +49,18 @@ type fakeService struct {
 	mergeBackErr     error
 	mergeBackResult  *domain.MergeBackResult
 	updateQueueInput *domain.UpdateQueuedTurnInput
+	delegateInput    *domain.DelegateTaskInput
+	delegateResult   *domain.DelegateTaskResult
+	delegateErr      error
+	children         []domain.DelegationSummary
+	childrenErr      error
+	childrenParent   string
+	sendInput        *domain.SendToThreadInput
+	sendResult       *domain.SendToThreadResult
+	sendErr          error
+	cancelTreeID     string
+	cancelTreeCount  int
+	cancelTreeErr    error
 }
 
 func (f *fakeService) GetThreadTranscript(_ context.Context, id string, beforeAttempt, limit int) (domain.ThreadTranscript, error) {
@@ -199,6 +211,68 @@ func (f *fakeService) MergeBackContext(_ context.Context, in domain.MergeBackInp
 		TargetThreadID: "parent-thread",
 		ContextRef:     domain.ContextRef{Kind: "thread", ThreadID: in.SourceThreadID, Title: "Source", Excerpt: "summary"},
 	}, nil
+}
+
+func (f *fakeService) DelegateTask(_ context.Context, in domain.DelegateTaskInput) (domain.DelegateTaskResult, error) {
+	if f.delegateInput != nil {
+		*f.delegateInput = in
+	}
+	if strings.TrimSpace(in.Task) == "" {
+		return domain.DelegateTaskResult{}, domain.NewError(domain.ErrCodeInvalidRequest, "task is required")
+	}
+	if f.delegateErr != nil {
+		return domain.DelegateTaskResult{}, f.delegateErr
+	}
+	if f.delegateResult != nil {
+		return *f.delegateResult, nil
+	}
+	return domain.DelegateTaskResult{
+		Thread: domain.Thread{
+			ThreadID: "child-thread", ProjectID: "p1", Title: in.Title,
+			ParentThreadID: in.ParentThreadID, OriginKind: domain.OriginKindDelegate,
+			ForkAfterRunID: in.ParentRunID, EnvMode: domain.EnvModeLocal, RuntimeMode: in.RuntimeMode,
+		},
+		Run: domain.Run{RunID: "r-delegate", ThreadID: "child-thread", HarnessID: in.HarnessID, Instruction: in.Task, State: domain.RunStateRunning},
+	}, nil
+}
+
+func (f *fakeService) ListChildDelegations(_ context.Context, parentThreadID string) ([]domain.DelegationSummary, error) {
+	f.childrenParent = parentThreadID
+	if f.childrenErr != nil {
+		return nil, f.childrenErr
+	}
+	return f.children, nil
+}
+
+func (*fakeService) GetDelegationStatus(_ context.Context, childThreadID string) (domain.DelegationSummary, error) {
+	return domain.DelegationSummary{Thread: domain.Thread{ThreadID: childThreadID}, WorkState: domain.WorkStateIdle}, nil
+}
+
+func (f *fakeService) SendToThread(_ context.Context, in domain.SendToThreadInput) (domain.SendToThreadResult, error) {
+	if f.sendInput != nil {
+		*f.sendInput = in
+	}
+	if strings.TrimSpace(in.Instruction) == "" {
+		return domain.SendToThreadResult{}, domain.NewError(domain.ErrCodeInvalidRequest, "instruction is required")
+	}
+	if f.sendErr != nil {
+		return domain.SendToThreadResult{}, f.sendErr
+	}
+	if f.sendResult != nil {
+		return *f.sendResult, nil
+	}
+	return domain.SendToThreadResult{
+		Delivery: domain.DeliveryStarted,
+		Run:      &domain.Run{RunID: "r-send", ThreadID: in.ThreadID, HarnessID: in.HarnessID, Instruction: in.Instruction, State: domain.RunStateRunning},
+	}, nil
+}
+
+func (f *fakeService) CancelThreadTree(_ context.Context, threadID string) (int, error) {
+	f.cancelTreeID = threadID
+	if f.cancelTreeErr != nil {
+		return 0, f.cancelTreeErr
+	}
+	return f.cancelTreeCount, nil
 }
 
 func (*fakeService) GetLiveDiff(_ context.Context, threadID, repoRelPath, cursor string) (domain.LiveDiffResult, error) {

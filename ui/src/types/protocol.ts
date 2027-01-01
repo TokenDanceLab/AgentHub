@@ -561,6 +561,48 @@ export type MergeBackResult = {
   context_ref: ContextRef
 }
 
+export type DelegateTaskInput = {
+  task: string
+  title?: string
+  harness_id?: string
+  model?: string
+  reasoning_effort?: string
+  isolation?: 'shared' | 'worktree'
+  target_branch?: string
+  runtime_mode?: RuntimeMode
+}
+
+export type DelegateTaskResult = {
+  thread: Thread
+  run: Run
+}
+
+export type DelegationWorkState = 'working' | 'waiting_interaction' | 'result_available' | 'failed' | 'cancelled' | 'idle'
+
+export type DelegationSummary = {
+  thread: Thread
+  work_state: DelegationWorkState
+  latest_run?: Run
+  summary?: string
+  touched_files?: string[]
+}
+
+export type SendToThreadInput = {
+  instruction: string
+  mode?: 'auto' | 'queue'
+  harness_id?: string
+  model?: string
+  reasoning_effort?: string
+  resume_session?: boolean
+  context_refs?: ContextRef[]
+}
+
+export type SendToThreadResult = {
+  delivery: 'started' | 'queued'
+  run?: Run
+  queued?: QueuedTurn
+}
+
 export type InteractionDecision = 'approved_once' | 'approved_for_run' | 'rejected' | 'answered'
 
 export type DecideInteractionOptions = {

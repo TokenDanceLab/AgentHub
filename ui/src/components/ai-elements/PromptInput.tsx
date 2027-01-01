@@ -1,6 +1,6 @@
 // Adapted from Vercel AI Elements prompt-input. Local changes and Apache-2.0 terms in LICENSE.
 import { useEffect, useMemo, useRef, useState, type ComponentProps, type HTMLAttributes, type ReactNode, type RefObject } from 'react'
-import { ArrowUp, CornerDownRight, Hash, Paperclip, Plus, RotateCcw, Shield, Square, X } from 'lucide-react'
+import { ArrowUp, CornerDownRight, GitFork, Hash, Paperclip, Plus, RotateCcw, Shield, Square, X } from 'lucide-react'
 import { AttachmentTray, type AttachedFile } from '@/components/ai-elements/AttachmentTray'
 import { ComposerMenus } from '@/components/ai-elements/ComposerMenus'
 import { ModelPicker, type FavoriteModel } from '@/components/ai-elements/ModelPicker'
@@ -76,6 +76,7 @@ type Props = {
   onToggleFavorite?: (harnessId: string, modelId: string, label?: string) => void
   onProbeHarness?: (harnessId: string) => void
   onManageAgents?: () => void
+  onOpenDelegate?: () => void
   searchFiles?: (query: string, signal?: AbortSignal) => Promise<string[]>
   skills?: SkillSummary[]
   threads?: Thread[]
@@ -130,6 +131,7 @@ export function PromptInput({
   onToggleFavorite,
   onProbeHarness,
   onManageAgents,
+  onOpenDelegate,
   searchFiles,
   skills = EMPTY_SKILLS,
   threads = EMPTY_THREADS,
@@ -613,7 +615,7 @@ export function PromptInput({
               }}
             />
           )}
-          {(onUploadAttachment || (resumable && !active)) && (
+          {(onUploadAttachment || onOpenDelegate || (resumable && !active)) && (
             <Popover open={plusOpen} onOpenChange={setPlusOpen}>
               <PopoverTrigger asChild>
                 <Button
@@ -641,6 +643,20 @@ export function PromptInput({
                     >
                       <Paperclip size={13}/>
                       <span>{t('composer.attachLabel')}</span>
+                    </button>
+                  )}
+                  {onOpenDelegate && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="composer-plus-item"
+                      onClick={() => {
+                        setPlusOpen(false)
+                        onOpenDelegate()
+                      }}
+                    >
+                      <GitFork size={13}/>
+                      <span>{t('delegate.menuLabel')}</span>
                     </button>
                   )}
                   {resumable && !active && (
