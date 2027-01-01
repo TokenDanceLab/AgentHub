@@ -7,6 +7,7 @@ import {
   bootstrapHost, exitDesktopDemo, openDirectory, openTerminal,
   pickProjectDirectory, startDesktopDemo, type HostBootstrap,
 } from '@/lib/host'
+import { useI18n } from '@/i18n'
 import { useStore } from '@/lib/store'
 import { harnessActions, harnessStore } from '@/state/harnessStore'
 import { workbenchActions, workbenchStore, type ModalState, type SettingsSection } from '@/state/workbenchStore'
@@ -112,7 +113,8 @@ function Workbench({
   toggle: () => void
 }) {
   const engine = useEngine(host.demoThreadID || '', unauthorized, host.recovery?.state.thread_id)
-  const { snapshot, online, locked, submit, select, startDraft, draftProjectID, refresh, report, liveDelta, notice, dismiss } = engine
+  const { snapshot, online, reconnecting, locked, submit, select, startDraft, draftProjectID, refresh, report, liveDelta, notice, dismiss } = engine
+  const { t } = useI18n()
   const modal = useStore(workbenchStore, s => s.modal)
   const settingsView = useStore(workbenchStore, s => s.settingsView)
   const collapsed = useStore(workbenchStore, s => s.collapsed)
@@ -278,22 +280,23 @@ function Workbench({
     />
   )
 
-  const themeLabel = dark ? 'Switch to light theme' : 'Switch to dark theme'
+  const themeLabel = dark ? t('nav.toggleThemeLight') : t('nav.toggleThemeDark')
+  const statusLabel = reconnecting ? t('nav.reconnecting') : online ? t('nav.connected') : t('nav.connecting')
   const tray = (
     <div className="sidebar-footer">
-      <button type="button" className="agents-button" aria-label="Agents" onClick={() => openSettings('agents')}>
-        <Cpu size={14}/> Agents <span>{harnesses.length}</span>
+      <button type="button" className="agents-button" aria-label={t('nav.agents')} onClick={() => openSettings('agents')}>
+        <Cpu size={14}/> {t('nav.agents')} <span>{harnesses.length}</span>
       </button>
-      <Button size="icon-xs" variant="ghost" title="Settings (Ctrl+,)" aria-label="Workspace settings"
+      <Button size="icon-xs" variant="ghost" title={`${t('nav.settings')} (Ctrl+,)`} aria-label={t('nav.settings')}
         onClick={() => openSettings('general')}>
         <Settings size={14}/>
       </Button>
       <span
         className="link-status"
         role="status"
-        data-online={online}
-        title={online ? 'Connected' : 'Reconnecting'}
-        aria-label={online ? 'Connected' : 'Reconnecting'}
+        data-online={!reconnecting}
+        title={statusLabel}
+        aria-label={statusLabel}
       />
       <Button size="icon-xs" variant="ghost" title={themeLabel} aria-label={themeLabel} onClick={toggle}>
         {dark ? <Sun size={14}/> : <Moon size={14}/>}
@@ -352,12 +355,12 @@ function Workbench({
             onToggleReview={review.toggle}
           />
 
-          {!online && !notice && <p role="status" className="ah-warning text-xs">Reconnecting to local engine…</p>}
+          {reconnecting && !notice && <p role="status" className="ah-warning text-xs">{t('nav.reconnectingBanner')}</p>}
           {notice && !modal && (
             <div role="alert" className="ah-warning flex items-center gap-2 text-xs">
               <span className="mr-auto break-all">{notice}</span>
-              <Button size="xs" variant="ghost" onClick={() => refresh()}>Refresh</Button>
-              <Button size="xs" variant="ghost" onClick={dismiss}>Dismiss</Button>
+              <Button size="xs" variant="ghost" onClick={() => refresh()}>{t('nav.refresh')}</Button>
+              <Button size="xs" variant="ghost" onClick={dismiss}>{t('nav.dismiss')}</Button>
             </div>
           )}
 
@@ -448,20 +451,18 @@ function Workbench({
                   ) : (
                     <div className="welcome">
                       <img src={logo} alt="" width="44"/>
-                      <h1>What should we work on?</h1>
-                      <p>
-                        Open any local folder — Git repository, multi-repo workspace, or plain directory.
-                      </p>
+                      <h1>{t('welcome.title')}</h1>
+                      <p>{t('welcome.subtitle')}</p>
                       <div className="flex flex-wrap items-center justify-center gap-2.5">
                         <Button variant="default" size="lg" disabled={locked} onClick={addFolder}>
-                          <FolderPlus size={16}/> Open folder
+                          <FolderPlus size={16}/> {t('nav.openFolder')}
                         </Button>
                         <Button variant="secondary" size="lg" disabled={locked} onClick={startScratch}>
-                          <Sparkles size={15}/> Scratch thread
+                          <Sparkles size={15}/> {t('nav.scratchThread')}
                         </Button>
                         {desktop && !demo && (
                           <Button variant="ghost" size="lg" disabled={locked} onClick={launchDemo}>
-                            Try offline demo
+                            {t('nav.tryOfflineDemo')}
                           </Button>
                         )}
                       </div>

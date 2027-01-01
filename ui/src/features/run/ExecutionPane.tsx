@@ -9,7 +9,7 @@ import { Conversation, ConversationContent, ConversationScrollButton } from '@/c
 import { CopyButton, Message, MessageContent } from '@/components/ai-elements/Message'
 import { usePromptDraft } from '@/components/ai-elements/PromptDrafts'
 import { isStoppedTurn, PromptInput } from '@/components/ai-elements/PromptInput'
-import { Badge, Button, Popover, PopoverContent, PopoverTrigger } from '@/components/ui'
+import { Button, Popover, PopoverContent, PopoverTrigger } from '@/components/ui'
 import { api, type QueuedTurn, type Run, type RuntimeMode, type Thread } from '@/lib/api'
 import { formatEffortName, formatModelName } from '@/lib/modelFormat'
 import type { ExecutionPaneProps } from '@/types/workbench'
@@ -376,7 +376,7 @@ export function ExecutionPane({
             onOpenDirectory={onOpenDirectory}
             onOpenTerminal={onOpenTerminal}
           />
-          {!online && <Badge variant="warning">Reconnecting</Badge>}
+          {!online && <span className="sr-only">Offline</span>}
         </div>
       </div>
     </section>

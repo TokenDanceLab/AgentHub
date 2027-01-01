@@ -66,6 +66,11 @@ const components: Components = {
   a: ({ children }) => <span className="text-primary">{children}</span>,
   img: ({ alt }) => <span>{alt}</span>,
   code: ({ children, className }) => <code className={className}>{children}</code>,
+  table: ({ children }) => (
+    <div className="prose-table-wrap">
+      <table>{children}</table>
+    </div>
+  ),
   pre({ children }) {
     if (!isValidElement<{ children: string; className?: string }>(children)) return <pre>{children}</pre>
     const language = children.props.className?.replace(/^language-/, '') || 'text'

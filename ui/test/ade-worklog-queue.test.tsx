@@ -180,6 +180,7 @@ describe('SettingsView custom agent builder', () => {
         value={{
           snapshot,
           online: true,
+          reconnecting: false,
           busy: false,
           notice: '',
           liveDelta: null,

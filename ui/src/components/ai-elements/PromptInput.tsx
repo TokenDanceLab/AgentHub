@@ -9,6 +9,7 @@ import {
   stepPromptHistory, type HistoryNavState, type SlashAction,
 } from '@/components/ai-elements/composerTriggers'
 import { Button, Textarea, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui'
+import { useI18n } from '@/i18n'
 import { cn } from '@/lib/utils'
 import type { Harness, HarnessProbeResult, Run, RuntimeMode } from '@/types/protocol'
 import type { usePromptDraft } from './PromptDrafts'
@@ -43,12 +44,6 @@ export const PromptInputSelectTrigger = ({ className, ...props }: PromptInputSel
     {...props}
   />
 )
-
-const runtimeLabels: Record<RuntimeMode, string> = {
-  supervised: 'Supervised',
-  auto_edit: 'Auto-edit',
-  full_access: 'Full access',
-}
 
 type Props = {
   prompt: ReturnType<typeof usePromptDraft>
@@ -133,6 +128,7 @@ export function PromptInput({
   enqueue,
   cancel,
 }: Props) {
+  const { t } = useI18n()
   const { draft, edit, send } = prompt
   const hintId = useId()
   const [cursor, setCursor] = useState(0)
@@ -383,13 +379,13 @@ export function PromptInput({
             placeholder ??
             (active
               ? canQueue
-                ? 'Type a follow-up to queue while the agent works… (@ for files)'
-                : 'Agent is working…'
+                ? t('composer.placeholderQueue')
+                : t('composer.placeholderWorking')
               : !harness
-                ? 'No agent configured'
+                ? t('composer.placeholderNoAgent')
                 : run
-                  ? 'Ask for a follow-up… (@ for files, / for commands)'
-                  : 'Describe what to build, analyze, or explore… (@ for files)')
+                  ? t('composer.placeholderFollowUp')
+                  : t('composer.placeholderIdle'))
           }
           value={draft.text}
           disabled={!canEditText}
@@ -487,7 +483,7 @@ export function PromptInput({
                   variant="ghost"
                   disabled={!canEditText}
                   aria-label="Attach files or images"
-                  title="Attach files or images (or paste / drag & drop)"
+                  title={t('composer.attachTooltip')}
                   onClick={() => fileInputRef.current?.click()}
                 >
                   <Paperclip size={13}/>
@@ -518,12 +514,12 @@ export function PromptInput({
               <Select disabled={!canEditText} value={runtimeMode} onValueChange={v => onRuntimeModeChange(v as RuntimeMode)}>
                 <PromptInputSelectTrigger aria-label="Autonomy" className="gap-1.5 px-2 text-xs" size="sm">
                   <Shield size={13} className="shrink-0 text-subtle-foreground"/>
-                  <SelectValue>{runtimeLabels[runtimeMode]}</SelectValue>
+                  <SelectValue>{t(`composer.autonomy.${runtimeMode}`)}</SelectValue>
                 </PromptInputSelectTrigger>
                 <SelectContent side="top">
-                  <SelectItem value="supervised">Supervised · ask before writes</SelectItem>
-                  <SelectItem value="auto_edit">Auto-edit · ask on high risk</SelectItem>
-                  <SelectItem value="full_access">Full access · autonomous</SelectItem>
+                  <SelectItem value="supervised">{t('composer.autonomy.supervisedDesc')}</SelectItem>
+                  <SelectItem value="auto_edit">{t('composer.autonomy.auto_editDesc')}</SelectItem>
+                  <SelectItem value="full_access">{t('composer.autonomy.full_accessDesc')}</SelectItem>
                 </SelectContent>
               </Select>
             )}
@@ -539,7 +535,7 @@ export function PromptInput({
                 onClick={() => edit({ resume: new Map(draft.resume).set(harness.id, !resume) })}
               >
                 <RotateCcw size={12}/>
-                <span>{resume ? 'Resume' : 'Fresh'}</span>
+                <span>{resume ? t('composer.resume') : t('composer.fresh')}</span>
               </button>
             )}
           </PromptInputTools>
@@ -555,11 +551,11 @@ export function PromptInput({
                   aria-label="Queue follow-up"
                   title="Queue for next turn (Enter)"
                 >
-                  <CornerDownRight size={12}/> Queue
+                  <CornerDownRight size={12}/> {t('composer.queue')}
                 </Button>
               )}
               <Button variant="secondary" className="stop-button" size="sm" disabled={!canCancel} onClick={cancel}>
-                <Square size={10} fill="currentColor"/> Stop
+                <Square size={10} fill="currentColor"/> {t('composer.stop')}
               </Button>
             </div>
           ) : (

@@ -1,20 +1,26 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { MessageResponse } from '@/components/ai-elements/Message'
-import { Reasoning, ToolTrace } from '@/components/ai-elements/Trace'
 import { WorkGroup } from '@/components/ai-elements/WorkLog'
 import { Button } from '@/components/ui'
-import { api, type Run, type RunItem, type RunOutputPage } from '@/lib/api'
+import { api, type Run, type RunItem, type RunOutputPage, type ToolKind } from '@/lib/api'
 import type { DeltaEnvelope, ExecutionPaneProps } from '@/types/workbench'
 
-type Block =
-  | { kind: 'message'; text: string }
-  | { kind: 'thinking'; text: string; elapsed?: string }
-  | { kind: 'tool'; call?: string; result?: string }
+function inferLegacyToolKind(call: string): ToolKind {
+  const lower = call.trim().toLowerCase()
+  if (/^(read|view|cat|open|inspect)\b/.test(lower)) return 'read'
+  if (/^(write|edit|patch|create|delete|modify|update)\b/.test(lower)) return 'edit'
+  if (/^(powershell|terminal|bash|sh|zsh|cmd|run|exec|command|tool output)\b/.test(lower)) return 'execute'
+  if (/^(search|grep|rg|find|glob|list|ls)\b/.test(lower)) return 'search'
+  return 'other'
+}
 
-// Legacy fallback for runs persisted before structured run_items existed.
-function blocks(text: string) {
-  const items: Block[] = []
+// Convert legacy text-trace runs (persisted before items_json existed) into the
+// same structured RunItem[] stream so historical and live runs both render in
+// the bounded, scrollable, auto-collapsing WorkGroup.
+function legacyTextToRunItems(text: string, runId: string, finished: boolean): RunItem[] {
+  const items: RunItem[] = []
   let fence = ''
+  let counter = 0
   for (const line of text.split(/(?<=\n)/)) {
     const delimiter = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1]
     if (delimiter) {
@@ -24,19 +30,47 @@ function blocks(text: string) {
     const match = !fence && /^\[(thinking|reasoning|tool_call|tool_result)\]\s*(.*)/.exec(line)
     const last = items.at(-1)
     if (!match) {
-      if (last?.kind === 'message') last.text += line
-      else items.push({ kind: 'message', text: line })
+      if (last?.kind === 'message') {
+        last.text = (last.text ?? '') + line
+      } else {
+        items.push({ run_id: runId, item_id: `legacy-msg-${++counter}`, kind: 'message', text: line })
+      }
     } else if (match[1] === 'tool_call') {
-      items.push({ kind: 'tool', call: match[2] })
+      const summary = match[2].trim() || 'Tool call'
+      items.push({
+        run_id: runId,
+        item_id: `legacy-tool-${++counter}`,
+        kind: 'tool',
+        tool_kind: inferLegacyToolKind(summary),
+        title: summary,
+        status: finished ? 'completed' : 'running',
+      })
     } else if (match[1] === 'tool_result') {
-      if (last?.kind === 'tool' && last.result === undefined) last.result = match[2]
-      else items.push({ kind: 'tool', result: match[2] })
+      const result = match[2].trim()
+      const failed = /^(?:fail|err)/i.test(result)
+      if (last?.kind === 'tool' && !last.output_preview) {
+        last.status = failed ? 'failed' : 'completed'
+        if (result && result.toLowerCase() !== 'completed' && result.toLowerCase() !== 'ok') {
+          last.output_preview = result
+        }
+      } else {
+        items.push({
+          run_id: runId,
+          item_id: `legacy-tool-${++counter}`,
+          kind: 'tool',
+          tool_kind: 'execute',
+          title: 'Tool output',
+          status: failed ? 'failed' : 'completed',
+          output_preview: result,
+        })
+      }
     } else {
-      const elapsed = /\b\d+(?:\.\d+)?\s*(?:ms|s)\b/.exec(match[2])?.[0]
-      if (last?.kind === 'thinking') {
-        last.text += '\n' + match[2]
-        last.elapsed = elapsed ?? last.elapsed
-      } else items.push({ kind: 'thinking', text: match[2], elapsed })
+      const chunk = match[2].trim()
+      if (last?.kind === 'reasoning') {
+        last.text = last.text ? `${last.text}\n${chunk}` : chunk
+      } else {
+        items.push({ run_id: runId, item_id: `legacy-reason-${++counter}`, kind: 'reasoning', text: chunk })
+      }
     }
   }
   return items
@@ -213,9 +247,14 @@ function OutputStream({ run, liveDelta, online, onError, finished, previous }: P
     if (!finished && liveDelta?.run === id) receive.current?.(liveDelta)
   }, [liveDelta, id, finished])
 
-  const structured = output?.items?.length ? output.items : null
   const text = output?.content ?? ''
-  const hasContent = !!structured || !!text
+  const unifiedItems = useMemo(() => {
+    if (output?.items?.length) return output.items
+    if (!text) return null
+    return legacyTextToRunItems(text, id, finished)
+  }, [output?.items, text, id, finished])
+  const segments = useMemo(() => (unifiedItems ? groupRunItems(unifiedItems) : []), [unifiedItems])
+  const hasContent = segments.length > 0
   let empty = finished ? 'No output recorded.' : 'Waiting for output…'
   if (!output) empty = online ? 'Loading output…' : 'Output offline.'
   if (output?.unavailable) empty = 'Output unavailable for this run.'
@@ -225,27 +264,16 @@ function OutputStream({ run, liveDelta, online, onError, finished, previous }: P
       {output?.truncated && <p className="text-xs text-warning">Earlier output was truncated.</p>}
       {failed && <Button size="sm" disabled={!online} onClick={() => setRetry(n => n + 1)}>Retry output</Button>}
       {!hasContent && !failed && <p className="text-muted-foreground">{empty}</p>}
-      {structured ? (
-        (() => {
-          const segments = groupRunItems(structured)
-          return segments.map((seg, idx) => {
-            if (seg.kind === 'work') {
-              const isActive = !finished && idx === segments.length - 1
-              return <WorkGroup key={seg.key} items={seg.items} active={isActive}/>
-            }
-            const body = seg.item.text ?? ''
-            return body.trim() ? (
-              <MessageResponse key={seg.item.item_id} text={body} streaming={!finished && idx === segments.length - 1}/>
-            ) : null
-          })
-        })()
-      ) : (
-        blocks(text).map((item, i) => {
-          if (item.kind === 'thinking') return <Reasoning key={i} {...item}/>
-          if (item.kind === 'tool') return <ToolTrace key={i} {...item}/>
-          return item.text.trim() && <MessageResponse key={i} text={item.text} streaming={!finished}/>
-        })
-      )}
+      {segments.map((seg, idx) => {
+        if (seg.kind === 'work') {
+          const isActive = !finished && idx === segments.length - 1
+          return <WorkGroup key={seg.key} items={seg.items} active={isActive}/>
+        }
+        const body = seg.item.text ?? ''
+        return body.trim() ? (
+          <MessageResponse key={seg.item.item_id} text={body} streaming={!finished && idx === segments.length - 1}/>
+        ) : null
+      })}
     </div>
   )
 }

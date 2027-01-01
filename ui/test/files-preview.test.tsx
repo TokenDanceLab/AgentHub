@@ -28,6 +28,7 @@ function renderFilesPane() {
       value={{
         snapshot: undefined,
         online: true,
+        reconnecting: false,
         busy: false,
         notice: '',
         liveDelta: null,

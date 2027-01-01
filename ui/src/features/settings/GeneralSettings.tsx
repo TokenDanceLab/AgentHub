@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Check, FolderOpen, GitBranch, Laptop, Moon, Shield, Sun } from 'lucide-react'
+import { Check, FolderOpen, GitBranch, Globe, Laptop, Moon, Shield, Sun } from 'lucide-react'
 import { Button, Input } from '@/components/ui'
+import { useI18n } from '@/i18n'
 import { api, type EnvMode, type EnvironmentSettings, type RuntimeMode } from '@/lib/api'
 import { pickDirectory } from '@/lib/host'
 import { useControls } from '@/features/shell/controls'
@@ -17,6 +18,7 @@ export function GeneralSettings({
   onSetDark: (dark: boolean) => void
 }) {
   const { online, locked, submit } = useControls()
+  const { preference, locales, setLocale, t } = useI18n()
   const [envMode, setEnvMode] = useState<EnvMode>(envDefaults.default_env_mode)
   const [runtimeMode, setRuntimeMode] = useState<RuntimeMode>(envDefaults.default_runtime_mode)
   const [worktreeRoot, setWorktreeRoot] = useState(envDefaults.worktree_root)
@@ -60,30 +62,47 @@ export function GeneralSettings({
   return (
     <form onSubmit={e => void save(e)}>
       <header className="settings-header">
-        <h1>General</h1>
-        <p>Configure default workspace behavior, appearance, and Git worktree storage.</p>
+        <h1>{t('settings.general')}</h1>
+        <p>{t('settings.generalDesc')}</p>
       </header>
 
       <div className="settings-group">
         <div className="settings-row">
           <div className="settings-row-info">
-            <strong>Appearance</strong>
-            <p>Choose dark or light interface palette.</p>
+            <strong>{t('settings.language')}</strong>
+            <p>{t('settings.languageDesc')}</p>
+          </div>
+          <div className="settings-segmented" role="group" aria-label={t('settings.language')}>
+            <button type="button" aria-pressed={preference === 'auto'} onClick={() => setLocale('auto')}>
+              <Globe size={13}/> {t('settings.languageAuto')}
+            </button>
+            {locales.map(loc => (
+              <button key={loc.id} type="button" aria-pressed={preference === loc.id} onClick={() => setLocale(loc.id)}>
+                {loc.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="settings-row">
+          <div className="settings-row-info">
+            <strong>{t('settings.appearance')}</strong>
+            <p>{t('settings.appearanceDesc')}</p>
           </div>
           <div className="settings-segmented" role="group" aria-label="Theme">
             <button type="button" aria-pressed={dark} onClick={() => onSetDark(true)}>
-              <Moon size={13}/> Dark
+              <Moon size={13}/> {t('settings.dark')}
             </button>
             <button type="button" aria-pressed={!dark} onClick={() => onSetDark(false)}>
-              <Sun size={13}/> Light
+              <Sun size={13}/> {t('settings.light')}
             </button>
           </div>
         </div>
 
         <div className="settings-row">
           <div className="settings-row-info">
-            <strong>Default workspace mode</strong>
-            <p>New threads in Git repositories default to in-place edits or isolated worktrees.</p>
+            <strong>{t('settings.defaultMode')}</strong>
+            <p>{t('settings.defaultModeDesc')}</p>
           </div>
           <div className="settings-segmented" role="group" aria-label="Default workspace mode">
             <button type="button" aria-pressed={envMode === 'local'} onClick={() => setEnvMode('local')}>
@@ -171,10 +190,10 @@ export function GeneralSettings({
       </div>
 
       <div className="settings-actions">
-        <Button type="submit" disabled={locked || !online || !dirty}>Save changes</Button>
+        <Button type="submit" disabled={locked || !online || !dirty}>{t('settings.saveChanges')}</Button>
         {savedFlag && (
           <span role="status" className="inline-flex items-center gap-1 text-xs text-success">
-            <Check size={13}/> Saved
+            <Check size={13}/> {t('settings.saved')}
           </span>
         )}
       </div>

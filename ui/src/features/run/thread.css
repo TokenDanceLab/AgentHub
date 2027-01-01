@@ -156,8 +156,10 @@
 .message-prose ol { list-style: decimal; }
 .message-prose :is(ul,ol) { padding-left: 1.5em; }
 .message-prose blockquote { padding-left: 14px; border-left: 2px solid var(--border-strong); color: var(--muted-foreground); }
-.message-prose table { display: block; overflow-x: auto; font-size: 13px; }
-.message-prose :is(th,td) { padding: 7px 10px; border: 1px solid var(--border); text-align: left; }
+.prose-table-wrap { width: 100%; overflow-x: auto; margin-block: 10px; }
+.message-prose table { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 1.5; }
+.message-prose :is(th,td) { padding: 7px 10px; border: 1px solid var(--border); text-align: left; vertical-align: top; }
+.message-prose thead th { background: var(--surface-dim); font-weight: 600; }
 .message-prose :not(pre) > code { background: var(--muted); font-size: 0.9em; border-radius: 5px; padding: 0.12em 0.3em; }
 
 .code-block { margin-block: 12px; background: var(--surface-dim); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
@@ -214,6 +216,9 @@
 .worklog-viewport {
   max-height: 224px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
   overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
@@ -221,6 +226,12 @@
   padding: 4px 6px 4px 8px;
   border-left: 1.5px solid var(--border);
   margin-left: 4px;
+}
+.worklog-viewport::-webkit-scrollbar { width: 6px; }
+.worklog-viewport::-webkit-scrollbar-track { background: transparent; }
+.worklog-viewport::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
 }
 .worklog-item { display: flex; flex-direction: column; }
 .worklog-row {

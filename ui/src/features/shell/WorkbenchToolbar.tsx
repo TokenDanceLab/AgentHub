@@ -4,6 +4,7 @@ import {
   Sparkles, Square, Terminal, X,
 } from 'lucide-react'
 import { Button } from '@/components/ui'
+import { useI18n } from '@/i18n'
 import type { Project, ThreadDetail } from '@/lib/api'
 import { desktopWindow } from '@/lib/host'
 import { projectName } from '@/features/projects/ProjectsRail'
@@ -46,6 +47,7 @@ export function WorkbenchToolbar({
   onOpenTerminal: (path: string) => void
   onToggleReview: () => void
 }) {
+  const { t } = useI18n()
   const CrumbIcon = activeProject?.is_scratch
     ? Sparkles
     : activeProject?.vcs.kind === 'git'
@@ -72,7 +74,7 @@ export function WorkbenchToolbar({
       )}
 
       <h1 className="truncate">
-        {settingsOpen ? 'Settings' : detail ? detail.thread.title : activeProject ? 'New thread' : 'AgentHub'}
+        {settingsOpen ? t('nav.settings') : detail ? detail.thread.title : activeProject ? t('nav.newThread') : 'AgentHub'}
       </h1>
 
       {!settingsOpen && detail?.thread.env_mode === 'worktree' && detail.thread.target_branch && (
@@ -82,10 +84,10 @@ export function WorkbenchToolbar({
         </span>
       )}
 
-      {demo && <span className="demo-tag">Demo</span>}
+      {demo && <span className="demo-tag">{t('nav.demo')}</span>}
       {desktop && canExitDemo && (
         <Button size="xs" variant="ghost" className="app-no-drag" disabled={locked} onClick={onLeaveDemo}>
-          Exit demo
+          {t('nav.exitDemo')}
         </Button>
       )}
 
@@ -114,7 +116,7 @@ export function WorkbenchToolbar({
           onClick={onToggleReview}
         >
           <PanelRight size={14}/>
-          <span>{supportsDiff ? 'Changes' : 'Files'}</span>
+          <span>{supportsDiff ? t('nav.changes') : t('nav.files')}</span>
           {supportsDiff && !!changes?.files && (
             <span className="diff-pill-counts">
               <span className="text-diff-add-text">+{changes.additions}</span>

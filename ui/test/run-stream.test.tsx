@@ -54,20 +54,20 @@ test('merges buffered deltas with replay and drops repeated sequences and unrela
   expect(screen.getByText('Hello world!')).toBeTruthy()
 })
 
-test('expands thinking and tool output separately and keeps fenced traces inert', async () => {
+test('groups legacy thinking and tool traces into collapsible WorkGroup and keeps fenced traces inert', async () => {
   const user = userEvent.setup()
   vi.mocked(api.output).mockResolvedValue({
     ...page,
     content: '[thinking] Inspect inputs\n[tool_call] Read sum.go\n[tool_result] found sum\n```go\n[tool_call] example\n```\n![offsite](https://example.com/x)',
   })
   render(<ExecutionPane {...props}/>)
-  const thinking = await screen.findByRole('button', { name: /Thinking/ })
-  expect(screen.queryByText('Inspect inputs')).toBeNull()
-  await user.click(thinking)
+  // Legacy traces before final message auto-collapse into a single WorkGroup summary button.
+  const summary = await screen.findByRole('button', { name: /2 steps/i })
+  expect(summary.getAttribute('aria-expanded')).toBe('false')
+  await user.click(summary)
+  expect(screen.getByLabelText('Agent activity log')).toBeTruthy()
   expect(screen.getByText('Inspect inputs')).toBeTruthy()
-  await user.click(thinking)
-  expect(screen.queryByText('Inspect inputs')).toBeNull()
-  await user.click(screen.getByRole('button', { name: /Read sum.go/ }))
+  await user.click(screen.getByRole('button', { name: /Read sum\.go/i }))
   expect(screen.getByText('found sum')).toBeTruthy()
   expect(screen.queryByRole('img')).toBeNull()
   await user.click(screen.getByRole('button', { name: 'Copy code' }))

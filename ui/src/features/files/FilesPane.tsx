@@ -5,6 +5,7 @@ import {
 } from 'lucide-react'
 import { CopyButton } from '@/components/ai-elements/Message'
 import { Badge, Button } from '@/components/ui'
+import { useI18n } from '@/i18n'
 import { api, type Thread, type WorkspaceFilePreview } from '@/lib/api'
 import { useControls } from '../shell/controls'
 import { formatBytes, renderArtifactPreview, supportsSourceToggle } from './previewers'
@@ -56,6 +57,7 @@ function ArtifactPreview({
   filePath: string
   reloadKey: number
 }) {
+  const { t } = useI18n()
   const [preview, setPreview] = useState<WorkspaceFilePreview | null>(null)
   const [blobUrl, setBlobUrl] = useState('')
   const [loading, setLoading] = useState(true)
@@ -116,7 +118,7 @@ function ArtifactPreview({
             variant="ghost"
             onClick={() => setShowSource(v => !v)}
           >
-            {showSource ? <><Eye size={12}/> Preview</> : <><Code2 size={12}/> Source</>}
+            {showSource ? <><Eye size={12}/> {t('files.preview')}</> : <><Code2 size={12}/> {t('files.source')}</>}
           </Button>
         )}
         <CopyButton value={`@${preview.path}`} label="Copy @file mention"/>
@@ -141,6 +143,7 @@ function ArtifactPreview({
 
 export function FilesPane({ thread, seq }: { thread: Thread; seq?: number }) {
   const { report } = useControls()
+  const { t } = useI18n()
   const [query, setQuery] = useState('')
   const [files, setFiles] = useState<string[]>([])
   const [truncated, setTruncated] = useState(false)
@@ -184,7 +187,7 @@ export function FilesPane({ thread, seq }: { thread: Thread; seq?: number }) {
         <input
           type="text"
           aria-label="Filter workspace files"
-          placeholder="Filter files (PDF, Office, HTML, docs, code)…"
+          placeholder={t('files.filterPlaceholder')}
           value={query}
           onChange={e => setQuery(e.target.value)}
         />
@@ -259,8 +262,8 @@ export function FilesPane({ thread, seq }: { thread: Thread; seq?: number }) {
         ) : (
           <div className="files-empty">
             <FileText size={22}/>
-            <h3>Preview workspace files</h3>
-            <p>Select any PDF, Word, Excel, PowerPoint, HTML, image, Markdown, or code file to view it here.</p>
+            <h3>{t('files.emptyTitle')}</h3>
+            <p>{t('files.emptyBody')}</p>
           </div>
         )}
       </div>

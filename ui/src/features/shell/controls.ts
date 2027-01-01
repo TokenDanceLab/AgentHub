@@ -9,16 +9,32 @@ export function useEngine(initial: string, unauthorized: () => void, restoredThr
   const [notice, setNotice] = useState('')
   const [conflict, setConflict] = useState<{ thread: string; revision?: string; code: string }>()
   const [online, setOnline] = useState(false)
+  const [reconnecting, setReconnecting] = useState(false)
+  const [syncing, setSyncing] = useState(false)
   const [busy, setBusy] = useState(false)
   const [liveDelta, setDelta] = useState<DeltaEnvelope | null>(null)
   const [draftProjectID, setDraftProjectID] = useState('')
   const selection = useRef(initial)
   const preferred = useRef(restoredThread)
   const connection = useRef(false)
+  const everConnected = useRef(false)
+  const reconnectTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const writing = useRef(false)
   const pending = useRef<AbortController | null>(null)
   const current = useRef<EngineSnapshot['selected']>(undefined)
   const drafting = useRef(false)
+
+  const scheduleReconnecting = useCallback((disconnected: boolean) => {
+    globalThis.clearTimeout(reconnectTimer.current)
+    if (!disconnected) {
+      setReconnecting(false)
+      return
+    }
+    if (!everConnected.current) return
+    reconnectTimer.current = globalThis.setTimeout(() => {
+      if (!connection.current) setReconnecting(true)
+    }, 1500)
+  }, [])
 
   const report = useCallback((error: unknown, revision = current.current?.revisions?.at(-1)?.revision_id) => {
     if (error instanceof ApiError) {
@@ -55,14 +71,21 @@ export function useEngine(initial: string, unauthorized: () => void, restoredThr
       current.current = next.selected
       selection.current = next.selected?.thread.thread_id ?? ''
       setSnapshot(next)
-      setOnline(connection.current)
+      setSyncing(false)
+      if (connection.current) {
+        everConnected.current = true
+        setOnline(true)
+        scheduleReconnecting(false)
+      }
     } catch (error) {
       if (!signal.aborted) {
+        setSyncing(false)
         setOnline(false)
+        scheduleReconnecting(true)
         report(error)
       }
     }
-  }, [report])
+  }, [report, scheduleReconnecting])
 
   useEffect(() => {
     let id = 0
@@ -71,7 +94,14 @@ export function useEngine(initial: string, unauthorized: () => void, restoredThr
     const stop = subscribe({
       connection(value) {
         connection.current = value
-        setOnline(false)
+        if (value) {
+          everConnected.current = true
+          setOnline(true)
+          scheduleReconnecting(false)
+        } else {
+          setOnline(false)
+          scheduleReconnecting(true)
+        }
       },
       refresh,
       event(ev) { eventType = ev.event_type },
@@ -83,9 +113,10 @@ export function useEngine(initial: string, unauthorized: () => void, restoredThr
     })
     return () => {
       stop()
+      globalThis.clearTimeout(reconnectTimer.current)
       pending.current?.abort()
     }
-  }, [refresh])
+  }, [refresh, scheduleReconnecting])
 
   function select(thread: string, message = '') {
     drafting.current = false
@@ -93,7 +124,7 @@ export function useEngine(initial: string, unauthorized: () => void, restoredThr
     selection.current = thread
     setNotice(message)
     setDelta(null)
-    setOnline(false)
+    setSyncing(true)
     void refresh()
   }
 
@@ -104,6 +135,7 @@ export function useEngine(initial: string, unauthorized: () => void, restoredThr
     setDraftProjectID(projectID)
     setNotice('')
     setDelta(null)
+    setSyncing(true)
     void refresh()
   }
 
@@ -124,7 +156,7 @@ export function useEngine(initial: string, unauthorized: () => void, restoredThr
       return false
     } finally {
       if (selection.current === thread && !pending.current?.signal.aborted) {
-        setOnline(false)
+        setSyncing(true)
         await refresh()
       }
       writing.current = false
@@ -140,6 +172,7 @@ export function useEngine(initial: string, unauthorized: () => void, restoredThr
   return {
     snapshot,
     online,
+    reconnecting,
     busy,
     notice,
     liveDelta,
@@ -150,7 +183,7 @@ export function useEngine(initial: string, unauthorized: () => void, restoredThr
     report,
     submit,
     dismiss: () => setNotice(''),
-    locked: busy || !online,
+    locked: busy || syncing || !online,
     stale: latest?.state === 'stale' || issue === 'STALE_REVISION',
     moved: issue === 'TARGET_MOVED',
     sync: () => submit(async () => {

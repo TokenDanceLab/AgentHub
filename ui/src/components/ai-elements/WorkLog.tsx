@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import {
   Brain, ChevronRight, CircleAlert, Eye, FilePenLine, LoaderCircle, Search, Terminal, Wrench,
 } from 'lucide-react'
+import { useI18n } from '@/i18n'
 import type { RunItem } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
@@ -185,6 +186,7 @@ function WorkRow({ item }: { item: RunItem }) {
 }
 
 export function WorkGroup({ items, active }: { items: RunItem[]; active: boolean }) {
+  const { t } = useI18n()
   // Live work groups show in a bounded scrolling viewport; once settled they auto-collapse.
   const [userToggled, setUserToggled] = useState<boolean | null>(null)
   const expanded = userToggled ?? active
@@ -210,7 +212,8 @@ export function WorkGroup({ items, active }: { items: RunItem[]; active: boolean
   }
 
   const { label, failed } = summarizeGroup(items)
-  const activeStep = active ? items.at(-1) : undefined
+  const stepText = items.length === 1 ? t('worklog.stepOne') : t('worklog.stepMany', { count: items.length })
+  const displayLabel = label.replace(/^\d+\s+steps?/, stepText)
 
   return (
     <div className="worklog-group" data-active={active} data-expanded={expanded}>
@@ -223,15 +226,11 @@ export function WorkGroup({ items, active }: { items: RunItem[]; active: boolean
         <ChevronRight size={13} className={cn('worklog-chevron', expanded && 'is-open')} aria-hidden="true"/>
         {active && <LoaderCircle size={12} className="text-primary motion-safe:animate-spin shrink-0" aria-hidden="true"/>}
         <span className="truncate">
-          {active
-            ? activeStep?.kind === 'reasoning'
-              ? `Working · ${label}`
-              : `Working · ${label}`
-            : label}
+          {active ? `${t('worklog.working')} · ${displayLabel}` : displayLabel}
         </span>
         {failed > 0 && (
           <span className="text-destructive text-xs shrink-0">
-            · {failed} failed
+            · {t('worklog.failed', { count: failed })}
           </span>
         )}
       </button>
@@ -241,7 +240,7 @@ export function WorkGroup({ items, active }: { items: RunItem[]; active: boolean
           ref={viewportRef}
           className="worklog-viewport"
           onScroll={handleScroll}
-          aria-label="Agent activity log"
+          aria-label={t('worklog.ariaLabel')}
         >
           {items.map(item => (
             <WorkRow key={item.item_id} item={item}/>

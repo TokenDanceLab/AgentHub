@@ -43,6 +43,7 @@ function renderSettings(section: SettingsSection, extra?: { onProbeHarness?: (id
       value={{
         snapshot,
         online: true,
+        reconnecting: false,
         busy: false,
         locked: false,
         draftProjectID: '',
