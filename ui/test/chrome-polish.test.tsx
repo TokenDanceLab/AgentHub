@@ -2,10 +2,14 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { HarnessProbeInfo } from '@/components/HarnessIcon'
+import { ProjectsRail } from '@/features/projects/ProjectsRail'
 import { ConnectionGate } from '@/features/shell/ConnectionGate'
+import { Engine } from '@/features/shell/controls'
 import { WorkbenchToolbar } from '@/features/shell/WorkbenchToolbar'
 import { setLocalePreference } from '@/i18n'
-import { api, type Project, type Thread, type ThreadDetail } from '@/lib/api'
+import {
+  api, type EngineSnapshot, type Project, type Thread, type ThreadDetail,
+} from '@/lib/api'
 import type { HostBootstrap } from '@/lib/host'
 
 afterEach(() => {
@@ -102,6 +106,177 @@ describe('WorkbenchToolbar', () => {
     expect(screen.getByRole('button', { name: '最小化' })).toBeTruthy()
     expect(screen.getByRole('button', { name: '最大化' })).toBeTruthy()
     expect(screen.getByRole('button', { name: '关闭窗口' })).toBeTruthy()
+  })
+
+  test('keeps the active branch out of the top toolbar chrome', () => {
+    renderToolbar({
+      detail: {
+        ...detail,
+        thread: {
+          ...thread,
+          env_mode: 'worktree',
+          target_branch: 'agenthub/feat',
+          branch_name: 'agenthub/feat',
+        },
+      },
+    })
+
+    expect(document.querySelector('.branch-pill')).toBeNull()
+    expect(screen.getByRole('heading', { name: 'Polish shell' })).toBeTruthy()
+    expect(screen.getByText('Code')).toBeTruthy()
+  })
+})
+
+function railSnapshot(): EngineSnapshot {
+  const baseThread = {
+    project_id: project.project_id,
+    env_mode: 'local' as const,
+    runtime_mode: 'auto_edit' as const,
+    workspace_path: project.workspace_root,
+    state: 'active' as const,
+    created_at: 1,
+    updated_at: 1,
+  }
+  return {
+    seq: 1,
+    projects: [project],
+    threads: [
+      { ...baseThread, thread_id: 't-run', title: 'Running thread' },
+      { ...baseThread, thread_id: 't-wait', title: 'Waiting thread' },
+      {
+        ...baseThread,
+        thread_id: 't-done',
+        title: 'Done thread',
+        model: 'opus',
+        env_mode: 'worktree',
+        target_branch: 'agenthub/feat',
+        branch_name: 'agenthub/feat',
+      },
+      { ...baseThread, thread_id: 't-fail', title: 'Failed thread' },
+    ],
+    thread_summaries: {
+      't-run': { badge: 'running' },
+      't-wait': { badge: 'waiting_interaction' },
+      't-done': { badge: 'verified' },
+      't-fail': { badge: 'failed' },
+    },
+    harnesses: [],
+    check_templates: [],
+  }
+}
+
+function renderRail(snapshot: EngineSnapshot) {
+  return render(
+    <Engine.Provider
+      value={{
+        snapshot,
+        online: true,
+        reconnecting: false,
+        busy: false,
+        notice: '',
+        liveDelta: null,
+        draftProjectID: '',
+        select: () => {},
+        startDraft: () => {},
+        refresh: async () => {},
+        report: () => {},
+        submit: async fn => { await fn(); return true },
+        dismiss: () => {},
+        locked: false,
+        stale: false,
+        moved: false,
+        sync: async () => true,
+      }}
+    >
+      <ProjectsRail
+        choose={() => {}}
+        newThread={() => {}}
+        addFolder={() => {}}
+        search={() => {}}
+        openProjectSettings={() => {}}
+        onOpenDirectory={() => {}}
+        onOpenTerminal={() => {}}
+        desktop={false}
+        demo={false}
+      />
+    </Engine.Provider>,
+  )
+}
+
+describe('ProjectsRail', () => {
+  const threadRow = (title: string) => {
+    const row = Array.from(document.querySelectorAll<HTMLButtonElement>('button.thread-row'))
+      .find(el => el.textContent?.includes(title))
+    if (!row) throw new Error(`missing thread row: ${title}`)
+    return row
+  }
+
+  test('renders single-line thread rows with model and branch moved into the tooltip', () => {
+    renderRail(railSnapshot())
+
+    expect(document.querySelector('.thread-submeta, .thread-submeta-chip')).toBeNull()
+    const doneRow = threadRow('Done thread')
+    expect(doneRow.textContent).not.toContain('Claude Opus')
+    expect(doneRow.textContent).not.toContain('agenthub/feat')
+    expect(doneRow.getAttribute('title')).toContain('Claude Opus')
+    expect(doneRow.getAttribute('title')).toContain('agenthub/feat')
+    expect(doneRow.getAttribute('aria-label')).toContain('Claude Opus')
+  })
+
+  test('keeps sidebar status quiet and highlights only activity that needs attention', () => {
+    renderRail(railSnapshot())
+
+    const status = (title: string) => threadRow(title).querySelector('.thread-status')
+    expect(status('Running thread')?.getAttribute('data-state')).toBe('running')
+    expect(status('Running thread')?.getAttribute('class')).toContain('lucide-loader-circle')
+    expect(status('Waiting thread')?.getAttribute('data-state')).toBe('waiting_interaction')
+    expect(status('Waiting thread')?.getAttribute('class')).toContain('lucide-shield-alert')
+    expect(status('Failed thread')?.getAttribute('data-state')).toBe('failed')
+    expect(status('Failed thread')?.getAttribute('class')).toContain('lucide-triangle-alert')
+    expect(status('Done thread')?.getAttribute('class')).toContain('lucide-circle-dashed')
+    expect(status('Done thread')?.getAttribute('class')).not.toContain('lucide-circle-check')
+  })
+
+  test('replaces the cycling filter with an explicit filter menu and active banner', async () => {
+    const user = userEvent.setup()
+    renderRail(railSnapshot())
+
+    const trigger = () => screen.getByRole('button', { name: /Filter threads:/ })
+    await user.click(trigger())
+    const options = screen.getAllByRole('menuitemradio')
+    expect(options.map(option => option.textContent?.trim())).toEqual([
+      'All', 'Running', 'Needs input', 'Single line', 'Two lines',
+    ])
+    expect(screen.getByRole('menuitemradio', { name: 'All' }).getAttribute('aria-checked')).toBe('true')
+    expect(screen.getByRole('menuitemradio', { name: 'Running' }).getAttribute('aria-checked')).toBe('false')
+    expect(screen.getByRole('menuitemradio', { name: 'Single line' }).getAttribute('aria-checked')).toBe('true')
+
+    await user.click(screen.getByRole('menuitemradio', { name: 'Two lines' }))
+    expect(document.querySelectorAll('.thread-subline').length).toBeGreaterThan(0)
+    await user.click(trigger())
+    await user.click(screen.getByRole('menuitemradio', { name: 'Single line' }))
+    expect(document.querySelectorAll('.thread-subline')).toHaveLength(0)
+
+    await user.click(trigger())
+    await user.click(screen.getByRole('menuitemradio', { name: 'Running' }))
+    expect(screen.queryByRole('menuitemradio', { name: 'Running' })).toBeNull()
+    expect(screen.getByText('Running thread')).toBeTruthy()
+    expect(screen.queryByText('Done thread')).toBeNull()
+    expect(screen.queryByText('Failed thread')).toBeNull()
+    expect(document.querySelector('.rail-filter-banner')?.textContent).toContain('Running')
+    expect(trigger().getAttribute('aria-label')).toBe('Filter threads: Running')
+
+    await user.click(trigger())
+    await user.click(screen.getByRole('menuitemradio', { name: 'Needs input' }))
+    expect(screen.getByText('Waiting thread')).toBeTruthy()
+    expect(screen.getByText('Failed thread')).toBeTruthy()
+    expect(screen.queryByText('Running thread')).toBeNull()
+
+    await user.click(trigger())
+    await user.click(screen.getByRole('menuitemradio', { name: 'All' }))
+    expect(document.querySelector('.rail-filter-banner')).toBeNull()
+    expect(screen.getByText('Running thread')).toBeTruthy()
+    expect(screen.getByText('Done thread')).toBeTruthy()
   })
 })
 

@@ -1,4 +1,4 @@
-import { CircleAlert, FolderPlus, Sparkles } from 'lucide-react'
+import { FolderPlus, Sparkles } from 'lucide-react'
 import { HarnessIcon } from '@/components/HarnessIcon'
 import { Button } from '@/components/ui'
 import { useI18n } from '@/i18n'
@@ -37,7 +37,6 @@ export function WelcomeHero({
     <div className="welcome">
       <img src={logo} alt="" width="44"/>
       <h1>{t('welcome.title')}</h1>
-      <p>{t('welcome.subtitle')}</p>
       <div className="flex flex-wrap items-center justify-center gap-2.5">
         <Button variant="default" size="lg" disabled={locked} onClick={onAddFolder}>
           <FolderPlus size={16}/> {t('nav.openFolder')}
@@ -52,21 +51,27 @@ export function WelcomeHero({
         )}
       </div>
       {!demo && harnesses.length > 0 && (readyHarnesses.length > 0 ? (
-        <button type="button" className="welcome-readiness cursor-pointer" onClick={onOpenAgents}>
-          <span>{readyLabel}</span>
-          {readyHarnesses.map(harness => (
-            <span key={harness.id} className="welcome-agent-pill" data-state="ready">
-              <HarnessIcon id={harness.id} size={14}/>
-              <span>{harness.display_name || harness.id}</span>
-            </span>
-          ))}
+        <button type="button" className="welcome-readiness cursor-pointer" title={t('nav.agents')} onClick={onOpenAgents}>
+          <span className="sr-only">{readyLabel}</span>
+          {readyHarnesses.map(harness => {
+            const label = harness.display_name || harness.id
+            return (
+              <span
+                key={harness.id}
+                role="img"
+                aria-label={label}
+                title={label}
+                className="inline-flex size-8 items-center justify-center rounded-full border border-border bg-surface transition-colors hover:border-border-strong hover:bg-surface-hover"
+              >
+                <HarnessIcon id={harness.id} size={18}/>
+              </span>
+            )
+          })}
         </button>
       ) : harnessInstalled ? (
-        <div className="welcome-no-agents max-w-xl flex-wrap justify-center text-center">
-          <CircleAlert size={14} className="text-warning shrink-0" aria-hidden="true"/>
-          <span className="font-medium text-foreground">{t('welcome.noAgentsTitle')}</span>
-          <span>{t('welcome.noAgentsBody')}</span>
-          <Button size="xs" variant="secondary" onClick={onOpenAgents}>{t('welcome.configureAgents')}</Button>
+        <div className="welcome-readiness">
+          <span>{t('welcome.noAgentsShort')}</span>
+          <Button size="xs" variant="ghost" onClick={onOpenAgents}>{t('welcome.addAgent')}</Button>
         </div>
       ) : null)}
     </div>

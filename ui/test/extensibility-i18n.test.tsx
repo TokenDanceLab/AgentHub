@@ -42,10 +42,10 @@ test('InspectorRegistry orders built-in tabs by visibility and supports custom p
     isWorktree: false,
   }
 
-  expect(listInspectorTabs(plainCtx).map(tab => tab.id)).toEqual(['overview', 'files'])
+  expect(listInspectorTabs(plainCtx).map(tab => tab.id)).toEqual(['files', 'overview'])
 
   const gitCtx: InspectorTabContext = { ...plainCtx, supportsDiff: true, isWorktree: true }
-  expect(listInspectorTabs(gitCtx).map(tab => tab.id)).toEqual(['overview', 'diff', 'files', 'checks'])
+  expect(listInspectorTabs(gitCtx).map(tab => tab.id)).toEqual(['diff', 'files', 'overview'])
 
   const unregister = registerInspectorTab({
     id: 'plugin.outline',
@@ -56,11 +56,11 @@ test('InspectorRegistry orders built-in tabs by visibility and supports custom p
     render: () => null,
   })
   try {
-    expect(listInspectorTabs(gitCtx).map(tab => tab.id)).toEqual(['overview', 'diff', 'plugin.outline', 'files', 'checks'])
+    expect(listInspectorTabs(gitCtx).map(tab => tab.id)).toEqual(['diff', 'plugin.outline', 'files', 'overview'])
   } finally {
     unregister()
   }
-  expect(listInspectorTabs(gitCtx).map(tab => tab.id)).toEqual(['overview', 'diff', 'files', 'checks'])
+  expect(listInspectorTabs(gitCtx).map(tab => tab.id)).toEqual(['diff', 'files', 'overview'])
 })
 
 test('CommandRegistry localizes commands and supports dynamic plugin command providers', () => {
@@ -202,6 +202,8 @@ test('WelcomeHero displays installed local agents or setup guidance when none ar
   )
   fireEvent.click(screen.getByRole('button', { name: /1 local agent ready/i }))
   expect(onOpenAgents).toHaveBeenCalledTimes(1)
+  expect(screen.getByRole('img', { name: 'Claude Code (ACP)' })).toBeTruthy()
+  expect(screen.queryByRole('img', { name: 'Codex (ACP)' })).toBeNull()
 
   rerender(
     <WelcomeHero
@@ -216,8 +218,8 @@ test('WelcomeHero displays installed local agents or setup guidance when none ar
       onOpenAgents={onOpenAgents}
     />,
   )
-  expect(screen.getByText(/No local agent detected on PATH yet/i)).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: 'Configure agents' }))
+  expect(screen.getByText(/No agents connected yet/i)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Add agent' }))
   expect(onOpenAgents).toHaveBeenCalledTimes(2)
 })
 

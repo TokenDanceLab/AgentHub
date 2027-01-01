@@ -1,10 +1,9 @@
 import { useState } from 'react'
 import {
-  ChevronRight, CircleCheck, CircleDashed, CircleDot, Copy, Ellipsis, Folder, FolderGit2, FolderOpen,
+  Check, ChevronRight, CircleDashed, Copy, Ellipsis, Folder, FolderGit2, FolderOpen,
   FolderPlus, Folders, GitBranch, ListFilter, LoaderCircle, PencilLine, Pin, PinOff, Plus, Search, Settings2,
   ShieldAlert, Sparkles, Terminal, Trash2, TriangleAlert,
 } from 'lucide-react'
-import { ModelIcon } from '@/components/HarnessIcon'
 import {
   Button, Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, Input,
   Popover, PopoverContent, PopoverTrigger,
@@ -13,7 +12,9 @@ import { api, ApiError, type Project, type Thread } from '@/lib/api'
 import { useI18n, type MessageKey } from '@/i18n'
 import { formatModelName } from '@/lib/modelFormat'
 import { modKeyLabel } from '@/lib/platform'
+import { useRailDensity } from '@/lib/railDensity'
 import { useNow } from '@/lib/useNow'
+import { ModelIcon } from '@/components/HarnessIcon'
 import { useControls } from '../shell/controls'
 import { formatRelativeTime } from './relativeTime'
 
@@ -57,13 +58,9 @@ function ThreadStatus({ state }: { state: string }) {
       ? LoaderCircle
       : state === 'waiting_interaction'
         ? ShieldAlert
-        : ['verified', 'approved', 'delivered', 'settled'].includes(state)
-          ? CircleCheck
-          : ['failed', 'interrupted', 'capture_failed', 'check_failed', 'uncertain', 'rerun_required'].includes(state)
-            ? TriangleAlert
-            : state === 'active' || state === 'open'
-              ? CircleDashed
-              : CircleDot
+        : ['failed', 'interrupted', 'capture_failed', 'check_failed'].includes(state)
+          ? TriangleAlert
+          : CircleDashed
   return <Icon size={13} className="thread-status" data-state={state} aria-hidden/>
 }
 
@@ -113,6 +110,8 @@ export function ProjectsRail({
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [renameText, setRenameText] = useState('')
   const [filterMode, setFilterMode] = useState<'all' | 'active' | 'attention'>('all')
+  const [filterOpen, setFilterOpen] = useState(false)
+  const [railDensity, setRailDensity] = useRailDensity()
 
   const matchesFilter = (thread: Thread) => {
     if (filterMode === 'all') return true
@@ -121,16 +120,17 @@ export function ProjectsRail({
     return ['waiting_interaction', 'failed', 'interrupted', 'capture_failed', 'check_failed', 'uncertain', 'rerun_required'].includes(st)
   }
 
-  const cycleFilter = () => {
-    setFilterMode(prev => (prev === 'all' ? 'active' : prev === 'active' ? 'attention' : 'all'))
-  }
-
   const filterLabel =
     filterMode === 'active'
       ? t('rail.filterActive')
       : filterMode === 'attention'
         ? t('rail.filterAttention')
         : t('rail.filterAll')
+  const filterOptions: Array<{ mode: typeof filterMode; label: string }> = [
+    { mode: 'all', label: t('rail.filterAll') },
+    { mode: 'active', label: t('rail.filterActive') },
+    { mode: 'attention', label: t('rail.filterAttention') },
+  ]
   const [dirtyBodyBefore, dirtyBodyAfter = ''] = t('rail.dirtyBody').split('{title}')
 
   function startRename(thread: Thread) {
@@ -184,15 +184,61 @@ export function ProjectsRail({
           <span>{t('nav.search')}</span>
           <kbd className="ml-auto">{modKeyLabel()} K</kbd>
         </button>
-        <Button
-          size="icon-xs"
-          variant={filterMode === 'all' ? 'ghost' : 'secondary'}
-          aria-label={`${t('rail.filterThreads')}: ${filterLabel}`}
-          title={`${t('rail.filterThreads')}: ${filterLabel}`}
-          onClick={cycleFilter}
-        >
-          <ListFilter size={13}/>
-        </Button>
+        <Popover open={filterOpen} onOpenChange={setFilterOpen}>
+          <PopoverTrigger asChild>
+            <Button
+              size="icon-xs"
+              variant={filterMode === 'all' ? 'ghost' : 'secondary'}
+              aria-label={`${t('rail.filterThreads')}: ${filterLabel}`}
+              title={`${t('rail.filterThreads')}: ${filterLabel}`}
+              aria-haspopup="menu"
+              aria-expanded={filterOpen}
+            >
+              <ListFilter size={13}/>
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent side="bottom" align="end" className="w-44 p-1.5">
+            <div className="project-menu" role="menu" aria-label={t('rail.filterThreads')}>
+              {filterOptions.map(option => (
+                <button
+                  key={option.mode}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={filterMode === option.mode}
+                  className="project-menu-item"
+                  onClick={() => {
+                    setFilterMode(option.mode)
+                    setFilterOpen(false)
+                  }}
+                >
+                  <span className="flex-1">{option.label}</span>
+                  {filterMode === option.mode && <Check size={13}/>}
+                </button>
+              ))}
+              <div className="rail-menu-divider" role="separator"/>
+              <div className="rail-menu-label">{t('rail.density')}</div>
+              {([
+                { id: 'compact' as const, label: t('rail.densityCompact') },
+                { id: 'detailed' as const, label: t('rail.densityDetailed') },
+              ]).map(opt => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={railDensity === opt.id}
+                  className="project-menu-item"
+                  onClick={() => {
+                    setRailDensity(opt.id)
+                    setFilterOpen(false)
+                  }}
+                >
+                  <span className="flex-1">{opt.label}</span>
+                  {railDensity === opt.id && <Check size={13}/>}
+                </button>
+              ))}
+            </div>
+          </PopoverContent>
+        </Popover>
       </div>
 
       {filterMode !== 'all' && (
@@ -330,6 +376,18 @@ export function ProjectsRail({
                     const selected = !draftProjectID && snapshot?.selected?.thread.thread_id === thread.thread_id
                     const unread = !selected && !!unreadThreadIds?.has(thread.thread_id)
                     const isRenaming = renamingId === thread.thread_id
+                    const modelText = thread.model ? formatModelName(thread.model) : ''
+                    const branchText = thread.env_mode === 'worktree'
+                      ? (thread.target_branch || t('draft.worktree'))
+                      : ''
+                    const rowTitle = [thread.title, statusText, modelText, branchText].filter(Boolean).join(' · ')
+                    const rowAriaLabel = [
+                      thread.title,
+                      statusText,
+                      unread ? t('rail.newActivity') : '',
+                      modelText,
+                      branchText,
+                    ].filter(Boolean).join(', ')
                     return (
                       <div key={thread.thread_id} className="thread-row-wrap" data-selected={selected}>
                         {isRenaming ? (
@@ -360,14 +418,14 @@ export function ProjectsRail({
                             <button
                               type="button"
                               className="thread-row"
-                              data-has-sub={!!(thread.model || thread.env_mode === 'worktree')}
+                              data-density={railDensity}
                               onClick={() => choose(thread.thread_id)}
                               onDoubleClick={() => { if (!demo && !locked) startRename(thread) }}
-                              aria-label={[thread.title, statusText, unread ? t('rail.newActivity') : '', thread.env_mode === 'worktree' ? thread.target_branch : ''].filter(Boolean).join(', ')}
-                              title={[thread.title, statusText, thread.env_mode === 'worktree' && thread.branch_name ? thread.branch_name : ''].filter(Boolean).join(' · ')}
+                              aria-label={rowAriaLabel}
+                              title={rowTitle}
                               aria-current={selected ? 'true' : undefined}
                             >
-                              <div className="thread-row-main">
+                              <div className="thread-row-line">
                                 <ThreadStatus state={state}/>
                                 <span className="truncate flex-1">{thread.title}</span>
                                 {unread && <span className="thread-unread-dot" aria-hidden="true"/>}
@@ -375,18 +433,15 @@ export function ProjectsRail({
                                   <span>{formatRelativeTime(thread.updated_at, t, now)}</span>
                                 </span>
                               </div>
-                              {(thread.model || thread.env_mode === 'worktree') && (
-                                <div className="thread-submeta">
-                                  {thread.model && (
-                                    <span className="thread-submeta-chip">
+                              {railDensity === 'detailed' && (branchText || modelText) && (
+                                <div className="thread-subline">
+                                  <span className="thread-subline-branch truncate">
+                                    {branchText && <><GitBranch size={10} aria-hidden="true"/><span>{branchText}</span></>}
+                                  </span>
+                                  {modelText && (
+                                    <span className="thread-subline-model">
                                       <ModelIcon modelId={thread.model} size={11}/>
-                                      <span className="truncate">{formatModelName(thread.model)}</span>
-                                    </span>
-                                  )}
-                                  {thread.env_mode === 'worktree' && (
-                                    <span className="thread-submeta-chip" title={t('draft.worktree') + ' · ' + (thread.target_branch || '')}>
-                                      <GitBranch size={10}/>
-                                      <span className="truncate">{thread.target_branch || t('draft.worktree')}</span>
+                                      <span className="truncate">{modelText}</span>
                                     </span>
                                   )}
                                 </div>

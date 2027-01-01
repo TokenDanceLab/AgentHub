@@ -1113,7 +1113,6 @@
     overflow-y: hidden;
     padding: 8px;
     overscroll-behavior-x: contain;
-    scrollbar-width: thin;
   }
   .agents-master-item {
     width: auto;

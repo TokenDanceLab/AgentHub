@@ -105,8 +105,12 @@ test('Duplicating a thread from Overview clones project, model/harness, workspac
   const createThread = vi.spyOn(api, 'createThread').mockResolvedValue({ thread: cloneThread, run: null })
 
   render(<App/>)
+  const toggle = await screen.findByRole('button', { name: 'Toggle changes inspector' })
+  expect(toggle.getAttribute('aria-pressed')).toBe('false')
+  expect(screen.queryByRole('tab', { name: 'Overview' })).toBeNull()
+  await user.click(toggle)
   await user.click(await screen.findByRole('tab', { name: 'Overview' }))
-  await user.click(await screen.findByRole('button', { name: 'Duplicate thread' }))
+  await user.click(await screen.findByRole('button', { name: 'New with same settings' }))
 
   await waitFor(() => expect(createThread).toHaveBeenCalledExactlyOnceWith({
     project_id: 'p-dup',

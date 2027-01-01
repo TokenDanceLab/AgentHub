@@ -19,6 +19,8 @@ export type InspectorTabContext = {
   requestedFilePath?: string
   onPreviewFile?: (path: string) => void
   onDuplicateThread?: () => void
+  openChecks?: boolean
+  onTab?: (value: string) => void
 }
 
 export type InspectorTabDefinition = {
@@ -46,8 +48,35 @@ export function listInspectorTabs(ctx: InspectorTabContext): InspectorTabDefinit
 }
 
 registerInspectorTab({
+  id: 'diff',
+  order: 10,
+  label: (_ctx, t) => t('nav.changes'),
+  icon: <FileDiff size={14}/>,
+  isVisible: ctx => ctx.supportsDiff,
+  render: ctx => (
+    <Diff
+      detail={ctx.detail}
+      project={ctx.project}
+      seq={ctx.seq}
+      onPreviewFile={ctx.onPreviewFile}
+      openChecks={ctx.openChecks}
+      onTab={ctx.onTab}
+    />
+  ),
+})
+
+registerInspectorTab({
+  id: 'files',
+  order: 20,
+  label: (_ctx, t) => t('nav.files'),
+  icon: <FolderOpen size={14}/>,
+  isVisible: () => true,
+  render: ctx => <FilesPane thread={ctx.detail.thread} project={ctx.project} seq={ctx.seq} requestedPath={ctx.requestedFilePath}/>,
+})
+
+registerInspectorTab({
   id: 'overview',
-  order: 5,
+  order: 30,
   label: (_ctx, t) => t('nav.overview'),
   icon: <LayoutList size={14}/>,
   isVisible: () => true,
@@ -59,22 +88,4 @@ registerInspectorTab({
       onDuplicateThread={ctx.onDuplicateThread}
     />
   ),
-})
-
-registerInspectorTab({
-  id: 'diff',
-  order: 10,
-  label: (_ctx, t) => t('nav.changes'),
-  icon: <FileDiff size={14}/>,
-  isVisible: ctx => ctx.supportsDiff,
-  render: ctx => <Diff thread={ctx.detail.thread} project={ctx.project} seq={ctx.seq} onPreviewFile={ctx.onPreviewFile}/>,
-})
-
-registerInspectorTab({
-  id: 'files',
-  order: 20,
-  label: (_ctx, t) => t('nav.files'),
-  icon: <FolderOpen size={14}/>,
-  isVisible: () => true,
-  render: ctx => <FilesPane thread={ctx.detail.thread} project={ctx.project} seq={ctx.seq} requestedPath={ctx.requestedFilePath}/>,
 })

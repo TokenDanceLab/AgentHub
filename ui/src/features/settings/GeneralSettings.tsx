@@ -5,6 +5,7 @@ import { useI18n } from '@/i18n'
 import { api, type EnvMode, type EnvironmentSettings, type RuntimeMode } from '@/lib/api'
 import { pickDirectory } from '@/lib/host'
 import { useNotificationMode } from '@/lib/notifications'
+import { useRailDensity } from '@/lib/railDensity'
 import { useControls } from '@/features/shell/controls'
 
 type TextSize = 'sm' | 'md' | 'lg'
@@ -44,6 +45,7 @@ export function GeneralSettings({
   const { online, locked, submit, snapshot } = useControls()
   const { preference, locales, setLocale, t } = useI18n()
   const { mode: notifyMode, setMode: setNotifyMode } = useNotificationMode()
+  const [railDensity, setRailDensity] = useRailDensity()
   const [envMode, setEnvMode] = useState<EnvMode>(envDefaults.default_env_mode)
   const [runtimeMode, setRuntimeMode] = useState<RuntimeMode>(envDefaults.default_runtime_mode)
   const [worktreeRoot, setWorktreeRoot] = useState(envDefaults.worktree_root)
@@ -165,6 +167,21 @@ export function GeneralSettings({
               </button>
               <button type="button" aria-pressed={textSize === 'lg'} onClick={() => setTextSize('lg')}>
                 {t('settings.textSize.lg')}
+              </button>
+            </div>
+          </div>
+
+          <div className="settings-card-row">
+            <div className="settings-row-info">
+              <strong>{t('settings.sidebarThreads')}</strong>
+              <p>{t('settings.sidebarThreadsDesc')}</p>
+            </div>
+            <div className="settings-segmented" role="group" aria-label={t('settings.sidebarThreads')}>
+              <button type="button" aria-pressed={railDensity === 'compact'} onClick={() => setRailDensity('compact')}>
+                {t('rail.densityCompact')}
+              </button>
+              <button type="button" aria-pressed={railDensity === 'detailed'} onClick={() => setRailDensity('detailed')}>
+                {t('rail.densityDetailed')}
               </button>
             </div>
           </div>

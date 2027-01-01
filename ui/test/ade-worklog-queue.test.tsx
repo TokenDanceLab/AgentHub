@@ -425,6 +425,195 @@ describe('ExecutionPane active composer & engine queue', () => {
     expect(onError).toHaveBeenCalled()
     expect(screen.getByText('Editing')).toBeTruthy()
   })
+
+  test('collapses multiple queued follow-ups to the first item and expands all on demand', async () => {
+    vi.spyOn(api, 'output').mockResolvedValue({ run_id: 'r1', content: '', truncated: false })
+    const deleteSpy = vi.spyOn(api, 'deleteQueuedTurn').mockResolvedValue({ ok: true })
+    const detail = queuedDetail()
+    const base = detail.queue![0]
+    detail.queue = [
+      { ...base, queue_id: 'q0', position: 1, instruction: 'First queued step' },
+      { ...base, queue_id: 'q1', position: 2, instruction: 'Second queued step' },
+      { ...base, queue_id: 'q2', position: 3, instruction: 'Third queued step' },
+    ]
+
+    render(
+      <PromptDrafts>
+        <ExecutionPane
+          detail={detail}
+          harnesses={harnesses}
+          defaultHarnessId="claude-acp"
+          online={true}
+          desktop={true}
+          liveDelta={null}
+          onChanged={() => {}}
+          onError={() => {}}
+        />
+      </PromptDrafts>,
+    )
+
+    expect(screen.getByText('Queued next (3)')).toBeTruthy()
+    expect(screen.getByText('First queued step')).toBeTruthy()
+    expect(screen.queryByText('Second queued step')).toBeNull()
+    expect(screen.queryByText('Third queued step')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Collapse queue' })).toBeNull()
+
+    const toggle = screen.getByRole('button', { name: '+2 more' })
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(toggle)
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(toggle.textContent).toContain('Collapse queue')
+    expect(screen.getByText('Second queued step')).toBeTruthy()
+    expect(screen.getByText('Third queued step')).toBeTruthy()
+
+    const removeButtons = screen.getAllByLabelText('Remove queued message')
+    expect(removeButtons).toHaveLength(3)
+    fireEvent.click(removeButtons[2])
+    await waitFor(() => expect(deleteSpy).toHaveBeenCalledWith('t1', 'q2'))
+
+    fireEvent.click(toggle)
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByText('Third queued step')).toBeNull()
+  })
+
+  test('keeps the queued item being edited visible while the queue is collapsed', async () => {
+    vi.spyOn(api, 'output').mockResolvedValue({ run_id: 'r1', content: '', truncated: false })
+    const detail = queuedDetail()
+    const base = detail.queue![0]
+    detail.queue = [
+      { ...base, queue_id: 'q0', position: 1, instruction: 'First queued step' },
+      { ...base, queue_id: 'q1', position: 2, instruction: 'Second queued step' },
+    ]
+
+    render(
+      <PromptDrafts>
+        <ExecutionPane
+          detail={detail}
+          harnesses={harnesses}
+          defaultHarnessId="claude-acp"
+          online={true}
+          desktop={true}
+          liveDelta={null}
+          onChanged={() => {}}
+          onError={() => {}}
+        />
+      </PromptDrafts>,
+    )
+
+    const toggle = screen.getByRole('button', { name: '+1 more' })
+    fireEvent.click(toggle)
+    fireEvent.click(screen.getAllByLabelText('Edit queued message')[1])
+    fireEvent.click(toggle)
+
+    const queuedTexts = () => Array.from(document.querySelectorAll('.queue-row-text')).map(el => el.textContent)
+    expect(queuedTexts()).toEqual(['Second queued step'])
+    expect(screen.getByText('Editing')).toBeTruthy()
+  })
+
+  test('shows a single queued follow-up without an expand toggle', () => {
+    vi.spyOn(api, 'output').mockResolvedValue({ run_id: 'r1', content: '', truncated: false })
+    render(
+      <PromptDrafts>
+        <ExecutionPane
+          detail={queuedDetail()}
+          harnesses={harnesses}
+          defaultHarnessId="claude-acp"
+          online={true}
+          desktop={true}
+          liveDelta={null}
+          onChanged={() => {}}
+          onError={() => {}}
+        />
+      </PromptDrafts>,
+    )
+
+    expect(screen.getByText('Existing queued step')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /more|Collapse queue/ })).toBeNull()
+  })
+
+  test('keeps completed turn headers quiet and surfaces only model changes plus tooltip details', async () => {
+    vi.spyOn(api, 'output').mockResolvedValue({ run_id: 'r1', content: '', truncated: false })
+    const detail = queuedDetail()
+    detail.queue = []
+    detail.allowed_actions = ['start_run', 'cancel_run']
+    detail.runs = [
+      {
+        run_id: 'r1',
+        thread_id: 't1',
+        attempt: 1,
+        kind: 'agent',
+        harness_id: 'claude-acp',
+        model: 'opus',
+        reasoning_effort: 'medium',
+        instruction: 'First',
+        state: 'completed',
+        resource_state: 'quiescent',
+        created_at: 1000,
+        finished_at: 5000,
+      },
+      {
+        run_id: 'r2',
+        thread_id: 't1',
+        attempt: 2,
+        kind: 'agent',
+        harness_id: 'claude-acp',
+        model: 'sonnet',
+        reasoning_effort: 'high',
+        instruction: 'Second',
+        state: 'completed',
+        resource_state: 'quiescent',
+        created_at: 6000,
+        finished_at: 63000,
+      },
+      {
+        run_id: 'r3',
+        thread_id: 't1',
+        attempt: 3,
+        kind: 'agent',
+        harness_id: 'claude-acp',
+        model: 'sonnet',
+        reasoning_effort: 'high',
+        instruction: 'Third',
+        state: 'failed',
+        resource_state: 'quiescent',
+        error_message: 'worker crashed',
+        created_at: 70000,
+        finished_at: 71000,
+      },
+    ]
+
+    render(
+      <PromptDrafts>
+        <ExecutionPane
+          detail={detail}
+          harnesses={harnesses}
+          defaultHarnessId="claude-acp"
+          online={true}
+          desktop={true}
+          liveDelta={null}
+          onChanged={() => {}}
+          onError={() => {}}
+        />
+      </PromptDrafts>,
+    )
+
+    await waitFor(() => expect(document.querySelectorAll('.turn-heading')).toHaveLength(3))
+    const headings = Array.from(document.querySelectorAll('.turn-heading'))
+
+    expect(headings[0].querySelector('.text-success')).toBeNull()
+    expect(headings[0].textContent).not.toContain('Claude Opus')
+    expect(headings[0].textContent).not.toContain('Medium')
+    expect(headings[0].getAttribute('title')).toBe('Claude Opus · Medium · 4s')
+
+    expect(headings[1].textContent).toContain('Claude Sonnet')
+    expect(headings[1].textContent).not.toContain('High')
+    expect(headings[1].getAttribute('title')).toBe('Claude Sonnet · High · 57s')
+
+    expect(headings[2].textContent).toContain('Failed')
+    expect(headings[2].querySelector('.text-destructive')).toBeTruthy()
+    expect(screen.getByText('worker crashed')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Reuse prompt from turn 3' })).toBeTruthy()
+  })
 })
 
 function RuntimeModeHarness({
@@ -702,7 +891,7 @@ describe('useComposer runtime mode', () => {
       instruction: 'updated text',
       runtime_mode: 'auto_edit',
     })))
-    expect(screen.getByTestId('runtime-mode').textContent).toBe('full_access')
+    await waitFor(() => expect(screen.getByTestId('runtime-mode').textContent).toBe('full_access'))
   })
 })
 

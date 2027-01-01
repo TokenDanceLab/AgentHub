@@ -1,6 +1,6 @@
 // Adapted from Vercel AI Elements prompt-input. Local changes and Apache-2.0 terms in LICENSE.
-import { useEffect, useId, useMemo, useRef, useState, type ComponentProps, type HTMLAttributes, type ReactNode, type RefObject } from 'react'
-import { ArrowUp, CornerDownRight, Paperclip, RotateCcw, Shield, Square } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type ComponentProps, type HTMLAttributes, type ReactNode, type RefObject } from 'react'
+import { ArrowUp, CornerDownRight, Paperclip, Plus, RotateCcw, Shield, Square, X } from 'lucide-react'
 import { AttachmentTray, type AttachedFile } from '@/components/ai-elements/AttachmentTray'
 import { ComposerMenus } from '@/components/ai-elements/ComposerMenus'
 import { ModelPicker, type FavoriteModel } from '@/components/ai-elements/ModelPicker'
@@ -8,11 +8,14 @@ import {
   applyMentionInsert, applySkillInsert, detectMentionTrigger, detectSkillTrigger, detectSlashTrigger,
   filterSkills, filterSlashCommands, stepPromptHistory, type HistoryNavState, type SlashAction,
 } from '@/components/ai-elements/composerTriggers'
-import { Button, Textarea, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui'
+import {
+  Button, Popover, PopoverContent, PopoverTrigger, Textarea, Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+} from '@/components/ui'
 import { i18nStore, translate, useI18n } from '@/i18n'
 import { cn } from '@/lib/utils'
 import type { AgentCommand, Harness, HarnessProbeResult, Run, RuntimeMode, SkillSummary } from '@/types/protocol'
 import type { usePromptDraft } from './PromptDrafts'
+import './prompt-input.css'
 
 export type { AttachedFile, SlashAction }
 
@@ -139,7 +142,7 @@ export function PromptInput({
 }: Props) {
   const { t } = useI18n()
   const { draft, edit, send } = prompt
-  const hintId = useId()
+  const [plusOpen, setPlusOpen] = useState(false)
   const [cursor, setCursor] = useState(0)
   const [menuDismissed, setMenuDismissed] = useState(false)
   const [menuIndex, setMenuIndex] = useState(0)
@@ -180,10 +183,12 @@ export function PromptInput({
     return list
   }, [history])
 
-  let hint = ''
-  if (previous && canStart) {
-    if (!resume) hint = t('composer.hintFreshSession')
-    else if (isStoppedTurn(previous)) hint = t('composer.hintResumeSession')
+  function setResume(next: boolean) {
+    if (!harness) return
+    const choices = new Map(draft.resume)
+    if (next) choices.delete(harness.id)
+    else choices.set(harness.id, false)
+    edit({ resume: choices })
   }
 
   const hasContent = !!draft.text.trim() || attachments.length > 0
@@ -426,7 +431,6 @@ export function PromptInput({
         <Textarea
           ref={inputRef}
           aria-label={t('composer.messageLabel')}
-          aria-describedby={hint ? hintId : undefined}
           rows={2}
           onPaste={event => {
             if (!onUploadAttachment || !canEditText) return
@@ -524,34 +528,84 @@ export function PromptInput({
             if (!event.repeat && ready) event.currentTarget.form?.requestSubmit()
           }}
         />
-        {hint && <p id={hintId} role="status" className="mt-1 px-1.5 text-xs text-muted-foreground">{hint}</p>}
         <div className="composer-footer">
           {onUploadAttachment && (
-            <>
-              <input
-                ref={fileInputRef}
-                type="file"
-                multiple
-                className="sr-only"
-                aria-hidden="true"
-                tabIndex={-1}
-                onChange={e => {
-                  if (e.target.files?.length) void handleAttachFiles(e.target.files)
-                  e.target.value = ''
-                }}
-              />
-              <Button
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              className="sr-only"
+              aria-hidden="true"
+              tabIndex={-1}
+              onChange={e => {
+                if (e.target.files?.length) void handleAttachFiles(e.target.files)
+                e.target.value = ''
+              }}
+            />
+          )}
+          {(onUploadAttachment || (resumable && !active)) && (
+            <Popover open={plusOpen} onOpenChange={setPlusOpen}>
+              <PopoverTrigger asChild>
+                <Button
+                  type="button"
+                  size="icon-xs"
+                  variant="ghost"
+                  disabled={!canEditText}
+                  aria-label={t('composer.attachLabel')}
+                  title={t('composer.attachTooltip')}
+                >
+                  <Plus size={15}/>
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent side="top" align="start" className="w-56 p-1">
+                <div role="menu" className="flex flex-col gap-0.5">
+                  {onUploadAttachment && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="composer-plus-item"
+                      onClick={() => {
+                        setPlusOpen(false)
+                        fileInputRef.current?.click()
+                      }}
+                    >
+                      <Paperclip size={13}/>
+                      <span>{t('composer.attachLabel')}</span>
+                    </button>
+                  )}
+                  {resumable && !active && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="composer-plus-item"
+                      disabled={!canStart}
+                      onClick={() => {
+                        setPlusOpen(false)
+                        setResume(!resume)
+                      }}
+                    >
+                      <RotateCcw size={13}/>
+                      <span>{resume ? t('composer.freshSessionAction') : t('composer.resume')}</span>
+                    </button>
+                  )}
+                </div>
+              </PopoverContent>
+            </Popover>
+          )}
+          {resumable && !active && !resume && (
+            <span className="fresh-session-chip">
+              <span>{t('composer.freshSessionBadge')}</span>
+              <button
                 type="button"
-                size="icon-xs"
-                variant="ghost"
-                disabled={!canEditText}
-                aria-label={t('composer.attachLabel')}
-                title={t('composer.attachTooltip')}
-                onClick={() => fileInputRef.current?.click()}
+                className="fresh-session-chip-dismiss"
+                aria-label={t('composer.resume')}
+                title={t('composer.resume')}
+                disabled={!canStart}
+                onClick={() => setResume(true)}
               >
-                <Paperclip size={13}/>
-              </Button>
-            </>
+                <X size={11}/>
+              </button>
+            </span>
           )}
 
           <div className="ml-auto flex items-center gap-1.5">
@@ -574,22 +628,6 @@ export function PromptInput({
               onProbeHarness={onProbeHarness}
               onManageAgents={onManageAgents}
             />
-            {resumable && !active && (
-              <button
-                type="button"
-                role="switch"
-                aria-checked={resume}
-                aria-describedby={hint ? hintId : undefined}
-                disabled={!canStart}
-                title={resume ? t('composer.resumeOnTitle') : t('composer.resumeOffTitle')}
-                className="resume-pill"
-                onClick={() => edit({ resume: new Map(draft.resume).set(harness.id, !resume) })}
-              >
-                <RotateCcw size={12}/>
-                <span>{resume ? t('composer.resume') : t('composer.fresh')}</span>
-              </button>
-            )}
-
             {active ? (
               <>
                 {readyToQueue && (
