@@ -1,11 +1,34 @@
 import { useEffect, useState } from 'react'
-import { Bell, BellOff, BellRing, Check, FolderOpen, GitBranch, Globe, Laptop, Moon, Shield, Sun } from 'lucide-react'
-import { Button, Input } from '@/components/ui'
+import { Bell, BellOff, BellRing, Check, FolderOpen, GitBranch, Globe, Laptop, Moon, RotateCcw, Shield, Sun } from 'lucide-react'
+import { Badge, Button, Input } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import { api, type EnvMode, type EnvironmentSettings, type RuntimeMode } from '@/lib/api'
 import { pickDirectory } from '@/lib/host'
 import { useNotificationMode } from '@/lib/notifications'
 import { useControls } from '@/features/shell/controls'
+
+type TextSize = 'sm' | 'md' | 'lg'
+
+const TEXT_SIZE_KEY = 'agenthub.textSize'
+
+function loadTextSize(): TextSize {
+  try {
+    const saved = localStorage.getItem(TEXT_SIZE_KEY)
+    if (saved === 'sm' || saved === 'md' || saved === 'lg') return saved
+  } catch {
+    // Ignore storage unavailability in sandboxed contexts.
+  }
+  return 'md'
+}
+
+function applyTextSize(size: TextSize) {
+  if (typeof document !== 'undefined') {
+    document.documentElement.dataset.textSize = size
+  }
+}
+
+const initialTextSize = loadTextSize()
+applyTextSize(initialTextSize)
 
 export function GeneralSettings({
   envDefaults,
@@ -18,14 +41,28 @@ export function GeneralSettings({
   dark: boolean
   onSetDark: (dark: boolean) => void
 }) {
-  const { online, locked, submit } = useControls()
+  const { online, locked, submit, snapshot } = useControls()
   const { preference, locales, setLocale, t } = useI18n()
   const { mode: notifyMode, setMode: setNotifyMode } = useNotificationMode()
   const [envMode, setEnvMode] = useState<EnvMode>(envDefaults.default_env_mode)
   const [runtimeMode, setRuntimeMode] = useState<RuntimeMode>(envDefaults.default_runtime_mode)
   const [worktreeRoot, setWorktreeRoot] = useState(envDefaults.worktree_root)
   const [branchPrefix, setBranchPrefix] = useState(envDefaults.branch_prefix || 'agenthub/')
+  const [textSize, setTextSize] = useState<TextSize>(initialTextSize)
   const [savedFlag, setSavedFlag] = useState(false)
+
+  const activeProjects = (snapshot?.projects ?? []).filter(p => p.state !== 'archived').length
+  const activeThreads = (snapshot?.threads ?? []).filter(th => th.state !== 'archived').length
+  const activeWorktrees = (snapshot?.threads ?? []).filter(th => th.state !== 'archived' && th.env_mode === 'worktree').length
+
+  useEffect(() => {
+    applyTextSize(textSize)
+    try {
+      localStorage.setItem(TEXT_SIZE_KEY, textSize)
+    } catch {
+      // Ignore storage unavailability in sandboxed contexts.
+    }
+  }, [textSize])
 
   useEffect(() => {
     setEnvMode(envDefaults.default_env_mode)
@@ -59,6 +96,15 @@ export function GeneralSettings({
   async function browseDir() {
     const picked = await pickDirectory(t('settings.project.chooseWorktreeDir'))
     if (picked) setWorktreeRoot(picked)
+  }
+
+  function resetDefaults() {
+    setEnvMode('local')
+    setRuntimeMode('auto_edit')
+    setWorktreeRoot('')
+    setBranchPrefix('agenthub/')
+    setTextSize('md')
+    setLocale('auto')
   }
 
   return (
@@ -99,6 +145,24 @@ export function GeneralSettings({
               </button>
               <button type="button" aria-pressed={!dark} onClick={() => onSetDark(false)}>
                 <Sun size={13}/> {t('settings.light')}
+              </button>
+            </div>
+          </div>
+
+          <div className="settings-card-row">
+            <div className="settings-row-info">
+              <strong>{t('settings.textSize')}</strong>
+              <p>{t('settings.textSizeDesc')}</p>
+            </div>
+            <div className="settings-segmented" role="group" aria-label={t('settings.textSize')}>
+              <button type="button" aria-pressed={textSize === 'sm'} onClick={() => setTextSize('sm')}>
+                {t('settings.textSize.sm')}
+              </button>
+              <button type="button" aria-pressed={textSize === 'md'} onClick={() => setTextSize('md')}>
+                {t('settings.textSize.md')}
+              </button>
+              <button type="button" aria-pressed={textSize === 'lg'} onClick={() => setTextSize('lg')}>
+                {t('settings.textSize.lg')}
               </button>
             </div>
           </div>
@@ -220,8 +284,25 @@ export function GeneralSettings({
         </div>
       </section>
 
+      <section className="settings-section">
+        <h2 className="settings-section-title">{t('settings.storage')}</h2>
+        <p className="settings-section-desc">{t('settings.storageDesc')}</p>
+        <div className="settings-card">
+          <div className="settings-card-row">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant="secondary">{t('settings.storage.projects', { count: activeProjects })}</Badge>
+              <Badge variant="secondary">{t('settings.storage.threads', { count: activeThreads })}</Badge>
+              <Badge variant="secondary">{t('settings.storage.worktrees', { count: activeWorktrees })}</Badge>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <div className="settings-actions">
         <Button type="submit" disabled={locked || !online || !dirty}>{t('settings.saveChanges')}</Button>
+        <Button type="button" size="sm" variant="ghost" onClick={resetDefaults}>
+          <RotateCcw size={13}/> {t('settings.resetDefaults')}
+        </Button>
         {savedFlag && (
           <span role="status" className="inline-flex items-center gap-1 text-xs text-success">
             <Check size={13}/> {t('settings.saved')}

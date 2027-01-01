@@ -157,6 +157,10 @@
     scrollbar-color: var(--border-strong) transparent;
   }
 
+  html {
+    font-size: 16px;
+  }
+
   html,
   body,
   #root {
@@ -165,7 +169,6 @@
     background-color: var(--background);
     color: var(--foreground);
     font-family: var(--font-sans);
-    font-size: 16px;
     letter-spacing: -0.011em;
     caret-color: var(--primary);
     line-height: 1.5;
@@ -208,6 +211,14 @@
       background: var(--subtle-foreground);
     }
   }
+}
+
+html[data-text-size="sm"] {
+  font-size: 14.5px;
+}
+
+html[data-text-size="lg"] {
+  font-size: 17.5px;
 }
 
 .app-drag {

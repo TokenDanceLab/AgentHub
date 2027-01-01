@@ -1,6 +1,9 @@
 package main
 
 import (
+	"path/filepath"
+	"strings"
+
 	"github.com/TokenDanceLab/AgentHub/engine/internal/app"
 	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
 	"github.com/TokenDanceLab/AgentHub/engine/internal/eventbus"
@@ -14,7 +17,7 @@ type checkTemplate = app.CheckTemplate
 type engineServiceOptions = app.ServiceOptions
 type engineService = app.Service
 
-func newEngineService(opts engineServiceOptions) (*engineService, error) {
+func newEngineService(opts engineServiceOptions, dataDir ...string) (*engineService, error) {
 	if opts.Workspace == nil {
 		opts.Workspace = workspace.New(workspace.Config{})
 	}
@@ -29,6 +32,11 @@ func newEngineService(opts engineServiceOptions) (*engineService, error) {
 			func(sup domain.SupervisorFactory, env harness.EnvBuilder) domain.HarnessDriver {
 				return cli.NewDriver(sup, env)
 			},
+		}
+	}
+	if opts.ProbeCachePath == "" && len(dataDir) > 0 {
+		if dir := strings.TrimSpace(dataDir[0]); dir != "" {
+			opts.ProbeCachePath = filepath.Join(dir, harness.ProbeCacheFile)
 		}
 	}
 	return app.NewService(opts)

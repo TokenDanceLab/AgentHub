@@ -51,6 +51,7 @@ type ServiceOptions struct {
 	DriverFactories []DriverFactory
 	ExtraDrivers    []domain.HarnessDriver
 	ScratchRoot     string
+	ProbeCachePath  string
 }
 
 type scopeProvider interface {
@@ -131,8 +132,9 @@ type Service struct {
 	runsMu sync.Mutex
 	runs   map[string]activeRun
 
-	probeMu    sync.RWMutex
-	probeCache map[string]domain.ProbeResult
+	probeMu        sync.RWMutex
+	probeCache     map[string]domain.ProbeResult
+	probeCachePath string
 
 	wg sync.WaitGroup
 }
@@ -191,6 +193,7 @@ func NewService(opts ServiceOptions) (*Service, error) {
 	svc.checks = checks
 	svc.threadLocks = make(map[string]*sync.Mutex)
 	svc.probeCache = make(map[string]domain.ProbeResult)
+	svc.probeCachePath = strings.TrimSpace(opts.ProbeCachePath)
 	svc.broker = harness.NewInteractionBroker(opts.Store, func(inter domain.Interaction) {
 		svc.publish(domain.LiveEvent{
 			Kind:      "change",
@@ -202,7 +205,21 @@ func NewService(opts ServiceOptions) (*Service, error) {
 	if env, err := opts.Store.GetEnvironment(context.Background()); err == nil && len(env.Settings.CustomHarnesses) > 0 {
 		_ = svc.harnesses.SetCustomProfiles(env.Settings.CustomHarnesses)
 	}
+	if !isDemoHarness(svc.harnesses.List()) {
+		home, _ := os.UserHomeDir()
+		cached := harness.LoadProbeCache(svc.probeCachePath)
+		svc.probeCache = svc.harnesses.HydrateFromLocalConfig(home, svc.harnesses.InstalledMap(), cached)
+	}
 	return svc, nil
+}
+
+func isDemoHarness(profiles []domain.HarnessProfile) bool {
+	for _, p := range profiles {
+		if p.ID == "demo" || p.Protocol == "demo" {
+			return true
+		}
+	}
+	return false
 }
 
 type activeRun struct {
@@ -350,7 +367,17 @@ func (s *Service) ProbeHarness(ctx context.Context, harnessID string) (domain.Pr
 	}
 	s.probeMu.Lock()
 	s.probeCache[harnessID] = res
+	var snapshot map[string]domain.ProbeResult
+	if res.Available && s.probeCachePath != "" {
+		snapshot = make(map[string]domain.ProbeResult, len(s.probeCache))
+		for k, v := range s.probeCache {
+			snapshot[k] = v
+		}
+	}
 	s.probeMu.Unlock()
+	if snapshot != nil {
+		_ = harness.SaveProbeCache(s.probeCachePath, snapshot)
+	}
 	s.publish(domain.LiveEvent{Kind: "change", EventType: "harness.probed"})
 	return res, err
 }

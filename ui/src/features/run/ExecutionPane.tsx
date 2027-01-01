@@ -482,23 +482,31 @@ function UserMessage({ text, onPreviewFile }: { text: string; onPreviewFile?: (p
   const parts = useMemo(() => (onPreviewFile ? splitUserMessage(text) : null), [text, onPreviewFile])
   return (
     <Message from="user">
-      <MessageContent className="user-bubble">
-        {parts
-          ? parts.map((part, index) =>
-              part.kind === 'mention' ? (
-                <button
-                  key={index}
-                  type="button"
-                  className="user-file-pill"
-                  title={t('thread.previewFileTooltip', { path: part.path })}
-                  onClick={() => onPreviewFile?.(part.path)}
-                >@{part.path}</button>
-              ) : (
-                <span key={index}>{part.value}</span>
-              ),
-            )
-          : text}
-      </MessageContent>
+      <div className="user-message-row">
+        <CopyButton
+          value={text}
+          label={t('thread.copyResponse')}
+          size="icon-xs"
+          className="user-copy"
+        />
+        <MessageContent className="user-bubble">
+          {parts
+            ? parts.map((part, index) =>
+                part.kind === 'mention' ? (
+                  <button
+                    key={index}
+                    type="button"
+                    className="user-file-pill"
+                    title={t('thread.previewFileTooltip', { path: part.path })}
+                    onClick={() => onPreviewFile?.(part.path)}
+                  >@{part.path}</button>
+                ) : (
+                  <span key={index}>{part.value}</span>
+                ),
+              )
+            : text}
+        </MessageContent>
+      </div>
     </Message>
   )
 }

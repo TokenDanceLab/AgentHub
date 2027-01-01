@@ -105,6 +105,15 @@ func UIFS() fs.FS {
 	return server.EmbeddedUIFS()
 }
 
+func hasDemoProfile(profiles []domain.HarnessProfile) bool {
+	for _, p := range profiles {
+		if p.ID == "demo" || p.Protocol == "demo" {
+			return true
+		}
+	}
+	return false
+}
+
 func Start(ctx context.Context, opts Options) (*Instance, error) {
 	return startInternal(ctx, opts, nil, nil, nil)
 }
@@ -197,12 +206,17 @@ func startInternal(
 	ws := workspace.New(workspace.Config{
 		AttachmentRoot: filepath.Join(dataDir, "attachments"),
 	})
+	probeCachePath := ""
+	if !hasDemoProfile(profiles) {
+		probeCachePath = filepath.Join(dataDir, harness.ProbeCacheFile)
+	}
 	svc, err := app.NewService(app.ServiceOptions{
-		Store:     st,
-		Adapter:   adapter,
-		Workspace: ws,
-		Events:    eventbus.New(),
-		Profiles:  profiles,
+		Store:          st,
+		Adapter:        adapter,
+		Workspace:      ws,
+		Events:         eventbus.New(),
+		Profiles:       profiles,
+		ProbeCachePath: probeCachePath,
 		DriverFactories: []app.DriverFactory{
 			func(sup domain.SupervisorFactory, env harness.EnvBuilder) domain.HarnessDriver {
 				return acp.NewDriver(sup, env)

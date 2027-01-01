@@ -9,10 +9,24 @@ import { formatEffortName, formatModelName } from '@/lib/modelFormat'
 import { formatShortcut } from '@/lib/platform'
 import { cn } from '@/lib/utils'
 import { useControls } from '@/features/shell/controls'
-import { useI18n } from '@/i18n'
+import { useI18n, type MessageKey } from '@/i18n'
 
 function agentName(h: Harness): string {
   return (h.display_name || h.id).replace(/\s*\(ACP\)$/i, '')
+}
+
+type Translate = (key: MessageKey, vars?: Record<string, string | number>) => string
+
+function formatAge(probedAt: number, t: Translate): string {
+  const sec = Math.max(0, Math.floor((Date.now() - probedAt) / 1000))
+  if (sec < 60) return t('rail.time.now')
+  const min = Math.floor(sec / 60)
+  if (min < 60) return t('rail.time.m', { n: min })
+  const hr = Math.floor(min / 60)
+  if (hr < 24) return t('rail.time.h', { n: hr })
+  const day = Math.floor(hr / 24)
+  if (day < 30) return t('rail.time.d', { n: day })
+  return t('rail.time.mo', { n: Math.floor(day / 30) })
 }
 
 export function AgentsSettings({
@@ -128,6 +142,8 @@ export function AgentsSettings({
   const activeOnPath = activeHarness ? installed?.[activeHarness.id] : undefined
   const activeEnabled = activeHarness ? isAgentEnabled(activeHarness.id) : false
   const activeChecking = activeHarness ? probingHarnessId === activeHarness.id : false
+  const activeProbedAt = activeProbe?.probed_at && activeProbe.probed_at > 0 ? activeProbe.probed_at : 0
+  const activeLocalConfigOnly = !!activeProbe?.available && activeProbedAt === 0 && activeProbe?.reason === 'local_config'
 
   // Selective on-demand discovery: auto-probe ONLY the currently viewed installed agent once,
   // matching ModelPicker behavior without bulk-probing unselected siblings.
@@ -348,8 +364,16 @@ export function AgentsSettings({
                         <Badge variant="outline">{t('settings.agents.notOnPath')}</Badge>
                       )}
                     </div>
-                    {activeProbe?.version && (
-                      <p className="mt-0.5 text-[11px] text-subtle-foreground">{activeProbe.version}</p>
+                    {(activeProbe?.version || activeProbedAt > 0 || activeLocalConfigOnly) && (
+                      <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-subtle-foreground">
+                        {activeProbe?.version && <span>{activeProbe.version}</span>}
+                        {activeProbedAt > 0 && (
+                          <Badge variant="secondary" className="text-[10px]">
+                            {t('settings.agents.cachedAt', { age: formatAge(activeProbedAt, t) })}
+                          </Badge>
+                        )}
+                        {activeLocalConfigOnly && <span>{t('settings.agents.localConfigOnly')}</span>}
+                      </div>
                     )}
                   </div>
                 </div>
@@ -401,7 +425,7 @@ export function AgentsSettings({
                         : activeChecking
                           ? t('settings.agents.discoveringLevels')
                           : activeProbe
-                            ? <HarnessProbeInfo result={activeProbe}/>
+                            ? <HarnessProbeInfo result={activeLocalConfigOnly ? { ...activeProbe, reason: '' } : activeProbe}/>
                             : activeOnPath === false
                               ? t('settings.agents.exeNotFound')
                               : t('settings.agents.installedHint')}
