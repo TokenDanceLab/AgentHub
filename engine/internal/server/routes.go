@@ -128,7 +128,7 @@ func (s *Server) routes() *http.ServeMux {
 			writeJSON(w, http.StatusOK, nil, err)
 			return
 		}
-		f, err := os.Open(abs) // #nosec G304 -- resolved inside authorized workspace by service.
+		f, err := os.Open(abs) // #nosec G304,G703 -- resolved inside authorized workspace by service.
 		if err != nil {
 			reject(w, domain.ErrCodeNotFound)
 			return
@@ -217,7 +217,7 @@ func (s *Server) routes() *http.ServeMux {
 				writeJSON(w, http.StatusOK, nil, err)
 				return
 			}
-			f, err := os.Open(abs) // #nosec G304 -- resolved inside isolated engine attachment store.
+			f, err := os.Open(abs) // #nosec G304,G703 -- resolved inside isolated engine attachment store.
 			if err != nil {
 				reject(w, domain.ErrCodeNotFound)
 				return

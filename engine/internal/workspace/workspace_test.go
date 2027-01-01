@@ -159,8 +159,17 @@ func TestAttachmentsStayIsolatedOutsideWorkspace(t *testing.T) {
 		t.Fatalf("save attachment: %v", err)
 	}
 	// Stored strictly under engine's attachment root, never inside userWorkspace.
-	if strings.HasPrefix(att.Path, userWorkspace) || !strings.HasPrefix(att.Path, attachRoot) {
-		t.Fatalf("attachment path must stay outside user workspace: %s", att.Path)
+	// Canonicalize temp roots so Windows 8.3 short paths (RUNNER~1) and macOS /var symlinks match EvalSymlinks output.
+	canonWorkspace := userWorkspace
+	if eval, evalErr := filepath.EvalSymlinks(userWorkspace); evalErr == nil {
+		canonWorkspace = eval
+	}
+	canonAttachRoot := attachRoot
+	if eval, evalErr := filepath.EvalSymlinks(attachRoot); evalErr == nil {
+		canonAttachRoot = eval
+	}
+	if strings.HasPrefix(att.Path, canonWorkspace) || !strings.HasPrefix(att.Path, canonAttachRoot) {
+		t.Fatalf("attachment path must stay outside user workspace: path=%s attachRoot=%s", att.Path, canonAttachRoot)
 	}
 	entries, err := os.ReadDir(userWorkspace)
 	if err != nil || len(entries) != 0 {

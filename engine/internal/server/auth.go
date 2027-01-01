@@ -125,7 +125,11 @@ func (s *Server) signedSession(ctx context.Context, now time.Time) (string, erro
 		return "", err
 	}
 	raw := make([]byte, sessionValueSize)
-	binary.BigEndian.PutUint64(raw[:8], uint64(now.Add(sessionTTL).Unix()))
+	exp := now.Add(sessionTTL).Unix()
+	if exp < 0 {
+		exp = 0
+	}
+	binary.BigEndian.PutUint64(raw[:8], uint64(exp))
 	envTag := hmacSHA256(s.sessionKey, "agenthub-session-env-v1\x00", envID)
 	copy(raw[8:16], envTag[:sessionEnvTagSize])
 	mac := hmacSHA256(s.sessionKey, "agenthub-session-v1\x00", string(raw[:16]))
@@ -150,7 +154,11 @@ func (s *Server) sessionValid(ctx context.Context, value string, now time.Time) 
 	if !hmac.Equal(raw[8:16], envTag[:sessionEnvTagSize]) {
 		return false
 	}
-	return now.Unix() < int64(binary.BigEndian.Uint64(raw[:8]))
+	nowSec := now.Unix()
+	if nowSec < 0 {
+		return false
+	}
+	return uint64(nowSec) < binary.BigEndian.Uint64(raw[:8])
 }
 
 func (s *Server) authorize(w http.ResponseWriter, r *http.Request) bool {
