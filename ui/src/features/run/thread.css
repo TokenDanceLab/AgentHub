@@ -1496,6 +1496,208 @@
   font-size: 12px;
 }
 
+/* Delegated child tasks: quiet inline strip above the parent composer */
+.delegation-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 8px;
+  padding: 7px 10px;
+  border-radius: 12px;
+  background: var(--surface-dim);
+}
+.delegation-strip-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 540;
+  color: var(--muted-foreground);
+}
+.delegation-strip-count {
+  margin-left: auto;
+  color: var(--subtle-foreground);
+  font-variant-numeric: tabular-nums;
+}
+.delegation-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.delegation-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 28px;
+  padding: 4px 6px 4px 8px;
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: 12.5px;
+}
+.delegation-state {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+.delegation-state-working { color: var(--primary); }
+.delegation-state-waiting { color: var(--warning); }
+.delegation-state-done { color: var(--success); }
+.delegation-state-failed { color: var(--destructive); }
+.delegation-state-muted { color: var(--subtle-foreground); }
+.delegation-row > img { flex: none; }
+.delegation-title {
+  min-width: 0;
+  max-width: 55%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  font-weight: 520;
+  text-align: left;
+  cursor: pointer;
+}
+.delegation-title:hover {
+  color: var(--primary);
+}
+.delegation-title:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.delegation-summary {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.delegation-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  margin-left: auto;
+}
+.delegation-bring-back {
+  color: var(--muted-foreground);
+}
+.delegation-bring-back:hover:not(:disabled) {
+  color: var(--foreground);
+}
+
+/* Compact Delegate Task dialog */
+.ah-dialog.delegate-dialog {
+  width: min(28rem, calc(100vw - 24px));
+  padding: 16px;
+  border-radius: 14px;
+}
+.delegate-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+}
+.delegate-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.delegate-label {
+  font-size: 11.5px;
+  font-weight: 550;
+  color: var(--muted-foreground);
+}
+.delegate-agent {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 9px;
+  border-radius: 9px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-dim);
+}
+.delegate-agent:focus-within {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px var(--primary-soft);
+}
+.delegate-agent-select {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  outline: none;
+  appearance: none;
+  cursor: pointer;
+}
+.delegate-agent-chevron {
+  flex: none;
+  color: var(--muted-foreground);
+}
+.delegate-empty {
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.delegate-task {
+  min-height: 84px;
+  resize: vertical;
+  line-height: 1.5;
+}
+.delegate-isolation {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--surface-dim);
+  align-self: flex-start;
+}
+.delegate-isolation-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 110ms ease, color 110ms ease;
+}
+.delegate-isolation-option:hover:not(:disabled) {
+  color: var(--foreground);
+}
+.delegate-isolation-option[aria-pressed="true"] {
+  background: var(--surface-elevated);
+  color: var(--foreground);
+}
+.delegate-isolation-option:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+.delegate-isolation-option:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 @container thread (max-width: 530px) {
   .thread-body { padding-inline: 12px; }
   .composer { padding: 10px 9px 8px; border-radius: 14px; }

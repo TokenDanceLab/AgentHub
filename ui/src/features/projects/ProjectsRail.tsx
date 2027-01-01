@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import {
   Check, ChevronRight, CircleDashed, Copy, CornerDownRight, Ellipsis, Folder, FolderGit2, FolderOpen,
-  FolderPlus, Folders, GitBranch, ListFilter, LoaderCircle, PencilLine, Pin, PinOff, Plus, Search, Settings2,
-  ShieldAlert, Sparkles, Terminal, Trash2, TriangleAlert,
+  FolderPlus, Folders, GitBranch, GitFork, ListFilter, LoaderCircle, PencilLine, Pin, PinOff, Plus, Search,
+  Settings2, ShieldAlert, Sparkles, Terminal, Trash2, TriangleAlert,
 } from 'lucide-react'
 import {
   Button, Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, Input,
@@ -412,9 +412,16 @@ export function ProjectsRail({
                     const branchText = thread.env_mode === 'worktree'
                       ? (thread.target_branch || t('draft.worktree'))
                       : ''
-                    const rowTitle = [thread.title, statusText, modelText, branchText].filter(Boolean).join(' · ')
+                    const originKind = child ? (thread.origin_kind === 'delegate' ? 'delegate' : 'fork') : undefined
+                    const originText = originKind === 'delegate'
+                      ? t('rail.originDelegate')
+                      : originKind === 'fork'
+                        ? t('rail.originFork')
+                        : ''
+                    const rowTitle = [thread.title, originText, statusText, modelText, branchText].filter(Boolean).join(' · ')
                     const rowAriaLabel = [
                       thread.title,
+                      originText,
                       statusText,
                       unread ? t('rail.newActivity') : '',
                       modelText,
@@ -464,7 +471,9 @@ export function ProjectsRail({
                               aria-current={selected ? 'true' : undefined}
                             >
                               <div className="thread-row-line">
-                                {child && <CornerDownRight size={11} className="thread-child-icon" aria-hidden="true"/>}
+                                {child && (originKind === 'delegate'
+                                  ? <CornerDownRight size={11} className="thread-child-icon" data-origin="delegate" aria-hidden="true"/>
+                                  : <GitFork size={11} className="thread-child-icon" data-origin="fork" aria-hidden="true"/>)}
                                 <ThreadStatus state={state}/>
                                 <span className="truncate flex-1">{thread.title}</span>
                                 {unread && <span className="thread-unread-dot" aria-hidden="true"/>}

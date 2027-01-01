@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -105,9 +106,10 @@ func openBrowserURL(target string) error {
 }
 
 func runMCPCLI(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	fs := newFlagSet("mcp", "mcp --thread <thread-id> [--data-dir <dir>]")
+	fs := newFlagSet("mcp", "mcp --thread <thread-id> [--collab] [--data-dir <dir>]")
 	dataDir := fs.String("data-dir", defaultDataDir(), "engine data directory")
 	threadID := fs.String("thread", "", "bound thread ID (required)")
+	collab := fs.Bool("collab", false, "serve collaboration tools (delegation, task status, thread read and send)")
 	if code, ok := parseFlags(fs, args, stdout, stderr); !ok {
 		return code
 	}
@@ -124,14 +126,26 @@ func runMCPCLI(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 		_, _ = fmt.Fprintf(stderr, "%v\n", err)
 		return 1
 	}
-	srv, err := mcp.NewServer(thread, newHTTPMCPClient(rt))
-	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "init mcp: %v\n", err)
-		return 1
+	client := newHTTPMCPClient(rt)
+	var serve func(context.Context, io.Reader, io.Writer) error
+	if *collab {
+		srv, initErr := mcp.NewCollabServer(thread, client)
+		if initErr != nil {
+			_, _ = fmt.Fprintf(stderr, "init mcp: %v\n", initErr)
+			return 1
+		}
+		serve = srv.Serve
+	} else {
+		srv, initErr := mcp.NewServer(thread, client)
+		if initErr != nil {
+			_, _ = fmt.Fprintf(stderr, "init mcp: %v\n", initErr)
+			return 1
+		}
+		serve = srv.Serve
 	}
 	sigCtx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := srv.Serve(sigCtx, stdin, stdout); err != nil {
+	if err := serve(sigCtx, stdin, stdout); err != nil {
 		_, _ = fmt.Fprintf(stderr, "mcp serve: %v\n", err)
 		return 1
 	}
@@ -144,6 +158,7 @@ type httpMCPClient struct {
 }
 
 var _ mcp.Client = (*httpMCPClient)(nil)
+var _ mcp.CollabClient = (*httpMCPClient)(nil)
 
 func newHTTPMCPClient(rt runtimeInfo) *httpMCPClient {
 	return &httpMCPClient{
@@ -252,4 +267,111 @@ func (c *httpMCPClient) GetRevisionDiff(ctx context.Context, req domain.DiffRequ
 	}
 	err := c.do(ctx, http.MethodGet, path, nil, &out)
 	return out, err
+}
+
+func (c *httpMCPClient) GetThreadDetail(ctx context.Context, threadID string) (domain.ThreadDetail, error) {
+	var out domain.ThreadDetail
+	err := c.do(ctx, http.MethodGet, "/api/v1/threads/"+url.PathEscape(threadID), nil, &out)
+	return out, err
+}
+
+func (c *httpMCPClient) GetThreadTranscript(ctx context.Context, threadID string, beforeAttempt, limit int) (domain.ThreadTranscript, error) {
+	var out domain.ThreadTranscript
+	q := url.Values{}
+	if beforeAttempt > 0 {
+		q.Set("before_attempt", strconv.Itoa(beforeAttempt))
+	}
+	if limit > 0 {
+		q.Set("limit", strconv.Itoa(limit))
+	}
+	path := "/api/v1/threads/" + url.PathEscape(threadID) + "/transcript"
+	if enc := q.Encode(); enc != "" {
+		path += "?" + enc
+	}
+	err := c.do(ctx, http.MethodGet, path, nil, &out)
+	return out, err
+}
+
+func (c *httpMCPClient) DelegateTask(ctx context.Context, in domain.DelegateTaskInput) (domain.DelegateTaskResult, error) {
+	var out domain.DelegateTaskResult
+	path := "/api/v1/threads/" + url.PathEscape(in.ParentThreadID) + "/delegate"
+	err := c.do(ctx, http.MethodPost, path, in, &out)
+	return out, err
+}
+
+func (c *httpMCPClient) ListChildDelegations(ctx context.Context, parentThreadID string) ([]domain.DelegationSummary, error) {
+	var out struct {
+		Children []domain.DelegationSummary `json:"children"`
+	}
+	path := "/api/v1/threads/" + url.PathEscape(parentThreadID) + "/children"
+	if err := c.do(ctx, http.MethodGet, path, nil, &out); err != nil {
+		return nil, err
+	}
+	if out.Children == nil {
+		out.Children = []domain.DelegationSummary{}
+	}
+	return out.Children, nil
+}
+
+func (c *httpMCPClient) GetDelegationStatus(ctx context.Context, childThreadID string) (domain.DelegationSummary, error) {
+	childID := strings.TrimSpace(childThreadID)
+	if childID == "" {
+		return domain.DelegationSummary{}, domain.NewError(domain.ErrCodeInvalidRequest, "thread_id is required")
+	}
+	var detail domain.ThreadDetail
+	if err := c.do(ctx, http.MethodGet, "/api/v1/threads/"+url.PathEscape(childID), nil, &detail); err != nil {
+		return domain.DelegationSummary{}, err
+	}
+	if parentID := strings.TrimSpace(detail.Thread.ParentThreadID); parentID != "" {
+		children, err := c.ListChildDelegations(ctx, parentID)
+		if err != nil {
+			return domain.DelegationSummary{}, err
+		}
+		for _, child := range children {
+			if child.Thread.ThreadID == childID {
+				return child, nil
+			}
+		}
+	}
+	summary := domain.DelegationSummary{Thread: detail.Thread, WorkState: domain.WorkStateIdle}
+	for i := len(detail.Runs) - 1; i >= 0; i-- {
+		run := detail.Runs[i]
+		if run.Kind != domain.RunKindAgent {
+			continue
+		}
+		latest := run
+		summary.LatestRun = &latest
+		switch run.State {
+		case domain.RunStateQueued, domain.RunStateRunning:
+			summary.WorkState = domain.WorkStateWorking
+		case domain.RunStateWaitingInteraction:
+			summary.WorkState = domain.WorkStateWaitingInteraction
+		case domain.RunStateCompleted:
+			summary.WorkState = domain.WorkStateResultAvailable
+		case domain.RunStateFailed, domain.RunStateInterrupted:
+			summary.WorkState = domain.WorkStateFailed
+		case domain.RunStateCancelled:
+			summary.WorkState = domain.WorkStateCancelled
+		}
+		break
+	}
+	return summary, nil
+}
+
+func (c *httpMCPClient) SendToThread(ctx context.Context, in domain.SendToThreadInput) (domain.SendToThreadResult, error) {
+	var out domain.SendToThreadResult
+	path := "/api/v1/threads/" + url.PathEscape(in.ThreadID) + "/send"
+	err := c.do(ctx, http.MethodPost, path, in, &out)
+	return out, err
+}
+
+func (c *httpMCPClient) CancelThreadTree(ctx context.Context, threadID string) (int, error) {
+	var out struct {
+		CancelledRuns int `json:"cancelled_runs"`
+	}
+	path := "/api/v1/threads/" + url.PathEscape(threadID) + "/cancel-tree"
+	if err := c.do(ctx, http.MethodPost, path, map[string]any{}, &out); err != nil {
+		return 0, err
+	}
+	return out.CancelledRuns, nil
 }

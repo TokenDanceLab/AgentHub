@@ -64,6 +64,10 @@ GET 不带正文。JSON 正文最多 1 MiB，提交单个对象，拒绝未知�
 | `POST /api/v1/threads/{id}/runs` | `harness_id`、`instruction`、`model?`、`reasoning_effort?`、`resume_session?`（同一运行器优先原生续接；换运行器或分叉线程首轮自动注入有界脱敏 `<session_handoff>` / `<forked_context>`；传 `false` 清空上下文）、`runtime_mode?`、`context_refs?`（同项目线程/轮次引用，单轮最多注入 4 条有界脱敏上下文，跨项目返回 403） | 202 `Run` |
 | `POST /api/v1/threads/{id}/fork` | `after_run_id?`（默认最新终态 Agent 轮次，在途返回 409）、`title?`、`env_mode?`、`target_branch?`、`model?`、`reasoning_effort?`、`runtime_mode?`；仅记录谱系不复制历史 Run | 201 `{"thread": Thread}` |
 | `POST /api/v1/threads/{id}/merge-back` | `target_thread_id?`（默认 `parent_thread_id`，跨项目返回 403）、`run_id?`；提炼源线程精简脱敏结论返回可预填至目标线程的 `ContextRef` | 200 `MergeBackResult` |
+| `POST /api/v1/threads/{id}/delegate` | `task`、`title?`、`harness_id?`、`model?`、`reasoning_effort?`、`isolation?`（`shared` / `worktree`）、`target_branch?`、`runtime_mode?`（只缩不扩，越权 403；深度 ≤ 2、活跃子任务 ≤ 8；子运行零父历史隔离） | 201 `{"thread": Thread, "run": Run}` |
+| `GET /api/v1/threads/{id}/children` | 空，列出直接委派子线程的 `work_state`（`working`/`waiting_interaction`/`result_available`/`failed`/`cancelled`/`idle`）、脱敏摘要与触碰文件 | 200 `{"children": DelegationSummary[]}` |
+| `POST /api/v1/threads/{id}/send` | `instruction`、`mode?`（`auto` 空闲直启/繁忙入队，或 `queue`）、`harness_id?`、`model?`、`reasoning_effort?`、`runtime_mode?`（只缩不扩）、`resume_session?`、`context_refs?` | 201 `SendToThreadResult` |
+| `POST /api/v1/threads/{id}/cancel-tree` | 空，取消当前线程及全部活跃委派后代线程的在途 Run | 200 `{"cancelled_runs": number}` |
 | `POST /api/v1/threads/{id}/queue` | `harness_id`、`instruction`、`model?`、`reasoning_effort?`、`resume_session?`、`runtime_mode?`、`context_refs?`（入队校验并随队列持久化至派发） | 201 `QueuedTurn` |
 | `PATCH /api/v1/threads/{id}/queue/{qid}` | `instruction?`、`harness_id?`、`model?`、`reasoning_effort?`、`runtime_mode?`、`context_refs?`（省略保留、`[]` 清空、非空按同项目校验替换） | 200 `QueuedTurn` |
 | `DELETE /api/v1/threads/{id}/queue/{qid}` | 空 | 200 `{"ok":true}` |
@@ -160,7 +164,7 @@ GET 不带正文。JSON 正文最多 1 MiB，提交单个对象，拒绝未知�
 <a id="cli"></a>
 ## CLI 子命令
 
-桌面壳或 `agenthub serve --data-dir <dir> --allow <folder>` 启动后会在数据目录写入 `runtime.json`，同一数据目录上的 `agenthub` 子命令（默认 `--data-dir`，可显式指定）即可脚本化驱动主循环。`agenthub run <dir>` 登记的目录必须在引擎授权范围内：启动时用 `--allow <folder>` 放行（可重复多次），或先在 AgentHub Desktop 中打开过一次该目录，否则引擎返回 `PATH_DENIED`。
+桌面壳或 `agenthub serve --data-dir <dir> --allow <folder>` 启动后会在数据目录写入 `runtime.json`，同一数据目录上的 `agenthub` 子命令（默认 `--data-dir`，可显式指定）即可脚本化驱动主循环。`agenthub mcp --thread <id> --collab` 启动面向线程协作的精简 6 工具 stdio MCP 服务（`list_agents`、`delegate_task`、`task_status`、`task_cancel`、`thread_read`、`thread_send`，不含审批、交付或设置写权限）。`agenthub run <dir>` 登记的目录必须在引擎授权范围内：启动时用 `--allow <folder>` 放行（可重复多次），或先在 AgentHub Desktop 中打开过一次该目录，否则引擎返回 `PATH_DENIED`。
 
 | 命令 | 用途 |
 |---|---|

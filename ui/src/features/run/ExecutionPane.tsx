@@ -5,7 +5,7 @@ import {
 } from 'lucide-react'
 import { HarnessIcon, ModelIcon } from '@/components/HarnessIcon'
 import { ApprovalCard } from '@/components/ai-elements/ApprovalCard'
-import { filterThreads } from '@/components/ai-elements/composerTriggers'
+import { filterThreads, type SlashAction } from '@/components/ai-elements/composerTriggers'
 import { Conversation, ConversationContent, ConversationScrollButton } from '@/components/ai-elements/Conversation'
 import { CopyButton, Message, MessageContent } from '@/components/ai-elements/Message'
 import { usePromptDraftHandoff } from '@/components/ai-elements/PromptDrafts'
@@ -18,6 +18,8 @@ import { api, type ContextRef, type Run, type RunOutputPage, type Thread } from 
 import { formatEffortName, formatModelName } from '@/lib/modelFormat'
 import { useNow } from '@/lib/useNow'
 import type { ExecutionPaneProps } from '@/types/workbench'
+import { DelegateDialog } from './DelegateDialog'
+import { DelegatedTasksStrip } from './DelegatedTasksStrip'
 import { RunOutput } from './RunOutput'
 import { prefersReducedMotion, THREAD_FIND_QUERY_LIMIT } from './threadFind'
 import { useComposer } from './useComposer'
@@ -26,6 +28,7 @@ import './thread.css'
 
 export function ExecutionPane({
   detail,
+  project,
   harnesses,
   threads = [],
   onSendToThread,
@@ -74,9 +77,15 @@ export function ExecutionPane({
     : undefined
   const parentTitle = parentThread?.title.trim() || t('thread.parentThread')
   const canMergeBack = !!parentThread && parentThread.state !== 'archived' && agents.some(item => item.state === 'completed')
+  const provenanceLabel = thread.origin_kind === 'delegate'
+    ? t('thread.delegatedFrom', { title: parentTitle })
+    : t('thread.forkedFrom', { title: parentTitle })
+  const isGitRepo = project?.vcs.kind === 'git' || thread.env_mode === 'worktree'
   const [visible, setVisible] = useState(4)
   const [queueExpanded, setQueueExpanded] = useState(false)
   const [mergingBack, setMergingBack] = useState(false)
+  const [delegateOpen, setDelegateOpen] = useState(false)
+  const [delegationEpoch, setDelegationEpoch] = useState(0)
   const [activeTurnId, setActiveTurnId] = useState<string | undefined>()
   const run = agents.find(r => r.resource_state !== 'quiescent') ?? agents.at(-1)
   const pending = interactions?.filter(i => i.state === 'pending' && i.run_id === run?.run_id)
@@ -145,6 +154,17 @@ export function ExecutionPane({
   const queueCollapsed = queue.length > 1 && !queueExpanded
   const queueFocus = queue.find(item => item.queue_id === composer.editingQueuedId) ?? queue[0]
   const visibleQueue = queueCollapsed ? (queueFocus ? [queueFocus] : []) : queue
+  const slashCommands = useMemo<SlashAction[]>(() => {
+    const delegate: SlashAction[] = online
+      ? [{
+          id: 'delegate',
+          label: t('delegate.commandLabel'),
+          description: t('composer.slash.delegateDesc'),
+          run: () => setDelegateOpen(true),
+        }]
+      : []
+    return [...composer.slashCommands, ...delegate]
+  }, [composer.slashCommands, online, t])
   const scrubberItems = useMemo(
     () =>
       visibleTurns.map((turn, idx) => ({
@@ -245,15 +265,19 @@ export function ExecutionPane({
       <Conversation>
         <ConversationContent>
           {thread.parent_thread_id && (
-            <div className="fork-provenance" data-parent-thread-id={thread.parent_thread_id}>
+            <div
+              className="fork-provenance"
+              data-parent-thread-id={thread.parent_thread_id}
+              data-origin-kind={thread.origin_kind ?? 'fork'}
+            >
               <button
                 type="button"
                 className="fork-provenance-link"
-                title={t('thread.forkedFrom', { title: parentTitle })}
+                title={provenanceLabel}
                 onClick={() => onChooseThread?.(thread.parent_thread_id!)}
               >
                 <span className="fork-provenance-arrow" aria-hidden="true">↳</span>
-                <span className="truncate">{t('thread.forkedFrom', { title: parentTitle })}</span>
+                <span className="truncate">{provenanceLabel}</span>
               </button>
               {canMergeBack && (
                 <Button
@@ -399,6 +423,17 @@ export function ExecutionPane({
       </Conversation>
 
       <div className="composer-wrap">
+        <DelegatedTasksStrip
+          threadId={thread.thread_id}
+          online={online}
+          refreshKey={refreshKey}
+          refreshToken={delegationEpoch}
+          fallbackHarnessId={run?.harness_id ?? defaultHarnessId}
+          onOpenChild={threadId => onChooseThread?.(threadId)}
+          onBringBack={(targetThreadId, ref) => handoff(targetThreadId, ref)}
+          onChanged={onChanged}
+          onError={onError}
+        />
         {pending && pending.length > 0 && (
           <div className="composer-dock">
             {pending.map(item => (
@@ -509,7 +544,8 @@ export function ExecutionPane({
           onManageAgents={onManageAgents}
           searchFiles={online ? composer.searchFiles : undefined}
           onUploadAttachment={online ? composer.uploadAttachment : undefined}
-          slashCommands={composer.slashCommands}
+          slashCommands={slashCommands}
+          onOpenDelegate={() => setDelegateOpen(true)}
           skills={composer.skills}
           threads={threads}
           currentThreadId={thread.thread_id}
@@ -532,6 +568,23 @@ export function ExecutionPane({
         />
         {!online && <span className="sr-only">{t('nav.offline')}</span>}
       </div>
+
+      <DelegateDialog
+        open={delegateOpen}
+        onOpenChange={setDelegateOpen}
+        parentThreadId={thread.thread_id}
+        harnesses={harnesses}
+        enabledHarnessIds={enabledHarnessIds}
+        harnessInstalled={harnessInstalled}
+        initialHarnessId={composer.prompt.draft.selection || run?.harness_id || defaultHarnessId}
+        isGitRepo={isGitRepo}
+        onDelegated={() => {
+          setDelegateOpen(false)
+          setDelegationEpoch(n => n + 1)
+          onChanged()
+        }}
+        onError={onError}
+      />
     </section>
   )
 }

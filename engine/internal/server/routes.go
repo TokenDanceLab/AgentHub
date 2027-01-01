@@ -412,6 +412,46 @@ func (s *Server) routes() *http.ServeMux {
 		out, err := svc.MergeBackContext(r.Context(), in)
 		writeJSON(w, http.StatusOK, out, err)
 	})
+	mux.HandleFunc("POST /api/v1/threads/{id}/delegate", func(w http.ResponseWriter, r *http.Request) {
+		var in domain.DelegateTaskInput
+		if !decode(w, r, &in) {
+			return
+		}
+		if in.ParentThreadID != "" && in.ParentThreadID != r.PathValue("id") {
+			reject(w, domain.ErrCodeInvalidRequest)
+			return
+		}
+		in.ParentThreadID = r.PathValue("id")
+		out, err := svc.DelegateTask(r.Context(), in)
+		writeJSON(w, http.StatusCreated, out, err)
+	})
+	mux.HandleFunc("GET /api/v1/threads/{id}/children", func(w http.ResponseWriter, r *http.Request) {
+		children, err := svc.ListChildDelegations(r.Context(), r.PathValue("id"))
+		if children == nil {
+			children = []domain.DelegationSummary{}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"children": children}, err)
+	})
+	mux.HandleFunc("POST /api/v1/threads/{id}/send", func(w http.ResponseWriter, r *http.Request) {
+		var in domain.SendToThreadInput
+		if !decode(w, r, &in) {
+			return
+		}
+		if in.ThreadID != "" && in.ThreadID != r.PathValue("id") {
+			reject(w, domain.ErrCodeInvalidRequest)
+			return
+		}
+		in.ThreadID = r.PathValue("id")
+		out, err := svc.SendToThread(r.Context(), in)
+		writeJSON(w, http.StatusCreated, out, err)
+	})
+	mux.HandleFunc("POST /api/v1/threads/{id}/cancel-tree", func(w http.ResponseWriter, r *http.Request) {
+		if !decode(w, r, nil) {
+			return
+		}
+		cancelled, err := svc.CancelThreadTree(r.Context(), r.PathValue("id"))
+		writeJSON(w, http.StatusOK, map[string]any{"cancelled_runs": cancelled}, err)
+	})
 	mux.HandleFunc("POST /api/v1/threads/{id}/runs", func(w http.ResponseWriter, r *http.Request) {
 		var in domain.StartRunInput
 		if !decode(w, r, &in) {
