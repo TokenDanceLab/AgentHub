@@ -63,6 +63,14 @@ export function ExecutionPane({
   const composer = usePromptDraft(thread.thread_id)
   const input = useRef<HTMLTextAreaElement>(null)
 
+  useEffect(() => {
+    const active = document.activeElement
+    const idle = !active || active === document.body
+    if (idle && !document.querySelector('[role="dialog"]')) {
+      input.current?.focus({ preventScroll: true })
+    }
+  }, [thread.thread_id])
+
   function draftAction(text: string, attempt?: number) {
     if (!text?.trim() || !harnesses.length) return null
     const occupied = !!composer.draft.text
@@ -223,8 +231,21 @@ export function ExecutionPane({
           )}
           {visibleTurns.map((turn, index) => {
             const current = turn.run_id === run?.run_id
+            const latest = index === visibleTurns.length - 1
             const harness = harnesses.find(h => h.id === turn.harness_id)
             const prompt = turn.instruction || (!hidden && index === 0 ? thread.goal : '')
+            const errorText = turn.error_message ?? ''
+            const errorCode = (turn.error_code ?? '').toUpperCase()
+            const authLike = !!(errorText && (
+              ['AUTH_REQUIRED', 'HARNESS_UNAVAILABLE', 'RATE_LIMITED'].includes(errorCode)
+              || /auth|login|sign in|api key|not found|path|unavailable|rate limit/i.test(errorText)
+            ))
+            const terminalLike = !!errorText && /git|worktree|merge|conflict|command/i.test(errorText)
+            const stopped = isStoppedTurn(turn)
+            const canRetryPrompt = !!errorText && !stopped && !!turn.instruction?.trim() && canStart && !composer.draft.text
+            const showAgents = authLike && !!onManageAgents
+            const showTerminal = terminalLike && desktop && !!onOpenTerminal
+            const showRecovery = !!errorText && (current || latest) && (showAgents || canRetryPrompt || showTerminal)
             return (
               <article key={turn.run_id} id={'turn-' + turn.run_id} className="turn" aria-label={t('thread.turnLabel', { attempt: turn.attempt })}>
                 {prompt && <UserMessage text={prompt} onPreviewFile={onPreviewFile}/>}
@@ -247,7 +268,33 @@ export function ExecutionPane({
                         {turn.error_message}
                       </p>
                     )}
-                    {isStoppedTurn(turn) && draftAction(turn.instruction, turn.attempt)}
+                    {showRecovery && (
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        {showAgents && onManageAgents && (
+                          <Button size="xs" variant="secondary" onClick={onManageAgents}>
+                            {t('error.openAgents')}
+                          </Button>
+                        )}
+                        {canRetryPrompt && (
+                          <Button
+                            size="xs"
+                            variant="secondary"
+                            onClick={() => {
+                              composer.edit({ text: turn.instruction })
+                              input.current?.focus()
+                            }}
+                          >
+                            {t('error.retryPrompt')}
+                          </Button>
+                        )}
+                        {showTerminal && onOpenTerminal && (
+                          <Button size="xs" variant="ghost" onClick={() => onOpenTerminal(thread.workspace_path)}>
+                            <Terminal size={12}/> {t('error.openTerminal')}
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                    {stopped && draftAction(turn.instruction, turn.attempt)}
                   </MessageContent>
                 </Message>
               </article>

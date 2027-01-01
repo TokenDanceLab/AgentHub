@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, Cpu, FolderPlus, Moon, PanelLeft, Settings, Sparkles, Sun } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Cpu, Moon, PanelLeft, Settings, Sun } from 'lucide-react'
 import { PromptDrafts } from '@/components/ai-elements/PromptDrafts'
 import { Button, Dialog, DialogContent, DialogTitle } from '@/components/ui'
 import { api, type HarnessProbeResult, type Project } from '@/lib/api'
@@ -7,6 +7,7 @@ import {
   bootstrapHost, exitDesktopDemo, openDirectory, openTerminal,
   pickProjectDirectory, startDesktopDemo, type HostBootstrap,
 } from '@/lib/host'
+import { formatShortcut } from '@/lib/platform'
 import { useI18n } from '@/i18n'
 import { useStore } from '@/lib/store'
 import { harnessActions, harnessStore } from '@/state/harnessStore'
@@ -24,6 +25,7 @@ import { Palette } from '@/features/shell/Dialogs'
 import {
   useInspectorEntrance, useInspectorResize, useUnreadThreadTracker, useWorkbenchShortcuts,
 } from '@/features/shell/useWorkbenchEffects'
+import { WelcomeHero } from '@/features/shell/WelcomeHero'
 import { WorkbenchToolbar } from '@/features/shell/WorkbenchToolbar'
 import logo from '@/assets/agenthub-icon.svg'
 import '@/styles/theme.css'
@@ -42,13 +44,27 @@ export function App() {
     )
   }, [])
   const [dark, setDark] = useState(() => localStorage.getItem('agenthub.theme') !== 'light')
+  const themeMounted = useRef(false)
 
   useEffect(() => {
     const mode = dark ? 'dark' : 'light'
-    document.documentElement.dataset.theme = mode
+    const root = document.documentElement
+    if (themeMounted.current) {
+      root.classList.add('no-transitions')
+    }
+    root.dataset.theme = mode
     localStorage.setItem('agenthub.theme', mode)
     const meta = document.querySelector('meta[name="color-scheme"]')
     if (meta) meta.setAttribute('content', mode)
+    if (themeMounted.current) {
+      void root.offsetHeight
+      const id = window.requestAnimationFrame(() => root.classList.remove('no-transitions'))
+      return () => {
+        window.cancelAnimationFrame(id)
+        root.classList.remove('no-transitions')
+      }
+    }
+    themeMounted.current = true
   }, [dark])
 
   useEffect(() => {
@@ -166,7 +182,6 @@ function Workbench({
   const review = useReviewPanel(detail, activeProject, snapshot?.seq)
 
   useInspectorEntrance(inspector, review.visible)
-  useUnreadThreadTracker(snapshot?.thread_summaries, snapshot?.selected?.thread.thread_id, draftProjectID, settingsView)
 
   const newThread = useCallback((projectId: string) => {
     workbenchActions.setModal(undefined)
@@ -174,6 +189,24 @@ function Workbench({
     review.show('conversation')
     startDraft(projectId)
   }, [review, startDraft])
+
+  const choose = useCallback((threadId: string, message = '') => {
+    workbenchActions.setModal(undefined)
+    workbenchActions.closeSettings()
+    workbenchActions.clearThreadUnread(threadId)
+    setRequestedFilePath(undefined)
+    review.show()
+    select(threadId, message)
+  }, [review, select])
+
+  useUnreadThreadTracker(
+    snapshot?.thread_summaries,
+    snapshot?.selected?.thread.thread_id,
+    draftProjectID,
+    settingsView,
+    snapshot?.threads ?? undefined,
+    choose,
+  )
 
   useWorkbenchShortcuts({
     settingsView,
@@ -233,15 +266,6 @@ function Workbench({
 
   function openSettings(section: SettingsSection, project?: Project) {
     workbenchActions.openSettings(section, project?.project_id)
-  }
-
-  function choose(threadId: string, message = '') {
-    workbenchActions.setModal(undefined)
-    workbenchActions.closeSettings()
-    workbenchActions.clearThreadUnread(threadId)
-    setRequestedFilePath(undefined)
-    review.show()
-    select(threadId, message)
   }
 
   const openFileInInspector = useCallback((path: string) => {
@@ -339,7 +363,7 @@ function Workbench({
       <button type="button" className="agents-button" aria-label={t('nav.agents')} onClick={() => openSettings('agents')}>
         <Cpu size={14}/> {t('nav.agents')} <span>{harnesses.length}</span>
       </button>
-      <Button size="icon-xs" variant="ghost" title={`${t('nav.settings')} (Ctrl+,)`} aria-label={t('nav.settings')}
+      <Button size="icon-xs" variant="ghost" title={`${t('nav.settings')} (${formatShortcut('Mod', ',')})`} aria-label={t('nav.settings')}
         onClick={() => openSettings('general')}>
         <Settings size={14}/>
       </Button>
@@ -381,10 +405,10 @@ function Workbench({
               <strong>AgentHub</strong>
             </div>
             <div className="rail-history">
-              <Button size="icon-xs" variant="ghost" aria-label={t('nav.back')} title={`${t('nav.back')} (Alt+←)`} disabled={!canGoBack} onClick={goBack}>
+              <Button size="icon-xs" variant="ghost" aria-label={t('nav.back')} title={`${t('nav.back')} (${formatShortcut('Alt', '←')})`} disabled={!canGoBack} onClick={goBack}>
                 <ArrowLeft size={13}/>
               </Button>
-              <Button size="icon-xs" variant="ghost" aria-label={t('nav.forward')} title={`${t('nav.forward')} (Alt+→)`} disabled={!canGoForward} onClick={goForward}>
+              <Button size="icon-xs" variant="ghost" aria-label={t('nav.forward')} title={`${t('nav.forward')} (${formatShortcut('Alt', '→')})`} disabled={!canGoForward} onClick={goForward}>
                 <ArrowRight size={13}/>
               </Button>
               {railToggle}
@@ -490,24 +514,17 @@ function Workbench({
                     onOpenSettings={() => openSettings('general')}
                   />
                 ) : (
-                  <div className="welcome">
-                    <img src={logo} alt="" width="44"/>
-                    <h1>{t('welcome.title')}</h1>
-                    <p>{t('welcome.subtitle')}</p>
-                    <div className="flex flex-wrap items-center justify-center gap-2.5">
-                      <Button variant="default" size="lg" disabled={locked} onClick={addFolder}>
-                        <FolderPlus size={16}/> {t('nav.openFolder')}
-                      </Button>
-                      <Button variant="secondary" size="lg" disabled={locked} onClick={startScratch}>
-                        <Sparkles size={15}/> {t('nav.scratchThread')}
-                      </Button>
-                      {desktop && !demo && (
-                        <Button variant="ghost" size="lg" disabled={locked} onClick={launchDemo}>
-                          {t('nav.tryOfflineDemo')}
-                        </Button>
-                      )}
-                    </div>
-                  </div>
+                  <WelcomeHero
+                    harnesses={harnesses}
+                    harnessInstalled={harnessInstalled}
+                    desktop={desktop}
+                    demo={demo}
+                    locked={locked}
+                    onAddFolder={addFolder}
+                    onStartScratch={startScratch}
+                    onLaunchDemo={launchDemo}
+                    onOpenAgents={() => openSettings('agents')}
+                  />
                 )}
               </PromptDrafts>
             </div>

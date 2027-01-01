@@ -12,6 +12,7 @@ import {
 import { api, ApiError, type Project, type Thread } from '@/lib/api'
 import { useI18n, type MessageKey } from '@/i18n'
 import { formatModelName } from '@/lib/modelFormat'
+import { modKeyLabel } from '@/lib/platform'
 import { useControls } from '../shell/controls'
 
 type Translate = (key: MessageKey, vars?: Record<string, string | number>) => string
@@ -191,7 +192,7 @@ export function ProjectsRail({
         <button type="button" className="rail-search" aria-label={t('nav.searchCommandsAndThreads')} onClick={search}>
           <Search size={14}/>
           <span>{t('nav.search')}</span>
-          <kbd className="ml-auto">Ctrl K</kbd>
+          <kbd className="ml-auto">{modKeyLabel()} K</kbd>
         </button>
         <Button
           size="icon-xs"

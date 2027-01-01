@@ -4,8 +4,10 @@ import { listInspectorTabs, registerInspectorTab, type InspectorTabContext } fro
 import '@/features/review/Review'
 import { ExecutionPane } from '@/features/run/ExecutionPane'
 import { registerCommandProvider, resolveCommands, type CommandContext } from '@/features/shell/commandRegistry'
+import { WelcomeHero } from '@/features/shell/WelcomeHero'
 import { listLocales, registerLocale, setLocalePreference, translate } from '@/i18n'
 import type { ThreadDetail } from '@/lib/api'
+import { shouldNotifyFor } from '@/lib/notifications'
 
 afterEach(() => {
   cleanup()
@@ -165,4 +167,108 @@ test('ExecutionPane turns @file mentions in user messages into preview links wit
   fireEvent.click(appPill)
   expect(onPreviewFile).toHaveBeenNthCalledWith(1, 'docs/architecture.md')
   expect(onPreviewFile).toHaveBeenNthCalledWith(2, 'ui/src/App.tsx')
+})
+
+test('shouldNotifyFor respects off, attention, and all notification policies', () => {
+  expect(shouldNotifyFor('off', 'needs_input')).toBe(false)
+  expect(shouldNotifyFor('off', 'failed')).toBe(false)
+  expect(shouldNotifyFor('attention', 'needs_input')).toBe(true)
+  expect(shouldNotifyFor('attention', 'failed')).toBe(true)
+  expect(shouldNotifyFor('attention', 'completed')).toBe(false)
+  expect(shouldNotifyFor('all', 'completed')).toBe(true)
+})
+
+test('WelcomeHero displays installed local agents or setup guidance when none are on PATH', () => {
+  const onOpenAgents = vi.fn()
+  const harnesses = [
+    { id: 'claude-acp', display_name: 'Claude Code (ACP)', protocol: 'acp', capabilities: { interactive_permissions: true, session_resume: true } },
+    { id: 'codex-acp', display_name: 'Codex (ACP)', protocol: 'acp', capabilities: { interactive_permissions: true, session_resume: true } },
+  ]
+  const { rerender } = render(
+    <WelcomeHero
+      harnesses={harnesses}
+      harnessInstalled={{ 'claude-acp': true, 'codex-acp': false }}
+      desktop={true}
+      demo={false}
+      locked={false}
+      onAddFolder={() => {}}
+      onStartScratch={() => {}}
+      onLaunchDemo={() => {}}
+      onOpenAgents={onOpenAgents}
+    />,
+  )
+  fireEvent.click(screen.getByRole('button', { name: /1 local agent ready/i }))
+  expect(onOpenAgents).toHaveBeenCalledTimes(1)
+
+  rerender(
+    <WelcomeHero
+      harnesses={harnesses}
+      harnessInstalled={{ 'claude-acp': false, 'codex-acp': false }}
+      desktop={true}
+      demo={false}
+      locked={false}
+      onAddFolder={() => {}}
+      onStartScratch={() => {}}
+      onLaunchDemo={() => {}}
+      onOpenAgents={onOpenAgents}
+    />,
+  )
+  expect(screen.getByText(/No local agent detected on PATH yet/i)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Configure agents' }))
+  expect(onOpenAgents).toHaveBeenCalledTimes(2)
+})
+
+test('ExecutionPane renders actionable recovery button on authentication errors', () => {
+  const onManageAgents = vi.fn()
+  const detail: ThreadDetail = {
+    thread: {
+      thread_id: 'th-err',
+      project_id: 'proj-1',
+      title: 'Auth fail',
+      state: 'active',
+      env_mode: 'local',
+      runtime_mode: 'auto_edit',
+      workspace_path: '/tmp/repo',
+      created_at: 1,
+      updated_at: 1,
+    },
+    runs: [
+      {
+        run_id: 'run-1',
+        thread_id: 'th-err',
+        attempt: 1,
+        kind: 'agent',
+        harness_id: 'claude-acp',
+        instruction: 'Refactor store',
+        state: 'failed',
+        resource_state: 'quiescent',
+        error_code: 'AUTH_REQUIRED',
+        error_message: 'Sign in required before running Claude Code.',
+      },
+    ],
+    revisions: [],
+    checks: [],
+    interactions: [],
+    deliveries: [],
+    decisions: [],
+    blockers: [],
+    allowed_actions: ['start_run'],
+  }
+
+  render(
+    <ExecutionPane
+      detail={detail}
+      harnesses={[{ id: 'claude-acp', display_name: 'Claude Code', protocol: 'acp', capabilities: { interactive_permissions: true, session_resume: true } }]}
+      defaultHarnessId="claude-acp"
+      online={true}
+      desktop={true}
+      liveDelta={null}
+      onChanged={() => {}}
+      onError={() => {}}
+      onManageAgents={onManageAgents}
+    />,
+  )
+
+  fireEvent.click(screen.getByRole('button', { name: 'Open Agents & Models' }))
+  expect(onManageAgents).toHaveBeenCalledTimes(1)
 })

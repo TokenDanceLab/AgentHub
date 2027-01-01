@@ -57,6 +57,37 @@
   50% { opacity: 0.85; }
 }
 
+/* Suppress transitions while programmatically snapping themes (mutate class, then release on next frame) */
+.no-transitions,
+.no-transitions *,
+.no-transitions *::before,
+.no-transitions *::after {
+  transition-duration: 0s !important;
+  animation-duration: 0s !important;
+}
+
+@keyframes ah-step-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ah-live-shine {
+  from { background-position: -4.5rem 0, 0 0; }
+  to { background-position: calc(100% + 4.5rem) 0, 0 0; }
+}
+
+@keyframes ah-status-pulse {
+  0%, 40% { opacity: 1; animation-timing-function: steps(6); }
+  50%, 90% { opacity: 0.45; animation-timing-function: steps(6); }
+  100% { opacity: 1; }
+}
+
 /* Tactile press feedback on interactive controls */
 [data-slot="button"] {
   transition-property: transform, background-color, color, border-color, opacity;
@@ -158,6 +189,29 @@
   transition: transform 180ms var(--ease-out);
 }
 
+.worklog-item {
+  animation: ah-step-in 180ms var(--ease-out) both;
+}
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .ah-live-shine {
+    color: transparent;
+    background-image:
+      linear-gradient(to right, transparent, var(--foreground), transparent),
+      linear-gradient(var(--muted-foreground), var(--muted-foreground));
+    background-size: 4.5rem 100%, 100% 100%;
+    background-repeat: no-repeat;
+    background-clip: text;
+    -webkit-background-clip: text;
+    animation: ah-live-shine 2.2s steps(30) infinite;
+  }
+}
+
+.agents-status-dot[data-state="checking"],
+.thread-unread-dot {
+  animation: ah-status-pulse 2.4s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ah-popover-motion,
   .ah-select-motion,
@@ -167,7 +221,11 @@
   .agents-detail-body,
   .settings-container > *,
   .composer-menu,
-  .ah-skeleton {
+  .ah-skeleton,
+  .worklog-item,
+  .ah-live-shine,
+  .agents-status-dot[data-state="checking"],
+  .thread-unread-dot {
     animation: none !important;
   }
 

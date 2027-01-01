@@ -6,6 +6,7 @@ import type { FavoriteModel } from '@/components/ai-elements/ModelPicker'
 import { Badge, Button, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui'
 import { api, type CustomHarnessProfile, type EnvironmentSettings, type Harness, type HarnessProbeResult } from '@/lib/api'
 import { formatEffortName, formatModelName } from '@/lib/modelFormat'
+import { formatShortcut } from '@/lib/platform'
 import { cn } from '@/lib/utils'
 import { useControls } from '@/features/shell/controls'
 import { useI18n } from '@/i18n'
@@ -530,7 +531,7 @@ export function AgentsSettings({
                   <ModelIcon modelId={fav.modelId} modelName={fav.label} harnessId={fav.harnessId} size={15}/>
                   <span className="font-medium text-xs truncate">{formatModelName(fav.modelId, fav.label)}</span>
                   <span className="text-xs text-subtle-foreground truncate">{fav.harnessId}</span>
-                  {idx < 9 && <kbd className="shortcut-kbd ml-auto">Ctrl+{idx + 1}</kbd>}
+                  {idx < 9 && <kbd className="shortcut-kbd ml-auto">{formatShortcut('Mod', String(idx + 1))}</kbd>}
                   <Button
                     type="button"
                     size="icon-xs"

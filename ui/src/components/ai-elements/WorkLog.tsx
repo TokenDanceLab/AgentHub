@@ -118,7 +118,7 @@ function WorkRow({ item }: { item: RunItem }) {
           onClick={() => expandable && setExpanded(v => !v)}
         >
           <Brain size={14} className="worklog-icon text-subtle-foreground" aria-hidden="true"/>
-          <span className="worklog-text text-muted-foreground">{preview}</span>
+          <span className={cn('worklog-text text-muted-foreground', item.status === 'running' && 'ah-live-shine')}>{preview}</span>
           {expandable && (
             <ChevronRight
               size={12}
@@ -170,7 +170,7 @@ function WorkRow({ item }: { item: RunItem }) {
         )}
         <span className="worklog-text">
           {verb && <span className="text-muted-foreground">{verb} </span>}
-          <span className={cn(isMono && 'font-mono text-xs', failed ? 'text-destructive' : 'text-muted-foreground')}>
+          <span className={cn(isMono && 'font-mono text-xs', failed ? 'text-destructive' : 'text-muted-foreground', running && 'ah-live-shine')}>
             {target}
           </span>
         </span>
@@ -225,7 +225,7 @@ export function WorkGroup({ items, active }: { items: RunItem[]; active: boolean
       >
         <ChevronRight size={13} className={cn('worklog-chevron', expanded && 'is-open')} aria-hidden="true"/>
         {active && <LoaderCircle size={12} className="text-primary motion-safe:animate-spin shrink-0" aria-hidden="true"/>}
-        <span className="truncate">
+        <span className={cn('truncate', active && 'ah-live-shine')}>
           {active ? `${t('worklog.working')} · ${displayLabel}` : displayLabel}
         </span>
         {failed > 0 && (

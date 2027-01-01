@@ -5,6 +5,10 @@ import {
   type ModalState, type SettingsState,
 } from '@/state/workbenchStore'
 import type { Project, ThreadDetail, ThreadSummary } from '@/types/protocol'
+import { notifyThreadEvent, type ThreadNotificationKind } from '@/lib/notifications'
+import { i18nStore, translate } from '@/i18n'
+
+const FAILED_BADGES = new Set(['failed', 'interrupted', 'capture_failed', 'check_failed'])
 
 export function useInspectorResize(shellRef: RefObject<HTMLElement | null>, inspectorWidth: number) {
   useEffect(() => {
@@ -48,6 +52,8 @@ export function useUnreadThreadTracker(
   selectedThreadId: string | undefined,
   draftProjectID: string,
   settingsView: SettingsState | null | undefined,
+  threads?: ReadonlyArray<{ thread_id: string; title: string }>,
+  onSelectThread?: (threadId: string) => void,
 ) {
   const prevBadgesRef = useRef<Record<string, string>>({})
 
@@ -56,16 +62,32 @@ export function useUnreadThreadTracker(
     const prev = prevBadgesRef.current
     const activeId = !draftProjectID && !settingsView ? selectedThreadId : ''
     const newlyFinished: string[] = []
+    const notifications: Array<{ threadId: string; kind: ThreadNotificationKind; body: string }> = []
     for (const [id, summary] of Object.entries(summaries)) {
+      const badge = summary.badge
       const wasActive = prev[id] === 'running' || prev[id] === 'checking'
-      const nowIdle = summary.badge !== 'running' && summary.badge !== 'checking'
+      const nowIdle = badge !== 'running' && badge !== 'checking'
       if (wasActive && nowIdle && id !== activeId) newlyFinished.push(id)
+      const enteredWaiting = prev[id] !== 'waiting_interaction' && badge === 'waiting_interaction'
+      if ((wasActive && nowIdle) || enteredWaiting) {
+        if (badge === 'waiting_interaction') {
+          notifications.push({ threadId: id, kind: 'needs_input', body: translate(i18nStore.getState().locale, 'notify.needsInput') })
+        } else if (FAILED_BADGES.has(badge)) {
+          notifications.push({ threadId: id, kind: 'failed', body: translate(i18nStore.getState().locale, 'notify.failed') })
+        } else {
+          notifications.push({ threadId: id, kind: 'completed', body: translate(i18nStore.getState().locale, 'notify.completed') })
+        }
+      }
     }
     const nextBadges: Record<string, string> = {}
     for (const [id, summary] of Object.entries(summaries)) nextBadges[id] = summary.badge
     prevBadgesRef.current = nextBadges
     if (newlyFinished.length > 0) workbenchActions.markThreadsUnread(newlyFinished)
-  }, [summaries, selectedThreadId, draftProjectID, settingsView])
+    for (const { threadId, kind, body } of notifications) {
+      const threadTitle = threads?.find(t => t.thread_id === threadId)?.title
+      notifyThreadEvent({ title: threadTitle || 'AgentHub', body, threadId, kind, onFocus: onSelectThread })
+    }
+  }, [summaries, selectedThreadId, draftProjectID, settingsView, threads, onSelectThread])
 }
 
 export function useWorkbenchShortcuts({

@@ -80,6 +80,19 @@ export const zhCN: MessageBundle = {
   // 欢迎页
   'welcome.title': '今天想推进什么工作？',
   'welcome.subtitle': '打开任意目录——代码仓库、文档、科研资料、数据表格或普通文件夹，在同一个工作台驱动你的全部智能体。',
+  'welcome.agentsReadyOne': '已检测到 1 个可用本地智能体',
+  'welcome.agentsReadyMany': '已检测到 {count} 个可用本地智能体',
+  'welcome.noAgentsTitle': '尚未在 PATH 检测到本地智能体',
+  'welcome.noAgentsBody': '安装 Claude Code、Codex、Antigravity 或 Pi 即可接入，也可先一键体验内置离线演示。',
+  'welcome.configureAgents': '配置智能体',
+
+  // 可行动错误恢复
+  'error.openAgents': '打开智能体设置',
+  'error.retryPrompt': '编辑并重试',
+  'error.openTerminal': '打开系统终端',
+  'notify.needsInput': '需要你的确认或回复',
+  'notify.failed': '执行失败',
+  'notify.completed': '已完成本轮任务',
 
   // 侧边栏与项目
   'rail.demoTempFolder': '演示模式使用临时目录',
@@ -350,6 +363,11 @@ export const zhCN: MessageBundle = {
   'settings.languageAuto': '跟随系统',
   'settings.appearance': '外观主题',
   'settings.appearanceDesc': '切换深色或浅色工作台配色。',
+  'settings.notifications': '后台系统通知',
+  'settings.notificationsDesc': '窗口不在前台时，当后台会话需要确认、失败或完成时提醒你。',
+  'settings.notify.off': '关闭',
+  'settings.notify.attention': '仅需介入',
+  'settings.notify.all': '全部提醒',
   'settings.dark': '深色',
   'settings.light': '浅色',
   'settings.defaultMode': '默认工作区模式',
@@ -454,4 +472,6 @@ export const zhCN: MessageBundle = {
   'settings.about.open': '打开',
   'settings.about.demoTitle': '离线演示沙箱',
   'settings.about.demoDesc': '在临时隔离仓库中完整体验多回合对话、实时差异、检查与分支交付。',
+  'settings.about.copyDiagnostics': '复制诊断信息',
+  'settings.about.diagnosticsCopied': '已复制诊断信息',
 }

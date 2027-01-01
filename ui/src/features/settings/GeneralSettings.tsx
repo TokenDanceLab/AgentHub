@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
-import { Check, FolderOpen, GitBranch, Globe, Laptop, Moon, Shield, Sun } from 'lucide-react'
+import { Bell, BellOff, BellRing, Check, FolderOpen, GitBranch, Globe, Laptop, Moon, Shield, Sun } from 'lucide-react'
 import { Button, Input } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import { api, type EnvMode, type EnvironmentSettings, type RuntimeMode } from '@/lib/api'
 import { pickDirectory } from '@/lib/host'
+import { useNotificationMode } from '@/lib/notifications'
 import { useControls } from '@/features/shell/controls'
 
 export function GeneralSettings({
@@ -19,6 +20,7 @@ export function GeneralSettings({
 }) {
   const { online, locked, submit } = useControls()
   const { preference, locales, setLocale, t } = useI18n()
+  const { mode: notifyMode, setMode: setNotifyMode } = useNotificationMode()
   const [envMode, setEnvMode] = useState<EnvMode>(envDefaults.default_env_mode)
   const [runtimeMode, setRuntimeMode] = useState<RuntimeMode>(envDefaults.default_runtime_mode)
   const [worktreeRoot, setWorktreeRoot] = useState(envDefaults.worktree_root)
@@ -97,6 +99,24 @@ export function GeneralSettings({
               </button>
               <button type="button" aria-pressed={!dark} onClick={() => onSetDark(false)}>
                 <Sun size={13}/> {t('settings.light')}
+              </button>
+            </div>
+          </div>
+
+          <div className="settings-card-row">
+            <div className="settings-row-info">
+              <strong>{t('settings.notifications')}</strong>
+              <p>{t('settings.notificationsDesc')}</p>
+            </div>
+            <div className="settings-segmented" role="group" aria-label={t('settings.notifications')}>
+              <button type="button" aria-pressed={notifyMode === 'off'} onClick={() => setNotifyMode('off')}>
+                <BellOff size={13}/> {t('settings.notify.off')}
+              </button>
+              <button type="button" aria-pressed={notifyMode === 'attention'} onClick={() => setNotifyMode('attention')}>
+                <Bell size={13}/> {t('settings.notify.attention')}
+              </button>
+              <button type="button" aria-pressed={notifyMode === 'all'} onClick={() => setNotifyMode('all')}>
+                <BellRing size={13}/> {t('settings.notify.all')}
               </button>
             </div>
           </div>

@@ -78,6 +78,19 @@ export const en = {
   // Welcome
   'welcome.title': 'What should we work on?',
   'welcome.subtitle': 'Open any folder — code repo, documents, research, data, or a plain directory — and drive your agents in one hub.',
+  'welcome.agentsReadyOne': '1 local agent ready',
+  'welcome.agentsReadyMany': '{count} local agents ready',
+  'welcome.noAgentsTitle': 'No local agent detected on PATH yet',
+  'welcome.noAgentsBody': 'Install Claude Code, Codex, Antigravity, or Pi — or try the built-in offline demo right away.',
+  'welcome.configureAgents': 'Configure agents',
+
+  // Actionable error recovery
+  'error.openAgents': 'Open Agents & Models',
+  'error.retryPrompt': 'Edit & retry',
+  'error.openTerminal': 'Open terminal',
+  'notify.needsInput': 'Needs your input',
+  'notify.failed': 'Run failed',
+  'notify.completed': 'Run completed',
 
   // Sidebar & projects
   'rail.demoTempFolder': 'Demo uses a temporary folder',
@@ -348,6 +361,11 @@ export const en = {
   'settings.languageAuto': 'System',
   'settings.appearance': 'Appearance',
   'settings.appearanceDesc': 'Choose dark or light interface palette.',
+  'settings.notifications': 'Background notifications',
+  'settings.notificationsDesc': 'Send a system alert when a background thread finishes or needs you.',
+  'settings.notify.off': 'Off',
+  'settings.notify.attention': 'Needs you',
+  'settings.notify.all': 'All',
   'settings.dark': 'Dark',
   'settings.light': 'Light',
   'settings.defaultMode': 'Default workspace mode',
@@ -452,6 +470,8 @@ export const en = {
   'settings.about.open': 'Open',
   'settings.about.demoTitle': 'Offline demo sandbox',
   'settings.about.demoDesc': 'Explore threads, diffs, checks, and branch delivery in a disposable temp repository.',
+  'settings.about.copyDiagnostics': 'Copy diagnostics',
+  'settings.about.diagnosticsCopied': 'Copied diagnostics',
 } as const
 
 export type MessageKey = keyof typeof en
