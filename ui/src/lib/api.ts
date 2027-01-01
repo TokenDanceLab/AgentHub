@@ -285,6 +285,41 @@ export type WorkspaceFilesResult = {
   truncated?: boolean
 }
 
+export type FilePreviewKind =
+  | 'markdown'
+  | 'code'
+  | 'text'
+  | 'table'
+  | 'document'
+  | 'slides'
+  | 'pdf'
+  | 'image'
+  | 'binary'
+
+export type SpreadsheetSheet = {
+  name: string
+  rows: string[][]
+  truncated?: boolean
+}
+
+export type SlidePreview = {
+  number: number
+  title?: string
+  lines?: string[]
+}
+
+export type WorkspaceFilePreview = {
+  path: string
+  kind: FilePreviewKind
+  mime_type: string
+  size: number
+  truncated?: boolean
+  text?: string
+  language?: string
+  sheets?: SpreadsheetSheet[]
+  slides?: SlidePreview[]
+}
+
 export type Check = {
   check_id: string
   run_id?: string
@@ -551,6 +586,34 @@ export const api = {
     const qs = params.toString()
     const prefix = scope === 'project' ? 'projects/' : 'threads/'
     return request<WorkspaceFilesResult>(prefix + id(targetId) + '/files' + (qs ? '?' + qs : ''), { signal })
+  },
+  filePreview: (scope: 'project' | 'thread', targetId: string, relPath: string, signal?: AbortSignal) => {
+    const prefix = scope === 'project' ? 'projects/' : 'threads/'
+    return request<WorkspaceFilePreview>(prefix + id(targetId) + '/file?path=' + id(relPath), { signal })
+  },
+  fetchFileBlob: async (scope: 'project' | 'thread', targetId: string, relPath: string, signal?: AbortSignal): Promise<Blob> => {
+    const prefix = scope === 'project' ? 'projects/' : 'threads/'
+    const url = `${transport.baseURL}/v2/${prefix}${id(targetId)}/file?path=${id(relPath)}&raw=1`
+    const headers: Record<string, string> = {}
+    if (transport.bearerToken) {
+      headers['Authorization'] = `Bearer ${transport.bearerToken}`
+    }
+    const response = await fetch(url, {
+      mode: transport.baseURL ? 'cors' : 'same-origin',
+      redirect: 'error',
+      signal,
+      ...(Object.keys(headers).length > 0 ? { headers } : {}),
+    })
+    if (!response.ok) {
+      const error = await response.json().catch(() => null)
+      throw new ApiError(
+        response.status,
+        error?.code ?? 'HTTP_ERROR',
+        error?.message ?? response.statusText,
+        error?.details ?? null,
+      )
+    }
+    return response.blob()
   },
   output: (runId: string, cursor = '', signal?: AbortSignal) =>
     request<RunOutputPage>(

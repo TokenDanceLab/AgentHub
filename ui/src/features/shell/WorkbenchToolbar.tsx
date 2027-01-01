@@ -104,18 +104,18 @@ export function WorkbenchToolbar({
         </div>
       )}
 
-      {!settingsOpen && detail && supportsDiff && (
+      {!settingsOpen && detail && (
         <button
           type="button"
           aria-pressed={reviewVisible}
-          aria-label="Toggle changes inspector"
+          aria-label={supportsDiff ? 'Toggle changes inspector' : 'Toggle files inspector'}
           aria-controls="changes"
           className="changes-toggle"
           onClick={onToggleReview}
         >
           <PanelRight size={14}/>
-          <span>Changes</span>
-          {!!changes?.files && (
+          <span>{supportsDiff ? 'Changes' : 'Files'}</span>
+          {supportsDiff && !!changes?.files && (
             <span className="diff-pill-counts">
               <span className="text-diff-add-text">+{changes.additions}</span>
               <span className="text-diff-del-text">−{changes.deletions}</span>

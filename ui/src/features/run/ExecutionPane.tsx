@@ -36,6 +36,7 @@ export function ExecutionPane({
   onOpenSettings,
   onNewThread,
   onOpenChecks,
+  onOpenFiles,
   changes,
   onReview,
   onOpenDirectory,
@@ -156,6 +157,7 @@ export function ExecutionPane({
 
   const slashCommands = useMemo(() => [
     ...(onReview ? [{ id: 'diff', label: 'Changes', description: 'Open live workspace diff', run: onReview }] : []),
+    ...(onOpenFiles ? [{ id: 'files', label: 'Files', description: 'Browse & preview workspace files (PDF, Office, docs, code)', run: onOpenFiles }] : []),
     ...(onOpenChecks ? [{ id: 'checks', label: 'Checks', description: 'Open checks and delivery panel', run: onOpenChecks }] : []),
     ...(onNewThread ? [{ id: 'new', label: 'New thread', description: 'Start a new thread in this project', run: onNewThread }] : []),
     ...(onManageAgents ? [{ id: 'agents', label: 'Agents', description: 'Manage local agents and models', run: onManageAgents }] : []),
@@ -163,7 +165,7 @@ export function ExecutionPane({
     ...(activeRun && run && allowed('cancel_run')
       ? [{ id: 'stop', label: 'Stop', description: 'Cancel the running turn', run: () => { void submit('cancel_run', () => api.cancelRun(run.run_id)) } }]
       : []),
-  ], [onReview, onOpenChecks, onNewThread, onManageAgents, onOpenSettings, activeRun, run, online, busy, allowed_actions])
+  ], [onReview, onOpenFiles, onOpenChecks, onNewThread, onManageAgents, onOpenSettings, activeRun, run, online, busy, allowed_actions])
 
   const hidden = Math.max(0, agents.length - visible)
   return (

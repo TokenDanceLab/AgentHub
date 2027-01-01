@@ -125,6 +125,44 @@ type WorkspaceFilesResult struct {
 	Truncated bool     `json:"truncated,omitempty"`
 }
 
+type FilePreviewKind string
+
+const (
+	FilePreviewMarkdown FilePreviewKind = "markdown"
+	FilePreviewCode     FilePreviewKind = "code"
+	FilePreviewText     FilePreviewKind = "text"
+	FilePreviewTable    FilePreviewKind = "table"
+	FilePreviewDocument FilePreviewKind = "document"
+	FilePreviewSlides   FilePreviewKind = "slides"
+	FilePreviewPDF      FilePreviewKind = "pdf"
+	FilePreviewImage    FilePreviewKind = "image"
+	FilePreviewBinary   FilePreviewKind = "binary"
+)
+
+type SpreadsheetSheet struct {
+	Name      string     `json:"name"`
+	Rows      [][]string `json:"rows"`
+	Truncated bool       `json:"truncated,omitempty"`
+}
+
+type SlidePreview struct {
+	Number int      `json:"number"`
+	Title  string   `json:"title,omitempty"`
+	Lines  []string `json:"lines"`
+}
+
+type WorkspaceFilePreview struct {
+	Path      string             `json:"path"`
+	Kind      FilePreviewKind    `json:"kind"`
+	MimeType  string             `json:"mime_type"`
+	Size      int64              `json:"size"`
+	Truncated bool               `json:"truncated,omitempty"`
+	Text      string             `json:"text,omitempty"`
+	Language  string             `json:"language,omitempty"`
+	Sheets    []SpreadsheetSheet `json:"sheets,omitempty"`
+	Slides    []SlidePreview     `json:"slides,omitempty"`
+}
+
 type DeliveryRequest struct {
 	DeliveryID     string
 	ThreadID       string
@@ -161,6 +199,8 @@ type DomainAdapter interface {
 	DiffRevision(ctx context.Context, req DiffRequest) (RevisionDiff, error)
 	LiveDiff(ctx context.Context, req LiveDiffRequest) (LiveDiffResult, error)
 	ListFiles(ctx context.Context, workspacePath, query string, limit int) (WorkspaceFilesResult, error)
+	ReadFilePreview(ctx context.Context, workspacePath, relPath string) (WorkspaceFilePreview, error)
+	OpenWorkspaceFile(ctx context.Context, workspacePath, relPath string) (absPath, mimeType string, size int64, err error)
 	PlanDelivery(ctx context.Context, req DeliveryRequest) (DeliveryPlan, error)
 	ExecuteDelivery(ctx context.Context, intent DeliveryIntent) (DeliveryObservation, error)
 	ProbeDelivery(ctx context.Context, intent DeliveryIntent) (DeliveryObservation, error)
@@ -349,6 +389,8 @@ type EngineService interface {
 	GetRunOutput(ctx context.Context, runID, cursor string) (RunOutputPage, error)
 	GetLiveDiff(ctx context.Context, threadID, repoRelPath, cursor string) (LiveDiffResult, error)
 	ListFiles(ctx context.Context, scope, id, query string, limit int) (WorkspaceFilesResult, error)
+	ReadFilePreview(ctx context.Context, scope, id, relPath string) (WorkspaceFilePreview, error)
+	ResolveWorkspaceFile(ctx context.Context, scope, id, relPath string) (absPath, mimeType string, size int64, err error)
 	CaptureRevision(ctx context.Context, threadID string) (Revision, error)
 	SyncBase(ctx context.Context, threadID string) (Revision, error)
 	GetRevisionDiff(ctx context.Context, req DiffRequest) (RevisionDiff, error)

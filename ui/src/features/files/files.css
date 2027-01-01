@@ -1,0 +1,338 @@
+.files-pane {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.files-search-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  flex: none;
+}
+
+.files-search-bar input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.files-search-bar input::placeholder {
+  color: var(--subtle-foreground);
+}
+
+.files-section-bar {
+  display: flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--border);
+  flex: none;
+}
+
+.files-section-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 540;
+  cursor: pointer;
+}
+
+.files-section-toggle:hover {
+  color: var(--foreground);
+}
+
+.files-list {
+  flex: none;
+  max-height: min(30dvh, 210px);
+  overflow-y: auto;
+  padding: 4px 6px 6px;
+  border-bottom: 1px solid var(--border);
+  scrollbar-width: thin;
+}
+
+.files-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 110ms ease;
+}
+
+.files-row:hover {
+  background: var(--surface-hover);
+}
+
+.files-row[aria-current="true"] {
+  background: var(--primary-soft);
+}
+
+.files-row-path {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  font-family: var(--font-mono);
+  overflow: hidden;
+}
+
+.files-row-path span,
+.files-row-path strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.files-row-path strong {
+  font-weight: 540;
+  flex-shrink: 0;
+  max-width: 100%;
+}
+
+.files-row-tag {
+  flex-shrink: 0;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--surface-hover);
+  color: var(--muted-foreground);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 560;
+}
+
+.files-preview-area {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.file-preview-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.file-preview-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface-dim) 55%, var(--surface));
+  flex: none;
+}
+
+.file-preview-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.file-pdf-frame {
+  flex: 1;
+  width: 100%;
+  min-height: 360px;
+  border: 0;
+  background: var(--surface-dim);
+}
+
+.file-image-stage {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: var(--surface-dim);
+}
+
+.file-image-view {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 8px;
+}
+
+.file-doc-prose {
+  padding: 16px 18px 28px;
+  font-size: 13.5px;
+  line-height: 1.68;
+}
+
+.file-code-view {
+  margin: 0;
+  padding: 14px 16px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre;
+  overflow: auto;
+  flex: 1;
+}
+
+.file-table-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.file-sheet-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-dim);
+  overflow-x: auto;
+  flex: none;
+}
+
+.file-sheet-tab {
+  padding: 3px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.file-sheet-tab:hover {
+  background: var(--surface-hover);
+  color: var(--foreground);
+}
+
+.file-sheet-tab[aria-selected="true"] {
+  background: var(--surface);
+  color: var(--foreground);
+}
+
+.file-table-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.file-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  font-family: var(--font-mono);
+}
+
+.file-table th,
+.file-table td {
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+  max-width: 260px;
+  overflow-wrap: anywhere;
+}
+
+.file-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--surface-dim);
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.file-table-rownum {
+  width: 36px;
+  text-align: right;
+  color: var(--subtle-foreground);
+  background: var(--surface-dim);
+  user-select: none;
+}
+
+.file-slides-deck {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.file-slide-card {
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: var(--surface-dim);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.file-slide-badge {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--primary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.file-slide-card h4 {
+  font-size: 14px;
+  font-weight: 620;
+  color: var(--foreground);
+}
+
+.file-slide-card ul {
+  padding-left: 1.25em;
+  list-style: disc;
+  font-size: 13px;
+  color: var(--muted-foreground);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.files-empty {
+  margin: auto;
+  padding: 28px 20px;
+  max-width: 280px;
+  text-align: center;
+  color: var(--muted-foreground);
+  line-height: 1.55;
+  font-size: 12.5px;
+}
+
+.files-empty > svg {
+  margin: 0 auto 10px;
+  color: var(--subtle-foreground);
+}
+
+.files-empty h3 {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--foreground);
+  margin-bottom: 4px;
+}

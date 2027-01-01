@@ -81,6 +81,14 @@ func (*fakeService) ListFiles(_ context.Context, _, _, _ string, _ int) (domain.
 	return domain.WorkspaceFilesResult{Files: []string{"README.md"}}, nil
 }
 
+func (*fakeService) ReadFilePreview(_ context.Context, _, _, relPath string) (domain.WorkspaceFilePreview, error) {
+	return domain.WorkspaceFilePreview{Path: relPath, Kind: domain.FilePreviewText, MimeType: "text/plain; charset=utf-8", Text: "ok"}, nil
+}
+
+func (*fakeService) ResolveWorkspaceFile(_ context.Context, _, _, _ string) (string, string, int64, error) {
+	return "", "", 0, domain.NewError(domain.ErrCodeNotFound, "not found")
+}
+
 func (*fakeService) StartRun(_ context.Context, in domain.StartRunInput) (domain.Run, error) {
 	return domain.Run{ThreadID: in.ThreadID, HarnessID: in.HarnessID, Instruction: in.Instruction}, nil
 }

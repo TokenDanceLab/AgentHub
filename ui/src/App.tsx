@@ -231,7 +231,7 @@ function Workbench({
       } else if (key === 'n' && !e.shiftKey && activeProject && !locked) {
         e.preventDefault()
         newThread(activeProject.project_id)
-      } else if (key === 'd' && e.shiftKey && detail && review.supportsDiff && !settingsView) {
+      } else if (key === 'd' && e.shiftKey && detail && review.supportsInspector && !settingsView) {
         e.preventDefault()
         review.toggle()
       }
@@ -307,8 +307,18 @@ function Workbench({
     { label: 'Start scratch thread', run: startScratch, disabled: locked || demo },
     ...(desktop && !demo ? [{ label: 'Try offline demo', run: launchDemo, disabled: locked }] : []),
     ...(desktop && host.canExitDemo ? [{ label: 'Exit demo', run: leaveDemo, disabled: locked }] : []),
-    ...(review.supportsDiff && detail
-      ? [{ label: review.visible ? 'Hide changes' : 'Show changes', run: () => { workbenchActions.setModal(undefined); review.toggle() } }]
+    ...(detail
+      ? [
+          {
+            label: review.visible
+              ? (review.supportsDiff ? 'Hide changes & files' : 'Hide files')
+              : (review.supportsDiff ? 'Show changes' : 'Show workspace files'),
+            run: () => { workbenchActions.setModal(undefined); review.toggle() },
+          },
+          ...(review.supportsDiff
+            ? [{ label: 'Browse workspace files', run: () => { workbenchActions.setModal(undefined); review.show('files') } }]
+            : []),
+        ]
       : []),
     { label: 'Settings', run: () => openSettings('general') },
     { label: 'Agents & Models', run: () => openSettings('agents') },
@@ -419,12 +429,14 @@ function Workbench({
             </div>
           )}
 
-          {!settingsView && detail && review.supportsDiff && (
+          {!settingsView && detail && review.supportsInspector && (
             <nav className="ah-mobile" aria-label="View switch">
               <Button variant={review.pane === 'run' ? 'secondary' : 'ghost'} size="sm" aria-pressed={review.pane === 'run'}
                 onClick={() => review.show('conversation')}>Conversation</Button>
               <Button variant={review.pane === 'review' ? 'secondary' : 'ghost'} size="sm" aria-pressed={review.pane === 'review'}
-                onClick={() => review.show('diff')}>Changes</Button>
+                onClick={() => review.show(review.supportsDiff ? 'diff' : 'files')}>
+                {review.supportsDiff ? 'Changes & Files' : 'Files'}
+              </Button>
             </nav>
           )}
 
@@ -474,6 +486,7 @@ function Workbench({
                       onOpenSettings={() => openSettings('general')}
                       onNewThread={activeProject ? () => newThread(activeProject.project_id) : undefined}
                       onOpenChecks={review.supportsDiff ? () => review.show('checks') : undefined}
+                      onOpenFiles={() => review.show('files')}
                       changes={review.changes}
                       onReview={review.supportsDiff ? () => review.show('diff') : undefined}
                       onOpenDirectory={desktop ? safeOpenDirectory : undefined}
@@ -542,7 +555,7 @@ function Workbench({
                     project={activeProject}
                     seq={snapshot?.seq}
                     tab={review.tab}
-                    onTab={tab => review.show(tab === 'checks' ? 'checks' : 'diff')}
+                    onTab={tab => review.show(tab === 'checks' ? 'checks' : tab === 'files' ? 'files' : 'diff')}
                   />
                 )}
               </aside>

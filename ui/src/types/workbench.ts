@@ -37,6 +37,7 @@ export type ExecutionPaneProps = {
   onOpenSettings?: () => void
   onNewThread?: () => void
   onOpenChecks?: () => void
+  onOpenFiles?: () => void
   changes?: LiveDiffSummary
   onReview?: () => void
   onOpenDirectory?: (path: string) => void

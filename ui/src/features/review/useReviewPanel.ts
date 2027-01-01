@@ -2,12 +2,13 @@ import { useEffect, useState } from 'react'
 import { api, type Project, type ThreadDetail } from '@/lib/api'
 import type { LiveDiffSummary } from '@/types/workbench'
 
-type View = 'conversation' | 'diff' | 'checks'
+export type InspectorView = 'conversation' | 'diff' | 'files' | 'checks'
 
 export function useReviewPanel(detail?: ThreadDetail, project?: Project, snapshotSeq?: number) {
   const threadId = detail?.thread.thread_id
   const supportsDiff = !!project && (project.vcs.kind === 'git' || project.vcs.kind === 'multi_repo')
-  const [choice, setChoice] = useState<{ thread: string; view: View }>()
+  const supportsInspector = !!detail
+  const [choice, setChoice] = useState<{ thread: string; view: InspectorView }>()
   const [changes, setChanges] = useState<LiveDiffSummary | undefined>()
 
   useEffect(() => {
@@ -35,19 +36,29 @@ export function useReviewPanel(detail?: ThreadDetail, project?: Project, snapsho
 
   const current = choice?.thread === threadId ? choice : undefined
   const selected = current?.view
-  const visible = supportsDiff && (selected ? selected !== 'conversation' : (changes?.files ?? 0) > 0)
+  const defaultTab = supportsDiff ? 'diff' : 'files'
+  const visible = supportsInspector && (selected ? selected !== 'conversation' : supportsDiff && (changes?.files ?? 0) > 0)
+  const resolvedTab =
+    selected === 'files'
+      ? 'files'
+      : selected === 'checks'
+        ? 'checks'
+        : selected === 'diff' && supportsDiff
+          ? 'diff'
+          : defaultTab
 
-  function show(view?: View) {
+  function show(view?: InspectorView) {
     setChoice(threadId && view ? { thread: threadId, view } : undefined)
   }
 
   return {
     visible,
     supportsDiff,
+    supportsInspector,
     changes,
     show,
     pane: selected && selected !== 'conversation' ? 'review' : 'run',
-    tab: selected === 'checks' ? 'checks' : 'diff',
-    toggle: () => show(visible ? 'conversation' : 'diff'),
+    tab: resolvedTab,
+    toggle: () => show(visible ? 'conversation' : defaultTab),
   }
 }

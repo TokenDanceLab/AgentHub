@@ -206,27 +206,49 @@ func (s *Service) ensureScratchProject(ctx context.Context) (domain.Project, err
 	return s.hydrateProject(ctx, scratch), nil
 }
 
-func (s *Service) ListFiles(ctx context.Context, scope, id, query string, limit int) (domain.WorkspaceFilesResult, error) {
+func (s *Service) resolveFileWorkspace(ctx context.Context, scope, id string) (string, error) {
 	id = strings.TrimSpace(id)
 	if id == "" {
-		return domain.WorkspaceFilesResult{}, domain.NewError(domain.ErrCodeInvalidRequest, "id is required")
+		return "", domain.NewError(domain.ErrCodeInvalidRequest, "id is required")
 	}
-	var workspacePath string
 	switch scope {
 	case "project":
 		p, err := s.store.GetProject(ctx, id)
 		if err != nil {
-			return domain.WorkspaceFilesResult{}, err
+			return "", err
 		}
-		workspacePath = p.WorkspaceRoot
+		return p.WorkspaceRoot, nil
 	case "thread":
 		t, err := s.store.GetThread(ctx, id)
 		if err != nil {
-			return domain.WorkspaceFilesResult{}, err
+			return "", err
 		}
-		workspacePath = t.WorkspacePath
+		return t.WorkspacePath, nil
 	default:
-		return domain.WorkspaceFilesResult{}, domain.NewError(domain.ErrCodeInvalidRequest, "invalid file list scope")
+		return "", domain.NewError(domain.ErrCodeInvalidRequest, "invalid file list scope")
+	}
+}
+
+func (s *Service) ListFiles(ctx context.Context, scope, id, query string, limit int) (domain.WorkspaceFilesResult, error) {
+	workspacePath, err := s.resolveFileWorkspace(ctx, scope, id)
+	if err != nil {
+		return domain.WorkspaceFilesResult{}, err
 	}
 	return s.adapter.ListFiles(ctx, workspacePath, query, limit)
+}
+
+func (s *Service) ReadFilePreview(ctx context.Context, scope, id, relPath string) (domain.WorkspaceFilePreview, error) {
+	workspacePath, err := s.resolveFileWorkspace(ctx, scope, id)
+	if err != nil {
+		return domain.WorkspaceFilePreview{}, err
+	}
+	return s.adapter.ReadFilePreview(ctx, workspacePath, relPath)
+}
+
+func (s *Service) ResolveWorkspaceFile(ctx context.Context, scope, id, relPath string) (string, string, int64, error) {
+	workspacePath, err := s.resolveFileWorkspace(ctx, scope, id)
+	if err != nil {
+		return "", "", 0, err
+	}
+	return s.adapter.OpenWorkspaceFile(ctx, workspacePath, relPath)
 }

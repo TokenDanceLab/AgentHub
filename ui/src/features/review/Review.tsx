@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import {
-  CheckCircle2, ChevronRight, FileDiff, GitBranch, ListChecks, Play,
+  CheckCircle2, ChevronRight, FileDiff, FolderOpen, GitBranch, ListChecks, Play,
   RefreshCw, ShieldCheck, Square, TriangleAlert,
 } from 'lucide-react'
 import {
@@ -8,6 +8,7 @@ import {
   Tabs, TabsContent, TabsList, TabsTrigger,
 } from '@/components/ui'
 import { api, type Check as CheckResult, type Project, type Run, type ThreadDetail } from '@/lib/api'
+import { FilesPane } from '../files/FilesPane'
 import { useControls } from '../shell/controls'
 import { Diff } from './Diff'
 import './review.css'
@@ -258,22 +259,35 @@ export function Review({
   tab: string
   onTab: (value: string) => void
 }) {
+  const supportsDiff = !!project && (project.vcs.kind === 'git' || project.vcs.kind === 'multi_repo')
+  const hasProjectChecks = (project?.config?.checks?.length ?? 0) > 0
+  const showChecks = supportsDiff || hasProjectChecks
   const isWorktree = detail.thread.env_mode === 'worktree'
+  const activeTab = !supportsDiff && tab === 'diff' ? 'files' : tab
+
   return (
-    <section aria-label="Changes inspector" className="review-pane">
-      <Tabs value={tab} onValueChange={onTab} className="flex flex-col min-h-0 h-full">
+    <section aria-label="Workspace inspector" className="review-pane">
+      <Tabs value={activeTab} onValueChange={onTab} className="flex flex-col min-h-0 h-full">
         <header className="review-header">
           <TabsList aria-label="Inspector tabs" className="review-tabs">
-            <TabsTrigger value="diff"><FileDiff size={14}/> Changes</TabsTrigger>
-            <TabsTrigger value="checks"><ListChecks size={14}/> {isWorktree ? 'Checks & Ship' : 'Checks'}</TabsTrigger>
+            {supportsDiff && <TabsTrigger value="diff"><FileDiff size={14}/> Changes</TabsTrigger>}
+            <TabsTrigger value="files"><FolderOpen size={14}/> Files</TabsTrigger>
+            {showChecks && <TabsTrigger value="checks"><ListChecks size={14}/> {isWorktree ? 'Checks & Ship' : 'Checks'}</TabsTrigger>}
           </TabsList>
         </header>
-        <TabsContent value="diff" forceMount hidden={tab !== 'diff'} className="review-panel">
-          <Diff thread={detail.thread} project={project} seq={seq}/>
+        {supportsDiff && (
+          <TabsContent value="diff" forceMount hidden={activeTab !== 'diff'} className="review-panel">
+            <Diff thread={detail.thread} project={project} seq={seq}/>
+          </TabsContent>
+        )}
+        <TabsContent value="files" forceMount hidden={activeTab !== 'files'} className="review-panel">
+          <FilesPane thread={detail.thread} seq={seq}/>
         </TabsContent>
-        <TabsContent value="checks" forceMount hidden={tab !== 'checks'} className="review-panel">
-          <ChecksAndShip detail={detail} project={project}/>
-        </TabsContent>
+        {showChecks && (
+          <TabsContent value="checks" forceMount hidden={activeTab !== 'checks'} className="review-panel">
+            <ChecksAndShip detail={detail} project={project}/>
+          </TabsContent>
+        )}
       </Tabs>
     </section>
   )

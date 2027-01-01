@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
 	"strconv"
 
 	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
@@ -93,6 +94,37 @@ func (s *Server) routes() *http.ServeMux {
 		out, err := svc.ListFiles(r.Context(), "project", r.PathValue("id"), q.Get("q"), limit)
 		writeJSON(w, http.StatusOK, out, err)
 	})
+	serveWorkspaceFile := func(scope string) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			q := r.URL.Query()
+			rel := q.Get("path")
+			if q.Get("raw") == "1" {
+				abs, mimeType, size, err := svc.ResolveWorkspaceFile(r.Context(), scope, r.PathValue("id"), rel)
+				if err != nil {
+					writeJSON(w, http.StatusOK, nil, err)
+					return
+				}
+				f, err := os.Open(abs) // #nosec G304 -- resolved inside authorized workspace by service.
+				if err != nil {
+					reject(w, domain.ErrCodeNotFound)
+					return
+				}
+				defer func() { _ = f.Close() }()
+				w.Header().Set("Content-Type", mimeType)
+				w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
+				w.Header().Set("X-Content-Type-Options", "nosniff")
+				w.Header().Set("Cache-Control", "no-store")
+				w.Header().Set("Content-Security-Policy", "sandbox")
+				w.WriteHeader(http.StatusOK)
+				_, _ = io.Copy(w, io.LimitReader(f, size))
+				return
+			}
+			out, err := svc.ReadFilePreview(r.Context(), scope, r.PathValue("id"), rel)
+			writeJSON(w, http.StatusOK, out, err)
+		}
+	}
+	mux.HandleFunc("GET /v2/threads/{id}/file", serveWorkspaceFile("thread"))
+	mux.HandleFunc("GET /v2/projects/{id}/file", serveWorkspaceFile("project"))
 	mux.HandleFunc("GET /v2/revisions/{id}/diff", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		out, err := svc.GetRevisionDiff(r.Context(), domain.DiffRequest{
