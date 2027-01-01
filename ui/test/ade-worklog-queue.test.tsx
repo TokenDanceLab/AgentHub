@@ -891,7 +891,7 @@ describe('useComposer runtime mode', () => {
       instruction: 'updated text',
       runtime_mode: 'auto_edit',
     })))
-    expect(screen.getByTestId('runtime-mode').textContent).toBe('full_access')
+    await waitFor(() => expect(screen.getByTestId('runtime-mode').textContent).toBe('full_access'))
   })
 })
 
