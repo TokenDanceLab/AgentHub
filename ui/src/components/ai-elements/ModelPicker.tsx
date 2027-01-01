@@ -267,9 +267,12 @@ export function ModelPicker({
           )}
           <span className="model-picker-trigger-label">{selectedModelLabel}</span>
           {selectedEffortLabel && (
-            <span className="model-picker-effort-chip" title={t('model.thinkingTooltip', { level: selectedEffortLabel })}>
+            <span
+              className="model-picker-effort-chip"
+              title={t('model.thinkingTooltip', { level: selectedEffortLabel })}
+              aria-label={t('model.thinkingTooltip', { level: selectedEffortLabel })}
+            >
               <EffortBars effort={effectiveSelectedEffort}/>
-              <span>{selectedEffortLabel}</span>
             </span>
           )}
           <ChevronDown size={12} className="shrink-0 text-subtle-foreground"/>

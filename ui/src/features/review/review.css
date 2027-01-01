@@ -16,8 +16,6 @@
   outline-offset: -2px;
 }
 .review-panel, .review-files, .review-preview {
-  scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 .review-panel { flex: 1; min-height: 0; overflow: auto; }
 .review-panel:not([hidden]) { display: flex; flex-direction: column; }
@@ -312,7 +310,6 @@
   max-height: min(60dvh, 420px);
   overflow: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
   font-size: 12.5px;
   overflow-wrap: anywhere;
 }

@@ -76,6 +76,15 @@ function summarizeGroup(items: RunItem[], t: Translate): { label: string; failed
   return { label: head + detail + time, failed }
 }
 
+function formatShortTime(ts?: number): string {
+  if (!ts) return ''
+  try {
+    return new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
+  } catch {
+    return ''
+  }
+}
+
 function firstLine(text?: string): string {
   if (!text) return ''
   const line = text.trim().split(/\r?\n/)[0] ?? ''
@@ -123,8 +132,9 @@ function WorkRow({ item, onPreviewFile }: { item: RunItem; onPreviewFile?: (path
     const text = (item.text ?? '').trim()
     const preview = firstLine(text) || t('worklog.thinking')
     const expandable = text.length > preview.length || text.length > 100
+    const timeLabel = formatShortTime(item.started_at)
     return (
-      <div className="worklog-item" data-kind="reasoning">
+      <div className="worklog-item" data-kind="reasoning" data-expanded={expanded}>
         <button
           type="button"
           className="worklog-row"
@@ -133,7 +143,10 @@ function WorkRow({ item, onPreviewFile }: { item: RunItem; onPreviewFile?: (path
           onClick={() => expandable && setExpanded(v => !v)}
         >
           <Brain size={14} className="worklog-icon text-subtle-foreground" aria-hidden="true"/>
-          <span className={cn('worklog-text text-muted-foreground', item.status === 'running' && 'ah-live-shine')}>{preview}</span>
+          <span className={cn('worklog-text text-muted-foreground', item.status === 'running' && 'ah-live-shine')}>
+            {preview}
+          </span>
+          {timeLabel && <span className="worklog-time tabular-nums">{timeLabel}</span>}
           {expandable && (
             <ChevronRight
               size={12}
@@ -142,7 +155,7 @@ function WorkRow({ item, onPreviewFile }: { item: RunItem; onPreviewFile?: (path
             />
           )}
         </button>
-        {expanded && text && <pre className="worklog-detail">{text}</pre>}
+        {expanded && text && <div className="worklog-reasoning-body">{text}</div>}
       </div>
     )
   }
@@ -150,7 +163,11 @@ function WorkRow({ item, onPreviewFile }: { item: RunItem; onPreviewFile?: (path
   const failed = item.status === 'failed'
   const running = item.status === 'running'
   const { verb, target, isMono } = toolDisplay(item, t)
-  const detailText = [item.command && item.tool_kind !== 'execute' ? `$ ${item.command}` : '', item.output_preview ?? '']
+  const rawPreview = (item.output_preview ?? '').trim()
+  const cmdPrefix = item.command && item.tool_kind !== 'execute' && !rawPreview.startsWith(`$ ${item.command}`)
+    ? `$ ${item.command}`
+    : ''
+  const detailText = [cmdPrefix, rawPreview]
     .filter(Boolean)
     .join('\n')
   const expandable = !!detailText

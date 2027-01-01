@@ -12,7 +12,9 @@ import { api, ApiError, type Project, type Thread } from '@/lib/api'
 import { useI18n, type MessageKey } from '@/i18n'
 import { formatModelName } from '@/lib/modelFormat'
 import { modKeyLabel } from '@/lib/platform'
+import { useRailDensity } from '@/lib/railDensity'
 import { useNow } from '@/lib/useNow'
+import { ModelIcon } from '@/components/HarnessIcon'
 import { useControls } from '../shell/controls'
 import { formatRelativeTime } from './relativeTime'
 
@@ -109,6 +111,7 @@ export function ProjectsRail({
   const [renameText, setRenameText] = useState('')
   const [filterMode, setFilterMode] = useState<'all' | 'active' | 'attention'>('all')
   const [filterOpen, setFilterOpen] = useState(false)
+  const [railDensity, setRailDensity] = useRailDensity()
 
   const matchesFilter = (thread: Thread) => {
     if (filterMode === 'all') return true
@@ -210,6 +213,27 @@ export function ProjectsRail({
                 >
                   <span className="flex-1">{option.label}</span>
                   {filterMode === option.mode && <Check size={13}/>}
+                </button>
+              ))}
+              <div className="rail-menu-divider" role="separator"/>
+              <div className="rail-menu-label">{t('rail.density')}</div>
+              {([
+                { id: 'compact' as const, label: t('rail.densityCompact') },
+                { id: 'detailed' as const, label: t('rail.densityDetailed') },
+              ]).map(opt => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={railDensity === opt.id}
+                  className="project-menu-item"
+                  onClick={() => {
+                    setRailDensity(opt.id)
+                    setFilterOpen(false)
+                  }}
+                >
+                  <span className="flex-1">{opt.label}</span>
+                  {railDensity === opt.id && <Check size={13}/>}
                 </button>
               ))}
             </div>
@@ -394,18 +418,34 @@ export function ProjectsRail({
                             <button
                               type="button"
                               className="thread-row"
+                              data-density={railDensity}
                               onClick={() => choose(thread.thread_id)}
                               onDoubleClick={() => { if (!demo && !locked) startRename(thread) }}
                               aria-label={rowAriaLabel}
                               title={rowTitle}
                               aria-current={selected ? 'true' : undefined}
                             >
-                              <ThreadStatus state={state}/>
-                              <span className="truncate flex-1">{thread.title}</span>
-                              {unread && <span className="thread-unread-dot" aria-hidden="true"/>}
-                              <span className="thread-meta">
-                                <span>{formatRelativeTime(thread.updated_at, t, now)}</span>
-                              </span>
+                              <div className="thread-row-line">
+                                <ThreadStatus state={state}/>
+                                <span className="truncate flex-1">{thread.title}</span>
+                                {unread && <span className="thread-unread-dot" aria-hidden="true"/>}
+                                <span className="thread-meta">
+                                  <span>{formatRelativeTime(thread.updated_at, t, now)}</span>
+                                </span>
+                              </div>
+                              {railDensity === 'detailed' && (branchText || modelText) && (
+                                <div className="thread-subline">
+                                  <span className="thread-subline-branch truncate">
+                                    {branchText && <><GitBranch size={10} aria-hidden="true"/><span>{branchText}</span></>}
+                                  </span>
+                                  {modelText && (
+                                    <span className="thread-subline-model">
+                                      <ModelIcon modelId={thread.model} size={11}/>
+                                      <span className="truncate">{modelText}</span>
+                                    </span>
+                                  )}
+                                </div>
+                              )}
                             </button>
                             {!demo && (
                               <div className="thread-actions">

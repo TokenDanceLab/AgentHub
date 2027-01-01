@@ -389,15 +389,63 @@
   --row-bg: color-mix(in srgb, var(--surface-dim) 88%, var(--foreground) 12%);
 }
 
+.rail-menu-divider {
+  height: 1px;
+  margin: 4px 2px;
+  background: var(--border);
+}
+
+.rail-menu-label {
+  padding: 4px 8px 2px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--subtle-foreground);
+}
+
 .thread-row {
   flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
   min-height: 30px;
   padding: 5px 8px;
-  justify-content: flex-start;
-  gap: 7px;
+  gap: 2px;
   font-size: 12.5px;
   font-weight: 460;
   color: var(--muted-foreground);
+}
+
+.thread-row-line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  width: 100%;
+}
+
+.thread-subline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-left: 20px;
+  font-size: 11px;
+  color: var(--subtle-foreground);
+  min-width: 0;
+}
+
+.thread-subline-branch,
+.thread-subline-model {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.thread-subline-model {
+  max-width: 55%;
+  flex-shrink: 0;
 }
 
 .thread-row[aria-current="true"] {
@@ -817,8 +865,6 @@
   padding: 2px 4px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
 .palette-group + .palette-group { margin-top: 8px; }

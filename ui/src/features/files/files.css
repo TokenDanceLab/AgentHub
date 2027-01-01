@@ -98,8 +98,6 @@
   overscroll-behavior: contain;
   padding: 6px 8px 8px;
   border-bottom: 1px solid var(--border);
-  scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
 .files-row {
@@ -228,8 +226,6 @@
   overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
-  scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
 .file-pdf-frame,
@@ -285,8 +281,6 @@
   overflow: auto;
   overscroll-behavior: contain;
   flex: 1;
-  scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
 .file-table-shell {
@@ -306,7 +300,6 @@
   overflow-x: auto;
   overscroll-behavior-x: contain;
   flex: none;
-  scrollbar-width: thin;
 }
 
 .file-sheet-tab {
@@ -340,8 +333,6 @@
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
 .file-table {

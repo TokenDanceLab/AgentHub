@@ -1,5 +1,5 @@
 // Adapted from Vercel AI Elements. Local changes and Apache-2.0 terms in LICENSE.
-import { ArrowDownIcon } from 'lucide-react'
+import { ChevronDown } from 'lucide-react'
 import type { ComponentProps } from 'react'
 import { StickToBottom, useStickToBottomContext } from 'use-stick-to-bottom'
 import { Button } from '@/components/ui'
@@ -41,9 +41,17 @@ export function ConversationScrollButton() {
   const { t } = useI18n()
   const { isAtBottom, scrollToBottom } = useStickToBottomContext()
   if (isAtBottom) return null
-  return <Button aria-label={t('thread.jumpToLatest')} size="icon"
-    className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2 rounded-full border border-border-strong bg-surface-elevated text-foreground shadow-md hover:bg-surface-hover"
-    onClick={() => void scrollToBottom({ animation: 'instant' })}>
-    <ArrowDownIcon size={15}/>
-  </Button>
+  return (
+    <Button
+      type="button"
+      size="xs"
+      variant="secondary"
+      aria-label={t('thread.jumpToLatest')}
+      className="scroll-bottom-pill absolute bottom-3 left-1/2 z-10 -translate-x-1/2 rounded-full border border-border-strong bg-surface-elevated/95 px-3 text-xs text-muted-foreground shadow-sm backdrop-blur-sm hover:bg-surface-hover hover:text-foreground"
+      onClick={() => void scrollToBottom({ animation: 'instant' })}
+    >
+      <ChevronDown size={13} aria-hidden="true"/>
+      <span>{t('thread.jumpToLatest')}</span>
+    </Button>
+  )
 }

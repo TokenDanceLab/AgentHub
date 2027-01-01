@@ -244,10 +244,20 @@ describe('ProjectsRail', () => {
     const trigger = () => screen.getByRole('button', { name: /Filter threads:/ })
     await user.click(trigger())
     const options = screen.getAllByRole('menuitemradio')
-    expect(options.map(option => option.textContent?.trim())).toEqual(['All', 'Running', 'Needs input'])
+    expect(options.map(option => option.textContent?.trim())).toEqual([
+      'All', 'Running', 'Needs input', 'Single line', 'Two lines',
+    ])
     expect(screen.getByRole('menuitemradio', { name: 'All' }).getAttribute('aria-checked')).toBe('true')
     expect(screen.getByRole('menuitemradio', { name: 'Running' }).getAttribute('aria-checked')).toBe('false')
+    expect(screen.getByRole('menuitemradio', { name: 'Single line' }).getAttribute('aria-checked')).toBe('true')
 
+    await user.click(screen.getByRole('menuitemradio', { name: 'Two lines' }))
+    expect(document.querySelectorAll('.thread-subline').length).toBeGreaterThan(0)
+    await user.click(trigger())
+    await user.click(screen.getByRole('menuitemradio', { name: 'Single line' }))
+    expect(document.querySelectorAll('.thread-subline')).toHaveLength(0)
+
+    await user.click(trigger())
     await user.click(screen.getByRole('menuitemradio', { name: 'Running' }))
     expect(screen.queryByRole('menuitemradio', { name: 'Running' })).toBeNull()
     expect(screen.getByText('Running thread')).toBeTruthy()
