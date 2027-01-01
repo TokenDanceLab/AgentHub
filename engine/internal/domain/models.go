@@ -209,6 +209,10 @@ type ProjectSettings struct {
 	IgnoreRepositories []string          `json:"ignore_repositories,omitempty"`
 	MCPServers         []MCPServerConfig `json:"mcp_servers,omitempty"`
 	DisabledSkills     []string          `json:"disabled_skills,omitempty"`
+	// ApprovedSkills binds an explicit project-skill approval to the exact
+	// SHA-256 content hash (lowercase skill name -> content_hash). Any SKILL.md
+	// edit invalidates the approval.
+	ApprovedSkills map[string]string `json:"approved_skills,omitempty"`
 }
 
 // EnvRef references a host environment variable by name. Configured MCP
@@ -253,12 +257,16 @@ type MaterializedMCPServer struct {
 
 // SkillSummary is the public, secret-free view of a discovered SKILL.md.
 type SkillSummary struct {
-	Name          string `json:"name"`
-	Description   string `json:"description"`
-	Source        string `json:"source"`
-	Path          string `json:"path"`
-	UserInvocable bool   `json:"user_invocable"`
-	Disabled      bool   `json:"disabled"`
+	Name             string `json:"name"`
+	Description      string `json:"description"`
+	Source           string `json:"source"`
+	Path             string `json:"path"`
+	UserInvocable    bool   `json:"user_invocable"`
+	Disabled         bool   `json:"disabled"`
+	ContentHash      string `json:"content_hash,omitempty"`
+	ApprovalRequired bool   `json:"approval_required,omitempty"`
+	Approved         bool   `json:"approved,omitempty"`
+	DisabledBy       string `json:"disabled_by,omitempty"`
 }
 
 // SessionSpec is the per-run, runtime-only execution context materialized by

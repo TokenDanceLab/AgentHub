@@ -1,6 +1,6 @@
 # RFC-002 · 通用 Harness 抽象、协议驱动与进程树托管
 
-> **Implemented · 历史定稿快照**　本文已冻结，不再随代码更新。现行契约见[Harness Profile 与 ACP](../../reference/harnesses.md)和[运行与资源释放](../../architecture/storage.md#运行与资源释放)。
+> **Implemented · 历史定稿快照**　本文已冻结，不再随代码更新。现行契约见[Harness Profile 与 ACP](../../reference/harnesses.md)和[运行与资源释放](../../architecture/storage.md#运行与物理目录写锁)。
 
 - **核心模块**：`engine/internal/harness`、`engine/internal/proc`、`pkg/winjob`、`pkg/pathguard`
 

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import type { AttachedFile } from '@/components/ai-elements/AttachmentTray'
 import type { SlashAction } from '@/components/ai-elements/composerTriggers'
 import { usePromptDraft } from '@/components/ai-elements/PromptDrafts'
@@ -44,6 +44,7 @@ export type ComposerController = {
   submit: (action: string, command: () => Promise<unknown>) => Promise<boolean>
   reusePrompt: (text: string) => void
   editQueuedItem: (item: QueuedTurn) => void
+  editingQueuedId: string | null
   sendQueuedNow: (item: QueuedTurn) => void
   removeQueuedItem: (item: QueuedTurn) => void
   changeRuntimeMode: (mode: RuntimeMode) => Promise<void>
@@ -77,10 +78,27 @@ export function useComposer({
   const { thread, allowed_actions } = detail
   const activeRun = !!run && run.resource_state !== 'quiescent'
   const [runtimeMode, setRuntimeMode] = useState<RuntimeMode>(thread.runtime_mode || 'auto_edit')
+  const runtimeModeRef = useRef<RuntimeMode>(runtimeMode)
+  const runtimeRequest = useRef(0)
   const [busy, setBusy] = useState(false)
+  const [editingQueuedId, setEditingQueuedId] = useState<string | null>(null)
+  const editingQueuedIdRef = useRef<string | null>(null)
   const lock = useRef(false)
   const prompt = usePromptDraft(thread.thread_id)
   const skills = useProjectSkills(thread.project_id, online, skillsRefreshKey)
+
+  function trackEditingQueued(id: string | null) {
+    editingQueuedIdRef.current = id
+    setEditingQueuedId(id)
+  }
+
+  useEffect(() => {
+    const editing = editingQueuedIdRef.current
+    if (editing && !(detail.queue ?? []).some(item => item.queue_id === editing)) {
+      editingQueuedIdRef.current = null
+      setEditingQueuedId(null)
+    }
+  }, [detail.queue])
 
   const allowed = (action: string) => online && !busy && !!allowed_actions?.includes(action)
   const canStart = allowed('start_run') && !!harnesses.length && !activeRun
@@ -127,16 +145,14 @@ export function useComposer({
 
   function editQueuedItem(item: QueuedTurn) {
     if (prompt.draft.text.trim()) return
-    void enqueueAction(async () => {
-      await api.deleteQueuedTurn(thread.thread_id, item.queue_id)
-      prompt.edit({
-        text: item.instruction,
-        selection: item.harness_id,
-        model: item.model,
-        reasoningEffort: item.reasoning_effort,
-      })
-      inputRef.current?.focus()
+    trackEditingQueued(item.queue_id)
+    prompt.edit({
+      text: item.instruction,
+      selection: item.harness_id,
+      model: item.model,
+      reasoningEffort: item.reasoning_effort,
     })
+    inputRef.current?.focus()
   }
 
   function sendQueuedNow(item: QueuedTurn) {
@@ -146,20 +162,31 @@ export function useComposer({
         reasoning_effort: item.reasoning_effort || undefined,
       })
       await api.deleteQueuedTurn(thread.thread_id, item.queue_id)
+      if (editingQueuedIdRef.current === item.queue_id) trackEditingQueued(null)
     })
   }
 
   function removeQueuedItem(item: QueuedTurn) {
-    void enqueueAction(() => api.deleteQueuedTurn(thread.thread_id, item.queue_id))
+    void enqueueAction(async () => {
+      await api.deleteQueuedTurn(thread.thread_id, item.queue_id)
+      if (editingQueuedIdRef.current === item.queue_id) trackEditingQueued(null)
+    })
   }
 
   async function changeRuntimeMode(next: RuntimeMode) {
+    const previous = runtimeModeRef.current
+    runtimeModeRef.current = next
     setRuntimeMode(next)
-    if (online && next !== thread.runtime_mode) {
+    if (online && next !== (thread.runtime_mode || 'auto_edit')) {
+      const seq = ++runtimeRequest.current
       try {
         await api.updateThread(thread.thread_id, { runtime_mode: next })
-        onChanged()
+        if (runtimeRequest.current === seq) onChanged()
       } catch (error) {
+        if (runtimeRequest.current === seq) {
+          runtimeModeRef.current = previous
+          setRuntimeMode(previous)
+        }
         onError(error)
       }
     }
@@ -205,22 +232,45 @@ export function useComposer({
   ], [onReview, onOpenFiles, onOpenChecks, onNewThread, onManageAgents, onOpenSettings, activeRun, run, online, busy, allowed_actions, t])
 
   const start: ComposerStart = (id, instruction, resume, mode, options) =>
-    submit('start_run', () =>
-      options?.model || options?.reasoningEffort
-        ? api.startRun(thread.thread_id, id, instruction, resume, mode, {
-            model: options.model,
-            reasoning_effort: options.reasoningEffort,
-          })
-        : api.startRun(thread.thread_id, id, instruction, resume, mode),
-    )
+    submit('start_run', async () => {
+      const editedQueuedId = editingQueuedIdRef.current
+      if (options?.model || options?.reasoningEffort) {
+        await api.startRun(thread.thread_id, id, instruction, resume, mode, {
+          model: options.model,
+          reasoning_effort: options.reasoningEffort,
+        })
+      } else {
+        await api.startRun(thread.thread_id, id, instruction, resume, mode)
+      }
+      if (editedQueuedId) {
+        try {
+          await api.deleteQueuedTurn(thread.thread_id, editedQueuedId)
+          if (editingQueuedIdRef.current === editedQueuedId) trackEditingQueued(null)
+        } catch (error) {
+          onError(error)
+        }
+      }
+    })
 
   const enqueue: ComposerStart = (id, instruction, resume, mode, options) =>
-    enqueueAction(() =>
-      api.enqueueTurn(thread.thread_id, id, instruction, resume, mode, {
+    enqueueAction(async () => {
+      const editedQueuedId = editingQueuedIdRef.current
+      if (editedQueuedId) {
+        await api.updateQueuedTurn(thread.thread_id, editedQueuedId, {
+          instruction,
+          harness_id: id,
+          runtime_mode: mode,
+          ...(options?.model ? { model: options.model } : {}),
+          ...(options?.reasoningEffort ? { reasoning_effort: options.reasoningEffort } : {}),
+        })
+        if (editingQueuedIdRef.current === editedQueuedId) trackEditingQueued(null)
+        return
+      }
+      await api.enqueueTurn(thread.thread_id, id, instruction, resume, mode, {
         model: options?.model,
         reasoning_effort: options?.reasoningEffort,
-      }),
-    )
+      })
+    })
 
   function cancel() {
     if (run) void submit('cancel_run', () => api.cancelRun(run.run_id))
@@ -237,6 +287,7 @@ export function useComposer({
     submit,
     reusePrompt,
     editQueuedItem,
+    editingQueuedId,
     sendQueuedNow,
     removeQueuedItem,
     changeRuntimeMode,

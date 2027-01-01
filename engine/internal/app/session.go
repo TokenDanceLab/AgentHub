@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
-	"github.com/TokenDanceLab/AgentHub/engine/internal/mcpclient"
+	"github.com/TokenDanceLab/AgentHub/engine/internal/mcpconfig"
 	"github.com/TokenDanceLab/AgentHub/engine/internal/skills"
 )
 
@@ -27,27 +27,49 @@ func normalizeSkillNames(in []string) []string {
 	return out
 }
 
+func normalizeApprovedSkills(in map[string]string) map[string]string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(in))
+	for rawName, rawHash := range in {
+		name := strings.ToLower(strings.TrimSpace(rawName))
+		hash := strings.ToLower(strings.TrimSpace(rawHash))
+		if name == "" || hash == "" {
+			continue
+		}
+		out[name] = hash
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
 // buildSessionSpec materializes outbound MCP servers, bounded skill context
 // and the mode ceiling for one agent run. Resolved secret values are registered
 // with the run's output filter and never placed in the spec or storage.
-func (s *Service) buildSessionSpec(ctx context.Context, thread domain.Thread, profile domain.HarnessProfile, runtimeMode domain.RuntimeMode, instruction string, sink *runSink) *domain.SessionSpec {
+func (s *Service) buildSessionSpec(ctx context.Context, thread domain.Thread, profile domain.HarnessProfile, runtimeMode domain.RuntimeMode, instruction string, sink *runSink) (*domain.SessionSpec, error) {
 	spec := &domain.SessionSpec{ModeCeiling: runtimeMode}
 	env, err := s.store.GetEnvironment(ctx)
 	if err != nil {
-		return spec
+		return nil, err
 	}
-	project, _ := s.store.GetProject(ctx, thread.ProjectID)
+	project, err := s.store.GetProject(ctx, thread.ProjectID)
+	if err != nil {
+		return nil, err
+	}
 
 	if profile.Capabilities.MCPStdio || profile.Capabilities.MCPHTTP {
-		merged := mcpclient.Merge(env.Settings.MCPServers, project.Settings.MCPServers)
-		result := mcpclient.Materialize(merged, os.LookupEnv)
+		merged := mcpconfig.Merge(env.Settings.MCPServers, project.Settings.MCPServers)
+		result := mcpconfig.Materialize(merged, os.LookupEnv)
 		if sink != nil {
 			sink.addSecrets(result.Secrets)
 		}
 		servers, notices := result.Servers, result.Notices
 		if !profile.Capabilities.MCPStdio || !profile.Capabilities.MCPHTTP {
-			var transportNotices []mcpclient.Notice
-			servers, transportNotices = mcpclient.FilterTransports(servers, profile.Capabilities.MCPStdio, profile.Capabilities.MCPHTTP)
+			var transportNotices []mcpconfig.Notice
+			servers, transportNotices = mcpconfig.FilterTransports(servers, profile.Capabilities.MCPStdio, profile.Capabilities.MCPHTTP)
 			notices = append(notices, transportNotices...)
 		}
 		if len(servers) > 0 {
@@ -55,28 +77,31 @@ func (s *Service) buildSessionSpec(ctx context.Context, thread domain.Thread, pr
 		}
 		if sink != nil {
 			for _, notice := range notices {
-				_ = sink.Emit(ctx, domain.TurnEvent{Kind: "notice", Summary: notice.Code + ": " + notice.Message})
+				if err := sink.Emit(ctx, domain.TurnEvent{Kind: "notice", Summary: notice.Code + ": " + notice.Message}); err != nil {
+					return nil, err
+				}
 			}
 		}
 	}
 
 	if !profile.Capabilities.NativeSkills {
-		disabled := skills.DisabledSet(env.Settings.DisabledSkills, project.Settings.DisabledSkills)
 		catalog := skills.Scan(skills.Options{
-			ProjectRoot: project.WorkspaceRoot,
-			DataDir:     s.dataDir,
-			UserHome:    s.userHome,
-			Disabled:    disabled,
+			ProjectRoot:         project.WorkspaceRoot,
+			DataDir:             s.dataDir,
+			UserHome:            s.userHome,
+			EnvironmentDisabled: env.Settings.DisabledSkills,
+			ProjectDisabled:     project.Settings.DisabledSkills,
+			ApprovedSkills:      project.Settings.ApprovedSkills,
 		})
 		if selected := catalog.Mentioned(instruction); len(selected) > 0 {
 			spec.SkillPromptPrefix = skills.BuildPromptPrefix(selected)
 		}
 	}
-	return spec
+	return spec, nil
 }
 
 // ListSkills returns discovered SKILL.md summaries with effective disabled
-// flags applied (environment disabled unions project disabled).
+// flags and project-skill approval state applied.
 func (s *Service) ListSkills(ctx context.Context, projectID string) ([]domain.SkillSummary, error) {
 	env, err := s.store.GetEnvironment(ctx)
 	if err != nil {
@@ -89,12 +114,13 @@ func (s *Service) ListSkills(ctx context.Context, projectID string) ([]domain.Sk
 			return nil, err
 		}
 	}
-	disabled := skills.DisabledSet(env.Settings.DisabledSkills, project.Settings.DisabledSkills)
 	catalog := skills.Scan(skills.Options{
-		ProjectRoot: project.WorkspaceRoot,
-		DataDir:     s.dataDir,
-		UserHome:    s.userHome,
-		Disabled:    disabled,
+		ProjectRoot:         project.WorkspaceRoot,
+		DataDir:             s.dataDir,
+		UserHome:            s.userHome,
+		EnvironmentDisabled: env.Settings.DisabledSkills,
+		ProjectDisabled:     project.Settings.DisabledSkills,
+		ApprovedSkills:      project.Settings.ApprovedSkills,
 	})
 	return catalog.Summaries(), nil
 }

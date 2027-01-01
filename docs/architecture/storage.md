@@ -1,35 +1,47 @@
 # 本地数据与崩溃恢复
 
-> 何时读：改动 SQLite v3 表结构、物理目录写锁、`runs`/`resource_state` 状态机或启动崩溃对账时读。
+> 何时读：改动 SQLite v3 表结构、打开与升级路径、物理目录写锁、`runs`/`resource_state` 状态机或启动崩溃对账时读。
 
-一个数据目录对应一个本地 `Environment`（引擎实例）。工作台从 SQLite v3 读取环境配置、项目、线程和执行证据，从快照目录读取已冻结修订，从 Git 实时计算工作区 Diff 并核实交付结果。
+一个数据目录对应一个本地 `Environment`（引擎实例）。工作台从 SQLite v3 读取环境配置、项目、线程和执行记录，从快照目录读取已冻结修订，从 Git 实时计算工作区 Diff 并核实交付结果。
 
 ## 打开数据目录
 
-[宿主](../../engine/embedded/embedded.go)加载运行器配置后，由 [Store](../../engine/internal/store/store.go) 独占 `engine.lock`。锁以系统句柄为准，竞争失败返回 `ENGINE_LOCKED`。关闭时先关数据库，最后释放锁。同时运行两个独立实例需要不同的 `--data-dir`。
+[宿主](../../engine/embedded/embedded.go)加载运行器配置后，由 [Store](../../engine/internal/store/store.go) 独占 `engine.lock`。锁以系统句柄为准，竞争失败返回 `ENGINE_LOCKED`。关闭时先关数据库，最后释放锁。同时运行两个实例需要不同的 `--data-dir`。
 
 `engine.db` 使用单连接、WAL、`synchronous=FULL`、外键约束和 5 秒忙等待。写事务以 `BEGIN IMMEDIATE` 取得写锁，实体与对应事件一起提交。`snapshots/` 保存冻结修订清单及内容，`worktrees/` 为默认外置 Worktree 托管根目录，`scratch/` 为可选 Scratch 项目目录。
 
-`PRAGMA user_version` 标识存储版本。空库先执行 [v0003.sql](../../engine/internal/store/v0003.sql)（13 张 STRICT 表），再由迁移器补齐增量列并写入版本号。打开已有 v3 库时依次核对 13 张业务表集合、运行事务迁移、再次核对表集合，然后运行 `quick_check` 和 `foreign_key_check`。0.x 阶段采用零垫片策略：空的旧版 v1/v2 数据库自动重置升级至 v3；包含既有 `repos` 或 `works` 数据的旧版数据库返回 `SCHEMA_UNSUPPORTED`，不静默覆盖用户数据。
+## 版本 3 与历史 v3 升级
 
-## 事务迁移器与 v3 完整性校验
+`PRAGMA user_version` 标识存储版本，当前版本为 3。
 
-[迁移器](../../engine/internal/store/migrate.go)维护按版本升序的幂等步骤（当前只有版本 3）。每个步骤在单个 `BEGIN IMMEDIATE` 事务中执行（连接 DSN 使用 `_txlock=immediate` 预先取得写锁），并在**同一事务**内写入 `PRAGMA user_version`；任一步失败整体回滚，数据库保留原版本号，修复后可重跑。
+- **空库**：执行 [v0003.sql](../../engine/internal/store/v0003.sql)（13 张 STRICT 表），再由迁移器补齐增量列并写入 `user_version = 3`。
+- **历史 v3 库（12 张业务表）**：早期 v3 没有 `thread_queue` 表。打开流程先核对旧版必备的 12 张表，再执行版本 3 的增量迁移创建 `thread_queue` 与相关索引，最后按 13 张表校验目标结构。
+- **当前 v3 库（13 张业务表）**：直接核对 13 张表并运行 `quick_check` 与 `foreign_key_check`。
+- **更旧的 v1 / v2 库**：空库自动重置升级到 v3；包含既有 `repos` 或 `works` 数据的旧版数据库返回 `SCHEMA_UNSUPPORTED`，不会覆盖已有数据。
 
-- 版本 3 步骤用 `CREATE TABLE IF NOT EXISTS`、`CREATE INDEX IF NOT EXISTS` 与 `pragma_table_info` 列存在性检查守护，因此每次打开 v3 库都会重跑：补齐 `threads`、`runs` 与 `thread_queue` 的 `model` / `reasoning_effort` 列、`run_outputs` 的 `items_json` 列与 `thread_queue_order` 索引，并保持 `user_version = 3` 不变。
-- `verifyV3Tables` 要求版本 3 的 13 张业务表全部存在：`environment_meta`、`projects`、`project_command_approvals`、`threads`、`runs`、`run_outputs`、`thread_queue`、`interactions`、`revisions`、`checks`、`decisions`、`deliveries`、`events`。缺少任意一张（包括 `thread_queue`）返回 `STORE_CORRUPT`，绝不静默重建，既有数据行保持原样。
+[迁移器](../../engine/internal/store/migrate.go)维护按版本升序的幂等步骤（当前只有版本 3）。每个步骤在单个 `BEGIN IMMEDIATE` 事务中执行（连接 DSN 使用 `_txlock=immediate` 预先取得写锁），并在同一事务内写入 `PRAGMA user_version`；任一步失败整体回滚，数据库保留原版本号，修复后可重跑。
+
+每次打开 v3 库都会重跑版本 3 步骤，用 `CREATE TABLE IF NOT EXISTS`、`CREATE INDEX IF NOT EXISTS` 与 `pragma_table_info` 列存在性检查补齐缺失结构：`threads`、`runs` 与 `thread_queue` 的 `model` / `reasoning_effort` 列、`run_outputs` 的 `items_json` 列与 `thread_queue_order` 索引，并保持 `user_version = 3`。这些步骤只新增缺失的表、列与索引，不改写既有行。校验阶段缺少目标版本必需的表时返回 `STORE_CORRUPT`，不会删除或重建已有表。
+
+### 失败与恢复
+
+1. 停止所有使用该数据目录的实例，确认没有进程持有 `engine.lock`。
+2. 备份 `engine.db`、`engine.db-wal` 与 `engine.db-shm`。
+3. 迁移或补列在中途失败时，事务已回滚，数据库保持原版本；修复磁盘空间、权限等外部原因后重新启动引擎即可重跑。
+4. 返回 `STORE_CORRUPT` 时，从备份恢复后重试；没有备份时先在副本上排查，不要手工删表。返回 `SCHEMA_UNSUPPORTED` 表示数据库来自更高版本或不受支持的旧结构，需使用对应版本或从备份恢复。
+5. `quick_check` 或 `foreign_key_check` 失败时不开放服务。
 
 ## v3 的十三张 STRICT 业务表
 
 | 表 | 记录及约束 |
 |---|---|
-| `environment_meta` | 单行环境元数据，保存持久 `environment_id`、自增 `epoch` 与默认设置（`default_env_mode`、`worktree_root`、`branch_prefix`、`default_runtime_mode`、`enabled_harnesses`、`custom_harnesses`）。 |
-| `projects` | `project_id` 对应唯一的 `workspace_root`，记录 `name`、`is_scratch`、`pinned`、`state` 与项目级设置覆盖；不强制要求 Git 仓库。 |
-| `project_command_approvals` | 记录用户按 `(project_id, command_hash)` 批准过的 `agenthub.json` 自定义命令，命令变更即自动失效。 |
+| `environment_meta` | 单行环境元数据，保存持久 `environment_id`、自增 `epoch` 与默认设置（`default_env_mode`、`worktree_root`、`branch_prefix`、`default_runtime_mode`、`enabled_harnesses`、`custom_harnesses`、`mcp_servers`、`disabled_skills`）。 |
+| `projects` | `project_id` 对应唯一的 `workspace_root`，记录 `name`、`is_scratch`、`pinned`、`state` 与项目级设置覆盖（含 `mcp_servers`、`disabled_skills`、`approved_skills`）；不强制要求 Git 仓库。 |
+| `project_command_approvals` | 记录用户按 `(project_id, command_hash)` 批准过的 `agenthub.json` 自定义命令，命令变更即失效。 |
 | `threads` | 隶属于 `projects`。保存 `env_mode`（`local` / `worktree`）、`runtime_mode`（`supervised` / `auto_edit` / `full_access`）、默认 `model` / `reasoning_effort`、物理 `workspace_path`、可选分支与基线，状态为 `active` / `settled` / `archived`。 |
 | `runs` | 同一 Thread 内 `attempt` 唯一，区分 `agent` 与 `check`，记录使用的 `harness_id`、`model`、`reasoning_effort`，并冗余记录物理 `workspace_path`。通过部分唯一索引强制同一物理目录同时至多一个未静默的 `agent` 写 Run。 |
-| `run_outputs` | 每个 Run 至多一行。保存最终 UTF-8 尾部、结构化工作流项 `items_json`（`reasoning`/`tool`/`message`）、`truncated` 和可空的 `next_cursor`。缺行与空字符串有不同语义。 |
-| `thread_queue` | 每个 Thread 按 `position` 持久化的待发追问队列，记录 `harness_id`、`model`、`reasoning_effort`、`runtime_mode`、`resume_session` 与指令，不占用 `runs_writer_lock`。当前 Run 正常静默完成后由引擎自动出队派发下一条；崩溃、取消或失败时保留队列由用户决定。 |
+| `run_outputs` | 每个 Run 至多一行。保存最终 UTF-8 尾部、结构化工作流项 `items_json`（`reasoning`/`tool`/`message`/`plan`/`usage`/`notice`）、`truncated` 和可空的 `next_cursor`。缺行与空字符串语义不同。 |
+| `thread_queue` | 每个 Thread 按 `position` 持久化的待发追问队列，记录 `harness_id`、`model`、`reasoning_effort`、`runtime_mode`、`resume_session` 与指令，不占用 `runs_writer_lock`。当前 Run 正常静默完成后由引擎出队派发下一条；崩溃、取消或失败时保留队列由用户决定。 |
 | `interactions` | 同一 Run 内 `request_id` 唯一。待决请求没有决定和决定时间。仅有范围的 T1 请求可获本轮授权。 |
 | `revisions` | 每个 Thread 按 `seq` 串成修订链。除 `stale`、`delivered` 外至多一条候选。身份、来源、父修订、基线和指纹不可改，禁止删除。 |
 | `checks` | 绑定修订 ID、内容指纹和命令指纹。每个修订的同名检查至多一条有效记录，保留失效历史。 |
@@ -37,13 +49,13 @@
 | `deliveries` | 全局唯一幂等键，`decision_id` 可空以支持轻量一键交付。意图字段冻结，同一目标至多一条未决交付，成功时必须有对象回执。 |
 | `events` | 全局自增 `seq`，只允许追加。记录事件类型、可选 Thread/Run 归属、JSON 载荷与时间。流式正文保存在输出窗口。 |
 
-一次 [ReadSnapshot](../../engine/internal/store/snapshot.go) 用同一读事务取事件水位、环境元数据、项目、线程、摘要和所选线程详情。应用层动态补入每个项目的 `vcs`（单仓/多仓/普通文件夹）与 `agenthub.json` 配置状态、运行器列表、内置检查模板和可执行操作。
+一次 [ReadSnapshot](../../engine/internal/store/snapshot.go) 在同一读事务中取事件水位、环境元数据、项目、线程、摘要和所选线程详情。应用层动态补入每个项目的 `vcs`（单仓/多仓/普通文件夹）与 `agenthub.json` 配置状态、运行器列表、内置检查模板和可执行操作。
 
 ## 运行与物理目录写锁
 
 `runs.state` 表达执行结果。运行可以从 `queued` 或 `running` 开始，等待授权时可进入 `waiting_interaction`。终态为 `completed`、`failed`、`cancelled` 或 `interrupted`。另一个字段 `resource_state` 决定物理工作区能否再次写入。
 
-- `active` 对应未结束的运行。`runs_writer_lock` 索引按物理 `workspace_path` 强制串行：同项目下多个 `local` 线程共享同一路径，写 Run 自动串行防踩踏；多个 `worktree` 线程拥有各自独立目录，天然并行。
+- `active` 对应未结束的运行。`runs_writer_lock` 索引按物理 `workspace_path` 强制串行：同项目下多个 `local` 线程共享同一路径，写 Run 自动串行；多个 `worktree` 线程拥有各自独立目录，可以并行。
 - `draining` 表示已有逻辑终态，尚未确认进程树退出。在确认静默前，不释放该物理目录的写锁。
 - `quiescent` 表示进程范围已静默。最后一个占用者退出后才允许新写 Run、基线同步或交付。同一线程上不同名称的检查可以并行，进行中的检查阻止新写 Run 与交付。
 

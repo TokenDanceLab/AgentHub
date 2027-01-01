@@ -43,34 +43,46 @@ const (
 var skillNamePattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,63}$`)
 
 // Options selects the discovery roots and the effective disabled skill set.
+// Precedence is data > user > project (.agents > .claude). Repository/project
+// skills require an explicit hash-bound approval.
 type Options struct {
-	ProjectRoot string
-	DataDir     string
-	UserHome    string
-	Disabled    []string
+	ProjectRoot         string
+	DataDir             string
+	UserHome            string
+	Disabled            []string
+	EnvironmentDisabled []string
+	ProjectDisabled     []string
+	ApprovedSkills      map[string]string
 }
 
 // Skill is a parsed, contained SKILL.md entry.
 type Skill struct {
-	Name          string
-	Description   string
-	Source        string
-	Path          string
-	Hash          string
-	UserInvocable bool
-	Disabled      bool
-	Body          string
+	Name             string
+	Description      string
+	Source           string
+	Path             string
+	Hash             string
+	UserInvocable    bool
+	Disabled         bool
+	DisabledBy       string
+	ApprovalRequired bool
+	Approved         bool
+	Body             string
 }
 
 // Summary returns the public, secret-free projection for API responses.
 func (s Skill) Summary() domain.SkillSummary {
 	return domain.SkillSummary{
-		Name:          s.Name,
-		Description:   s.Description,
-		Source:        s.Source,
-		Path:          s.Path,
-		UserInvocable: s.UserInvocable,
-		Disabled:      s.Disabled,
+		Name:             s.Name,
+		Description:      s.Description,
+		Source:           s.Source,
+		Path:             s.Path,
+		UserInvocable:    s.UserInvocable,
+		Disabled:         s.Disabled,
+		ContentHash:      s.Hash,
+		ApprovalRequired: s.ApprovalRequired,
+		Approved:         s.Approved,
+		DisabledBy:       s.DisabledBy,
 	}
 }
 
@@ -103,31 +115,54 @@ type root struct {
 
 func discoveryRoots(opts Options) []root {
 	var roots []root
-	if p := strings.TrimSpace(opts.ProjectRoot); p != "" {
-		roots = append(roots,
-			root{filepath.Join(p, ".agents", "skills"), SourceProject},
-			root{filepath.Join(p, ".claude", "skills"), SourceProject},
-		)
-	}
 	if d := strings.TrimSpace(opts.DataDir); d != "" {
 		roots = append(roots, root{filepath.Join(d, "skills"), SourceData})
 	}
 	if h := strings.TrimSpace(opts.UserHome); h != "" {
 		roots = append(roots, root{filepath.Join(h, ".agents", "skills"), SourceUser})
 	}
+	if p := strings.TrimSpace(opts.ProjectRoot); p != "" {
+		roots = append(roots,
+			root{filepath.Join(p, ".agents", "skills"), SourceProject},
+			root{filepath.Join(p, ".claude", "skills"), SourceProject},
+		)
+	}
 	return roots
 }
 
-// Scan discovers SKILL.md files from project, data and user roots in that
-// precedence order. Invalid, oversized or escaping entries are skipped with
-// diagnostics; discovery never fails the caller.
-func Scan(opts Options) Catalog {
-	disabled := make(map[string]struct{}, len(opts.Disabled))
-	for _, name := range opts.Disabled {
-		if n := strings.ToLower(strings.TrimSpace(name)); n != "" {
-			disabled[n] = struct{}{}
+func normalizeNames(names ...[]string) map[string]struct{} {
+	out := make(map[string]struct{})
+	for _, group := range names {
+		for _, name := range group {
+			if n := strings.ToLower(strings.TrimSpace(name)); n != "" {
+				out[n] = struct{}{}
+			}
 		}
 	}
+	return out
+}
+
+func normalizeApprovals(in map[string]string) map[string]string {
+	out := make(map[string]string, len(in))
+	for name, hash := range in {
+		n := strings.ToLower(strings.TrimSpace(name))
+		h := strings.ToLower(strings.TrimSpace(hash))
+		if n != "" && h != "" {
+			out[n] = h
+		}
+	}
+	return out
+}
+
+// Scan discovers SKILL.md files from data, user and project roots in that
+// precedence order. Project skills are approval-required and unapproved unless
+// their exact content hash matches Options.ApprovedSkills. Invalid, oversized
+// or escaping entries are skipped with diagnostics; discovery never fails the
+// caller.
+func Scan(opts Options) Catalog {
+	envDisabled := normalizeNames(opts.Disabled, opts.EnvironmentDisabled)
+	projectDisabled := normalizeNames(opts.ProjectDisabled)
+	approved := normalizeApprovals(opts.ApprovedSkills)
 	catalog := Catalog{Skills: []Skill{}}
 	seen := make(map[string]string)
 	for _, r := range discoveryRoots(opts) {
@@ -167,8 +202,19 @@ func Scan(opts Options) Catalog {
 				continue
 			}
 			seen[key] = r.source
-			_, isDisabled := disabled[key]
-			skill.Disabled = isDisabled
+			_, envOff := envDisabled[key]
+			_, projectOff := projectDisabled[key]
+			skill.Disabled = envOff || projectOff
+			switch {
+			case envOff && projectOff:
+				skill.DisabledBy = "both"
+			case envOff:
+				skill.DisabledBy = "environment"
+			case projectOff:
+				skill.DisabledBy = "project"
+			}
+			skill.ApprovalRequired = skill.Source == SourceProject
+			skill.Approved = !skill.ApprovalRequired || (skill.Hash != "" && approved[key] == skill.Hash)
 			catalog.Skills = append(catalog.Skills, skill)
 		}
 	}
@@ -278,7 +324,7 @@ func ParseMentionTokens(text string) []string {
 func (c Catalog) Mentioned(text string) []Skill {
 	byName := make(map[string]Skill, len(c.Skills))
 	for _, skill := range c.Skills {
-		if skill.Disabled || !skill.UserInvocable {
+		if skill.Disabled || !skill.Approved || !skill.UserInvocable {
 			continue
 		}
 		byName[strings.ToLower(skill.Name)] = skill
@@ -322,7 +368,7 @@ func BuildPromptPrefix(selected []Skill) string {
 	omitted := 0
 	written := 0
 	for _, skill := range selected {
-		if skill.Disabled {
+		if skill.Disabled || (skill.ApprovalRequired && !skill.Approved) {
 			continue
 		}
 		block := renderSkillBlock(skill, min(maxSkillPromptSize, remaining))

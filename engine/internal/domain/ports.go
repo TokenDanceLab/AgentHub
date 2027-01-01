@@ -28,6 +28,7 @@ type Store interface {
 	ReadThreadDetail(ctx context.Context, threadID string) (ThreadDetail, error)
 
 	GetEnvironment(ctx context.Context) (EnvironmentMeta, error)
+	LatestEventSeq(ctx context.Context) (int64, error)
 	UpdateEnvironmentSettings(ctx context.Context, settings EnvironmentSettings, nowMillis int64) (EnvironmentMeta, error)
 
 	CreateProject(ctx context.Context, project Project) error

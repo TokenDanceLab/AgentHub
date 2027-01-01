@@ -45,8 +45,8 @@ var packages = map[string][]string{
 	"internal/server":       {domain},
 	"internal/mcp":          {domain},
 	"internal/skills":       {domain, repo + "pkg/pathguard"},
-	"internal/mcpclient":    {domain, proc},
-	"internal/app":          {domain, proc, harness, engine + "internal/eventbus", engine + "internal/skills", engine + "internal/mcpclient"},
+	"internal/mcpconfig":    {domain, proc},
+	"internal/app":          {domain, proc, harness, engine + "internal/eventbus", engine + "internal/skills", engine + "internal/mcpconfig"},
 	"embedded":              {domain, proc, harness, harness + "/acp", harness + "/cli", engine + "internal/app", engine + "internal/adapter/git", engine + "internal/workspace", engine + "internal/eventbus", engine + "internal/reconcile", engine + "internal/server", engine + "internal/store"},
 	"cmd/agenthub":          {engine + "embedded"},
 	"internal/architecture": nil,
@@ -141,7 +141,7 @@ func scan(root string, shared bool) []string {
 		seen["internal/server"] = false
 		seen["internal/mcp"] = false
 		seen["internal/skills"] = false
-		seen["internal/mcpclient"] = false
+		seen["internal/mcpconfig"] = false
 		seen["internal/architecture"] = false
 		seen["cmd/agenthub"] = false
 	}
@@ -281,7 +281,7 @@ func TestGuardFixtures(t *testing.T) {
 		write(root, "internal/server/doc.go", "package server")
 		write(root, "internal/mcp/doc.go", fmt.Sprintf("package mcp\nimport %q", domain))
 		write(root, "internal/skills/doc.go", fmt.Sprintf("package skills\nimport (\n%q\n%q\n)", domain, repo+"pkg/pathguard"))
-		write(root, "internal/mcpclient/doc.go", fmt.Sprintf("package mcpclient\nimport (\n%q\n_ %q\n)", domain, proc))
+		write(root, "internal/mcpconfig/doc.go", fmt.Sprintf("package mcpconfig\nimport (\n%q\n_ %q\n)", domain, proc))
 		write(root, "internal/reconcile/doc.go", fmt.Sprintf("package reconcile\nimport %q", domain))
 		write(root, "internal/domain/id.go", "package domain\nimport \"crypto/rand\"")
 		write(root, "internal/domain/id_test.go", fmt.Sprintf("package domain_test\nimport (\n%q\n\"testing\"\n)", domain))
@@ -313,8 +313,8 @@ func TestGuardFixtures(t *testing.T) {
 		{"mcp-store", "internal/mcp/m.go", engine + "internal/store"},
 		{"skills-store", "internal/skills/s.go", engine + "internal/store"},
 		{"skills-proc", "internal/skills/s.go", engine + "internal/proc"},
-		{"mcpclient-store", "internal/mcpclient/m.go", engine + "internal/store"},
-		{"mcpclient-sqlite", "internal/mcpclient/m.go", sqlite},
+		{"mcpconfig-store", "internal/mcpconfig/m.go", engine + "internal/store"},
+		{"mcpconfig-sqlite", "internal/mcpconfig/m.go", sqlite},
 		{"app-store", "internal/app/a.go", engine + "internal/store"},
 		{"direct-pkg", "cmd/agenthub/main.go", repo + "pkg/pathguard"},
 		{"cgo", "internal/architecture/c.go", "C"},

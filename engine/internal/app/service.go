@@ -13,7 +13,7 @@ import (
 	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
 	"github.com/TokenDanceLab/AgentHub/engine/internal/eventbus"
 	"github.com/TokenDanceLab/AgentHub/engine/internal/harness"
-	"github.com/TokenDanceLab/AgentHub/engine/internal/mcpclient"
+	"github.com/TokenDanceLab/AgentHub/engine/internal/mcpconfig"
 	"github.com/TokenDanceLab/AgentHub/engine/internal/proc"
 )
 
@@ -300,31 +300,48 @@ func (s *Service) SubscribeEvents(ctx context.Context) (<-chan domain.LiveEvent,
 	return s.events.Subscribe(ctx)
 }
 
-func (s *Service) UpdateEnvironmentSettings(ctx context.Context, in domain.EnvironmentSettings) (domain.EnvironmentMeta, error) {
-	current, _ := s.store.GetEnvironment(ctx)
-	settings := domain.DefaultEnvironmentSettings()
-	if in.DefaultEnvMode == domain.EnvModeLocal || in.DefaultEnvMode == domain.EnvModeWorktree {
-		settings.DefaultEnvMode = in.DefaultEnvMode
-	} else if in.DefaultEnvMode != "" {
-		return domain.EnvironmentMeta{}, domain.NewError(domain.ErrCodeInvalidRequest, "default_env_mode must be local or worktree")
+func (s *Service) UpdateEnvironmentSettings(ctx context.Context, in domain.EnvironmentSettingsPatch) (domain.EnvironmentMeta, error) {
+	current, err := s.store.GetEnvironment(ctx)
+	if err != nil {
+		if !domain.HasCode(err, domain.ErrCodeNotFound) {
+			return domain.EnvironmentMeta{}, err
+		}
+		current = domain.EnvironmentMeta{Settings: domain.DefaultEnvironmentSettings()}
+	} else if current.Settings.DefaultEnvMode == "" && current.Settings.BranchPrefix == "" && current.Settings.DefaultRuntimeMode == "" {
+		current.Settings = domain.DefaultEnvironmentSettings()
 	}
-	if in.DefaultRuntimeMode == domain.RuntimeModeSupervised ||
-		in.DefaultRuntimeMode == domain.RuntimeModeAutoEdit ||
-		in.DefaultRuntimeMode == domain.RuntimeModeFullAccess {
-		settings.DefaultRuntimeMode = in.DefaultRuntimeMode
-	} else if in.DefaultRuntimeMode != "" {
-		return domain.EnvironmentMeta{}, domain.NewError(domain.ErrCodeInvalidRequest, "invalid default_runtime_mode")
+	settings := current.Settings
+	if in.DefaultEnvMode != nil {
+		mode := *in.DefaultEnvMode
+		if mode != domain.EnvModeLocal && mode != domain.EnvModeWorktree {
+			return domain.EnvironmentMeta{}, domain.NewError(domain.ErrCodeInvalidRequest, "default_env_mode must be local or worktree")
+		}
+		settings.DefaultEnvMode = mode
 	}
-	settings.WorktreeRoot = strings.TrimSpace(in.WorktreeRoot)
-	if prefix := strings.TrimSpace(in.BranchPrefix); prefix != "" {
+	if in.DefaultRuntimeMode != nil {
+		mode := *in.DefaultRuntimeMode
+		if mode != domain.RuntimeModeSupervised && mode != domain.RuntimeModeAutoEdit && mode != domain.RuntimeModeFullAccess {
+			return domain.EnvironmentMeta{}, domain.NewError(domain.ErrCodeInvalidRequest, "invalid default_runtime_mode")
+		}
+		settings.DefaultRuntimeMode = mode
+	}
+	if in.WorktreeRoot != nil {
+		settings.WorktreeRoot = strings.TrimSpace(*in.WorktreeRoot)
+	}
+	if in.BranchPrefix != nil {
+		prefix := strings.TrimSpace(*in.BranchPrefix)
+		if prefix == "" {
+			prefix = "agenthub/"
+		}
 		if strings.HasPrefix(prefix, "-") || strings.Contains(prefix, "..") || strings.ContainsAny(prefix, " \t\r\n\\:~^?*[]") {
 			return domain.EnvironmentMeta{}, domain.NewError(domain.ErrCodeInvalidRequest, "invalid branch_prefix")
 		}
 		settings.BranchPrefix = prefix
 	}
-	if len(in.EnabledHarnesses) > 0 {
-		seen := make(map[string]struct{}, len(in.EnabledHarnesses))
-		for _, raw := range in.EnabledHarnesses {
+	if in.EnabledHarnesses != nil {
+		enabled := make([]string, 0, len(*in.EnabledHarnesses))
+		seen := make(map[string]struct{}, len(*in.EnabledHarnesses))
+		for _, raw := range *in.EnabledHarnesses {
 			id := strings.TrimSpace(raw)
 			if id == "" {
 				continue
@@ -333,28 +350,25 @@ func (s *Service) UpdateEnvironmentSettings(ctx context.Context, in domain.Envir
 				continue
 			}
 			seen[id] = struct{}{}
-			settings.EnabledHarnesses = append(settings.EnabledHarnesses, id)
+			enabled = append(enabled, id)
 		}
+		settings.EnabledHarnesses = enabled
 	}
-	if len(in.CustomHarnesses) > 0 {
-		normalized, err := s.harnesses.ValidateCustomProfiles(in.CustomHarnesses)
+	if in.CustomHarnesses != nil {
+		normalized, err := s.harnesses.ValidateCustomProfiles(*in.CustomHarnesses)
 		if err != nil {
 			return domain.EnvironmentMeta{}, err
 		}
 		settings.CustomHarnesses = normalized
 	}
 	if in.MCPServers != nil {
-		if err := mcpclient.ValidateServers(in.MCPServers); err != nil {
+		if err := mcpconfig.ValidateServers(*in.MCPServers); err != nil {
 			return domain.EnvironmentMeta{}, err
 		}
-		settings.MCPServers = in.MCPServers
-	} else {
-		settings.MCPServers = current.Settings.MCPServers
+		settings.MCPServers = append([]domain.MCPServerConfig{}, (*in.MCPServers)...)
 	}
 	if in.DisabledSkills != nil {
-		settings.DisabledSkills = normalizeSkillNames(in.DisabledSkills)
-	} else {
-		settings.DisabledSkills = current.Settings.DisabledSkills
+		settings.DisabledSkills = normalizeSkillNames(*in.DisabledSkills)
 	}
 	meta, err := s.store.UpdateEnvironmentSettings(ctx, settings, domain.NowMillis())
 	if err != nil {

@@ -1,11 +1,11 @@
 # AgentHub
 
-> The open-source Hub for Agents, Bots, and Agent IM — starting as a personal multi-agent workbench (ADE) and evolving into cross-device and multiplayer `@Agent` IM. These links describe the source tree; use the matching release tag for an installed build.
+> AgentHub is a local-first desktop and browser workbench for coding agents. Run Claude Code, Codex, and other ACP/CLI agents across any folder, queue follow-up turns while they run, and review files and diffs in one place. These links describe the source tree; use the matching release tag for an installed build.
 
 ## Start here
 
 - [Product overview (English)](README_EN.md)
-- [产品与愿景（中文）](README.md)
+- [产品与路线图（中文）](README.md)
 - [Documentation index](docs/README.md)
 - [Developer quickstart (English)](docs/developer-quickstart.en.md)
 - [开发快速上手（中文）](docs/developer-quickstart.md)
@@ -22,7 +22,7 @@
 
 ## Core concepts
 
-- [Core glossary: Environment, Project, Thread, Turn/Run, Session Ref, Fork, Delegation, Skill, MCP](docs/concepts/glossary.md)
+- [Core glossary: Environment, Project, Workspace, Thread, Turn, Run, Attempt, Session Ref, Harness, Agent, Skill, MCP Server](docs/concepts/glossary.md)
 
 ## Current architecture & contracts
 

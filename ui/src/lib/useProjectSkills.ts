@@ -6,7 +6,7 @@ const SKILLS_REFRESH_DEBOUNCE_MS = 120
 export function useProjectSkills(
   projectId: string | undefined,
   online: boolean,
-  refreshKey?: number,
+  refreshKey?: number | string,
 ): SkillSummary[] {
   const [state, setState] = useState<{ projectId?: string; skills: SkillSummary[] }>({ skills: [] })
 

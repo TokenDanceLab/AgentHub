@@ -1,11 +1,13 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { useRef } from 'react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { PromptDrafts } from '@/components/ai-elements/PromptDrafts'
 import { WorkGroup } from '@/components/ai-elements/WorkLog'
 import { ExecutionPane } from '@/features/run/ExecutionPane'
+import { useComposer } from '@/features/run/useComposer'
 import { SettingsView } from '@/features/settings/SettingsView'
 import { Engine } from '@/features/shell/controls'
-import { api, type EngineSnapshot, type RunItem, type ThreadDetail } from '@/lib/api'
+import { api, type EngineSnapshot, type RunItem, type Thread, type ThreadDetail } from '@/lib/api'
 import { detectModelVendor, formatEffortName, formatModelName } from '@/lib/modelFormat'
 
 afterEach(() => {
@@ -72,22 +74,8 @@ describe('WorkGroup', () => {
 })
 
 describe('ExecutionPane active composer & engine queue', () => {
-  test('keeps composer editable while running and enqueues follow-up to engine', async () => {
-    vi.spyOn(api, 'output').mockResolvedValue({ run_id: 'r1', content: 'working...', truncated: false })
-    const enqueueSpy = vi.spyOn(api, 'enqueueTurn').mockResolvedValue({
-      queue_id: 'q1',
-      thread_id: 't1',
-      position: 1,
-      harness_id: 'claude-acp',
-      runtime_mode: 'auto_edit',
-      resume_session: true,
-      instruction: 'Also update docs',
-      created_at: Date.now(),
-    })
-    const deleteSpy = vi.spyOn(api, 'deleteQueuedTurn').mockResolvedValue({ ok: true })
-    const onChanged = vi.fn()
-
-    const detail: ThreadDetail = {
+  function queuedDetail(): ThreadDetail {
+    return {
       thread: {
         thread_id: 't1',
         project_id: 'p1',
@@ -137,12 +125,32 @@ describe('ExecutionPane active composer & engine queue', () => {
       allowed_actions: ['cancel_run'],
       blockers: [],
     }
+  }
+
+  const harnesses = [
+    { id: 'claude-acp', display_name: 'Claude Code (ACP)', capabilities: { interactive_permissions: true, session_resume: true } },
+  ]
+
+  test('keeps composer editable while running and enqueues follow-up to engine', async () => {
+    vi.spyOn(api, 'output').mockResolvedValue({ run_id: 'r1', content: 'working...', truncated: false })
+    const enqueueSpy = vi.spyOn(api, 'enqueueTurn').mockResolvedValue({
+      queue_id: 'q1',
+      thread_id: 't1',
+      position: 1,
+      harness_id: 'claude-acp',
+      runtime_mode: 'auto_edit',
+      resume_session: true,
+      instruction: 'Also update docs',
+      created_at: Date.now(),
+    })
+    const deleteSpy = vi.spyOn(api, 'deleteQueuedTurn').mockResolvedValue({ ok: true })
+    const onChanged = vi.fn()
 
     render(
       <PromptDrafts>
         <ExecutionPane
-          detail={detail}
-          harnesses={[{ id: 'claude-acp', display_name: 'Claude Code (ACP)', capabilities: { interactive_permissions: true, session_resume: true } }]}
+          detail={queuedDetail()}
+          harnesses={harnesses}
           defaultHarnessId="claude-acp"
           online={true}
           desktop={true}
@@ -165,6 +173,164 @@ describe('ExecutionPane active composer & engine queue', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Queue follow-up' }))
     await waitFor(() => expect(enqueueSpy).toHaveBeenCalledWith('t1', 'claude-acp', 'Also update docs', false, 'auto_edit', { model: 'opus', reasoning_effort: 'medium' }))
     expect(onChanged).toHaveBeenCalled()
+  })
+
+  test('edits a queued message without deleting it early and saves through updateQueuedTurn', async () => {
+    vi.spyOn(api, 'output').mockResolvedValue({ run_id: 'r1', content: '', truncated: false })
+    const deleteSpy = vi.spyOn(api, 'deleteQueuedTurn').mockResolvedValue({ ok: true })
+    const updateSpy = vi.spyOn(api, 'updateQueuedTurn').mockResolvedValue({
+      queue_id: 'q0',
+      thread_id: 't1',
+      position: 1,
+      harness_id: 'claude-acp',
+      model: 'opus',
+      runtime_mode: 'auto_edit',
+      resume_session: true,
+      instruction: 'Edited queued step',
+      created_at: 1001,
+    })
+    const onChanged = vi.fn()
+
+    render(
+      <PromptDrafts>
+        <ExecutionPane
+          detail={queuedDetail()}
+          harnesses={harnesses}
+          defaultHarnessId="claude-acp"
+          online={true}
+          desktop={true}
+          liveDelta={null}
+          onChanged={onChanged}
+          onError={() => {}}
+        />
+      </PromptDrafts>,
+    )
+
+    fireEvent.click(screen.getByLabelText('Edit queued message'))
+    expect(deleteSpy).not.toHaveBeenCalled()
+    expect(screen.getByText('Editing')).toBeTruthy()
+    const textarea = screen.getByLabelText('Message') as HTMLTextAreaElement
+    expect(textarea.value).toBe('Existing queued step')
+
+    fireEvent.change(textarea, { target: { value: 'Edited queued step' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Queue follow-up' }))
+    await waitFor(() =>
+      expect(updateSpy).toHaveBeenCalledWith('t1', 'q0', expect.objectContaining({
+        instruction: 'Edited queued step',
+        harness_id: 'claude-acp',
+        runtime_mode: 'auto_edit',
+      })),
+    )
+    expect(deleteSpy).not.toHaveBeenCalled()
+    expect(onChanged).toHaveBeenCalled()
+    await waitFor(() => expect(screen.queryByText('Editing')).toBeNull())
+  })
+
+  test('keeps the queued turn on the server when the window closes mid-edit', () => {
+    vi.spyOn(api, 'output').mockResolvedValue({ run_id: 'r1', content: '', truncated: false })
+    const deleteSpy = vi.spyOn(api, 'deleteQueuedTurn').mockResolvedValue({ ok: true })
+    const view = render(
+      <PromptDrafts>
+        <ExecutionPane
+          detail={queuedDetail()}
+          harnesses={harnesses}
+          defaultHarnessId="claude-acp"
+          online={true}
+          desktop={true}
+          liveDelta={null}
+          onChanged={() => {}}
+          onError={() => {}}
+        />
+      </PromptDrafts>,
+    )
+
+    fireEvent.click(screen.getByLabelText('Edit queued message'))
+    expect((screen.getByLabelText('Message') as HTMLTextAreaElement).value).toBe('Existing queued step')
+    view.unmount()
+    expect(deleteSpy).not.toHaveBeenCalled()
+  })
+})
+
+function RuntimeModeHarness({
+  detail,
+  onChanged,
+  onError,
+}: {
+  detail: ThreadDetail
+  onChanged: () => void
+  onError: (error: unknown) => void
+}) {
+  const inputRef = useRef<HTMLTextAreaElement>(null)
+  const composer = useComposer({
+    detail,
+    harnesses: [{
+      id: 'claude-acp',
+      display_name: 'Claude Code',
+      capabilities: { interactive_permissions: true, session_resume: true },
+    }],
+    online: true,
+    inputRef,
+    onChanged,
+    onError,
+  })
+  return (
+    <div>
+      <span data-testid="runtime-mode">{composer.runtimeMode}</span>
+      <button type="button" onClick={() => void composer.changeRuntimeMode('full_access')}>to-full</button>
+    </div>
+  )
+}
+
+describe('useComposer runtime mode', () => {
+  test('rolls back optimistic runtimeMode when updateThread fails', async () => {
+    vi.spyOn(api, 'listSkills').mockResolvedValue({ skills: [] })
+    let rejectUpdate: (reason?: unknown) => void = () => {}
+    const updateSpy = vi.spyOn(api, 'updateThread').mockImplementation(
+      () => new Promise<Thread>((_, reject) => {
+        rejectUpdate = reject
+      }),
+    )
+    const onError = vi.fn()
+    const onChanged = vi.fn()
+    const detail: ThreadDetail = {
+      thread: {
+        thread_id: 't1',
+        project_id: 'p1',
+        title: 'Refactor',
+        env_mode: 'local',
+        runtime_mode: 'auto_edit',
+        workspace_path: '/repo',
+        state: 'active',
+        created_at: 1000,
+        updated_at: 1000,
+      },
+      runs: [],
+      queue: [],
+      interactions: [],
+      revisions: [],
+      checks: [],
+      decisions: [],
+      deliveries: [],
+      allowed_actions: ['start_run'],
+      blockers: [],
+    }
+
+    render(
+      <PromptDrafts>
+        <RuntimeModeHarness detail={detail} onChanged={onChanged} onError={onError}/>
+      </PromptDrafts>,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'to-full' }))
+    expect(screen.getByTestId('runtime-mode').textContent).toBe('full_access')
+    expect(updateSpy).toHaveBeenCalledWith('t1', { runtime_mode: 'full_access' })
+
+    await act(async () => {
+      rejectUpdate(new Error('write failed'))
+    })
+    expect(screen.getByTestId('runtime-mode').textContent).toBe('auto_edit')
+    expect(onError).toHaveBeenCalled()
+    expect(onChanged).not.toHaveBeenCalled()
   })
 })
 

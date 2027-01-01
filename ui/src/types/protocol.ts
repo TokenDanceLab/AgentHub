@@ -46,6 +46,10 @@ export type SkillSummary = {
   path: string
   user_invocable: boolean
   disabled: boolean
+  content_hash?: string
+  approval_required?: boolean
+  approved?: boolean
+  disabled_by?: 'environment' | 'project' | 'both' | ''
 }
 
 export type EnvironmentSettings = {
@@ -94,6 +98,7 @@ export type ProjectSettings = {
   ignore_repositories?: string[]
   mcp_servers?: MCPServerConfig[]
   disabled_skills?: string[]
+  approved_skills?: Record<string, string>
 }
 
 export type ChildRepo = {

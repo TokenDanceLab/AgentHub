@@ -88,7 +88,7 @@ export function SettingsView({
   onExitDemo,
   onClose,
 }: Props) {
-  const { snapshot, online, locked, submit, draftProjectID } = useControls()
+  const { snapshot, online, locked, submit, draftProjectID, refresh } = useControls()
   const { t } = useI18n()
   const desktop = host.mode === 'desktop'
   const harnesses = snapshot?.harnesses ?? []
@@ -405,10 +405,12 @@ export function SettingsView({
                   envDefaults={envDefaults}
                   projectId={activeProject?.project_id}
                   projectLabel={activeProject ? projectName(activeProject) : undefined}
+                  projectSettings={activeProject?.settings}
                   refreshKey={snapshot?.seq}
                   online={online}
                   locked={locked}
                   onUpdateEnvironment={updateEnvironment}
+                  onProjectUpdated={() => { void refresh() }}
                 />
               )}
               {section === 'shortcuts' && <ShortcutsSettings/>}

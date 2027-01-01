@@ -42,5 +42,5 @@
 
 ## 文档、门禁与发布纪律
 
-- 行为变化时在同一 PR 更新对应架构或参考文档（开头一句标明何时读），新增入口同步 [llms.txt](llms.txt)。[RFC 生命周期](docs/rfcs/README.md)规定提案落地后冻结原文。校验脚本默认输出精简摘要，出错时给出具体改法；提交前运行 `make gc-check`。新增机器门禁须有 CI 执行点。
+- 行为变化时在同一 PR 更新对应架构或参考文档（开头用一句引用块说明用途），新增入口同步 [llms.txt](llms.txt)。[RFC 生命周期](docs/rfcs/README.md)规定提案落地后冻结原文。校验脚本默认输出精简摘要，出错时给出具体改法；提交前运行 `make gc-check`。新增机器门禁须有 CI 执行点。
 - 架构代际为 v2，发布遵循 [docs/architecture/deployment-and-ci.md](docs/architecture/deployment-and-ci.md)（主干注解标签 + 受保护 `release` 环境审批）。PR 仅以 squash 合入，按 [CONTRIBUTING.md](CONTRIBUTING.md#crediting-contributors) 保留多作者 `Co-authored-by`，合入后清理工作树与分支。依赖更新由 `.github/renovate.json` 管理。

@@ -25,7 +25,15 @@ var migrations = []migration{
 	{version: 3, name: "v3-additive-columns-and-queue", apply: migrateV3Schema},
 }
 
-// schemaV3Tables is the exact business table set of schema version 3.
+// v3CoreTables is the historical schema version 3 table set present before
+// thread_queue was introduced.
+var v3CoreTables = []string{
+	"environment_meta", "projects", "project_command_approvals", "threads", "runs",
+	"run_outputs", "interactions", "revisions", "checks",
+	"decisions", "deliveries", "events",
+}
+
+// schemaV3Tables is the exact target business table set of schema version 3.
 var schemaV3Tables = []string{
 	"environment_meta", "projects", "project_command_approvals", "threads", "runs",
 	"run_outputs", "thread_queue", "interactions", "revisions", "checks",
@@ -110,10 +118,18 @@ CREATE INDEX IF NOT EXISTS thread_queue_order ON thread_queue(thread_id, positio
 	return nil
 }
 
+func verifyV3CoreTables(db *sql.DB) error {
+	return verifyTables(db, v3CoreTables, "core tables do not match schema version 3")
+}
+
 func verifyV3Tables(db *sql.DB) error {
-	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(schemaV3Tables)), ",")
-	args := make([]any, len(schemaV3Tables))
-	for i, name := range schemaV3Tables {
+	return verifyTables(db, schemaV3Tables, "tables do not match schema version 3")
+}
+
+func verifyTables(db *sql.DB, tables []string, message string) error {
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(tables)), ",")
+	args := make([]any, len(tables))
+	for i, name := range tables {
 		args[i] = name
 	}
 	var count int
@@ -121,8 +137,8 @@ func verifyV3Tables(db *sql.DB) error {
 	if err != nil {
 		return dbError(err)
 	}
-	if count != len(schemaV3Tables) {
-		return domain.NewError(domain.ErrCodeStoreCorrupt, "tables do not match schema version 3")
+	if count != len(tables) {
+		return domain.NewError(domain.ErrCodeStoreCorrupt, message)
 	}
 	return nil
 }

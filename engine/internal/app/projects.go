@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
-	"github.com/TokenDanceLab/AgentHub/engine/internal/mcpclient"
+	"github.com/TokenDanceLab/AgentHub/engine/internal/mcpconfig"
 )
 
 func (s *Service) hydrateProject(ctx context.Context, p domain.Project) domain.Project {
@@ -72,11 +72,12 @@ func (s *Service) RegisterProject(ctx context.Context, in domain.RegisterProject
 	}
 	settings := in.Settings
 	if len(settings.MCPServers) > 0 {
-		if err := mcpclient.ValidateServers(settings.MCPServers); err != nil {
+		if err := mcpconfig.ValidateServers(settings.MCPServers); err != nil {
 			return domain.Project{}, err
 		}
 	}
 	settings.DisabledSkills = normalizeSkillNames(settings.DisabledSkills)
+	settings.ApprovedSkills = normalizeApprovedSkills(settings.ApprovedSkills)
 	now := domain.NowMillis()
 	project := domain.Project{
 		ProjectID:     domain.NewUUIDv7(),
@@ -124,19 +125,45 @@ func (s *Service) UpdateProject(ctx context.Context, in domain.UpdateProjectInpu
 		p.State = *in.State
 	}
 	if in.Settings != nil {
-		next := *in.Settings
-		if next.IgnoreRepositories == nil {
-			next.IgnoreRepositories = p.Settings.IgnoreRepositories
+		patch := in.Settings
+		next := p.Settings
+		if patch.DefaultEnvMode != nil {
+			mode := *patch.DefaultEnvMode
+			if mode != "" && mode != domain.EnvModeLocal && mode != domain.EnvModeWorktree {
+				return domain.Project{}, domain.NewError(domain.ErrCodeInvalidRequest, "default_env_mode must be local or worktree")
+			}
+			next.DefaultEnvMode = mode
 		}
-		if next.MCPServers == nil {
-			next.MCPServers = p.Settings.MCPServers
-		} else if err := mcpclient.ValidateServers(next.MCPServers); err != nil {
-			return domain.Project{}, err
+		if patch.DefaultRuntimeMode != nil {
+			mode := *patch.DefaultRuntimeMode
+			if mode != "" && mode != domain.RuntimeModeSupervised && mode != domain.RuntimeModeAutoEdit && mode != domain.RuntimeModeFullAccess {
+				return domain.Project{}, domain.NewError(domain.ErrCodeInvalidRequest, "invalid default_runtime_mode")
+			}
+			next.DefaultRuntimeMode = mode
 		}
-		if next.DisabledSkills == nil {
-			next.DisabledSkills = p.Settings.DisabledSkills
-		} else {
-			next.DisabledSkills = normalizeSkillNames(next.DisabledSkills)
+		if patch.WorktreeRoot != nil {
+			next.WorktreeRoot = strings.TrimSpace(*patch.WorktreeRoot)
+		}
+		if patch.BranchPrefix != nil {
+			next.BranchPrefix = strings.TrimSpace(*patch.BranchPrefix)
+		}
+		if patch.DefaultBranch != nil {
+			next.DefaultBranch = strings.TrimSpace(*patch.DefaultBranch)
+		}
+		if patch.IgnoreRepositories != nil {
+			next.IgnoreRepositories = append([]string{}, (*patch.IgnoreRepositories)...)
+		}
+		if patch.MCPServers != nil {
+			if err := mcpconfig.ValidateServers(*patch.MCPServers); err != nil {
+				return domain.Project{}, err
+			}
+			next.MCPServers = append([]domain.MCPServerConfig{}, (*patch.MCPServers)...)
+		}
+		if patch.DisabledSkills != nil {
+			next.DisabledSkills = normalizeSkillNames(*patch.DisabledSkills)
+		}
+		if patch.ApprovedSkills != nil {
+			next.ApprovedSkills = normalizeApprovedSkills(*patch.ApprovedSkills)
 		}
 		p.Settings = next
 	}

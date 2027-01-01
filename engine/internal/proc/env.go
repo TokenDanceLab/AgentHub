@@ -178,6 +178,12 @@ func (f *OutputFilter) AddSecrets(values ...string) {
 	}
 }
 
+// Clone returns an independent filter sharing the same secret dictionary and
+// an empty pending buffer, for parallel output streams.
+func (f OutputFilter) Clone() OutputFilter {
+	return OutputFilter{secrets: slices.Clone(f.secrets)}
+}
+
 // Text filters a standalone field without changing the streaming cursor.
 func (f *OutputFilter) Text(text string) string {
 	return Redact(text, f.secrets)

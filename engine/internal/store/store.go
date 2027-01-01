@@ -146,7 +146,10 @@ func (s *Store) openDB(dir string) error {
 			return err
 		}
 	case 3:
-		if err := verifyV3Tables(db); err != nil {
+		// Historical v3 databases (e.g. e8e6a532f) predate thread_queue and
+		// items_json. Verify the core table set first, then let idempotent v3
+		// migrations heal additive columns and tables before the final check.
+		if err := verifyV3CoreTables(db); err != nil {
 			return err
 		}
 		if err := applyMigrations(context.Background(), db, version); err != nil {

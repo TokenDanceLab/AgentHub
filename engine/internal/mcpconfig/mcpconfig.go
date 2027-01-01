@@ -1,8 +1,8 @@
-// Package mcpclient validates, merges and materializes outbound MCP server
+// Package mcpconfig validates, merges and materializes outbound MCP server
 // configuration. Persisted configs may only reference host environment
 // variables via ${ENV} placeholders; resolved secret values live only in the
 // returned run-scoped materialization and are fed to proc.OutputFilter.
-package mcpclient
+package mcpconfig
 
 import (
 	"fmt"

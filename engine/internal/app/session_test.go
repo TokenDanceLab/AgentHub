@@ -2,7 +2,10 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,7 +22,10 @@ type sessionStore struct {
 
 	mu             sync.Mutex
 	env            domain.EnvironmentMeta
+	envErr         error
+	seq            int64
 	project        domain.Project
+	projectErr     error
 	thread         domain.Thread
 	detail         domain.ThreadDetail
 	detailErr      error
@@ -41,7 +47,16 @@ func newSessionStore() *sessionStore {
 func (s *sessionStore) GetEnvironment(context.Context) (domain.EnvironmentMeta, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.envErr != nil {
+		return domain.EnvironmentMeta{}, s.envErr
+	}
 	return s.env, nil
+}
+
+func (s *sessionStore) LatestEventSeq(context.Context) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.seq, nil
 }
 
 func (s *sessionStore) UpdateEnvironmentSettings(_ context.Context, settings domain.EnvironmentSettings, now int64) (domain.EnvironmentMeta, error) {
@@ -57,6 +72,9 @@ func (s *sessionStore) UpdateEnvironmentSettings(_ context.Context, settings dom
 func (s *sessionStore) GetProject(_ context.Context, id string) (domain.Project, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.projectErr != nil {
+		return domain.Project{}, s.projectErr
+	}
 	if s.project.ProjectID == "" || s.project.ProjectID != id {
 		return domain.Project{}, domain.NewError(domain.ErrCodeNotFound, "project not found")
 	}
@@ -192,13 +210,13 @@ func TestListSkillsAppliesEnvironmentAndProjectDisabled(t *testing.T) {
 	for _, s := range list {
 		byName[s.Name] = s
 	}
-	if byName["alpha"].Source != "project" || !byName["alpha"].Disabled || byName["alpha"].Description != "project alpha" {
-		t.Fatalf("project precedence/disabled wrong: %+v", byName["alpha"])
+	if byName["alpha"].Source != "data" || !byName["alpha"].Disabled || byName["alpha"].Description != "data alpha" || byName["alpha"].DisabledBy != "project" {
+		t.Fatalf("data precedence/disabled scope wrong: %+v", byName["alpha"])
 	}
-	if byName["beta"].Source != "data" || !byName["beta"].Disabled {
+	if byName["beta"].Source != "data" || !byName["beta"].Disabled || byName["beta"].DisabledBy != "environment" {
 		t.Fatalf("environment disabled not applied: %+v", byName["beta"])
 	}
-	if byName["gamma"].Source != "user" || !byName["gamma"].Disabled {
+	if byName["gamma"].Source != "user" || !byName["gamma"].Disabled || byName["gamma"].DisabledBy != "project" {
 		t.Fatalf("project disabled not applied: %+v", byName["gamma"])
 	}
 	// Without a project scope only environment disabled flags apply.
@@ -207,11 +225,14 @@ func TestListSkillsAppliesEnvironmentAndProjectDisabled(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, s := range list {
-		if s.Name == "beta" && !s.Disabled {
+		if s.Name == "beta" && (!s.Disabled || s.DisabledBy != "environment") {
 			t.Fatalf("env disabled lost without project: %+v", s)
 		}
 		if s.Name == "gamma" && s.Disabled {
 			t.Fatalf("project disabled leaked without project: %+v", s)
+		}
+		if s.Name == "alpha" && (s.Source != "data" || s.Disabled || s.DisabledBy != "") {
+			t.Fatalf("project disabled leaked onto data skill without project: %+v", s)
 		}
 	}
 	_, err = svc.ListSkills(t.Context(), "missing")
@@ -232,7 +253,7 @@ func TestEnvironmentAndProjectSettingsValidateMCP(t *testing.T) {
 		Name: "secret", Transport: "http", URL: "https://example.com",
 		Headers: []domain.HeaderRef{{Name: "Authorization", From: "env", Template: "Bearer sk-live-plaintext"}},
 	}}
-	if _, err := svc.UpdateEnvironmentSettings(t.Context(), domain.EnvironmentSettings{MCPServers: bad}); !domain.HasCode(err, domain.ErrCodeMCPConfigSecretLiteral) {
+	if _, err := svc.UpdateEnvironmentSettings(t.Context(), domain.EnvironmentSettingsPatch{MCPServers: &bad}); !domain.HasCode(err, domain.ErrCodeMCPConfigSecretLiteral) {
 		t.Fatalf("plaintext MCP secret err = %v, want mcp_config_secret_literal", err)
 	}
 	if st.updatedEnv != nil {
@@ -242,8 +263,8 @@ func TestEnvironmentAndProjectSettingsValidateMCP(t *testing.T) {
 		Name: "github", Transport: "stdio", Command: "npx",
 		Env: []domain.EnvRef{{Name: "GITHUB_TOKEN", From: "env"}},
 	}}
-	meta, err := svc.UpdateEnvironmentSettings(t.Context(), domain.EnvironmentSettings{
-		MCPServers: good, DisabledSkills: []string{" Alpha ", "alpha", ""},
+	meta, err := svc.UpdateEnvironmentSettings(t.Context(), domain.EnvironmentSettingsPatch{
+		MCPServers: &good, DisabledSkills: &[]string{" Alpha ", "alpha", ""},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -255,7 +276,7 @@ func TestEnvironmentAndProjectSettingsValidateMCP(t *testing.T) {
 		t.Fatalf("disabled skills not normalized: %v", meta.Settings.DisabledSkills)
 	}
 	// Omitting the new fields preserves them instead of clearing them.
-	meta, err = svc.UpdateEnvironmentSettings(t.Context(), domain.EnvironmentSettings{DefaultEnvMode: domain.EnvModeLocal})
+	meta, err = svc.UpdateEnvironmentSettings(t.Context(), domain.EnvironmentSettingsPatch{DefaultEnvMode: new(domain.EnvModeLocal)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,8 +284,8 @@ func TestEnvironmentAndProjectSettingsValidateMCP(t *testing.T) {
 		t.Fatalf("omitted MCP/skill settings were wiped: %+v", meta.Settings)
 	}
 	// Explicit empty lists clear them.
-	meta, err = svc.UpdateEnvironmentSettings(t.Context(), domain.EnvironmentSettings{
-		MCPServers: []domain.MCPServerConfig{}, DisabledSkills: []string{},
+	meta, err = svc.UpdateEnvironmentSettings(t.Context(), domain.EnvironmentSettingsPatch{
+		MCPServers: &[]domain.MCPServerConfig{}, DisabledSkills: &[]string{},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -274,20 +295,216 @@ func TestEnvironmentAndProjectSettingsValidateMCP(t *testing.T) {
 	}
 
 	// Project settings reject plaintext credentials and preserve omitted fields.
-	projectBad := domain.UpdateProjectInput{ProjectID: "p1", Settings: &domain.ProjectSettings{MCPServers: bad}}
+	projectBad := domain.UpdateProjectInput{ProjectID: "p1", Settings: &domain.ProjectSettingsPatch{MCPServers: &bad}}
 	if _, err := svc.UpdateProject(t.Context(), projectBad); !domain.HasCode(err, domain.ErrCodeMCPConfigSecretLiteral) {
 		t.Fatalf("project plaintext MCP err = %v", err)
 	}
 	st.project.Settings.MCPServers = good
 	st.project.Settings.DisabledSkills = []string{"alpha"}
 	if _, err := svc.UpdateProject(t.Context(), domain.UpdateProjectInput{
-		ProjectID: "p1", Settings: &domain.ProjectSettings{DefaultEnvMode: domain.EnvModeWorktree},
+		ProjectID: "p1", Settings: &domain.ProjectSettingsPatch{DefaultEnvMode: new(domain.EnvModeWorktree)},
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if st.updatedProject == nil || len(st.updatedProject.Settings.MCPServers) != 1 || len(st.updatedProject.Settings.DisabledSkills) != 1 {
 		t.Fatalf("project omitted MCP/skill settings were wiped: %+v", st.updatedProject)
 	}
+}
+
+func TestEnvironmentSettingsPATCHPreservesOmittedFields(t *testing.T) {
+	st := newSessionStore()
+	st.env = domain.EnvironmentMeta{
+		EnvironmentID: "env", Epoch: 3,
+		Settings: domain.EnvironmentSettings{
+			DefaultEnvMode:     domain.EnvModeWorktree,
+			WorktreeRoot:       "/wt/root",
+			BranchPrefix:       "team/",
+			DefaultRuntimeMode: domain.RuntimeModeFullAccess,
+			EnabledHarnesses:   []string{"codex", "claude"},
+			CustomHarnesses:    []domain.HarnessProfile{{ID: "custom-review", DisplayName: "Custom Review", Protocol: "acp", Executable: "custom-agent"}},
+			MCPServers:         []domain.MCPServerConfig{{Name: "github", Transport: "stdio", Command: "npx", Env: []domain.EnvRef{{Name: "GITHUB_TOKEN", From: "env"}}}},
+			DisabledSkills:     []string{"beta"},
+		},
+	}
+	svc, err := NewService(ServiceOptions{Store: st, Adapter: &fakeVcsAdapter{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta, err := svc.UpdateEnvironmentSettings(t.Context(), domain.EnvironmentSettingsPatch{DisabledSkills: &[]string{"alpha"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := meta.Settings
+	if got.DefaultEnvMode != domain.EnvModeWorktree || got.WorktreeRoot != "/wt/root" || got.BranchPrefix != "team/" ||
+		got.DefaultRuntimeMode != domain.RuntimeModeFullAccess || strings.Join(got.EnabledHarnesses, ",") != "codex,claude" ||
+		len(got.CustomHarnesses) != 1 || got.CustomHarnesses[0].ID != "custom-review" ||
+		len(got.MCPServers) != 1 || got.MCPServers[0].Name != "github" ||
+		strings.Join(got.DisabledSkills, ",") != "alpha" {
+		t.Fatalf("single-field environment PATCH wiped other fields: %+v", got)
+	}
+	if st.updatedEnv == nil || st.updatedEnv.WorktreeRoot != "/wt/root" || st.updatedEnv.BranchPrefix != "team/" ||
+		st.updatedEnv.DefaultRuntimeMode != domain.RuntimeModeFullAccess || strings.Join(st.updatedEnv.EnabledHarnesses, ",") != "codex,claude" ||
+		len(st.updatedEnv.CustomHarnesses) != 1 || len(st.updatedEnv.MCPServers) != 1 {
+		t.Fatalf("stored environment settings lost fields: %+v", st.updatedEnv)
+	}
+	meta, err = svc.UpdateEnvironmentSettings(t.Context(), domain.EnvironmentSettingsPatch{WorktreeRoot: new("/wt/other")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = meta.Settings
+	if got.WorktreeRoot != "/wt/other" || got.DefaultEnvMode != domain.EnvModeWorktree || got.BranchPrefix != "team/" ||
+		got.DefaultRuntimeMode != domain.RuntimeModeFullAccess || strings.Join(got.DisabledSkills, ",") != "alpha" ||
+		len(got.CustomHarnesses) != 1 || len(got.MCPServers) != 1 {
+		t.Fatalf("worktree_root PATCH wiped other fields: %+v", got)
+	}
+	boom := errors.New("settings storage unavailable")
+	st.envErr = boom
+	if _, err := svc.UpdateEnvironmentSettings(t.Context(), domain.EnvironmentSettingsPatch{DisabledSkills: &[]string{}}); !errors.Is(err, boom) {
+		t.Fatalf("settings read error was swallowed: %v", err)
+	}
+	st.envErr = nil
+}
+
+func TestProjectSettingsPATCHPreservesOmittedFields(t *testing.T) {
+	approval := map[string]string{"repo-skill": strings.Repeat("a", 64)}
+	st := newSessionStore()
+	st.project = domain.Project{
+		ProjectID: "p1", Name: "proj", WorkspaceRoot: "/repo", State: domain.ProjectStateActive,
+		Settings: domain.ProjectSettings{
+			DefaultEnvMode:     domain.EnvModeWorktree,
+			WorktreeRoot:       "/proj-wt",
+			BranchPrefix:       "proj/",
+			DefaultRuntimeMode: domain.RuntimeModeSupervised,
+			DefaultBranch:      "develop",
+			IgnoreRepositories: []string{"vendor", "dist"},
+			MCPServers:         []domain.MCPServerConfig{{Name: "github", Transport: "stdio", Command: "npx", Env: []domain.EnvRef{{Name: "GITHUB_TOKEN", From: "env"}}}},
+			DisabledSkills:     []string{"alpha"},
+			ApprovedSkills:     approval,
+		},
+	}
+	svc, err := NewService(ServiceOptions{Store: st, Adapter: &fakeVcsAdapter{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(got domain.ProjectSettings, wantEnv domain.EnvMode) {
+		t.Helper()
+		if got.DefaultEnvMode != wantEnv || got.WorktreeRoot != "/proj-wt" || got.BranchPrefix != "proj/" ||
+			got.DefaultRuntimeMode != domain.RuntimeModeSupervised || got.DefaultBranch != "develop" ||
+			strings.Join(got.IgnoreRepositories, ",") != "vendor,dist" ||
+			len(got.MCPServers) != 1 || got.MCPServers[0].Name != "github" ||
+			got.ApprovedSkills["repo-skill"] != strings.Repeat("a", 64) {
+			t.Fatalf("project PATCH wiped unrelated fields: %+v", got)
+		}
+	}
+	got, err := svc.UpdateProject(t.Context(), domain.UpdateProjectInput{
+		ProjectID: "p1", Settings: &domain.ProjectSettingsPatch{DisabledSkills: &[]string{"beta"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(got.Settings, domain.EnvModeWorktree)
+	if strings.Join(got.Settings.DisabledSkills, ",") != "beta" {
+		t.Fatalf("disabled_skills patch not applied: %+v", got.Settings.DisabledSkills)
+	}
+	got, err = svc.UpdateProject(t.Context(), domain.UpdateProjectInput{
+		ProjectID: "p1", Settings: &domain.ProjectSettingsPatch{DefaultEnvMode: new(domain.EnvModeLocal)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(got.Settings, domain.EnvModeLocal)
+	if strings.Join(got.Settings.DisabledSkills, ",") != "beta" {
+		t.Fatalf("disabled_skills lost after env mode PATCH: %+v", got.Settings.DisabledSkills)
+	}
+	nextApproval := map[string]string{"other-skill": strings.Repeat("b", 64)}
+	got, err = svc.UpdateProject(t.Context(), domain.UpdateProjectInput{
+		ProjectID: "p1", Settings: &domain.ProjectSettingsPatch{ApprovedSkills: &nextApproval},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Settings.DefaultEnvMode != domain.EnvModeLocal || got.Settings.WorktreeRoot != "/proj-wt" ||
+		got.Settings.BranchPrefix != "proj/" || got.Settings.DefaultRuntimeMode != domain.RuntimeModeSupervised ||
+		got.Settings.DefaultBranch != "develop" || strings.Join(got.Settings.IgnoreRepositories, ",") != "vendor,dist" ||
+		len(got.Settings.MCPServers) != 1 || strings.Join(got.Settings.DisabledSkills, ",") != "beta" {
+		t.Fatalf("approved_skills PATCH wiped other fields: %+v", got.Settings)
+	}
+	if len(got.Settings.ApprovedSkills) != 1 || got.Settings.ApprovedSkills["other-skill"] != strings.Repeat("b", 64) {
+		t.Fatalf("approved_skills patch not applied: %+v", got.Settings.ApprovedSkills)
+	}
+}
+
+func TestListSkillsProjectApprovalAndDisabledScope(t *testing.T) {
+	projectRoot := t.TempDir()
+	dataDir := t.TempDir()
+	home := t.TempDir()
+	path := writeTestSkill(t, filepath.Join(projectRoot, ".agents", "skills"), "repo-skill", "repo", "body")
+	writeTestSkill(t, filepath.Join(dataDir, "skills"), "data-skill", "data", "body")
+	st := newSessionStore()
+	st.env = domain.EnvironmentMeta{EnvironmentID: "env", Settings: domain.DefaultEnvironmentSettings()}
+	st.env.Settings.DisabledSkills = []string{"data-skill"}
+	st.project = domain.Project{ProjectID: "p1", WorkspaceRoot: projectRoot, State: domain.ProjectStateActive}
+	svc, err := NewService(ServiceOptions{Store: st, Adapter: &fakeVcsAdapter{}, DataDir: dataDir, UserHome: home})
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := svc.ListSkills(t.Context(), "p1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	byName := map[string]domain.SkillSummary{}
+	for _, s := range list {
+		byName[s.Name] = s
+	}
+	repo := byName["repo-skill"]
+	if repo.ApprovalRequired != true || repo.Approved || repo.ContentHash == "" || repo.DisabledBy != "" {
+		t.Fatalf("unapproved project skill summary = %+v", repo)
+	}
+	if data := byName["data-skill"]; !data.Approved || data.ApprovalRequired || !data.Disabled || data.DisabledBy != "environment" {
+		t.Fatalf("data skill summary = %+v", data)
+	}
+	st.project.Settings.ApprovedSkills = map[string]string{"repo-skill": skillContentHash(t, path)}
+	st.project.Settings.DisabledSkills = []string{"repo-skill"}
+	list, err = svc.ListSkills(t.Context(), "p1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range list {
+		if s.Name == "repo-skill" && (!s.Approved || !s.ApprovalRequired || !s.Disabled || s.DisabledBy != "project") {
+			t.Fatalf("approved+disabled project summary = %+v", s)
+		}
+	}
+}
+
+// buildSessionSpec must surface settings read failures instead of silently
+// running without project/env constraints.
+func TestBuildSessionSpecPropagatesSettingsReadErrors(t *testing.T) {
+	st := newSessionStore()
+	st.env = domain.EnvironmentMeta{EnvironmentID: "env", Settings: domain.DefaultEnvironmentSettings()}
+	st.project = domain.Project{ProjectID: "p1", WorkspaceRoot: t.TempDir(), State: domain.ProjectStateActive}
+	svc, err := NewService(ServiceOptions{Store: st, Adapter: &fakeVcsAdapter{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	thread := domain.Thread{ThreadID: "t1", ProjectID: "p1", WorkspacePath: st.project.WorkspaceRoot}
+	profile := domain.HarnessProfile{ID: "p"}
+	if _, err := svc.buildSessionSpec(t.Context(), thread, profile, domain.RuntimeModeAutoEdit, "hi", nil); err != nil {
+		t.Fatalf("healthy session spec: %v", err)
+	}
+	thread.ProjectID = "missing"
+	if _, err := svc.buildSessionSpec(t.Context(), thread, profile, domain.RuntimeModeAutoEdit, "hi", nil); !domain.HasCode(err, domain.ErrCodeNotFound) {
+		t.Fatalf("missing project err = %v, want NOT_FOUND", err)
+	}
+}
+
+func skillContentHash(t *testing.T, path string) string {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
 }
 
 type captureDriver struct {
@@ -317,7 +534,7 @@ func TestStartRunMaterializesSessionSpecAndRedactsSecrets(t *testing.T) {
 	projectRoot := t.TempDir()
 	dataDir := t.TempDir()
 	home := t.TempDir()
-	writeTestSkill(t, filepath.Join(projectRoot, ".agents", "skills"), "alpha", "alpha description", "# Alpha\nUse the workflow body from skill.")
+	alphaPath := writeTestSkill(t, filepath.Join(projectRoot, ".agents", "skills"), "alpha", "alpha description", "# Alpha\nUse the workflow body from skill.")
 	if err := os.MkdirAll(filepath.Join(dataDir, "skills", "beta"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -335,11 +552,9 @@ func TestStartRunMaterializesSessionSpecAndRedactsSecrets(t *testing.T) {
 	st.project = domain.Project{
 		ProjectID: "p1", WorkspaceRoot: projectRoot, State: domain.ProjectStateActive,
 		Settings: domain.ProjectSettings{
-			DisabledSkills: []string{"alpha"}, // would disable alpha; override below for skill injection? keep separate test
+			ApprovedSkills: map[string]string{"alpha": skillContentHash(t, alphaPath)},
 		},
 	}
-	// Project disabled must subtract; keep alpha enabled for prompt injection test.
-	st.project.Settings.DisabledSkills = nil
 	st.thread = domain.Thread{
 		ThreadID: "t1", ProjectID: "p1", Title: "Capture", EnvMode: domain.EnvModeLocal,
 		RuntimeMode: domain.RuntimeModeAutoEdit, WorkspacePath: projectRoot, State: domain.ThreadStateActive,
@@ -432,6 +647,284 @@ func TestStartRunMaterializesSessionSpecAndRedactsSecrets(t *testing.T) {
 	}
 }
 
+type recordingBus struct {
+	mu     sync.Mutex
+	events []domain.LiveEvent
+}
+
+func (b *recordingBus) Publish(ev domain.LiveEvent) {
+	b.mu.Lock()
+	b.events = append(b.events, ev)
+	b.mu.Unlock()
+}
+
+func (b *recordingBus) Subscribe(context.Context) (<-chan domain.LiveEvent, error) {
+	ch := make(chan domain.LiveEvent)
+	close(ch)
+	return ch, nil
+}
+
+func (b *recordingBus) snapshot() []domain.LiveEvent {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return append([]domain.LiveEvent(nil), b.events...)
+}
+
+type splitSecretDriver struct{}
+
+func (*splitSecretDriver) Protocol() string { return "split-capture" }
+func (*splitSecretDriver) Probe(context.Context, domain.HarnessProfile) (domain.ProbeResult, error) {
+	return domain.ProbeResult{Available: true}, nil
+}
+func (*splitSecretDriver) RunTurn(ctx context.Context, _ domain.HarnessProfile, req domain.TurnRequest, sink domain.TurnSink) (domain.TurnResult, error) {
+	secret := ""
+	for _, server := range req.Session.MCPServers {
+		if v := server.Env["CAPTURE_MCP_TOKEN"]; v != "" {
+			secret = v
+		}
+	}
+	if secret == "" {
+		return domain.TurnResult{Quiescent: true}, errors.New("missing materialized secret")
+	}
+	mid := len(secret) / 2
+	for _, ev := range []domain.TurnEvent{
+		{Kind: "text_delta", Delta: "message token=" + secret[:mid]},
+		{Kind: "text_delta", Delta: secret[mid:] + " end\n"},
+		{Kind: "thinking", Delta: "reasoning token=" + secret[:mid]},
+		{Kind: "thinking", Delta: secret[mid:] + " done\n"},
+	} {
+		if err := sink.Emit(ctx, ev); err != nil {
+			return domain.TurnResult{Quiescent: true}, err
+		}
+	}
+	return domain.TurnResult{SessionID: "sess-split", Quiescent: true}, nil
+}
+func (*splitSecretDriver) Cancel(context.Context, domain.RunIdentity) error { return nil }
+
+func TestSplitSecretRedactedAcrossStreamsPersistenceAndExports(t *testing.T) {
+	const secret = "split-secret-token-value-123456"
+	mid := len(secret) / 2
+	halves := []string{secret[:mid], secret[mid:]}
+	t.Setenv("CAPTURE_MCP_TOKEN", secret)
+	projectRoot := t.TempDir()
+	dataDir := t.TempDir()
+	home := t.TempDir()
+
+	st := newSessionStore()
+	st.env = domain.EnvironmentMeta{EnvironmentID: "env", Settings: domain.DefaultEnvironmentSettings()}
+	st.env.Settings.MCPServers = []domain.MCPServerConfig{{
+		Name: "local", Transport: "stdio", Command: "node", Args: []string{"mcp.js"},
+		Env: []domain.EnvRef{{Name: "CAPTURE_MCP_TOKEN", From: "env"}},
+	}}
+	st.project = domain.Project{ProjectID: "p1", WorkspaceRoot: projectRoot, State: domain.ProjectStateActive}
+	thread := domain.Thread{
+		ThreadID: "t1", ProjectID: "p1", Title: "Split secret", EnvMode: domain.EnvModeLocal,
+		RuntimeMode: domain.RuntimeModeAutoEdit, WorkspacePath: projectRoot, State: domain.ThreadStateActive,
+	}
+	st.thread = thread
+	profile := domain.HarnessProfile{
+		ID: "split-capture", Protocol: "split-capture", Executable: "unused",
+		Capabilities: domain.HarnessCapabilities{Streaming: true, MCPStdio: true},
+	}
+	bus := &recordingBus{}
+	svc, err := NewService(ServiceOptions{
+		Store: st, Adapter: &fakeVcsAdapter{},
+		Harnesses: harness.NewRegistry([]domain.HarnessProfile{profile}, &splitSecretDriver{}),
+		Events:    bus, DataDir: dataDir, UserHome: home,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(svc.Shutdown)
+	run, err := svc.StartRun(t.Context(), domain.StartRunInput{
+		ThreadID: "t1", HarnessID: "split-capture", Instruction: "use the MCP token",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var page domain.RunOutputPage
+	select {
+	case page = <-st.transitioned:
+	case <-time.After(5 * time.Second):
+		t.Fatal("split-secret run did not finish")
+	}
+	svc.Shutdown()
+
+	leaked := func(text string) bool {
+		if strings.Contains(text, secret) {
+			return true
+		}
+		for _, half := range halves {
+			if strings.Contains(text, half) {
+				return true
+			}
+		}
+		return false
+	}
+
+	// (a) Live SSE delta and item events never carry the secret or a split half.
+	liveDelta := strings.Builder{}
+	sawMessageRedaction, sawReasoningRedaction := false, false
+	for _, ev := range bus.snapshot() {
+		raw, _ := json.Marshal(ev)
+		if leaked(string(raw)) {
+			t.Fatalf("live SSE event leaked split secret: %s", raw)
+		}
+		if ev.Kind != "delta" {
+			continue
+		}
+		liveDelta.WriteString(ev.Delta)
+		if ev.Item != nil && strings.Contains(ev.Item.Text, "[REDACTED]") {
+			switch ev.Item.Kind {
+			case domain.RunItemKindMessage:
+				sawMessageRedaction = true
+			case domain.RunItemKindReasoning:
+				sawReasoningRedaction = true
+			}
+		}
+	}
+	if !strings.Contains(liveDelta.String(), "[REDACTED]") || !sawMessageRedaction || !sawReasoningRedaction {
+		t.Fatalf("live SSE stream missing redaction: delta=%q message=%v reasoning=%v", liveDelta.String(), sawMessageRedaction, sawReasoningRedaction)
+	}
+
+	// (b) Persisted structured output (items_json) is redacted for both streams.
+	if len(page.Items) < 2 {
+		t.Fatalf("expected message and reasoning items, got %+v", page.Items)
+	}
+	var messageText, reasoningText string
+	for _, item := range page.Items {
+		switch item.Kind {
+		case domain.RunItemKindMessage:
+			messageText += item.Text
+		case domain.RunItemKindReasoning:
+			reasoningText += item.Text
+		}
+	}
+	if !strings.Contains(messageText, "[REDACTED]") || !strings.Contains(reasoningText, "[REDACTED]") ||
+		leaked(messageText) || leaked(reasoningText) || leaked(page.Content) {
+		t.Fatalf("persisted output leaked split secret: message=%q reasoning=%q content=%q", messageText, reasoningText, page.Content)
+	}
+	itemsJSON, err := json.Marshal(page.Items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if leaked(string(itemsJSON)) {
+		t.Fatalf("items_json leaked split secret: %s", itemsJSON)
+	}
+
+	// (c) Reloading from persisted state in a fresh service yields the same redacted transcript.
+	finished, err := st.GetRun(t.Context(), run.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restarted := newSessionStore()
+	restarted.env = st.env
+	restarted.project = st.project
+	restarted.thread = thread
+	restarted.runs = map[string]domain.Run{run.RunID: finished}
+	restarted.outputs = map[string]domain.RunOutputPage{run.RunID: page}
+	restarted.detail = domain.ThreadDetail{Thread: thread, Runs: []domain.Run{finished}}
+	svc2, err := NewService(ServiceOptions{Store: restarted, Adapter: &fakeVcsAdapter{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := svc2.GetRunOutput(t.Context(), run.RunID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if leaked(string(mustJSON(t, reloaded))) || !strings.Contains(string(mustJSON(t, reloaded)), "[REDACTED]") {
+		t.Fatalf("post-restart reload leaked or lost redaction: %+v", reloaded)
+	}
+
+	// (d) Markdown export is redacted.
+	md, err := svc2.ExportThread(t.Context(), "t1", "md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if leaked(string(md.Body)) || !strings.Contains(string(md.Body), "[REDACTED]") {
+		t.Fatalf("markdown export leaked split secret:\n%s", md.Body)
+	}
+	// (e) JSON export is redacted.
+	js, err := svc2.ExportThread(t.Context(), "t1", "json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if leaked(string(js.Body)) || !strings.Contains(string(js.Body), "[REDACTED]") {
+		t.Fatalf("json export leaked split secret: %s", js.Body)
+	}
+}
+
+func mustJSON(t *testing.T, v any) []byte {
+	t.Helper()
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+func TestExportThreadReportsKindAndOutputAvailability(t *testing.T) {
+	st := newSessionStore()
+	st.project = domain.Project{ProjectID: "p1", WorkspaceRoot: "/repo"}
+	st.detail = domain.ThreadDetail{
+		Thread: domain.Thread{
+			ThreadID: "t1", ProjectID: "p1", Title: "Kinds", EnvMode: domain.EnvModeLocal,
+			RuntimeMode: domain.RuntimeModeAutoEdit, State: domain.ThreadStateActive, WorkspacePath: "/repo",
+		},
+		Runs: []domain.Run{
+			{RunID: "ra", ThreadID: "t1", Attempt: 1, Kind: domain.RunKindAgent, HarnessID: "h", State: domain.RunStateCompleted, ResourceState: domain.ResourceStateQuiescent, Instruction: "agent"},
+			{RunID: "rc", ThreadID: "t1", Attempt: 2, Kind: domain.RunKindCheck, HarnessID: "h", State: domain.RunStateCompleted, ResourceState: domain.ResourceStateQuiescent, Instruction: "check"},
+			{RunID: "re", ThreadID: "t1", Attempt: 3, Kind: domain.RunKindAgent, HarnessID: "h", State: domain.RunStateCompleted, ResourceState: domain.ResourceStateQuiescent, Instruction: "empty"},
+		},
+	}
+	st.outputs["ra"] = domain.RunOutputPage{RunID: "ra", Content: "agent output"}
+	st.outputs["re"] = domain.RunOutputPage{RunID: "re", Content: "", Items: []domain.RunItem{}}
+	svc, err := NewService(ServiceOptions{Store: st, Adapter: &fakeVcsAdapter{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	js, err := svc.ExportThread(t.Context(), "t1", "json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raw struct {
+		Runs []map[string]any `json:"runs"`
+	}
+	if err := json.Unmarshal(js.Body, &raw); err != nil {
+		t.Fatal(err)
+	}
+	if len(raw.Runs) != 3 {
+		t.Fatalf("export runs = %+v", raw.Runs)
+	}
+	for i, run := range raw.Runs {
+		if _, ok := run["runtime_mode"]; ok {
+			t.Fatalf("run %d fabricated runtime_mode: %+v", i, run)
+		}
+		if run["kind"] == nil {
+			t.Fatalf("run %d missing kind: %+v", i, run)
+		}
+	}
+	if raw.Runs[0]["kind"] != "agent" || raw.Runs[0]["output_unavailable"] != nil {
+		t.Fatalf("agent run export = %+v", raw.Runs[0])
+	}
+	if raw.Runs[1]["kind"] != "check" || raw.Runs[1]["output_unavailable"] != true {
+		t.Fatalf("check run export = %+v", raw.Runs[1])
+	}
+	if raw.Runs[2]["kind"] != "agent" || raw.Runs[2]["output_unavailable"] != nil {
+		t.Fatalf("empty-output run must stay distinct from unavailable: %+v", raw.Runs[2])
+	}
+	md, err := svc.ExportThread(t.Context(), "t1", "md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(md.Body)
+	for _, want := range []string{"- Kind: check", "_Output unavailable._", "_No recorded output._"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("markdown export missing %q:\n%s", want, body)
+		}
+	}
+}
+
 func TestExportThreadMarkdownAndJSON(t *testing.T) {
 	st := newSessionStore()
 	st.project = domain.Project{ProjectID: "p1", WorkspaceRoot: "/repo"}
@@ -521,6 +1014,26 @@ func TestExportThreadMarkdownAndJSON(t *testing.T) {
 	if _, err := svc.ExportThread(t.Context(), "missing", "md"); !domain.HasCode(err, domain.ErrCodeNotFound) {
 		t.Fatalf("missing thread err = %v", err)
 	}
+}
+
+func TestGetHealthReadsEnvironmentAndSeqDirectly(t *testing.T) {
+	st := newSessionStore()
+	st.env = domain.EnvironmentMeta{EnvironmentID: "env-fast", Epoch: 5, Settings: domain.DefaultEnvironmentSettings()}
+	st.seq = 42
+	svc, err := NewService(ServiceOptions{Store: st, Adapter: &fakeVcsAdapter{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	health, err := svc.GetHealth(t.Context())
+	if err != nil || !health.OK || health.EnvironmentID != "env-fast" || health.Epoch != 5 || health.Seq != 42 {
+		t.Fatalf("health = %+v err=%v", health, err)
+	}
+	boom := errors.New("health read failed")
+	st.envErr = boom
+	if _, err := svc.GetHealth(t.Context()); !errors.Is(err, boom) {
+		t.Fatalf("health read error = %v", err)
+	}
+	st.envErr = nil
 }
 
 func TestGetThreadDetailDecoratesReviewAndNotFound(t *testing.T) {

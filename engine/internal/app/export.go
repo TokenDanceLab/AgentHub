@@ -35,21 +35,22 @@ type exportThread struct {
 }
 
 type exportRun struct {
-	RunID           string             `json:"run_id"`
-	Attempt         int                `json:"attempt"`
-	HarnessID       string             `json:"harness_id"`
-	Model           string             `json:"model,omitempty"`
-	ReasoningEffort string             `json:"reasoning_effort,omitempty"`
-	RuntimeMode     domain.RuntimeMode `json:"runtime_mode"`
-	State           domain.RunState    `json:"state"`
-	Instruction     string             `json:"instruction"`
-	CreatedAt       int64              `json:"created_at"`
-	StartedAt       *int64             `json:"started_at,omitempty"`
-	FinishedAt      *int64             `json:"finished_at,omitempty"`
-	ErrorCode       *string            `json:"error_code,omitempty"`
-	ErrorMessage    *string            `json:"error_message,omitempty"`
-	Truncated       bool               `json:"truncated,omitempty"`
-	Items           []domain.RunItem   `json:"items"`
+	RunID             string           `json:"run_id"`
+	Attempt           int              `json:"attempt"`
+	Kind              domain.RunKind   `json:"kind"`
+	HarnessID         string           `json:"harness_id"`
+	Model             string           `json:"model,omitempty"`
+	ReasoningEffort   string           `json:"reasoning_effort,omitempty"`
+	State             domain.RunState  `json:"state"`
+	Instruction       string           `json:"instruction"`
+	CreatedAt         int64            `json:"created_at"`
+	StartedAt         *int64           `json:"started_at,omitempty"`
+	FinishedAt        *int64           `json:"finished_at,omitempty"`
+	ErrorCode         *string          `json:"error_code,omitempty"`
+	ErrorMessage      *string          `json:"error_message,omitempty"`
+	OutputUnavailable bool             `json:"output_unavailable,omitempty"`
+	Truncated         bool             `json:"truncated,omitempty"`
+	Items             []domain.RunItem `json:"items"`
 }
 
 func exportItems(page domain.RunOutputPage) []domain.RunItem {
@@ -133,33 +134,39 @@ func (s *Service) ExportThread(ctx context.Context, threadID, format string) (do
 	thread := detail.Thread
 	runs := make([]exportRun, 0, len(detail.Runs))
 	for _, run := range detail.Runs {
-		page, pageErr := s.GetRunOutput(ctx, run.RunID, "")
+		// Exports read only persisted output; active in-memory windows and
+		// missing rows are reported as unavailable instead of empty output.
+		page, pageErr := s.store.GetRunOutput(ctx, run.RunID)
+		unavailable := false
 		if pageErr != nil {
 			if !domain.HasCode(pageErr, domain.ErrCodeNotFound) {
 				return domain.ThreadExport{}, pageErr
 			}
 			page = domain.RunOutputPage{RunID: run.RunID}
+			unavailable = true
 		}
 		if page.Unavailable {
 			page.Items = nil
 			page.Content = ""
+			unavailable = true
 		}
 		runs = append(runs, exportRun{
-			RunID:           run.RunID,
-			Attempt:         run.Attempt,
-			HarnessID:       run.HarnessID,
-			Model:           run.Model,
-			ReasoningEffort: run.ReasoningEffort,
-			RuntimeMode:     thread.RuntimeMode,
-			State:           run.State,
-			Instruction:     run.Instruction,
-			CreatedAt:       run.CreatedAt,
-			StartedAt:       run.StartedAt,
-			FinishedAt:      run.FinishedAt,
-			ErrorCode:       run.ErrorCode,
-			ErrorMessage:    run.ErrorMessage,
-			Truncated:       page.Truncated,
-			Items:           exportItems(page),
+			RunID:             run.RunID,
+			Attempt:           run.Attempt,
+			Kind:              run.Kind,
+			HarnessID:         run.HarnessID,
+			Model:             run.Model,
+			ReasoningEffort:   run.ReasoningEffort,
+			State:             run.State,
+			Instruction:       run.Instruction,
+			CreatedAt:         run.CreatedAt,
+			StartedAt:         run.StartedAt,
+			FinishedAt:        run.FinishedAt,
+			ErrorCode:         run.ErrorCode,
+			ErrorMessage:      run.ErrorMessage,
+			OutputUnavailable: unavailable,
+			Truncated:         page.Truncated,
+			Items:             exportItems(page),
 		})
 	}
 	transcript := threadExportTranscript{
@@ -236,10 +243,10 @@ func renderMarkdownTranscript(t threadExportTranscript) string {
 		}
 		b.WriteString("\n\n")
 		writeMeta("Run ID", "`"+run.RunID+"`")
+		writeMeta("Kind", string(run.Kind))
 		writeMeta("Harness", "`"+run.HarnessID+"`")
 		writeMeta("Model", run.Model)
 		writeMeta("Reasoning effort", run.ReasoningEffort)
-		writeMeta("Runtime mode", "`"+string(run.RuntimeMode)+"`")
 		writeMeta("Attempt", fmt.Sprintf("%d", run.Attempt))
 		writeMeta("Created", formatExportTime(run.CreatedAt))
 		writeMeta("Started", formatExportTime(derefInt64(run.StartedAt)))
@@ -266,6 +273,10 @@ func renderMarkdownTranscript(t threadExportTranscript) string {
 		}
 		b.WriteString(instruction + "\n\n")
 		b.WriteString("### Transcript\n\n")
+		if run.OutputUnavailable {
+			b.WriteString("_Output unavailable._\n")
+			continue
+		}
 		if len(run.Items) == 0 {
 			b.WriteString("_No recorded output._\n")
 			continue

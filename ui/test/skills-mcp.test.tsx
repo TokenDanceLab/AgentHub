@@ -8,7 +8,8 @@ import { applySkillInsert, detectSkillTrigger, filterSkills } from '@/components
 import { SkillsAndMcpSettings } from '@/features/settings/SkillsAndMcpSettings'
 import { SettingsView } from '@/features/settings/SettingsView'
 import { Engine } from '@/features/shell/controls'
-import { api, ApiError, type EngineSnapshot, type EnvironmentSettings, type SkillSummary } from '@/lib/api'
+import { api, ApiError, type EngineSnapshot, type EnvironmentSettings, type Project, type SkillSummary } from '@/lib/api'
+import { parseArgs, tokenizeArgs } from '@/lib/skills'
 
 afterEach(() => {
   cleanup()
@@ -109,6 +110,37 @@ describe('$skill composer trigger', () => {
     expect(filterSkills(skillsFixture, 'agent-only')).toEqual([])
     expect(filterSkills(skillsFixture, 'second').map(skill => skill.name)).toEqual(['omega'])
     expect(applySkillInsert('use $al now', 4, 7, 'alpha')).toEqual({ text: 'use $alpha  now', cursor: 11 })
+  })
+
+  test('excludes unapproved repository skills from $skill autocomplete', () => {
+    const unapproved: SkillSummary = {
+      name: 'deploy',
+      description: 'Repository deployment skill',
+      source: 'project',
+      path: '/repo/.agents/skills/deploy/SKILL.md',
+      user_invocable: true,
+      disabled: false,
+      approval_required: true,
+      approved: false,
+      content_hash: 'hash-deploy',
+      disabled_by: '',
+    }
+    const approved: SkillSummary = { ...unapproved, name: 'release', approved: true }
+    expect(filterSkills([...skillsFixture, unapproved, approved], '').map(skill => skill.name)).toEqual([
+      'alpha', 'omega', 'zeta', 'release',
+    ])
+    expect(filterSkills([unapproved], 'deploy')).toEqual([])
+    expect(filterSkills([approved], 'release').map(skill => skill.name)).toEqual(['release'])
+  })
+
+  test('parses quoted MCP arguments with spaces and escaped quotes', () => {
+    expect(parseArgs('-y --flag "hello world" \'two words\'')).toEqual(['-y', '--flag', 'hello world', 'two words'])
+    expect(parseArgs('--path="C:\\Program Files\\tool"')).toEqual(['--path=C:\\Program Files\\tool'])
+    expect(parseArgs('--msg "say \\"hi\\""')).toEqual(['--msg', 'say "hi"'])
+    expect(parseArgs("--msg 'it\\'s'")).toEqual(['--msg', "it's"])
+    expect(parseArgs('   ')).toEqual([])
+    expect(tokenizeArgs('-y "unclosed')).toEqual({ ok: false, error: 'unclosed_quote' })
+    expect(() => parseArgs('-y "unclosed')).toThrow('unclosed_quote')
   })
 })
 
@@ -369,6 +401,155 @@ describe('SkillsAndMcpSettings', () => {
       expect(screen.getByRole('alert').textContent).toContain('header Authorization contains a literal credential fragment'),
     )
     expect(screen.getByRole('button', { name: 'Add server' })).toBeTruthy()
+  })
+
+  test('saves quoted MCP args with spaces and rejects unclosed quotes', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(api, 'listSkills').mockResolvedValue({ skills: [] })
+    const saves: EnvironmentSettings[] = []
+    render(
+      <SkillsSettingsHarness
+        initial={{ ...baseEnv }}
+        onSave={next => {
+          saves.push(next)
+        }}
+      />,
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Add MCP server' }))
+    await user.type(screen.getByLabelText('Name'), 'files')
+    await user.type(screen.getByLabelText('Command'), 'npx')
+    await user.type(screen.getByLabelText('Arguments (space-separated)'), '-y "hello world')
+    await user.click(screen.getByRole('button', { name: 'Add server' }))
+    expect(screen.getByRole('alert').textContent).toContain('Arguments contain an unclosed quote')
+    expect(saves).toHaveLength(0)
+
+    const args = screen.getByLabelText('Arguments (space-separated)')
+    await user.clear(args)
+    await user.type(args, '-y "hello world"')
+    await user.click(screen.getByRole('button', { name: 'Add server' }))
+    await waitFor(() => expect(saves).toHaveLength(1))
+    expect(saves[0].mcp_servers?.[0].args).toEqual(['-y', 'hello world'])
+  })
+
+  test('approves a repository skill for the project and refreshes the skill list', async () => {
+    const user = userEvent.setup()
+    let approved = false
+    const repoSkill = (): SkillSummary => ({
+      name: 'deploy',
+      description: 'Repository deploy helper',
+      source: 'project',
+      path: '/repo/.agents/skills/deploy/SKILL.md',
+      user_invocable: true,
+      disabled: false,
+      approval_required: true,
+      approved,
+      content_hash: 'hash-deploy',
+      disabled_by: '',
+    })
+    const listSpy = vi.spyOn(api, 'listSkills').mockImplementation(async () => ({ skills: [repoSkill()] }))
+    const updateProject = vi.spyOn(api, 'updateProject').mockImplementation(async () => {
+      approved = true
+      return {
+        project_id: 'p1',
+        name: 'agenthub',
+        workspace_root: '/tmp/agenthub',
+        state: 'active',
+        vcs: { kind: 'git', default_branch: 'main', has_commits: true },
+        settings: { approved_skills: { deploy: 'hash-deploy' } },
+        created_at: 1,
+        updated_at: 2,
+      } satisfies Project
+    })
+    const onProjectUpdated = vi.fn()
+    render(
+      <SkillsAndMcpSettings
+        envDefaults={{ ...baseEnv }}
+        projectId="p1"
+        projectLabel="agenthub"
+        projectSettings={{ approved_skills: { existing: 'hash-existing' } }}
+        online
+        locked={false}
+        onUpdateEnvironment={async () => true}
+        onProjectUpdated={onProjectUpdated}
+      />,
+    )
+
+    expect(await screen.findByText('Needs approval')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Approve for project' }))
+    await waitFor(() =>
+      expect(updateProject).toHaveBeenCalledWith('p1', {
+        settings: { approved_skills: { existing: 'hash-existing', deploy: 'hash-deploy' } },
+      }),
+    )
+    expect(onProjectUpdated).toHaveBeenCalled()
+    await waitFor(() => expect(listSpy.mock.calls.length).toBeGreaterThanOrEqual(2))
+    await waitFor(() => expect(screen.queryByText('Needs approval')).toBeNull())
+    expect(screen.queryByRole('button', { name: 'Approve for project' })).toBeNull()
+  })
+
+  test('distinguishes project-disabled and environment-disabled skills and toggles only environment settings', async () => {
+    const user = userEvent.setup()
+    const scoped: SkillSummary[] = [
+      {
+        name: 'alpha',
+        description: 'Disabled by project',
+        source: 'project',
+        path: '/repo/.agents/skills/alpha/SKILL.md',
+        user_invocable: true,
+        disabled: true,
+        approval_required: true,
+        approved: true,
+        content_hash: 'hash-alpha',
+        disabled_by: 'project',
+      },
+      {
+        name: 'beta',
+        description: 'Disabled in environment',
+        source: 'data',
+        path: '/data/skills/beta/SKILL.md',
+        user_invocable: true,
+        disabled: true,
+        disabled_by: 'environment',
+      },
+      {
+        name: 'gamma',
+        description: 'Disabled in both scopes',
+        source: 'project',
+        path: '/repo/.agents/skills/gamma/SKILL.md',
+        user_invocable: true,
+        disabled: true,
+        approval_required: true,
+        approved: true,
+        content_hash: 'hash-gamma',
+        disabled_by: 'both',
+      },
+    ]
+    vi.spyOn(api, 'listSkills').mockResolvedValue({ skills: scoped })
+    const saves: EnvironmentSettings[] = []
+    render(
+      <SkillsSettingsHarness
+        initial={{ ...baseEnv, disabled_skills: ['beta', 'gamma'] }}
+        onSave={next => {
+          saves.push(next)
+        }}
+      />,
+    )
+
+    const alphaSwitch = await screen.findByRole('switch', { name: 'Enable skill $alpha' })
+    expect(alphaSwitch.getAttribute('aria-checked')).toBe('true')
+    expect(screen.getByRole('switch', { name: 'Enable skill $beta' }).getAttribute('aria-checked')).toBe('false')
+    expect(screen.getByRole('switch', { name: 'Enable skill $gamma' }).getAttribute('aria-checked')).toBe('false')
+    expect(screen.getAllByText('Disabled in project')).toHaveLength(2)
+    expect(screen.getAllByText('Disabled globally')).toHaveLength(2)
+
+    await user.click(screen.getByRole('switch', { name: 'Enable skill $beta' }))
+    await waitFor(() => expect(saves).toHaveLength(1))
+    expect(saves[0].disabled_skills).toEqual(['gamma'])
+
+    await user.click(alphaSwitch)
+    await waitFor(() => expect(saves).toHaveLength(2))
+    expect(saves[1].disabled_skills).toEqual(['gamma', 'alpha'])
   })
 })
 

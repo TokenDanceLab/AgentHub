@@ -51,18 +51,24 @@ func TestScanPrecedenceAcrossRoots(t *testing.T) {
 	writeSkill(t, filepath.Join(home, ".agents", "skills"), "user-skill", skillDoc("user-skill", "user skill", "", "body"))
 
 	cat := Scan(Options{ProjectRoot: project, DataDir: data, UserHome: home})
-	if got, want := names(cat), []string{"shared", "claude-only", "data-skill", "user-skill"}; strings.Join(got, ",") != strings.Join(want, ",") {
+	if got, want := names(cat), []string{"data-skill", "shared", "user-skill", "claude-only"}; strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("skills = %v, want %v", got, want)
 	}
 	byName := map[string]Skill{}
 	for _, s := range cat.Skills {
 		byName[s.Name] = s
 	}
-	if byName["shared"].Source != SourceProject || byName["shared"].Description != "from project agents" || byName["shared"].Body != "project body" {
-		t.Fatalf("project precedence failed: %+v", byName["shared"])
+	if byName["shared"].Source != SourceData || byName["shared"].Description != "from data" || byName["shared"].Body != "data body" {
+		t.Fatalf("data precedence failed: %+v", byName["shared"])
+	}
+	if !byName["shared"].Approved || byName["shared"].ApprovalRequired {
+		t.Fatalf("data skill must be approved without explicit approval: %+v", byName["shared"])
 	}
 	if byName["claude-only"].Source != SourceProject || byName["data-skill"].Source != SourceData || byName["user-skill"].Source != SourceUser {
 		t.Fatalf("unexpected sources: %+v", byName)
+	}
+	if !byName["claude-only"].ApprovalRequired || byName["claude-only"].Approved {
+		t.Fatalf("project skill must require approval by default: %+v", byName["claude-only"])
 	}
 	// Shadowed duplicates must produce diagnostics without dropping the winner.
 	diags := 0
@@ -183,6 +189,97 @@ func TestFrontmatterFeaturesAndDisabledFlags(t *testing.T) {
 	reloaded := Scan(Options{UserHome: home})
 	if got := reloaded.Mentioned("$spoken $block"); len(got) != 2 || got[0].Name != "spoken" || got[1].Name != "block" {
 		t.Fatalf("mention order/content = %+v", got)
+	}
+}
+
+func TestProjectSkillsRequireHashBoundApproval(t *testing.T) {
+	project := t.TempDir()
+	data := t.TempDir()
+	path := writeSkill(t, filepath.Join(project, ".agents", "skills"), "repo-skill", skillDoc("repo-skill", "repo skill", "", "repo body"))
+	// Same-name data skill must win over the untrusted repository skill.
+	writeSkill(t, filepath.Join(data, "skills"), "repo-skill", skillDoc("repo-skill", "data skill", "", "data body"))
+
+	cat := Scan(Options{ProjectRoot: project, DataDir: data})
+	byName := map[string]Skill{}
+	for _, s := range cat.Skills {
+		byName[s.Name] = s
+	}
+	if byName["repo-skill"].Source != SourceData {
+		t.Fatalf("project skill shadowed data skill: %+v", byName["repo-skill"])
+	}
+	if got := cat.Mentioned("$repo-skill"); len(got) != 1 || got[0].Source != SourceData {
+		t.Fatalf("data skill not resolved: %+v", got)
+	}
+
+	// Without the data skill the project skill is listed but unapproved and
+	// never injected from a mention.
+	projectOnly := Scan(Options{ProjectRoot: project})
+	if len(projectOnly.Skills) != 1 {
+		t.Fatalf("project skills = %+v", projectOnly.Skills)
+	}
+	skill := projectOnly.Skills[0]
+	if skill.Source != SourceProject || !skill.ApprovalRequired || skill.Approved || len(skill.Hash) != 64 {
+		t.Fatalf("unapproved project skill = %+v", skill)
+	}
+	if got := projectOnly.Mentioned("use $repo-skill"); len(got) != 0 {
+		t.Fatalf("unapproved project skill resolved from mention: %+v", got)
+	}
+	if prefix := BuildPromptPrefix(projectOnly.Skills); prefix != "" {
+		t.Fatalf("unapproved project skill built prompt: %q", prefix)
+	}
+
+	// Approval binds to the exact content hash.
+	approved := Scan(Options{ProjectRoot: project, ApprovedSkills: map[string]string{"repo-skill": skill.Hash}})
+	if got := approved.Skills[0]; !got.Approved || !got.ApprovalRequired {
+		t.Fatalf("approved project skill = %+v", got)
+	}
+	if got := approved.Mentioned("use $repo-skill"); len(got) != 1 || got[0].Source != SourceProject {
+		t.Fatalf("approved project skill not resolved: %+v", got)
+	}
+	if prefix := BuildPromptPrefix(approved.Skills); !strings.Contains(prefix, "BEGIN SKILL: repo-skill") || !strings.Contains(prefix, "source: project") {
+		t.Fatalf("approved project skill prompt = %q", prefix)
+	}
+
+	// Editing SKILL.md changes the hash and invalidates the old approval.
+	updated := skillDoc("repo-skill", "repo skill", "", "changed body")
+	if err := os.WriteFile(path, []byte(updated), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	changed := Scan(Options{ProjectRoot: project, ApprovedSkills: map[string]string{"repo-skill": skill.Hash}})
+	if changed.Skills[0].Hash == skill.Hash || changed.Skills[0].Approved {
+		t.Fatalf("stale approval survived content change: %+v", changed.Skills[0])
+	}
+	if got := changed.Mentioned("$repo-skill"); len(got) != 0 {
+		t.Fatalf("stale approval injected changed project skill: %+v", got)
+	}
+	reapproved := Scan(Options{ProjectRoot: project, ApprovedSkills: map[string]string{"repo-skill": changed.Skills[0].Hash}})
+	if !reapproved.Skills[0].Approved {
+		t.Fatalf("fresh hash approval rejected: %+v", reapproved.Skills[0])
+	}
+}
+
+func TestDisabledByScope(t *testing.T) {
+	data := t.TempDir()
+	root := filepath.Join(data, "skills")
+	for _, name := range []string{"env-off", "project-off", "both-off", "clean"} {
+		writeSkill(t, root, name, skillDoc(name, "desc", "", "body"))
+	}
+	cat := Scan(Options{
+		DataDir:             data,
+		EnvironmentDisabled: []string{"ENV-OFF", "both-off"},
+		ProjectDisabled:     []string{"project-off", "both-off"},
+	})
+	byName := map[string]Skill{}
+	for _, s := range cat.Skills {
+		byName[s.Name] = s
+	}
+	for name, want := range map[string]string{
+		"env-off": "environment", "project-off": "project", "both-off": "both", "clean": "",
+	} {
+		s := byName[name]
+		if s.DisabledBy != want || s.Disabled != (want != "") {
+			t.Fatalf("%s: disabled_by=%q disabled=%v, want %q", name, s.DisabledBy, s.Disabled, want)
+		}
 	}
 }
 

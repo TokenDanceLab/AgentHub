@@ -1,13 +1,13 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { Plus, ShieldCheck, Trash2, X } from 'lucide-react'
 import { Badge, Button, Input } from '@/components/ui'
 import { useI18n, type MessageKey } from '@/i18n'
 import {
-  ApiError, type EnvironmentSettings, type MCPServerConfig, type MCPServerTransport, type SkillSummary,
+  api, ApiError, type EnvironmentSettings, type MCPServerConfig, type MCPServerTransport, type ProjectSettings, type SkillSummary,
 } from '@/lib/api'
 import {
   MCP_ENV_NAME, MCP_HEADER_NAME, MCP_RESERVED_NAMES, MCP_SERVER_NAME, MCP_SERVER_NAME_MAX,
-  makeHeaderRef, mcpServerSummary, parseArgs, parseEnvRefs, serverEnvVars, skillSourceKey,
+  makeHeaderRef, mcpServerSummary, parseArgs, parseEnvRefs, serverEnvVars, skillSourceKey, tokenizeArgs,
 } from '@/lib/skills'
 import { useProjectSkills } from '@/lib/useProjectSkills'
 
@@ -15,10 +15,12 @@ export type SkillsAndMcpSettingsProps = {
   envDefaults: EnvironmentSettings
   projectId?: string
   projectLabel?: string
+  projectSettings?: ProjectSettings
   refreshKey?: number
   online: boolean
   locked: boolean
   onUpdateEnvironment: (next: EnvironmentSettings) => Promise<boolean>
+  onProjectUpdated?: () => void
 }
 
 type ServerDraft = {
@@ -52,6 +54,7 @@ function validateDraft(draft: ServerDraft, servers: MCPServerConfig[]): MessageK
   if (servers.some(server => server.name === name)) return 'settings.mcp.errorDuplicate'
   if (draft.transport === 'stdio') {
     if (!draft.command.trim()) return 'settings.mcp.errorCommand'
+    if (!tokenizeArgs(draft.args).ok) return 'settings.mcp.errorArgsQuote'
     for (const ref of parseEnvRefs(draft.envNames)) {
       if (!MCP_ENV_NAME.test(ref.name)) return 'settings.mcp.errorEnv'
     }
@@ -108,13 +111,16 @@ export function SkillsAndMcpSettings({
   envDefaults,
   projectId,
   projectLabel,
+  projectSettings,
   refreshKey,
   online,
   locked,
   onUpdateEnvironment,
+  onProjectUpdated,
 }: SkillsAndMcpSettingsProps) {
   const { t } = useI18n()
-  const skills = useProjectSkills(projectId, online, refreshKey)
+  const [localRefresh, setLocalRefresh] = useState(0)
+  const skills = useProjectSkills(projectId, online, `${refreshKey ?? 0}:${localRefresh}`)
   const servers = envDefaults.mcp_servers ?? []
   const disabledSkills = envDefaults.disabled_skills ?? []
   const busy = locked || !online
@@ -122,6 +128,13 @@ export function SkillsAndMcpSettings({
   const [adding, setAdding] = useState(false)
   const [draft, setDraft] = useState<ServerDraft>(EMPTY_DRAFT)
   const [error, setError] = useState('')
+  const [approving, setApproving] = useState<string | null>(null)
+  const [approvedLocal, setApprovedLocal] = useState<Record<string, string>>({})
+
+  useEffect(() => {
+    setApprovedLocal({})
+    setApproving(null)
+  }, [projectId])
 
   function setField<K extends keyof ServerDraft>(key: K, value: ServerDraft[K]) {
     setDraft(prev => ({ ...prev, [key]: value }))
@@ -137,14 +150,17 @@ export function SkillsAndMcpSettings({
       }
       return true
     } catch (caught) {
-      const message = caught instanceof ApiError
-        ? caught.message || caught.code
-        : caught instanceof Error && caught.message
-          ? caught.message
-          : t('settings.mcp.saveFailed')
-      setError(message)
+      setError(errorMessage(caught, t('settings.mcp.saveFailed')))
       return false
     }
+  }
+
+  function errorMessage(caught: unknown, fallback: string): string {
+    return caught instanceof ApiError
+      ? caught.message || caught.code
+      : caught instanceof Error && caught.message
+        ? caught.message
+        : fallback
   }
 
   function toggleSkill(skill: SkillSummary) {
@@ -153,6 +169,28 @@ export function SkillsAndMcpSettings({
     const others = disabledSkills.filter(name => name.toLowerCase() !== key)
     const next = others.length === disabledSkills.length ? [...others, skill.name] : others
     void persist({ ...envDefaults, disabled_skills: next })
+  }
+
+  async function approveSkill(skill: SkillSummary) {
+    if (busy || approving !== null || !projectId || !skill.content_hash) return
+    setError('')
+    setApproving(skill.name)
+    const key = skill.name.toLowerCase()
+    const existing: Record<string, string> = {}
+    for (const [name, hash] of Object.entries(projectSettings?.approved_skills ?? {})) {
+      existing[name.toLowerCase()] = hash
+    }
+    const approved_skills = { ...existing, ...approvedLocal, [key]: skill.content_hash }
+    try {
+      await api.updateProject(projectId, { settings: { approved_skills } })
+      setApprovedLocal(prev => ({ ...prev, [key]: skill.content_hash! }))
+      setLocalRefresh(value => value + 1)
+      onProjectUpdated?.()
+    } catch (caught) {
+      setError(errorMessage(caught, t('settings.skills.approveFailed')))
+    } finally {
+      setApproving(null)
+    }
   }
 
   async function submitServer(event: React.FormEvent) {
@@ -190,6 +228,8 @@ export function SkillsAndMcpSettings({
         <p>{t('settings.skillsDesc')}</p>
       </header>
 
+      {error && <p role="alert" className="mcp-error">{error}</p>}
+
       <section className="settings-section">
         <div className="settings-section-head">
           <div>
@@ -216,30 +256,58 @@ export function SkillsAndMcpSettings({
               </div>
             </div>
           ) : (
-            skills.map(skill => (
-              <div key={`${skill.source}:${skill.name}`} className="settings-card-row mcp-item-row">
-                <div className="mcp-item-main">
-                  <div className="mcp-item-title">
-                    <strong className="font-mono text-xs">{`$${skill.name}`}</strong>
-                    <Badge variant="outline">{t(skillSourceKey(skill.source))}</Badge>
+            skills.map(skill => {
+              const disabledBy = skill.disabled_by ?? (skill.disabled ? 'environment' : '')
+              const projectDisabled = disabledBy === 'project' || disabledBy === 'both'
+              const envDisabled = disabledBy === 'environment' || disabledBy === 'both'
+              const needsApproval = skill.approval_required === true && skill.approved !== true && !!skill.content_hash
+              return (
+                <div key={`${skill.source}:${skill.name}`} className="settings-card-row mcp-item-row">
+                  <div className="mcp-item-main">
+                    <div className="mcp-item-title">
+                      <strong className="font-mono text-xs">{`$${skill.name}`}</strong>
+                      <Badge variant="outline">{t(skillSourceKey(skill.source))}</Badge>
+                      {projectDisabled && (
+                        <Badge variant="secondary" title={t('settings.skills.projectDisabledHint')}>
+                          {t('settings.skills.disabledInProject')}
+                        </Badge>
+                      )}
+                      {envDisabled && (
+                        <Badge variant="secondary">{t('settings.skills.disabledGlobally')}</Badge>
+                      )}
+                      {needsApproval && (
+                        <Badge variant="secondary">{t('settings.skills.needsApproval')}</Badge>
+                      )}
+                    </div>
+                    {skill.description && <p className="mcp-item-desc">{skill.description}</p>}
                   </div>
-                  {skill.description && <p className="mcp-item-desc">{skill.description}</p>}
+                  <div className="mcp-row-actions">
+                    {needsApproval && projectId && (
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="secondary"
+                        disabled={busy || approving !== null}
+                        onClick={() => void approveSkill(skill)}
+                      >
+                        {approving === skill.name ? t('settings.skills.approving') : t('settings.skills.approve')}
+                      </Button>
+                    )}
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={!envDisabled}
+                      aria-label={t('settings.skills.toggleSkill', { name: `$${skill.name}` })}
+                      className="settings-switch"
+                      disabled={busy}
+                      onClick={() => toggleSkill(skill)}
+                    >
+                      <span className="settings-switch-thumb"/>
+                    </button>
+                  </div>
                 </div>
-                <div className="mcp-row-actions">
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={!skill.disabled}
-                    aria-label={t('settings.skills.toggleSkill', { name: `$${skill.name}` })}
-                    className="settings-switch"
-                    disabled={busy}
-                    onClick={() => toggleSkill(skill)}
-                  >
-                    <span className="settings-switch-thumb"/>
-                  </button>
-                </div>
-              </div>
-            ))
+              )
+            })
           )}
         </div>
       </section>
@@ -265,8 +333,6 @@ export function SkillsAndMcpSettings({
             {adding ? t('settings.mcp.cancel') : t('settings.mcp.addServer')}
           </Button>
         </div>
-
-        {error && <p role="alert" className="mcp-error">{error}</p>}
 
         <div className="settings-card">
           <div className="settings-card-row mcp-secret-note">

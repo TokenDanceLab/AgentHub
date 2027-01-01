@@ -62,7 +62,9 @@ export function applySkillInsert(
 }
 
 export function filterSkills(skills: SkillSummary[], query: string): SkillSummary[] {
-  const eligible = skills.filter(skill => !skill.disabled && skill.user_invocable !== false)
+  const eligible = skills.filter(
+    skill => !skill.disabled && skill.user_invocable !== false && !(skill.approval_required === true && skill.approved !== true),
+  )
   const q = query.trim().toLowerCase()
   if (!q) return eligible
   const prefix: SkillSummary[] = []

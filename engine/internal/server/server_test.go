@@ -34,6 +34,8 @@ type fakeService struct {
 	skillsErr       error
 	export          *domain.ThreadExport
 	exportErr       error
+	envPatch        *domain.EnvironmentSettingsPatch
+	projectInput    *domain.UpdateProjectInput
 }
 
 func (f *fakeService) GetThreadDetail(_ context.Context, id string) (domain.ThreadDetail, error) {
@@ -68,7 +70,35 @@ func (f *fakeService) GetSnapshot(_ context.Context, id string) (domain.EngineSn
 	return domain.EngineSnapshot{Seq: 7, Threads: []domain.Thread{{ThreadID: id}}}, f.snapshotErr
 }
 
-func (*fakeService) UpdateEnvironmentSettings(_ context.Context, settings domain.EnvironmentSettings) (domain.EnvironmentMeta, error) {
+func (f *fakeService) UpdateEnvironmentSettings(_ context.Context, in domain.EnvironmentSettingsPatch) (domain.EnvironmentMeta, error) {
+	if f.envPatch != nil {
+		*f.envPatch = in
+	}
+	var settings domain.EnvironmentSettings
+	if in.DefaultEnvMode != nil {
+		settings.DefaultEnvMode = *in.DefaultEnvMode
+	}
+	if in.WorktreeRoot != nil {
+		settings.WorktreeRoot = *in.WorktreeRoot
+	}
+	if in.BranchPrefix != nil {
+		settings.BranchPrefix = *in.BranchPrefix
+	}
+	if in.DefaultRuntimeMode != nil {
+		settings.DefaultRuntimeMode = *in.DefaultRuntimeMode
+	}
+	if in.EnabledHarnesses != nil {
+		settings.EnabledHarnesses = *in.EnabledHarnesses
+	}
+	if in.CustomHarnesses != nil {
+		settings.CustomHarnesses = *in.CustomHarnesses
+	}
+	if in.MCPServers != nil {
+		settings.MCPServers = *in.MCPServers
+	}
+	if in.DisabledSkills != nil {
+		settings.DisabledSkills = *in.DisabledSkills
+	}
 	return domain.EnvironmentMeta{EnvironmentID: "local", Settings: settings}, nil
 }
 
@@ -76,8 +106,11 @@ func (*fakeService) RegisterProject(_ context.Context, in domain.RegisterProject
 	return domain.Project{WorkspaceRoot: in.WorkspaceRoot, Name: in.Name}, nil
 }
 
-func (*fakeService) UpdateProject(_ context.Context, in domain.UpdateProjectInput) (domain.Project, error) {
-	p := domain.Project{ProjectID: in.ProjectID}
+func (f *fakeService) UpdateProject(_ context.Context, in domain.UpdateProjectInput) (domain.Project, error) {
+	if f.projectInput != nil {
+		*f.projectInput = in
+	}
+	var p domain.Project = domain.Project{ProjectID: in.ProjectID}
 	if in.Name != nil {
 		p.Name = *in.Name
 	}

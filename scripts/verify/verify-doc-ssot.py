@@ -6,7 +6,7 @@ Enforces the documentation invariants stated in AGENTS.md:
 - AGENTS.md is the only root rule surface and stays within 80 lines;
 - README.md links the developer entry points and llms.txt indexes tracked contracts;
 - living contracts and user guides under docs/user/, docs/architecture/, docs/concepts/, and docs/reference/
-  declare a one-line routing header ('> 何时读：...' or '> When to read: ...');
+  open with a one-line summary blockquote in their first 5 lines (for example '> 何时读：...' or '> When to read: ...');
 - every tracked contract doc is linked from docs/README.md;
 - every tracked RFC is registered in docs/rfcs/README.md; active RFCs live in docs/rfcs/ and are listed in
   the active table and llms.txt, frozen Implemented RFCs live in docs/rfcs/archive/ and are listed in the
@@ -15,6 +15,7 @@ Enforces the documentation invariants stated in AGENTS.md:
 - backticked repo paths in tracked docs exist on disk;
 - docs/governance/verifier-map.md is owned by AGENTS.md and points at real scripts;
 - relative links in tracked docs resolve and stay inside this repository;
+- relative links with a '#fragment' point to an existing heading or explicit anchor in the target document;
 - AGENTS.md is referenced by topic name, not by section number;
 - other tracked docs stay within 1500 lines.
 """
@@ -41,7 +42,7 @@ LLMS_ENTRYPOINTS = {
     "docs/developer-quickstart.en.md", "docs/rfcs/README.md",
 }
 CONTRACT_PREFIXES = ("docs/user/", "docs/architecture/", "docs/concepts/", "docs/reference/")
-ROUTING_HEADER = re.compile(r"^>\s*(?:何时读：|When to read:)\s*\S")
+ROUTING_HEADER = re.compile(r"^>\s*\S")
 VERIFIER_MAP = "docs/governance/verifier-map.md"
 RFC_README = "docs/rfcs/README.md"
 RFC_ARCHIVE_PREFIX = "docs/rfcs/archive/"
@@ -52,6 +53,12 @@ IMPLEMENTED = re.compile(r"\bImplemented\b")
 SEPARATOR_CELL = re.compile(r":?-{3,}:?")
 SECTION_HEADING = re.compile(r"^##\s+(.+?)\s*$")
 LINK = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
+EXPLICIT_ANCHOR = re.compile(r'<a\s+(?:id|name)="([^"]+)"')
+MD_HEADING = re.compile(r"^#{1,6}\s+(.+?)\s*#*\s*$")
+INLINE_CODE = re.compile(r"`([^`]*)`")
+INLINE_LINK = re.compile(r"\[([^\]]+)\]\([^)]*\)")
+SLUG_STRIP = re.compile(r"[^\w\u4e00-\u9fff\- ]")
+WHITESPACE = re.compile(r"\s+")
 SECTION_REFERENCE = re.compile(r"AGENTS\.md[^\n]{0,80}§\s*\d", re.IGNORECASE)
 PATH_TOKEN_PREFIXES = (
     "scripts/",
@@ -379,6 +386,59 @@ def check_links(stats: dict[str, int]) -> None:
                 fail(f"{document} links to a missing target: {target}")
 
 
+def github_slug(text: str) -> str:
+    text = INLINE_CODE.sub(r"\1", text)
+    text = INLINE_LINK.sub(r"\1", text)
+    text = text.strip().lower()
+    text = SLUG_STRIP.sub("", text)
+    return WHITESPACE.sub("-", text).strip("-")
+
+
+def document_anchors(content: str) -> set[str]:
+    anchors = set(EXPLICIT_ANCHOR.findall(content))
+    for line in content.splitlines():
+        heading = MD_HEADING.match(line)
+        if heading:
+            anchors.add(github_slug(heading.group(1)))
+    return anchors
+
+
+def check_heading_anchors(stats: dict[str, int]) -> None:
+    """Relative links with a #fragment must resolve to a heading or explicit anchor."""
+    from urllib.parse import unquote
+
+    cache: dict[str, set[str]] = {}
+    checked = 0
+    for document in tracked_docs():
+        document_dir = os.path.dirname(document)
+        for raw in LINK.findall(read(document)):
+            target = raw.strip()
+            if "#" not in target or target.startswith("<") or re.match(r"^[a-z]+://", target) or target.startswith("mailto:"):
+                continue
+            path_part, fragment = target.split("#", 1)
+            fragment = unquote(fragment).strip()
+            if not fragment:
+                continue
+            if path_part:
+                resolved = os.path.normpath(os.path.join(ROOT, document_dir, path_part))
+                target_doc = os.path.relpath(resolved, ROOT).replace(os.sep, "/")
+            else:
+                target_doc = document
+            if target_doc not in cache:
+                if not exists(target_doc):
+                    continue
+                cache[target_doc] = document_anchors(read(target_doc))
+            anchors = cache[target_doc]
+            if fragment in anchors or fragment.lower() in anchors:
+                checked += 1
+                continue
+            fail(
+                f"{document} links to missing anchor #{fragment} in {target_doc}; "
+                "update the heading or link to the current anchor"
+            )
+    stats["anchors"] = checked
+
+
 def check_agents_references(stats: dict[str, int]) -> None:
     for document in tracked_docs():
         if document == "AGENTS.md":
@@ -408,6 +468,7 @@ CHECKS = (
     check_doc_path_tokens,
     check_verifier_map,
     check_links,
+    check_heading_anchors,
     check_agents_references,
     check_size_budget,
 )
@@ -552,6 +613,12 @@ def run_self_test() -> None:
         ("root-rule-file", {"CLAUDE.md": "# duplicate rules\n"}, check_root_rule_surface, "must not exist"),
         ("readme-entrypoint", {"README.md": "# no entry points\n"}, check_readme_entrypoints, "entry point"),
         ("broken-link", {"README.md": "[missing](docs/gone.md)\n"}, check_links, "missing target"),
+        (
+            "broken-anchor",
+            {"README.md": "[arch](docs/a.md#missing)\n", "docs/a.md": "# Guide\n\n## Present\n"},
+            check_heading_anchors,
+            "missing anchor",
+        ),
         ("missing-doc-path", {"README.md": "see `scripts/verify/gone.py`\n"}, check_doc_path_tokens, "missing path"),
         ("missing-engine-path", {"README.md": "see `engine/gone.go`\n"}, check_doc_path_tokens, "missing path: engine/gone.go"),
         ("missing-shell-path", {"README.md": "see `shell/gone.go`\n"}, check_doc_path_tokens, "missing path: shell/gone.go"),
@@ -591,8 +658,13 @@ def run_self_test() -> None:
                 ),
                 "docs/rfcs/008-x.md": "# RFC-008\n",
                 "docs/rfcs/archive/001-old.md": "# RFC-001\n",
+                "docs/architecture/storage.md": "# Storage\n\n## 运行与物理目录写锁\n",
                 "llms.txt": "- [RFC-008](docs/rfcs/008-x.md)\n",
             }
+            files["docs/rfcs/README.md"] = files["docs/rfcs/README.md"].replace(
+                "| [RFC-001](archive/001-old.md) | [arch](../architecture.md) |",
+                "| [RFC-001](archive/001-old.md) | [arch](../architecture.md)、[lock](../architecture/storage.md#运行与物理目录写锁) |",
+            )
             for relative, content in files.items():
                 target = os.path.join(fixture, *relative.split("/"))
                 os.makedirs(os.path.dirname(target), exist_ok=True)
@@ -601,6 +673,7 @@ def run_self_test() -> None:
             subprocess.run(["git", "-C", fixture, "add", "-A"], check=True, capture_output=True)
             try:
                 check_rfc_registry({})
+                check_heading_anchors({})
             except RuntimeError as exc:
                 raise AssertionError(f"valid-archive-layout: rejected: {exc}") from exc
     finally:
@@ -624,11 +697,13 @@ def main() -> int:
         print(f"README contract link check ok ({stats['readme_contracts']} contracts)")
         print(f"RFC registry check ok ({stats['rfcs']} rfcs)")
         print(f"verifier-map check ok ({stats['verifier_scripts']} script paths)")
+        print(f"heading anchor check ok ({stats['anchors']} anchors)")
     print(
         f"doc SSOT ok (agents={stats['agents_paths']} paths, "
         f"docs={stats['doc_paths']} paths, "
         f"contracts={stats['contracts']}, "
         f"rfcs={stats['rfcs']}, "
+        f"anchors={stats['anchors']}, "
         f"verifiers={stats['verifier_scripts']} scripts)"
     )
     return 0

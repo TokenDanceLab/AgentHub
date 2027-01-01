@@ -334,6 +334,9 @@ export function ExecutionPane({
             {queue.map(item => (
               <div key={item.queue_id} className="queue-row">
                 <span className="queue-row-text" title={item.instruction}>{item.instruction}</span>
+                {composer.editingQueuedId === item.queue_id && (
+                  <span className="queue-row-model">{t('composer.editingQueued')}</span>
+                )}
                 {item.model && (
                   <span className="queue-row-model">{formatModelName(item.model)}</span>
                 )}

@@ -1,8 +1,8 @@
 # 本机 HTTP 与 SSE API
 
-> 何时读：调用、改动或联调回环鉴权、配对、REST 端点、实时 Diff、SSE 事件流或 Run 输出游标时读。
+> 何时读：调用、改动或联调回环鉴权、配对、REST 端点、实时 Diff、SSE 事件流、Run 输出游标或 CLI 子命令时读。
 
-桌面和浏览器共用这套接口。以下路径相对当前引擎地址，JSON 字段使用蛇形命名。请求结构和返回字段可对照[路由](../../engine/internal/server/routes.go)、[服务与输入端口](../../engine/internal/domain/ports_service.go)和[实体类型](../../engine/internal/domain/models.go)。
+桌面端和浏览器共用这套接口。以下路径相对当前引擎地址，JSON 字段使用蛇形命名。请求结构和返回字段可对照[路由](../../engine/internal/server/routes.go)、[服务与输入端口](../../engine/internal/domain/ports_service.go)和[实体类型](../../engine/internal/domain/models.go)。
 
 ## 连接与配对
 
@@ -28,9 +28,9 @@ GET 不带正文。JSON 正文最多 1 MiB，提交单个对象，拒绝未知�
 | `GET /api/v1/health` | 轻量级存活性与新鲜度探针，返回 `{"ok":true,"environment_id":"…","epoch":1,"seq":…}`，供前端连接监督器切回前台或网络恢复时探活。 |
 | `GET /api/v1/snapshot` | 返回 `seq`、`environment`、`projects`、`threads`、`thread_summaries`、`harnesses`、`harness_installed`（无子进程 `PATH` 检测）、`harness_status`（按需探测缓存）、`harness_commands`（按运行器 ID 存放的内存级 ACP 斜杠命令，见[输出项与运行器命令](#run-items)）和 `check_templates`。追加 `?thread_id=…` 获取 `selected`，未知线程返回 404。 |
 | `GET /api/v1/threads/{id}` | 返回单个线程的 `ThreadDetail`：`thread`、`active_session_ref`（可选，取该线程各 Run 中最近一个非空 `harness_session_ref`，无则省略）、`runs`、`queue?`、`review?`、`interactions`、`revisions`、`checks`、`decisions`、`deliveries`、`allowed_actions`、`blockers`。不返回全量快照；未知线程返回 404。 |
-| `GET /api/v1/skills?project_id=…` | 返回 `{"skills":[…]}`，每项为 `SkillSummary`：`name`、`description`、`source`（`project` / `data` / `user`）、`path`、`user_invocable`、`disabled`。带 `project_id` 时合并环境级与项目级 `disabled_skills` 并额外扫描项目根；省略时只扫描数据目录与用户目录且仅应用环境级禁用；无结果为 `[]`；未知项目返回 404。发现顺序与禁用规则见[Skills、MCP 与会话记录](../user/skills-and-mcp.md)。 |
-| `GET /api/v1/threads/{id}/export` | 导出线程记录。`format` 省略默认 `md`，支持 `md` / `markdown` / `json`，其它值返回 400 `INVALID_REQUEST`；成功 200 返回正文，`Content-Type` 为 `text/markdown; charset=utf-8` 或 `application/json; charset=utf-8`，固定带 `X-Content-Type-Options: nosniff` 与 `Cache-Control: no-store`；追加 `&download=1` 时附加 `Content-Disposition: attachment; filename="agenthub-<slug>-<id8>.<ext>"`（文件名已清洗）。JSON 顶层为 `schema`（固定 `"agenthub.thread_export.v1"`）、`exported_at`、`thread`、`active_session_ref?` 与 `runs[]`（`run_id`、`attempt`、`harness_id`、`model?`、`reasoning_effort?`、`runtime_mode`、`state`、`instruction`、`created_at`、`started_at?`、`finished_at?`、`error_code?`、`error_message?`、`truncated?`、`items[]`）。只包含已脱敏落盘内容，不导出审批载荷与附件；未知线程返回 404。 |
-| `PATCH /api/v1/environment/settings` | 更新本机默认设置（`default_env_mode`、`worktree_root`、`branch_prefix`、`default_runtime_mode`、`enabled_harnesses`、`custom_harnesses`、`mcp_servers`、`disabled_skills`），热重载自定义运行器，200 返回 `EnvironmentMeta`。`mcp_servers` 与 `disabled_skills` 省略时保留原值、显式传 `[]` 清空；写入前校验 MCP 配置，`disabled_skills` 小写化、去空白并去重。 |
+| `GET /api/v1/skills?project_id=…` | 返回 `{"skills":[…]}`，每项为 `SkillSummary`：`name`、`description`、`source`（`data` / `user` / `project`）、`path`、`content_hash`、`user_invocable`、`disabled`、`disabled_by?`（`environment` / `project` / `both`）、`approval_required`、`approved`。带 `project_id` 时合并环境级与项目级 `disabled_skills` 并额外扫描项目根；省略时只扫描数据目录与用户目录且仅应用环境级禁用；无结果为 `[]`；未知项目返回 404。发现顺序与批准规则见[Skills、MCP 与会话记录](../user/skills-and-mcp.md)和[Skill 发现与解析规则](#skill-discovery)。 |
+| `GET /api/v1/threads/{id}/export` | 导出线程记录。`format` 省略默认 `md`，支持 `md` / `markdown` / `json`，其它值返回 400 `INVALID_REQUEST`；成功 200 返回正文，`Content-Type` 为 `text/markdown; charset=utf-8` 或 `application/json; charset=utf-8`，固定带 `X-Content-Type-Options: nosniff` 与 `Cache-Control: no-store`；追加 `&download=1` 时附加 `Content-Disposition: attachment; filename="agenthub-<slug>-<id8>.<ext>"`（文件名已清洗）。JSON 顶层为 `schema`（固定 `"agenthub.thread_export.v1"`）、`exported_at`、`thread`、`active_session_ref?` 与 `runs[]`（`run_id`、`attempt`、`kind`（`agent` / `check`）、`harness_id`、`model?`、`reasoning_effort?`、`state`、`instruction`、`created_at`、`started_at?`、`finished_at?`、`error_code?`、`error_message?`、`output_unavailable?`、`truncated?`、`items[]`）。导出只读取已落盘的已脱敏输出、Run 元数据与指令原文；不包含审批载荷与附件。尚未落盘的运行中输出或缺少输出记录的 Run 标记 `output_unavailable: true`（Markdown 显示 `_Output unavailable._`）。每个 Run 不输出 `runtime_mode`，因为引擎未持久化历史运行时的模式；`thread.runtime_mode` 是线程当前设置。未知线程返回 404。 |
+| `PATCH /api/v1/environment/settings` | 部分更新本机默认设置（`default_env_mode`、`worktree_root`、`branch_prefix`、`default_runtime_mode`、`enabled_harnesses`、`custom_harnesses`、`mcp_servers`、`disabled_skills`），热重载自定义运行器，200 返回 `EnvironmentMeta`。省略的字段保留当前值；`mcp_servers` 与 `disabled_skills` 省略时保留原值、显式传 `[]` 清空。以当前已存设置为基准合并，读取当前设置失败时直接返回错误，不会用默认值覆盖。写入前校验 MCP 配置，`disabled_skills` 小写化、去空白并去重。 |
 | `GET /api/v1/harnesses` | `{"harnesses":[…]}`，列出[运行器配置](harnesses.md)。 |
 | `GET /api/v1/threads/{id}/diff` | 实时计算工作区 Diff（含未跟踪文件）。多仓项目支持 `?repo=<rel_path>`，分页支持 `?cursor=…`。200 返回 `LiveDiffResult`。 |
 | `GET /api/v1/threads/{id}/files` | 列出并模糊筛选线程工作区内的相对文件路径（`?q=…&limit=…`，Git 仓库自动遵循 `.gitignore`），用于 `@file` 引用与工作区文件浏览器。 |
@@ -52,8 +52,8 @@ GET 不带正文。JSON 正文最多 1 MiB，提交单个对象，拒绝未知�
 | 请求 | 输入 | 成功响应 |
 |---|---|---|
 | `POST /api/v1/harnesses/{id}/probe` | 空 | 200 `ProbeResult`（含 `auth_required`、`models`、`current_model`、`thought_levels`、`current_thought_level`，以及 ACP 探测的 `mcp_stdio`、`mcp_http`、`mcp_sse`） |
-| `POST /api/v1/projects` | `workspace_root`、`name?`、`settings?`（含 `mcp_servers?`、`disabled_skills?`，校验与规范化同环境设置）。任意已授权目录 | 201 `Project`（重复路径返回已有项目） |
-| `PATCH /api/v1/projects/{id}` | `name?`、`pinned?`、`state?`、`settings?`（含 `mcp_servers?`、`disabled_skills?`；省略的数组字段保留原值，`[]` 清空） | 200 `Project` |
+| `POST /api/v1/projects` | `workspace_root`、`name?`、`settings?`（含 `mcp_servers?`、`disabled_skills?`、`approved_skills?`，MCP 与禁用列表的校验与规范化同环境设置）。任意已授权目录 | 201 `Project`（重复路径返回已有项目） |
+| `PATCH /api/v1/projects/{id}` | `name?`、`pinned?`、`state?`、`settings?`（含 `default_env_mode?`、`worktree_root?`、`branch_prefix?`、`default_runtime_mode?`、`default_branch?`、`ignore_repositories?`、`mcp_servers?`、`disabled_skills?`、`approved_skills?`；省略的字段保留项目原值，`[]` 清空数组字段，`approved_skills` 传 `{}` 清空映射） | 200 `Project` |
 | `DELETE /api/v1/projects/{id}` | 空 | 200 `{"ok":true}`（软归档，不删磁盘文件） |
 | `POST /api/v1/projects/{id}/git-init` | 空，将普通文件夹初始化为 Git 仓库 | 200 `Project` |
 | `POST /api/v1/projects/{id}/approve-command` | `command_parts`（推荐，字符串数组，与 `agenthub.json` 逐项 argv 一致）或 `command` / `command_text`（单字符串兼容），批准 `agenthub.json` 中的检查或 setup 命令 | 200 `Project` |
@@ -73,6 +73,17 @@ GET 不带正文。JSON 正文最多 1 MiB，提交单个对象，拒绝未知�
 
 新建线程并立即启动失败时，错误的 `details.created_thread_id` 指向已创建的线程，先打开它再重发消息，避免重复创建 Worktree。
 
+<a id="skill-discovery"></a>
+### Skill 发现与解析规则
+
+- **发现根与优先级**：`<data_dir>/skills`（`data`）> `~/.agents/skills`（`user`）> `<workspace_root>/.agents/skills` 与 `<workspace_root>/.claude/skills`（`project`）。同名 Skill 以高优先级根为准，低优先级条目被遮蔽。
+- **项目批准**：`source: "project"` 的 Skill 默认 `approval_required: true`、`approved: false`，不会进入 `$skill` 有效集合，也不遮挡其他来源的同名 Skill。批准记录保存在项目设置 `approved_skills` 映射中，键为小写 Skill 名称、值为 `SKILL.md` 的 `content_hash`（SHA-256，小写十六进制），例如 `{"approved_skills": {"release-notes": "<sha256>"}}`；内容变化后 `content_hash` 改变，旧批准失效。批准与撤销通过 `PATCH /api/v1/projects/{id}` 的 `settings.approved_skills`（传 `{}` 清空）或 **Settings → Skills & MCP** 完成；`content_hash` 可从 `GET /api/v1/skills?project_id=<id>` 获取。
+- **禁用来源**：`disabled` 为环境级与项目级 `disabled_skills` 的并集（小写化、去空白、去重）；`disabled_by` 标明禁用来源：`environment`、`project` 或 `both`。禁用只做减法，项目级不能重新启用环境级禁用项。
+- **frontmatter 规则**：文件必须以 YAML frontmatter 开头；`name` 匹配 `^[a-z][a-z0-9-]{0,63}$` 且与目录名一致；`description` 必填且不超过 1,024 个字符；可选 `user-invocable: false`（也接受 `user_invocable` 或 `userInvocationOnly`）把它排除出 `$skill` 调用集合；`license`、`compatibility`、`metadata` 等其他键被忽略。支持受限 YAML 子集：普通或带引号标量、`|` / `>` 块标量与缩进续行。
+- **上限与越界**：单个 `SKILL.md` 最多读取 64 KiB，每个发现根最多处理 200 个目录项。经符号链接或 `..` 逃出发现根的条目、非法 frontmatter、缺必填字段或名称与目录不符的条目会被跳过，不影响其他 Skill。
+- **`$skill` 解析**：统一正则 `(?:^|\s)\$([a-z][a-z0-9-]{0,63})(?=\s|$|[,.;:!?])`。`$5`、`$10k`、`$100.00`、`$HOME`、`$UPPER`、`$under_score` 保持普通文本；按首次出现顺序去重，只在当前有效集合内解析。未知、已禁用、未批准或 `user-invocable: false` 的 token 保留为普通文本，不报错。
+- **注入与预算**：未声明 `native_skills` 的 Profile 由引擎把命中 Skill 的正文拼成 `<agenthub-skills>` … `</agenthub-skills>` 上下文块，加到本轮指令之前；按 4 字节/token 估算，单技能上限 4,000 token、整轮上限 12,000 token，超出时按 Markdown 标题边界截断并标注 `[skill truncated to fit prompt budget]`，放不下的 Skill 以省略数量提示。注入块只进入本轮执行，不写入事件或输出。声明 `native_skills` 的 Profile 原样接收 `$skill` token，由运行器自行加载。
+
 <a id="mcp-config"></a>
 ### 出向 MCP 配置对象与错误
 
@@ -88,7 +99,16 @@ GET 不带正文。JSON 正文最多 1 MiB，提交单个对象，拒绝未知�
 
 - 持久化配置只接受 `${ENV}` 引用，不接受明文凭据。含字面密钥或占位符越界的配置返回 422 `mcp_config_secret_literal`（例如 `Authorization: Bearer sk-…`、不含 `${ENV}` 的鉴权头、URL 内嵌凭据、敏感查询参数字面值、非法或未闭合占位符、`from` 不是 `env` 的引用）；结构性错误返回 422 `mcp_config_invalid`（名称非法/保留、未知传输、缺少必填字段或混用互斥字段、URL 非绝对 `http(s)`、参数/头部数量或长度越界、控制字符等）。错误消息不会回显配置值。
 - 环境设置与项目设置按 `name` 合并：项目同名定义整体替换环境定义；两层 `mcp_servers` 与 `disabled_skills` 在 PATCH 中省略保持原值、`[]` 清空。
-- 保存时校验通过不代表本轮一定注入：Run 启动时缺失或为空的 `${ENV}` 变量会使整台 server 被跳过并产生 `notice`（`mcp_server_skipped_missing_env`），不会由保存接口返回 422。完整行为与能力矩阵见[Skills、MCP 与会话记录](../user/skills-and-mcp.md)。
+- 保存时校验通过不代表本轮一定注入：Run 启动时缺失或为空的 `${ENV}` 变量会使整台 server 被跳过并产生 `notice`（`mcp_server_skipped_missing_env`），不会由保存接口返回 422。其他跳过提示包括 `mcp_server_skipped_invalid_config`、`mcp_server_skipped_invalid_env` 与 `mcp_transport_unsupported`，只报 server 名与原因。完整行为与能力矩阵见[Skills、MCP 与会话记录](../user/skills-and-mcp.md)。
+
+<a id="worktree-setup"></a>
+### `worktree_setup` 命令规则
+
+`agenthub.json` 中的 `worktree_setup` 在已获批准后，于新 Worktree 线程的首个 Agent 轮次前执行一次：
+
+- 由引号感知拆分器解析为 argv 直接交进程监督器，不经过 shell。
+- 拒绝空命令、未闭合引号、超过 4,096 字节或 64 个参数，以及 `\0`、`\r`、`\n`、`|`、`&`、`;`、`<`、`>`、`$`、反引号与括号等 shell 元字符。
+- 最长运行 5 分钟；过程与结果以 `notice` 运行项显示。同一线程成功后不再重复；非法或失败时在 Agent 启动前以 `WORKTREE_SETUP_FAILED` 结束该 Run，并在错误信息中附带退出码/信号/超时与尾部输出。
 
 ### 交互决定语义
 
@@ -102,7 +122,7 @@ GET 不带正文。JSON 正文最多 1 MiB，提交单个对象，拒绝未知�
 
 - `plan`：`item_id` 为 `plan`（带 ACP 计划 ID 时为 `plan:<id>`），`plan_entries` 列出 `content`、`priority?`、`status`；同一 ID 的后续更新原地覆盖，最多保留 64 项，每项正文截断至 2,048 字符，空计划忽略。
 - `usage`：`item_id` 为 `usage`，`usage` 给出最新上下文窗口 `used` / `size` 及可选 `cost_amount` / `cost_currency`（货币代码截断至 8 字符，负值归零，全零报告忽略）；后续用量报告原地覆盖。
-- `notice`：引擎生成的提示项，`item_id` 为 `notice:<n>`，正文在 `text`，用于 Worktree 初始化进度与失败原因等。
+- `notice`：引擎生成的提示项，`item_id` 为 `notice:<n>`，正文在 `text`，用于 Worktree 初始化进度、MCP 跳过原因与 Skills 提示等。
 
 `EngineSnapshot.harness_commands` 按运行器 ID 提供 ACP 会话经 `AvailableCommandsUpdate` 声明的临时斜杠命令（`AgentCommand`：`name`、`description?`、`input_hint?`），去除前导 `/`、按名称去重并截断至 128 条，内容同样经过脱敏。它们只存在于引擎进程内存，不写入数据库或 Run 输出；收到空列表时清除，运行器配置被移除时回收，更新时广播 `change` 事件 `harness.commands_updated`。
 
@@ -126,12 +146,35 @@ GET 不带正文。JSON 正文最多 1 MiB，提交单个对象，拒绝未知�
 
 ## SSE 与输出补读
 
-[事件流](../../engine/internal/server/sse.go)先发送 `: connected`，默认每 15 秒发送 `: keepalive`。业务帧以 `event: change` 或 `event: delta` 标识，`data` 为含 `kind`、`event_type` 和可选 `thread_id`、`run_id` 的 JSON 对象。订阅队列满时可能丢帧，没有基于 `Last-Event-ID` 的历史回放。
+[事件流](../../engine/internal/server/sse.go)先发送 `: connected`，默认每 15 秒发送 `: keepalive`。业务帧以 `event: change` 或 `event: delta` 标识，`data` 为含 `kind`、`event_type` 和可选 `thread_id`、`run_id` 的 JSON 对象。订阅队列满时可能丢帧，当前没有基于 `Last-Event-ID` 的历史回放；按线程的增量刷新与 `since` / `reset` 补读是 RFC-008 Phase A 的未完成项。
 
-1. 建立订阅后读取快照，收到 `change` 或重连时刷新，丢弃旧选择的迟到响应。快照 `seq` 是持久事件水位，不能充当输出游标。
+1. 建立订阅后读取快照，收到 `change` 或重连时刷新，丢弃旧选择的迟到响应。当前 `change` 会使前端重读完整 `/api/v1/snapshot`。快照 `seq` 是持久事件水位，不能充当输出游标。
 2. `delta` 事件的 `seq` 在每个 Run 内递增。发现缺口或重连时用 `GET /api/v1/runs/{id}/output?cursor=<最后连续序号>` 补读运行中的任务。
 3. Run 进入终态时，不带游标重读 `output`，以持久化窗口替换实时文本，确保不丢失尾帧。
 4. [输出窗口](../../engine/internal/app/output.go)保留最近 256 KiB 有效 UTF-8 与运行中最近 1,024 帧边界。无游标或 `reset: true` 时替换窗口，否则追加。
+
+<a id="cli"></a>
+## CLI 子命令
+
+桌面壳或 `agenthub serve --data-dir <dir> --allow <folder>` 启动后会在数据目录写入 `runtime.json`，同一数据目录上的 `agenthub` 子命令（默认 `--data-dir`，可显式指定）即可脚本化驱动主循环。`agenthub run <dir>` 登记的目录必须在引擎授权范围内：启动时用 `--allow <folder>` 放行（可重复多次），或先在 AgentHub Desktop 中打开过一次该目录，否则引擎返回 `PATH_DENIED`。
+
+| 命令 | 用途 |
+|---|---|
+| `agenthub run <dir> "<prompt>"` 或 `run --project <id> "<prompt>"` | 登记目录（或复用已有项目）并启动新线程；支持 `--harness`、`--model`、`--effort`、`--title`、`--env-mode`、`--runtime-mode`、`--wait`、`--json`。未指定 `--harness` 时取首个已安装运行器。 |
+| `agenthub thread list [--json]` | 按 `ID` / `STATE` / `PROJECT` / `TITLE` / `UPDATED` 列出线程；`--json` 返回原始快照。 |
+| `agenthub thread show <id> [--json]` | 查看线程摘要、最新 Run、待处理交互与变更文件数；`--json` 输出完整 `ThreadDetail`。 |
+| `agenthub thread send <id> "<message>" [--wait]` | 启动续聊；线程正忙（`THREAD_BUSY`）时自动入队。默认沿用最近一次 Agent 运行器。 |
+| `agenthub thread cancel <id>` | 取消该线程当前活动的 Agent Run。 |
+| `agenthub thread approve <interaction-id> --run <run-id> [--allow\|--allow-run\|--deny]` | 处理挂起的权限交互；`--allow-run` 仅用于 T1，`--comment <text>` 随决定发送（`--deny` 时作为转向反馈入队），`--answer <text>` 作为 `answer` 字段透传（供澄清应答使用），`--remember-project` 仅配合批准记住这条精确 T1 命令。 |
+
+`--wait` 持续输出助手文本，并按最终状态返回退出码：`0` 表示 Run 完成，`1` 表示失败/取消/中断或调用错误，`2` 表示 Run 停在 `waiting_interaction`（stderr 会列出交互 ID 与 `thread approve` 命令）或命令行用法错误。追加 `--json` 时输出 `{thread_id, run_id, state, output, error_code?, error_message?, interactions?}`。
+
+外部 Agent 可通过受限 stdio MCP 读写同一线程的审阅面：`agenthub mcp --thread <thread-id> [--data-dir <dir>]` 只暴露 `get_thread_status`、`get_revision_diff`、`stage_revision`、`run_check` 四个工具，不提供审批、权限裁决或交付。把这台服务器注册到外部 Agent（未装入 `PATH` 时把 `agenthub` 换成可执行文件绝对路径）：
+
+```bash
+claude mcp add agenthub -- agenthub mcp --thread <thread-id> --data-dir <dir>
+codex mcp add agenthub -- agenthub mcp --thread <thread-id> --data-dir <dir>
+```
 
 ## 错误处理
 

@@ -63,12 +63,39 @@ type RegisterProjectInput struct {
 	Settings      ProjectSettings `json:"settings,omitempty"`
 }
 
+// EnvironmentSettingsPatch is a partial PATCH body. Nil fields are omitted and
+// must preserve the current persisted value.
+type EnvironmentSettingsPatch struct {
+	DefaultEnvMode     *EnvMode           `json:"default_env_mode,omitempty"`
+	WorktreeRoot       *string            `json:"worktree_root,omitempty"`
+	BranchPrefix       *string            `json:"branch_prefix,omitempty"`
+	DefaultRuntimeMode *RuntimeMode       `json:"default_runtime_mode,omitempty"`
+	EnabledHarnesses   *[]string          `json:"enabled_harnesses,omitempty"`
+	CustomHarnesses    *[]HarnessProfile  `json:"custom_harnesses,omitempty"`
+	MCPServers         *[]MCPServerConfig `json:"mcp_servers,omitempty"`
+	DisabledSkills     *[]string          `json:"disabled_skills,omitempty"`
+}
+
+// ProjectSettingsPatch is a partial PATCH body for persisted project settings.
+// Nil fields are omitted and must preserve the current persisted value.
+type ProjectSettingsPatch struct {
+	DefaultEnvMode     *EnvMode           `json:"default_env_mode,omitempty"`
+	WorktreeRoot       *string            `json:"worktree_root,omitempty"`
+	BranchPrefix       *string            `json:"branch_prefix,omitempty"`
+	DefaultRuntimeMode *RuntimeMode       `json:"default_runtime_mode,omitempty"`
+	DefaultBranch      *string            `json:"default_branch,omitempty"`
+	IgnoreRepositories *[]string          `json:"ignore_repositories,omitempty"`
+	MCPServers         *[]MCPServerConfig `json:"mcp_servers,omitempty"`
+	DisabledSkills     *[]string          `json:"disabled_skills,omitempty"`
+	ApprovedSkills     *map[string]string `json:"approved_skills,omitempty"`
+}
+
 type UpdateProjectInput struct {
-	ProjectID string           `json:"project_id,omitempty"`
-	Name      *string          `json:"name,omitempty"`
-	Pinned    *bool            `json:"pinned,omitempty"`
-	State     *ProjectState    `json:"state,omitempty"`
-	Settings  *ProjectSettings `json:"settings,omitempty"`
+	ProjectID string                `json:"project_id,omitempty"`
+	Name      *string               `json:"name,omitempty"`
+	Pinned    *bool                 `json:"pinned,omitempty"`
+	State     *ProjectState         `json:"state,omitempty"`
+	Settings  *ProjectSettingsPatch `json:"settings,omitempty"`
 }
 
 type ApproveCommandInput struct {
@@ -185,7 +212,7 @@ type EngineService interface {
 	GetThreadDetail(ctx context.Context, threadID string) (ThreadDetail, error)
 	ListSkills(ctx context.Context, projectID string) ([]SkillSummary, error)
 	ExportThread(ctx context.Context, threadID, format string) (ThreadExport, error)
-	UpdateEnvironmentSettings(ctx context.Context, settings EnvironmentSettings) (EnvironmentMeta, error)
+	UpdateEnvironmentSettings(ctx context.Context, settings EnvironmentSettingsPatch) (EnvironmentMeta, error)
 	RegisterProject(ctx context.Context, in RegisterProjectInput) (Project, error)
 	UpdateProject(ctx context.Context, in UpdateProjectInput) (Project, error)
 	DeleteProject(ctx context.Context, projectID string) error

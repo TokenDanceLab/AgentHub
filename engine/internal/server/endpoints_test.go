@@ -8,6 +8,47 @@ import (
 	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
 )
 
+func TestSettingsPATCHDecodesOnlyProvidedFields(t *testing.T) {
+	var envPatch domain.EnvironmentSettingsPatch
+	var projectInput domain.UpdateProjectInput
+	svc := &fakeService{envPatch: &envPatch, projectInput: &projectInput}
+	l := start(t, svc, Options{})
+	l.do(t, l.cli(t, "PATCH", "/api/v1/environment/settings", `{"disabled_skills":["alpha"]}`), 200, "")
+	if envPatch.DisabledSkills == nil || strings.Join(*envPatch.DisabledSkills, ",") != "alpha" {
+		t.Fatalf("disabled_skills patch = %+v", envPatch.DisabledSkills)
+	}
+	if envPatch.DefaultEnvMode != nil || envPatch.WorktreeRoot != nil || envPatch.BranchPrefix != nil ||
+		envPatch.DefaultRuntimeMode != nil || envPatch.EnabledHarnesses != nil || envPatch.CustomHarnesses != nil ||
+		envPatch.MCPServers != nil {
+		t.Fatalf("omitted environment fields were populated: %+v", envPatch)
+	}
+	l.do(t, l.cli(t, "PATCH", "/api/v1/environment/settings", `{"default_env_mode":"worktree","worktree_root":"/wt","branch_prefix":"team/","default_runtime_mode":"full_access","enabled_harnesses":["codex"],"custom_harnesses":[],"mcp_servers":[],"disabled_skills":["alpha"]}`), 200, "")
+	if envPatch.DefaultEnvMode == nil || *envPatch.DefaultEnvMode != domain.EnvModeWorktree || envPatch.WorktreeRoot == nil ||
+		*envPatch.WorktreeRoot != "/wt" || envPatch.BranchPrefix == nil || *envPatch.BranchPrefix != "team/" ||
+		envPatch.DefaultRuntimeMode == nil || *envPatch.DefaultRuntimeMode != domain.RuntimeModeFullAccess ||
+		envPatch.EnabledHarnesses == nil || envPatch.CustomHarnesses == nil || envPatch.MCPServers == nil ||
+		envPatch.DisabledSkills == nil {
+		t.Fatalf("full environment patch not decoded: %+v", envPatch)
+	}
+
+	l.do(t, l.cli(t, "PATCH", "/api/v1/projects/p1", `{"settings":{"disabled_skills":["beta"]}}`), 200, "")
+	if projectInput.Settings == nil || projectInput.Settings.DisabledSkills == nil ||
+		strings.Join(*projectInput.Settings.DisabledSkills, ",") != "beta" {
+		t.Fatalf("project settings patch = %+v", projectInput.Settings)
+	}
+	if projectInput.Settings.DefaultEnvMode != nil || projectInput.Settings.WorktreeRoot != nil ||
+		projectInput.Settings.BranchPrefix != nil || projectInput.Settings.DefaultRuntimeMode != nil ||
+		projectInput.Settings.DefaultBranch != nil || projectInput.Settings.IgnoreRepositories != nil ||
+		projectInput.Settings.MCPServers != nil || projectInput.Settings.ApprovedSkills != nil {
+		t.Fatalf("omitted project fields were populated: %+v", projectInput.Settings)
+	}
+	l.do(t, l.cli(t, "PATCH", "/api/v1/projects/p1", `{"settings":{"approved_skills":{"repo-skill":"`+strings.Repeat("a", 64)+`"}}}`), 200, "")
+	if projectInput.Settings.ApprovedSkills == nil || (*projectInput.Settings.ApprovedSkills)["repo-skill"] != strings.Repeat("a", 64) {
+		t.Fatalf("approved_skills patch = %+v", projectInput.Settings.ApprovedSkills)
+	}
+	l.do(t, l.cli(t, "PATCH", "/api/v1/environment/settings", `{"unknown_field":true}`), 400, "INVALID_REQUEST")
+}
+
 func TestThreadDetailEndpoint(t *testing.T) {
 	detail := &domain.ThreadDetail{
 		Thread:           domain.Thread{ThreadID: "t1", Title: "Demo", State: domain.ThreadStateActive},

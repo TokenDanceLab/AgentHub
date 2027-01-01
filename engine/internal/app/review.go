@@ -56,15 +56,19 @@ func decisionTarget(t domain.Thread, r domain.Revision, in domain.RecordDecision
 }
 
 func (s *Service) GetHealth(ctx context.Context) (domain.HealthStatus, error) {
-	snap, err := s.store.ReadSnapshot(ctx, "")
+	env, err := s.store.GetEnvironment(ctx)
+	if err != nil {
+		return domain.HealthStatus{}, err
+	}
+	seq, err := s.store.LatestEventSeq(ctx)
 	if err != nil {
 		return domain.HealthStatus{}, err
 	}
 	return domain.HealthStatus{
 		OK:            true,
-		EnvironmentID: snap.Environment.EnvironmentID,
-		Epoch:         snap.Environment.Epoch,
-		Seq:           snap.Seq,
+		EnvironmentID: env.EnvironmentID,
+		Epoch:         env.Epoch,
+		Seq:           seq,
 	}, nil
 }
 
