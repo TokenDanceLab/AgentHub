@@ -2,11 +2,14 @@
   --rail-width: 252px;
   --toolbar-height: 44px;
   display: flex;
+  width: 100%;
+  height: 100vh;
   height: 100dvh;
   max-width: 100%;
   overflow: hidden;
   font-size: 13px;
   background: var(--surface-dim);
+  overscroll-behavior: none;
 }
 
 .ah-rail, .work-area, .projects-nav, .ah-drawer {
@@ -67,10 +70,14 @@
 }
 
 .ah-toolbar h1 {
+  flex: 1 1 auto;
   font-size: 13.5px;
   font-weight: 560;
   letter-spacing: -0.02em;
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .work-crumb {
@@ -171,6 +178,7 @@
 
 .ah-window {
   gap: 1px;
+  flex-shrink: 0;
   padding-left: 6px;
   margin-left: 2px;
   border-left: 1px solid var(--border);
@@ -309,36 +317,24 @@
   transition: opacity 120ms ease;
 }
 
+.project-actions {
+  gap: 1px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+
 .project-row:hover .project-count,
 .project-row:focus-within .project-count,
 .project-row[data-drafting="true"] .project-count {
   display: none;
-}
-
-.project-actions {
-  gap: 1px;
-  opacity: 0;
-  transition: opacity 120ms ease;
 }
 
 .project-row:hover .project-actions,
 .project-row:focus-within .project-actions,
-.project-row[data-drafting="true"] .project-count {
-  padding-right: 6px;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  color: var(--subtle-foreground);
-  transition: opacity 120ms ease;
-}
-
-.project-row:hover .project-count,
-.project-row:focus-within .project-count,
-.project-row[data-drafting="true"] .project-count {
-  display: none;
-}
-
-.project-actions {
+.project-row[data-drafting="true"] .project-actions {
   opacity: 1;
+  pointer-events: auto;
 }
 
 .project-menu {
@@ -575,13 +571,23 @@
 
 .ah-grid > * {
   min-width: 0;
+  min-height: 0;
   overflow: hidden;
+}
+
+.ah-run {
+  min-height: 0;
 }
 
 .ah-review {
   position: relative;
+  min-height: 0;
   background: var(--surface);
   border-left: 1px solid var(--border);
+}
+
+.ah-review[hidden] {
+  display: none;
 }
 
 .ah-splitter {
@@ -589,6 +595,7 @@
   inset: 0 auto 0 -4px;
   width: 8px;
   cursor: col-resize;
+  touch-action: none;
   z-index: 10;
 }
 
@@ -601,7 +608,7 @@
 }
 
 .ah-shell[data-review="true"] .ah-grid {
-  grid-template-columns: minmax(0, 1fr) clamp(340px, var(--inspector-width, 500px), 860px);
+  grid-template-columns: minmax(0, 1fr) clamp(340px, var(--inspector-width, 500px), min(860px, 58%));
 }
 
 .ah-shell[data-collapsed="true"] .ah-rail {
@@ -614,6 +621,7 @@
 
 .ah-shell[data-collapsed="true"] .compact-nav {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 2px;
 }
@@ -726,24 +734,56 @@
 
 /* Dialogs & Drawers */
 .ah-dialog {
-  width: min(468px, 94vw);
-  max-height: 90dvh;
-  max-height: 90svh;
+  width: min(468px, calc(100vw - 24px));
+  max-height: 90vh;
+  max-height: min(90dvh, calc(100dvh - 24px));
   overflow: auto;
+  overscroll-behavior: contain;
   border-radius: 16px;
+}
+
+/* The shared dialog keyframe translates by -50% while Tailwind already centers via
+ * the individual translate property; keep centering on translate and animate only
+ * opacity/scale here so dialogs do not drift off-center. Command palette stays instant. */
+.ah-dialog-motion.ah-dialog:not(.ah-dialog-palette)[data-state="open"] {
+  animation: ah-dialog-pop 180ms var(--ease-out) both;
+}
+
+@keyframes ah-dialog-pop {
+  from { opacity: 0; transform: translateY(6px) scale(0.975); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
 .ah-drawer {
   inset: 0 auto 0 0;
-  translate: none;
+  translate: 0 0 !important;
+  transform: none;
   width: min(292px, 90vw);
+  height: 100vh;
+  height: 100dvh;
   max-width: none;
+  max-height: 100dvh;
   border-radius: 0;
   padding: 0;
+  overflow: hidden;
+}
+
+.ah-drawer[data-state="open"] {
+  animation: ah-drawer-in 200ms var(--ease-drawer) both;
+}
+
+@keyframes ah-drawer-in {
+  from { opacity: 0; transform: translateX(-14px); }
+  to { opacity: 1; transform: translateX(0); }
 }
 
 .ah-drawer .projects-nav {
-  padding-top: 44px;
+  padding-top: calc(48px + env(safe-area-inset-top, 0px));
+  padding-bottom: 0;
+}
+
+.ah-drawer .sidebar-footer {
+  padding-bottom: max(9px, env(safe-area-inset-bottom, 0px));
 }
 
 .ah-form {
@@ -818,21 +858,134 @@
   }
 }
 
+/* Touch devices have no hover: keep row/menu actions reachable without hover. */
+@media (hover: none) {
+  .project-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .project-row .project-count {
+    display: none;
+  }
+
+  .thread-row-wrap .thread-meta {
+    display: none;
+  }
+
+  .thread-actions,
+  .thread-row-wrap[data-selected="true"] .thread-actions {
+    position: static;
+    right: auto;
+    flex: none;
+    height: auto;
+    padding-left: 0;
+    opacity: 1;
+    pointer-events: auto;
+    background: none;
+  }
+
+  .thread-actions [data-slot="button"] {
+    min-width: 34px;
+    min-height: 34px;
+  }
+}
+
 @media (max-width: 1119px) {
   .ah-rail { display: none; }
-  .compact-nav { display: flex; align-items: center; gap: 2px; }
-  .ah-toolbar { padding: 0 10px; }
-  .ah-shell[data-review="true"] .ah-grid { grid-template-columns: minmax(0, 1fr) 46%; }
+  .compact-nav { display: flex; align-items: center; gap: 2px; flex: none; }
+  .ah-toolbar { padding: 0 10px 0 12px; gap: 6px; }
+  .work-crumb { max-width: 22%; }
+  .branch-pill { max-width: 150px; }
+  .ah-shell[data-review="true"] .ah-grid {
+    grid-template-columns: minmax(0, 1fr) clamp(320px, var(--inspector-width, 46%), 52%);
+  }
 }
 
 @media (max-width: 799px) {
-  .ah-mobile { display: flex; gap: 4px; padding: 5px 9px; border-bottom: 1px solid var(--border); }
-  .ah-mobile > button { flex: 1; }
+  .ah-mobile {
+    display: flex;
+    flex: none;
+    gap: 6px;
+    padding: 6px 9px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-dim);
+  }
+  .ah-mobile > button {
+    flex: 1 1 0;
+    min-width: 0;
+    height: auto;
+    min-height: 40px;
+    padding-inline: 8px;
+  }
   .ah-shell[data-review="true"] .ah-grid { grid-template-columns: minmax(0, 1fr); }
   .ah-shell[data-pane="review"] .ah-run,
   .ah-shell:not([data-pane="review"]) .ah-review,
   .changes-toggle, .demo-tag, .work-crumb, .branch-pill, .toolbar-actions { display: none; }
   .ah-review { border: 0; }
+  .ah-splitter { display: none; }
   .ah-toolbar { padding-inline: 8px; gap: 6px; }
+  .ah-toolbar h1 { font-size: 13px; }
   .ah-window { padding: 0; border-left: 0; }
+  .welcome { padding: 24px 16px 8%; }
+  .welcome p { font-size: 13.5px; }
+  .welcome-readiness { max-width: 100%; }
+  .ah-warning { padding: 8px 12px; }
+  .ah-dialog {
+    width: min(468px, calc(100vw - 20px));
+    max-width: calc(100vw - 20px);
+    max-height: calc(100vh - 20px);
+    max-height: calc(100dvh - 20px);
+    padding: 16px;
+    border-radius: 14px;
+  }
+}
+
+@media (pointer: coarse), (max-width: 799px) {
+  .ah-toolbar [data-slot="button"],
+  .sidebar-footer [data-slot="button"] {
+    min-width: 36px;
+    min-height: 36px;
+  }
+
+  .changes-toggle { height: 34px; padding-inline: 10px; }
+  .rail-search { height: 40px; }
+  .project-row { height: auto; min-height: 40px; }
+  .project-toggle { height: 40px; }
+  .thread-row { min-height: 42px; }
+  .thread-empty-cta { height: 40px; }
+  .agents-button { min-height: 40px; }
+  .project-menu-item { min-height: 40px; padding: 8px 10px; }
+  .ah-row { min-height: 40px; padding: 9px 10px; }
+
+  .ah-dialog > button.absolute,
+  .ah-drawer > button.absolute {
+    right: 8px;
+    top: 8px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 36px;
+    min-height: 36px;
+  }
+  .ah-drawer .projects-nav { padding-top: calc(52px + env(safe-area-inset-top, 0px)); }
+}
+
+/* Keep iOS Safari from auto-zooming focused form fields (needs >= 16px). */
+@media (pointer: coarse) {
+  .ah-shell :is(input:not([type="checkbox"]), textarea, select),
+  .ah-dialog :is(input:not([type="checkbox"]), textarea, select),
+  .ah-drawer :is(input:not([type="checkbox"]), textarea, select),
+  .ah-form :is(input:not([type="checkbox"]), textarea, select) {
+    font-size: 16px;
+  }
+
+  .rail-search kbd {
+    display: none;
+  }
+
+  .ah-form :is(input:not([type="checkbox"]), textarea),
+  .ah-form [data-slot="select-trigger"] {
+    min-height: 40px;
+  }
 }

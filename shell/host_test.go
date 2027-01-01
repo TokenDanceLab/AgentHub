@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/TokenDanceLab/AgentHub/engine/embedded"
+	"github.com/egoist/mygo"
 )
 
 func startHost(t *testing.T, args ...string) (*HostService, error) {
@@ -376,8 +377,335 @@ func TestDevURLValidation(t *testing.T) {
 	if err != nil || target != "http://127.0.0.1:5173/" || origin != "http://127.0.0.1:5173" {
 		t.Fatalf("unexpected dev url parse: target=%q origin=%q err=%v", target, origin, err)
 	}
+	target, origin, err = parseLoopbackDevURL("http://LOCALHOST:5173/app?x=1#intro")
+	if err != nil || target != "http://localhost:5173/app?x=1#intro" || origin != "http://localhost:5173" {
+		t.Fatalf("unexpected canonical dev url parse: target=%q origin=%q err=%v", target, origin, err)
+	}
 	h := HostService{devOrigin: origin}
-	if !h.isTrustedCaller("http://127.0.0.1:5173/index.html") || h.isTrustedCaller("http://127.0.0.1:9999/") {
+	if !h.isTrustedCaller("http://localhost:5173/app") || !h.isTrustedCaller("http://LOCALHOST:5173/app") || h.isTrustedCaller("http://127.0.0.1:5173/") || h.isTrustedCaller("http://127.0.0.1:9999/") {
 		t.Fatal("dev origin trust check mismatch")
+	}
+	h = HostService{devOrigin: "http://127.0.0.1:5173"}
+	if !h.isTrustedCaller("http://127.0.0.1:5173/index.html") || h.isTrustedCaller("http://localhost:5173/") {
+		t.Fatal("loopback IP dev origin trust check mismatch")
+	}
+}
+
+func TestFitWindowSize(t *testing.T) {
+	for _, tc := range []struct {
+		workW, workH int
+		wantW, wantH int
+	}{
+		{0, 0, windowDefaultWidth, windowDefaultHeight},
+		{1920, 1040, windowDefaultWidth, windowDefaultHeight},
+		{1280, 680, 1280, 680},
+		{1024, 560, 1024, windowMinHeight},
+		{600, 400, windowMinWidth, windowMinHeight},
+	} {
+		w, h := fitWindowSize(tc.workW, tc.workH)
+		if w != tc.wantW || h != tc.wantH {
+			t.Errorf("fitWindowSize(%d, %d) = (%d, %d), want (%d, %d)", tc.workW, tc.workH, w, h, tc.wantW, tc.wantH)
+		}
+	}
+}
+
+func TestOpenDataDir(t *testing.T) {
+	ctx := t.Context()
+	dataDir := t.TempDir()
+	opened := ""
+	h := HostService{
+		dataDir: dataDir,
+		caller:  func(context.Context) string { return frontend + "/" },
+		openDir: func(p string) error { opened = p; return nil },
+	}
+	for _, raw := range []string{"", "file:///tmp/index.html", "https://example.org", "mygo://localhost.evil", "mygo://user@localhost/", "http://localhost:5173"} {
+		h.caller = func(context.Context) string { return raw }
+		if err := h.OpenDataDir(ctx); !errors.Is(err, errCaller) || opened != "" {
+			t.Fatalf("OpenDataDir allowed %q: %v %q", raw, err, opened)
+		}
+	}
+	h.caller = func(context.Context) string { return frontend + "/" }
+	if err := h.OpenDataDir(ctx); err != nil || opened != dataDir {
+		t.Fatalf("OpenDataDir: %v %q", err, opened)
+	}
+	opened = ""
+	h.demo = true
+	if err := h.OpenDataDir(ctx); err == nil || opened != "" {
+		t.Fatalf("OpenDataDir allowed in demo mode: %v", err)
+	}
+	h.demo = false
+	h.demoEngine = &embedded.DemoInstance{}
+	if err := h.OpenDataDir(ctx); err == nil || opened != "" {
+		t.Fatalf("OpenDataDir allowed in in-app demo: %v", err)
+	}
+	h.demoEngine = nil
+	h.dataDir = "  "
+	if err := h.OpenDataDir(ctx); err == nil || opened != "" {
+		t.Fatalf("OpenDataDir allowed without a data directory: %v", err)
+	}
+	h.dataDir = dataDir
+	h.openDir = nil
+	if err := h.OpenDataDir(ctx); err == nil || !strings.Contains(err.Error(), "unavailable") {
+		t.Fatalf("OpenDataDir without opener: %v", err)
+	}
+	h.openDir = func(p string) error { opened = p; return nil }
+	h.mu.Lock()
+	h.closed = true
+	h.mu.Unlock()
+	if err := h.OpenDataDir(ctx); !errors.Is(err, errShutdown) || opened != "" {
+		t.Fatalf("OpenDataDir after shutdown: %v %q", err, opened)
+	}
+}
+
+func TestOpenDataDirDoesNotWidenAuthorizedPaths(t *testing.T) {
+	ctx := t.Context()
+	h, err := startHost(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.caller = func(context.Context) string { return frontend + "/" }
+	opened := ""
+	h.openDir = func(p string) error { opened = p; return nil }
+	if err := h.OpenDataDir(ctx); err != nil || opened != h.dataDir || h.dataDir == "" {
+		t.Fatalf("OpenDataDir: %v %q (dataDir %q)", err, opened, h.dataDir)
+	}
+	if err := h.OpenDirectory(ctx, h.dataDir); err == nil {
+		t.Fatal("data directory bypassed the authorized workspace check")
+	}
+	if err := h.OpenTerminal(ctx, h.dataDir); err == nil {
+		t.Fatal("data directory bypassed the authorized terminal check")
+	}
+	if err := h.OpenDirectory(ctx, t.TempDir()); err == nil {
+		t.Fatal("arbitrary directory became authorized")
+	}
+
+	demo, err := startHost(t, "--demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	demo.caller = func(context.Context) string { return frontend + "/" }
+	demo.openDir = func(p string) error {
+		t.Fatalf("OpenDataDir opened %q in --demo mode", p)
+		return nil
+	}
+	if err := demo.OpenDataDir(ctx); err == nil || !strings.Contains(err.Error(), "demo") {
+		t.Fatalf("OpenDataDir in --demo mode: %v", err)
+	}
+}
+
+func TestNotify(t *testing.T) {
+	ctx := t.Context()
+	var gotTitle, gotBody string
+	calls := 0
+	h := HostService{
+		caller: func(context.Context) string { return frontend + "/" },
+		notify: func(title, body string) error {
+			calls++
+			gotTitle, gotBody = title, body
+			return nil
+		},
+	}
+	for _, raw := range []string{"", "file:///tmp/index.html", "https://example.org", "mygo://localhost.evil", "http://localhost:5173"} {
+		h.caller = func(context.Context) string { return raw }
+		if err := h.Notify(ctx, "Title", "Body"); !errors.Is(err, errCaller) || calls != 0 {
+			t.Fatalf("Notify allowed %q: %v", raw, err)
+		}
+	}
+	h.caller = func(context.Context) string { return frontend + "/" }
+	if err := h.Notify(ctx, "  Thread\n\tAlert \x00 ", strings.Repeat("b", notificationBodyLimit+25)); err != nil {
+		t.Fatal(err)
+	}
+	wantBody := strings.Repeat("b", notificationBodyLimit)
+	if gotTitle != "Thread Alert" || gotBody != wantBody || calls != 1 {
+		t.Fatalf("Notify sanitized = %q / %d body runes (calls %d)", gotTitle, len([]rune(gotBody)), calls)
+	}
+	longTitle := strings.Repeat("题", notificationTitleLimit+10)
+	if err := h.Notify(ctx, longTitle, "body"); err != nil {
+		t.Fatal(err)
+	}
+	if len([]rune(gotTitle)) != notificationTitleLimit || gotTitle != strings.Repeat("题", notificationTitleLimit) {
+		t.Fatalf("Notify title not truncated: %d runes", len([]rune(gotTitle)))
+	}
+	if err := h.Notify(ctx, " \n\t ", " "); err == nil || calls != 2 {
+		t.Fatalf("Notify accepted empty content: %v", err)
+	}
+	if err := h.Notify(ctx, "", "body only"); err != nil || gotTitle != "AgentHub" || gotBody != "body only" {
+		t.Fatalf("Notify default title: %q / %q (%v)", gotTitle, gotBody, err)
+	}
+	wantErr := errors.New("notification denied")
+	h.notify = func(string, string) error { return wantErr }
+	if err := h.Notify(ctx, "title", "body"); !errors.Is(err, wantErr) {
+		t.Fatalf("Notify swallowed delivery error: %v", err)
+	}
+	h.notify = nil
+	if err := h.Notify(ctx, "title", "body"); !errors.Is(err, errNotificationsDisabled) {
+		t.Fatalf("Notify without a running app: %v", err)
+	}
+	if err := showNativeNotification("title", "body"); !errors.Is(err, errNotificationsDisabled) {
+		t.Fatalf("showNativeNotification in headless test: %v", err)
+	}
+	h.notify = func(title, body string) error { calls++; gotTitle = title; return nil }
+	h.mu.Lock()
+	h.closed = true
+	h.mu.Unlock()
+	before := calls
+	if err := h.Notify(ctx, "title", "body"); !errors.Is(err, errShutdown) || calls != before {
+		t.Fatalf("Notify after shutdown: %v", err)
+	}
+}
+
+func TestWindowStatePersistence(t *testing.T) {
+	dir := t.TempDir()
+	store := newWindowStateStore(dir)
+	if store.path != filepath.Join(dir, "window-state.json") {
+		t.Fatalf("window state path = %q", store.path)
+	}
+	store.workArea = func() (int, int) { return 1920, 1040 }
+	if states, err := store.LoadWindowStates(); err != nil || states != nil {
+		t.Fatalf("missing window state: %v %v", states, err)
+	}
+
+	saved := map[string]mygo.WindowState{
+		"main": {
+			X: 120, Y: 80, Width: 1500, Height: 940,
+			PixelX: 240, PixelY: 160, PixelWidth: 3000, PixelHeight: 1880,
+		},
+		"small":   {X: 10, Y: 20, Width: 200, Height: 100},
+		"huge":    {X: 5, Y: 6, Width: 4000, Height: 3000, Maximized: true, PixelWidth: 8000, PixelHeight: 6000},
+		"invalid": {X: 1, Y: 2, Width: 0, Height: 500},
+	}
+	if err := store.SaveWindowStates(saved); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "window-state.json")); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "window-state.json" {
+		t.Fatalf("unexpected files in data dir: %v", entries)
+	}
+
+	loaded, err := store.LoadWindowStates()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := loaded["main"]; got != saved["main"] {
+		t.Fatalf("main state = %+v, want %+v", got, saved["main"])
+	}
+	if got := loaded["small"]; got.X != 10 || got.Y != 20 || got.Width != windowMinWidth || got.Height != windowMinHeight {
+		t.Fatalf("small state = %+v", got)
+	}
+	if got := loaded["huge"]; got.X != 5 || got.Y != 6 || got.Width != 1920 || got.Height != 1040 || !got.Maximized || got.PixelWidth != 0 || got.PixelHeight != 0 || got.PixelX != 0 || got.PixelY != 0 {
+		t.Fatalf("huge state = %+v", got)
+	}
+	if _, ok := loaded["invalid"]; ok {
+		t.Fatalf("invalid state survived: %+v", loaded["invalid"])
+	}
+
+	store.workArea = func() (int, int) { return 0, 0 }
+	fallback := map[string]mygo.WindowState{"main": {X: 1, Y: 2, Width: 1600, Height: 900}}
+	if err := store.SaveWindowStates(fallback); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err = store.LoadWindowStates()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := loaded["main"]; got.Width != windowDefaultWidth || got.Height != windowDefaultHeight {
+		t.Fatalf("default-clamped state = %+v", got)
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, "window-state.json"), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if states, err := store.LoadWindowStates(); err == nil || len(states) != 0 {
+		t.Fatalf("corrupt window state: %v %v", states, err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "window-state.json"), make([]byte, maxWindowStateBytes+1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if states, err := store.LoadWindowStates(); err == nil || len(states) != 0 {
+		t.Fatalf("oversized window state: %v %v", states, err)
+	}
+}
+
+func TestHostLifecycleAfterShutdown(t *testing.T) {
+	ctx := t.Context()
+	h, err := startHost(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.caller = func(context.Context) string { return frontend + "/" }
+	page, err := h.RestoreWorkbench(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.SaveWorkbench(ctx, page.Page, 1, WorkbenchState{ThreadID: "thread-1"}); err != nil {
+		t.Fatal(err)
+	}
+
+	h.pick = func(string) ([]string, error) {
+		t.Fatal("directory picker opened while in demo mode")
+		return nil, nil
+	}
+	if _, err := h.StartDemo(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.PickDirectory(ctx, "Open folder"); err == nil {
+		t.Fatal("PickDirectory allowed during demo mode")
+	}
+	if _, err := h.ExitDemo(ctx); err != nil {
+		t.Fatal(err)
+	}
+	h.pick = func(string) ([]string, error) { return []string{"/picked"}, nil }
+	if picked, err := h.PickDirectory(ctx, "Open folder"); err != nil || picked != "/picked" {
+		t.Fatalf("PickDirectory after demo: %q %v", picked, err)
+	}
+
+	active, err := h.RestoreWorkbench(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.SaveWorkbench(ctx, active.Page, 1, WorkbenchState{ThreadID: "thread-2"}); err != nil {
+		t.Fatal(err)
+	}
+	if current, err := h.RestoreWorkbench(ctx); err != nil || current.State.ThreadID != "thread-2" {
+		t.Fatalf("draft was not saved before shutdown: %+v %v", current, err)
+	}
+
+	if err := h.Shutdown(nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Shutdown(nil); err != nil {
+		t.Fatalf("second shutdown: %v", err)
+	}
+	if _, err := h.Bootstrap(ctx); !errors.Is(err, errShutdown) {
+		t.Fatalf("Bootstrap after shutdown: %v", err)
+	}
+	if _, err := h.StartDemo(ctx); !errors.Is(err, errShutdown) {
+		t.Fatalf("StartDemo after shutdown: %v", err)
+	}
+	if _, err := h.ExitDemo(ctx); !errors.Is(err, errShutdown) {
+		t.Fatalf("ExitDemo after shutdown: %v", err)
+	}
+	if _, err := h.PickProjectDirectory(ctx); !errors.Is(err, errShutdown) {
+		t.Fatalf("PickProjectDirectory after shutdown: %v", err)
+	}
+	if _, err := h.PickDirectory(ctx, "Open folder"); !errors.Is(err, errShutdown) {
+		t.Fatalf("PickDirectory after shutdown: %v", err)
+	}
+
+	restored, err := h.RestoreWorkbench(ctx)
+	if err != nil || restored.State.ThreadID != "" || len(restored.State.Drafts) != 0 {
+		t.Fatalf("shutdown retained drafts: %+v %v", restored, err)
+	}
+	if err := h.SaveWorkbench(ctx, page.Page, 2, WorkbenchState{ThreadID: "stale"}); err != nil {
+		t.Fatal(err)
+	}
+	if after, err := h.RestoreWorkbench(ctx); err != nil || after.State.ThreadID != "" {
+		t.Fatalf("stale renderer revived drafts after shutdown: %+v %v", after, err)
 	}
 }

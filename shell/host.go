@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/TokenDanceLab/AgentHub/engine/embedded"
 	"github.com/egoist/mygo"
@@ -14,6 +15,7 @@ import (
 
 type HostService struct {
 	mu             sync.Mutex
+	closed         bool
 	engine         *embedded.Instance
 	demoEngine     *embedded.DemoInstance
 	allowedOrigins []string
@@ -28,6 +30,7 @@ type HostService struct {
 	open           func(string) error
 	openDir        func(string) error
 	openTerm       func(string) error
+	notify         func(title, body string) error
 	input          workbenchMemory
 }
 
@@ -41,7 +44,11 @@ type BootstrapInfo struct {
 	DataDir      string `json:"data_dir,omitempty"`
 }
 
-var errCaller = errors.New("untrusted desktop caller")
+var (
+	errCaller                = errors.New("untrusted desktop caller")
+	errShutdown              = errors.New("desktop host is shutting down")
+	errNotificationsDisabled = errors.New("desktop notifications are unavailable")
+)
 
 func callerURL(ctx context.Context) string {
 	if p := mygo.CallerPage(ctx); p != nil {
@@ -52,7 +59,7 @@ func callerURL(ctx context.Context) string {
 
 func trusted(raw string) bool {
 	u, err := url.Parse(raw)
-	return err == nil && u.User == nil && u.Scheme == "mygo" && u.Host == "localhost"
+	return err == nil && u.User == nil && strings.EqualFold(u.Scheme, "mygo") && u.Host == "localhost"
 }
 
 func (h *HostService) isTrustedCaller(raw string) bool {
@@ -63,7 +70,7 @@ func (h *HostService) isTrustedCaller(raw string) bool {
 		return false
 	}
 	u, err := url.Parse(raw)
-	return err == nil && u.User == nil && u.Scheme == "http" && ("http://"+u.Host) == h.devOrigin
+	return err == nil && u.User == nil && strings.EqualFold(u.Scheme, "http") && strings.EqualFold("http://"+u.Host, h.devOrigin)
 }
 
 func (h *HostService) activeEngine() *embedded.Instance {
@@ -102,11 +109,17 @@ func (h *HostService) bootstrapLocked() BootstrapInfo {
 
 func (h *HostService) Shutdown(ctx context.Context) error {
 	h.mu.Lock()
+	if h.closed {
+		h.mu.Unlock()
+		return nil
+	}
+	h.closed = true
 	demo := h.demoEngine
 	primary := h.engine
 	h.demoEngine = nil
 	h.engine = nil
 	h.mu.Unlock()
+	h.input.reset()
 	var err error
 	if demo != nil {
 		err = errors.Join(err, demo.Shutdown(ctx))
@@ -123,6 +136,9 @@ func (h *HostService) Bootstrap(ctx context.Context) (BootstrapInfo, error) {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.closed {
+		return BootstrapInfo{}, errShutdown
+	}
 	return h.bootstrapLocked(), nil
 }
 
@@ -131,6 +147,10 @@ func (h *HostService) StartDemo(ctx context.Context) (BootstrapInfo, error) {
 		return BootstrapInfo{}, errCaller
 	}
 	h.mu.Lock()
+	if h.closed || (!h.demo && h.engine == nil) {
+		h.mu.Unlock()
+		return BootstrapInfo{}, errShutdown
+	}
 	if h.demo || h.demoEngine != nil {
 		info := h.bootstrapLocked()
 		h.mu.Unlock()
@@ -150,13 +170,15 @@ func (h *HostService) StartDemo(ctx context.Context) (BootstrapInfo, error) {
 	}
 
 	h.mu.Lock()
-	if h.demo || h.demoEngine != nil || h.engine == nil {
+	if h.closed || (!h.demo && h.engine == nil) {
+		h.mu.Unlock()
+		_ = demo.Shutdown(nil)
+		return BootstrapInfo{}, errShutdown
+	}
+	if h.demo || h.demoEngine != nil {
 		info := h.bootstrapLocked()
 		h.mu.Unlock()
 		_ = demo.Shutdown(nil)
-		if h.engine == nil && !h.demo {
-			return BootstrapInfo{}, errors.New("desktop host is shutting down")
-		}
 		return info, nil
 	}
 	h.demoEngine = demo
@@ -171,6 +193,10 @@ func (h *HostService) ExitDemo(ctx context.Context) (BootstrapInfo, error) {
 		return BootstrapInfo{}, errCaller
 	}
 	h.mu.Lock()
+	if h.closed {
+		h.mu.Unlock()
+		return BootstrapInfo{}, errShutdown
+	}
 	if h.demoEngine == nil || h.engine == nil {
 		h.mu.Unlock()
 		return BootstrapInfo{}, errors.New("not in an interactive demo session")
@@ -180,7 +206,9 @@ func (h *HostService) ExitDemo(ctx context.Context) (BootstrapInfo, error) {
 	info := h.bootstrapLocked()
 	h.mu.Unlock()
 	h.input.reset()
-	_ = demo.Shutdown(ctx)
+	// Shut down with a fresh context so a cancelled page call cannot leak the
+	// temporary demo repository.
+	_ = demo.Shutdown(nil)
 	return info, nil
 }
 
@@ -197,10 +225,17 @@ func (h *HostService) PickProjectDirectory(ctx context.Context) (*embedded.Proje
 	}
 	h.mu.Lock()
 	inDemo := h.demo || h.demoEngine != nil
+	closed := h.closed
 	engine := h.engine
 	h.mu.Unlock()
+	if closed {
+		return nil, errShutdown
+	}
 	if inDemo {
 		return nil, errors.New("adding folders is disabled in demo mode")
+	}
+	if engine == nil {
+		return nil, errShutdown
 	}
 	paths, err := h.pick("Open folder")
 	if err != nil || len(paths) == 0 {
@@ -218,6 +253,16 @@ func (h *HostService) PickProjectDirectory(ctx context.Context) (*embedded.Proje
 func (h *HostService) PickDirectory(ctx context.Context, title string) (string, error) {
 	if !h.isTrustedCaller(h.caller(ctx)) {
 		return "", errCaller
+	}
+	h.mu.Lock()
+	inDemo := h.demo || h.demoEngine != nil
+	closed := h.closed
+	h.mu.Unlock()
+	if closed {
+		return "", errShutdown
+	}
+	if inDemo {
+		return "", errors.New("choosing directories is disabled in demo mode")
 	}
 	paths, err := h.pick(title)
 	if err != nil || len(paths) == 0 {
@@ -237,6 +282,100 @@ func (h *HostService) OpenDirectory(ctx context.Context, targetPath string) erro
 	return h.openDir(targetPath)
 }
 
+func (h *HostService) OpenDataDir(ctx context.Context) error {
+	if !h.isTrustedCaller(h.caller(ctx)) {
+		return errCaller
+	}
+	h.mu.Lock()
+	closed := h.closed
+	demo := h.demo || h.demoEngine != nil
+	dataDir := strings.TrimSpace(h.dataDir)
+	h.mu.Unlock()
+	if closed {
+		return errShutdown
+	}
+	if demo {
+		return errors.New("opening the data directory is disabled in demo mode")
+	}
+	if dataDir == "" {
+		return errors.New("data directory is unavailable")
+	}
+	if h.openDir == nil {
+		return errors.New("opening directories is unavailable")
+	}
+	return h.openDir(dataDir)
+}
+
+const (
+	notificationTitleLimit = 120
+	notificationBodyLimit  = 400
+)
+
+func sanitizeNotificationText(raw string, limit int) string {
+	var b strings.Builder
+	pendingSpace := false
+	count := 0
+	for _, r := range raw {
+		if unicode.IsControl(r) || unicode.IsSpace(r) {
+			pendingSpace = b.Len() > 0
+			continue
+		}
+		if pendingSpace {
+			if count >= limit {
+				break
+			}
+			b.WriteByte(' ')
+			count++
+			pendingSpace = false
+		}
+		if count >= limit {
+			break
+		}
+		b.WriteRune(r)
+		count++
+	}
+	return b.String()
+}
+
+func showNativeNotification(title, body string) error {
+	if !mygo.App.IsReady() || !mygo.NotificationsSupported() {
+		return errNotificationsDisabled
+	}
+	return mygo.NewNotification(mygo.NotificationOptions{
+		Title: title,
+		Body:  body,
+		Group: "agenthub",
+	}).Show()
+}
+
+func (h *HostService) Notify(ctx context.Context, title, body string) error {
+	if !h.isTrustedCaller(h.caller(ctx)) {
+		return errCaller
+	}
+	h.mu.Lock()
+	closed := h.closed
+	notify := h.notify
+	h.mu.Unlock()
+	if closed {
+		return errShutdown
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	title = sanitizeNotificationText(title, notificationTitleLimit)
+	body = sanitizeNotificationText(body, notificationBodyLimit)
+	if title == "" && body == "" {
+		return errors.New("notification title or body is required")
+	}
+	if title == "" {
+		title = "AgentHub"
+	}
+	if notify == nil {
+		notify = showNativeNotification
+	}
+	return notify(title, body)
+}
+
 func (h *HostService) OpenTerminal(ctx context.Context, targetPath string) error {
 	if !h.isTrustedCaller(h.caller(ctx)) {
 		return errCaller
@@ -249,8 +388,13 @@ func (h *HostService) OpenTerminal(ctx context.Context, targetPath string) error
 }
 
 func external(raw string) bool {
+	for _, r := range raw {
+		if unicode.IsControl(r) || unicode.IsSpace(r) || r == '\\' || r == '"' {
+			return false
+		}
+	}
 	u, err := url.Parse(raw)
-	return err == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && !strings.ContainsAny(raw, "\\\" \t")
+	return err == nil && strings.EqualFold(u.Scheme, "https") && u.Opaque == "" && u.Hostname() != "" && u.User == nil
 }
 
 func (h *HostService) OpenExternal(ctx context.Context, raw string) error {

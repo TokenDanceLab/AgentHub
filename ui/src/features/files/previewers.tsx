@@ -4,17 +4,23 @@
 import type { ReactNode } from 'react'
 import { File } from 'lucide-react'
 import { MessageResponse } from '@/components/ai-elements/Message'
+import { i18nStore, translate, type MessageKey } from '@/i18n'
 import type { FilePreviewKind, WorkspaceFilePreview } from '@/types/protocol'
 
 export type PreviewRenderContext = {
   preview: WorkspaceFilePreview
   blobUrl: string
+  htmlPreviewUrl?: string
   showSource: boolean
   sheetIdx: number
   onSelectSheet: (index: number) => void
 }
 
 export type PreviewRenderer = (ctx: PreviewRenderContext) => ReactNode
+
+function t(key: MessageKey, vars?: Record<string, string | number>): string {
+  return translate(i18nStore.getState().locale, key, vars)
+}
 
 export function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`
@@ -30,7 +36,7 @@ function renderMarkdown(ctx: PreviewRenderContext): ReactNode {
   if (ctx.showSource) return renderCode(ctx)
   return (
     <div className="file-doc-prose">
-      <MessageResponse text={ctx.preview.text || '_Empty document._'} streaming={false}/>
+      <MessageResponse text={ctx.preview.text || t('files.emptyDocument')} streaming={false}/>
     </div>
   )
 }
@@ -39,9 +45,9 @@ function renderHTML(ctx: PreviewRenderContext): ReactNode {
   if (ctx.showSource) return renderCode(ctx)
   return (
     <iframe
-      title={`HTML preview: ${ctx.preview.path}`}
+      title={t('files.htmlPreviewTitle', { path: ctx.preview.path })}
       sandbox="allow-scripts"
-      srcDoc={ctx.preview.text ?? ''}
+      {...(ctx.htmlPreviewUrl ? { src: ctx.htmlPreviewUrl } : { srcDoc: ctx.preview.text ?? '' })}
       className="file-html-frame"
     />
   )
@@ -51,7 +57,7 @@ function renderPDF({ preview, blobUrl }: PreviewRenderContext): ReactNode {
   if (!blobUrl) return null
   return (
     <iframe
-      title={`PDF preview: ${preview.path}`}
+      title={t('files.pdfPreviewTitle', { path: preview.path })}
       src={blobUrl}
       className="file-pdf-frame"
     />
@@ -76,7 +82,7 @@ function renderTable({ preview, sheetIdx, onSelectSheet }: PreviewRenderContext)
   return (
     <div className="file-table-shell">
       {preview.sheets.length > 1 && (
-        <div className="file-sheet-tabs" role="tablist" aria-label="Sheets">
+        <div className="file-sheet-tabs" role="tablist" aria-label={t('files.sheetsLabel')}>
           {preview.sheets.map((s, i) => (
             <button
               key={s.name + i}
@@ -93,14 +99,14 @@ function renderTable({ preview, sheetIdx, onSelectSheet }: PreviewRenderContext)
       )}
       <div className="file-table-scroll">
         {sheet.rows.length === 0 ? (
-          <p className="files-empty">Empty sheet.</p>
+          <p className="files-empty">{t('files.emptySheet')}</p>
         ) : (
           <table className="file-table">
             <thead>
               <tr>
                 <th className="file-table-rownum">#</th>
                 {header.map((cell, ci) => (
-                  <th key={ci}>{cell || `Col ${ci + 1}`}</th>
+                  <th key={ci}>{cell || t('files.columnName', { index: ci + 1 })}</th>
                 ))}
               </tr>
             </thead>
@@ -124,10 +130,10 @@ function renderTable({ preview, sheetIdx, onSelectSheet }: PreviewRenderContext)
 function renderSlides({ preview }: PreviewRenderContext): ReactNode {
   if (!preview.slides) return null
   return (
-    <div className="file-slides-deck" aria-label="Slide deck preview">
+    <div className="file-slides-deck" aria-label={t('files.slideDeckLabel')}>
       {preview.slides.map(slide => (
         <article key={slide.number} className="file-slide-card">
-          <div className="file-slide-badge">Slide {slide.number}</div>
+          <div className="file-slide-badge">{t('files.slideNumber', { number: slide.number })}</div>
           {slide.title && <h4>{slide.title}</h4>}
           {slide.lines && slide.lines.length > 0 && (
             <ul>
@@ -144,7 +150,7 @@ function renderBinary({ preview }: PreviewRenderContext): ReactNode {
   return (
     <div className="files-empty">
       <File size={22}/>
-      <h3>Binary file</h3>
+      <h3>{t('files.binaryFile')}</h3>
       <p>{preview.mime_type} · {formatBytes(preview.size)}</p>
     </div>
   )
@@ -157,7 +163,7 @@ const previewRegistry: Record<FilePreviewKind, PreviewRenderer> = {
   markdown: renderMarkdown,
   document: ctx => (
     <div className="file-doc-prose">
-      <MessageResponse text={ctx.preview.text || '_Empty document._'} streaming={false}/>
+      <MessageResponse text={ctx.preview.text || t('files.emptyDocument')} streaming={false}/>
     </div>
   ),
   table: renderTable,

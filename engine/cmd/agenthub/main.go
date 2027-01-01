@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -27,7 +28,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	switch args[0] {
-	case "version":
+	case "version", "--version":
 		_, _ = fmt.Fprintf(stdout, "agenthub %s\n", version)
 		return 0
 	case "recover":
@@ -49,6 +50,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	case "mcp":
 		return runMCPCLI(ctx, args[1:], os.Stdin, stdout, stderr)
 	case "-h", "--help", "help":
+		if args[0] == "help" && len(args) > 1 {
+			return run(ctx, append(append([]string{}, args[1:]...), "--help"), stdout, stderr)
+		}
 		printUsage(stdout)
 		return 0
 	default:
@@ -58,19 +62,46 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 }
 
-func runRecover(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("recover", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	dataDir := fs.String("data-dir", defaultDataDir(), "engine data directory")
+func newFlagSet(name, synopsis string) *flag.FlagSet {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	fs.Usage = func() {
+		_, _ = fmt.Fprintf(fs.Output(), "usage: agenthub %s\n", synopsis)
+		fs.PrintDefaults()
+	}
+	return fs
+}
+
+// parseFlags sends help to stdout with exit 0 and flag errors to stderr with exit 2.
+func parseFlags(fs *flag.FlagSet, args []string, stdout, stderr io.Writer) (int, bool) {
+	var buf bytes.Buffer
+	fs.SetOutput(&buf)
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			return 0
+			_, _ = stdout.Write(buf.Bytes())
+			return 0, false
 		}
-		return 2
+		_, _ = stderr.Write(buf.Bytes())
+		return 2, false
 	}
-	if fs.NArg() != 0 {
-		_, _ = fmt.Fprintln(stderr, "recover takes no positional arguments")
-		return 2
+	return 0, true
+}
+
+func rejectPositional(command string, fs *flag.FlagSet, stderr io.Writer) int {
+	if fs.NArg() == 0 {
+		return 0
+	}
+	_, _ = fmt.Fprintf(stderr, "%s: unexpected argument %q\n", command, fs.Arg(0))
+	return 2
+}
+
+func runRecover(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	fs := newFlagSet("recover", "recover [--data-dir <dir>]")
+	dataDir := fs.String("data-dir", defaultDataDir(), "engine data directory")
+	if code, ok := parseFlags(fs, args, stdout, stderr); !ok {
+		return code
+	}
+	if code := rejectPositional("recover", fs, stderr); code != 0 {
+		return code
 	}
 
 	report, err := recoverDir(ctx, *dataDir, reconcile.Options{})
@@ -119,15 +150,19 @@ func defaultDataDir() string {
 }
 
 func printUsage(w io.Writer) {
-	_, _ = fmt.Fprintln(w, "usage: agenthub <demo|serve|open|mcp|recover|thread|submit|deliver|harness|version> [flags]")
-	_, _ = fmt.Fprintln(w, "  demo     [--print-only] [--keep-temp]")
-	_, _ = fmt.Fprintln(w, "  serve    [--data-dir <dir>] [--addr 127.0.0.1:0] [--allow <folder>...] [--harnesses <file>]")
-	_, _ = fmt.Fprintln(w, "  open     --data-dir <dir> [--print-only]")
-	_, _ = fmt.Fprintln(w, "  mcp      --thread <thread-id> [--data-dir <dir>]")
-	_, _ = fmt.Fprintln(w, "  recover  --data-dir <dir>")
-	_, _ = fmt.Fprintln(w, "  thread   <create|list> [flags]")
-	_, _ = fmt.Fprintln(w, "  submit   --thread <thread-id>")
-	_, _ = fmt.Fprintln(w, "  deliver  --thread <id> [--revision <id> --digest <sha>] [--mode branch|local_apply]")
-	_, _ = fmt.Fprintln(w, "  harness  <list|probe> [flags]")
+	_, _ = fmt.Fprintln(w, "usage: agenthub <command> [flags]")
+	_, _ = fmt.Fprintln(w)
+	_, _ = fmt.Fprintln(w, "Commands:")
+	_, _ = fmt.Fprintln(w, "  demo     run an isolated offline demo and open a one-time login URL")
+	_, _ = fmt.Fprintln(w, "  serve    start the local engine and web UI until interrupted")
+	_, _ = fmt.Fprintln(w, "  open     print or open a one-time login URL for a running engine")
+	_, _ = fmt.Fprintln(w, "  mcp      serve scoped MCP tools for one thread over stdio")
+	_, _ = fmt.Fprintln(w, "  submit   capture a revision of a thread's worktree")
+	_, _ = fmt.Fprintln(w, "  deliver  deliver a checked revision to a branch or the local target")
+	_, _ = fmt.Fprintln(w, "  thread   create or list threads (thread <create|list>)")
+	_, _ = fmt.Fprintln(w, "  harness  list or probe harnesses (harness <list|probe>)")
+	_, _ = fmt.Fprintln(w, "  recover  reconcile a stopped engine data directory and print a JSON report")
 	_, _ = fmt.Fprintln(w, "  version  print engine version")
+	_, _ = fmt.Fprintln(w)
+	_, _ = fmt.Fprintln(w, `Run "agenthub <command> --help" for command flags.`)
 }

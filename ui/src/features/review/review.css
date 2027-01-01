@@ -2,6 +2,7 @@
   container: review / inline-size;
   height: 100%;
   min-width: 0;
+  min-height: 0;
   background: var(--surface);
   color: var(--foreground);
   font-size: 13px;
@@ -39,13 +40,21 @@
 }
 .review-tabs {
   height: 100%;
+  flex: 1 1 auto;
+  min-width: 0;
   gap: 16px;
   padding: 0;
   border: 0;
   background: transparent;
   white-space: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
 }
+.review-tabs::-webkit-scrollbar { display: none; }
 .review-tabs [role="tab"] {
+  flex: none;
   padding: 0 2px;
   min-height: 100%;
   font-size: 12.5px;
@@ -89,7 +98,7 @@
   border-bottom: 1px solid var(--border);
 }
 .review-fingerprint code { flex: 1; overflow-wrap: anywhere; color: var(--foreground); user-select: all; }
-.review-notice { font-size: 12px; overflow-wrap: anywhere; }
+.review-notice { font-size: 12px; flex-wrap: wrap; row-gap: 6px; overflow-wrap: anywhere; }
 .review-notice p { flex: 1; }
 .review-notice svg { color: var(--warning); }
 .review-empty {
@@ -110,6 +119,8 @@
   min-height: 40px;
   padding: 6px 12px 6px 16px;
   justify-content: space-between;
+  flex-wrap: wrap;
+  row-gap: 4px;
   border-bottom: 1px solid var(--border);
   background: color-mix(in srgb, var(--surface-dim) 45%, var(--surface));
   font-size: 12.5px;
@@ -155,6 +166,7 @@
   max-height: min(24dvh, 174px);
   padding: 6px 8px 8px;
   overflow: auto;
+  overscroll-behavior: contain;
 }
 .review-file {
   width: 100%;
@@ -187,9 +199,31 @@
 .review-current h3 { flex: 1; min-width: 0; }
 .review-current h3 button { width: 100%; overflow-wrap: anywhere; }
 .review-current h3 button:hover, .review-summary button[aria-expanded]:hover { color: var(--primary); }
-.review-current .review-path strong { font-weight: 600; }
+.review-current .review-path {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: baseline;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.review-current .review-path > span {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.review-current .review-path > strong {
+  flex: 0 0 auto;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
 .review-current > button { padding-inline: 6px; }
-.review-preview { flex: 1; min-height: min(120px, 24dvh); overflow: auto; }
+.review-preview { flex: 1; min-height: min(120px, 24dvh); overflow: auto; overscroll-behavior: contain; }
 
 /* The widest line number sizes its column for every hunk, including wrapped split rows. */
 .review-patch {
@@ -269,16 +303,32 @@
 .review-check summary { border-radius: 4px; padding: 2px 4px; }
 .review-checks .ah-log { font-size: 12px; }
 .review-target { display: grid; gap: 8px; margin-top: 4px; }
-.review-target :is(label, p) { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+.review-target :is(label, p) { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; justify-content: space-between; }
 .review-target p { color: var(--muted-foreground); }
-.review-target code { color: var(--foreground); text-align: right; }
-.review-target select { width: auto; max-width: 65%; background: var(--surface); padding-block: 5px; }
+.review-target code { min-width: 0; color: var(--foreground); text-align: right; overflow-wrap: anywhere; }
+.review-target select { width: auto; min-width: 0; max-width: min(65%, 100%); background: var(--surface); padding-block: 5px; }
 .review-target select:disabled { color: var(--foreground); border-color: transparent; padding-right: 0; }
+
+/* Narrow containers cannot fit two split columns legibly: stack each pair and
+ * drop the empty/duplicate context half so the result reads like a unified diff. */
+@container review (max-width: 480px) {
+  .review-patch[data-split="true"] { grid-template-columns: max-content minmax(0, 1fr); }
+  .review-patch[data-split="true"] .review-cell { grid-column: 1 / -1; }
+  .review-patch[data-split="true"] .review-cell[data-kind="empty"],
+  .review-patch[data-split="true"] .review-cell[data-kind="context"]:first-child { display: none; }
+  .review-patch[data-split="true"] .review-cell + .review-cell { border-left: 0; }
+  .review-patch[data-split="true"] .review-cell[data-kind="del"] + .review-cell[data-kind="add"] {
+    border-top: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+  }
+}
 
 @container review (max-width: 440px) {
   .review-tabs { gap: 14px; }
   .review-tabs svg, .review-current > button span { display: none; }
-  .review-header { padding-inline: 12px 8px; }
+  .review-header { padding-inline: 10px 8px; }
+  .review-summary { padding-inline: 10px; }
+  .review-current { padding-inline: 8px 6px; }
+  .review-files { max-height: min(30dvh, 210px); }
   .review-checks section { padding: 12px; }
   .review-number { min-width: 3.7ch; padding-inline: 3px 4px; }
   .review-cell code { padding-inline: calc(4px + 1ch) 4px; }
@@ -288,6 +338,7 @@
   .review-tabs [role="tab"] { font-size: 12px; }
 }
 @media (pointer: coarse) {
-  .review-pane :is(button, summary, select) { min-height: 36px; }
-  .review-pane button[aria-label] { min-width: 34px; }
+  .review-pane :is(button, summary, select) { min-height: 40px; }
+  .review-pane button[aria-label] { min-width: 40px; }
+  .review-pane :is(select, input, textarea) { font-size: 16px; }
 }

@@ -7,6 +7,7 @@ import { CopyButton } from '@/components/ai-elements/Message'
 import { Badge, Button } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import { api, type Thread, type WorkspaceFilePreview } from '@/lib/api'
+import { isDesktopHost } from '@/lib/host'
 import { useControls } from '../shell/controls'
 import { formatBytes, renderArtifactPreview, supportsSourceToggle } from './previewers'
 import './files.css'
@@ -132,6 +133,10 @@ function ArtifactPreview({
         {renderArtifactPreview({
           preview,
           blobUrl,
+          htmlPreviewUrl:
+            !isDesktopHost() && preview.kind === 'html' && !preview.truncated
+              ? `/v2/threads/${encodeURIComponent(threadId)}/files/raw?path=${encodeURIComponent(preview.path)}&preview=html`
+              : undefined,
           showSource,
           sheetIdx,
           onSelectSheet: setSheetIdx,

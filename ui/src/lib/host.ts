@@ -126,6 +126,27 @@ export async function openTerminal(path: string): Promise<void> {
   await rt.call('HostService.OpenTerminal', path)
 }
 
+export async function openDataDirectory(): Promise<void> {
+  const rt = getMyGoRuntime()
+  if (!rt) return
+  await rt.call('HostService.OpenDataDir')
+}
+
+export function isDesktopHost(): boolean {
+  return getMyGoRuntime() !== null
+}
+
+export async function sendDesktopNotification(title: string, body: string): Promise<boolean> {
+  const rt = getMyGoRuntime()
+  if (!rt) return false
+  try {
+    await rt.call('HostService.Notify', title, body)
+    return true
+  } catch {
+    return false
+  }
+}
+
 export async function openExternalUrl(url: string): Promise<void> {
   const rt = getMyGoRuntime()
   if (rt) {

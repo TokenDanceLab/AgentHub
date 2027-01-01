@@ -63,6 +63,23 @@ func TestInspectProjectUniversalFolders(t *testing.T) {
 	}
 }
 
+func TestReadProjectConfigHashesMultiArgChecks(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	put(t, dir, "agenthub.json", `{"checks":[{"name":"test","command":["pnpm","test"]},{"name":"lint","command":["go","vet","./..."]}]}`)
+	a := New(AdapterConfig{Allowlist: []string{dir}})
+	cfg, err := a.ReadProjectConfig(dir)
+	if err != nil || cfg == nil || len(cfg.Checks) != 2 {
+		t.Fatalf("cfg = %+v, err = %v", cfg, err)
+	}
+	if got, want := cfg.Checks[0].CommandHash, domain.CommandHash("pnpm\x00test"); got != want {
+		t.Fatalf("multi-arg check hash = %s, want %s", got, want)
+	}
+	if got, want := cfg.Checks[1].CommandHash, domain.CommandPartsHash([]string{"go", "vet", "./..."}); got != want {
+		t.Fatalf("lint check hash = %s, want %s", got, want)
+	}
+}
+
 func TestLiveDiffAndExternalWorktreeRoot(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

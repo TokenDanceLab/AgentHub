@@ -9,7 +9,7 @@ import {
   stepPromptHistory, type HistoryNavState, type SlashAction,
 } from '@/components/ai-elements/composerTriggers'
 import { Button, Textarea, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui'
-import { useI18n } from '@/i18n'
+import { i18nStore, translate, useI18n } from '@/i18n'
 import { cn } from '@/lib/utils'
 import type { Harness, HarnessProbeResult, Run, RuntimeMode } from '@/types/protocol'
 import type { usePromptDraft } from './PromptDrafts'
@@ -19,11 +19,12 @@ export type { AttachedFile, SlashAction }
 export function composeInstructionWithAttachments(text: string, attachments: AttachedFile[]): string {
   const trimmed = text.trim()
   if (!attachments.length) return trimmed
+  const locale = i18nStore.getState().locale
   const refs = attachments.map(a => `- @${a.path}`).join('\n')
   if (!trimmed) {
-    return `Please inspect the attached files:\n${refs}`
+    return translate(locale, 'composer.instructionAttachOnly', { refs })
   }
-  return `${trimmed}\n\nAttached files:\n${refs}`
+  return `${trimmed}${translate(locale, 'composer.instructionWithAttachments', { refs })}`
 }
 
 export type PromptInputToolsProps = HTMLAttributes<HTMLDivElement>
@@ -173,8 +174,8 @@ export function PromptInput({
 
   let hint = ''
   if (previous && canStart) {
-    if (!resume) hint = 'Next message starts a fresh session.'
-    else if (isStoppedTurn(previous)) hint = 'Resume session to continue where it stopped, or uncheck to start fresh.'
+    if (!resume) hint = t('composer.hintFreshSession')
+    else if (isStoppedTurn(previous)) hint = t('composer.hintResumeSession')
   }
 
   const hasContent = !!draft.text.trim() || attachments.length > 0
@@ -364,7 +365,7 @@ export function PromptInput({
         />
         <Textarea
           ref={inputRef}
-          aria-label="Message"
+          aria-label={t('composer.messageLabel')}
           aria-describedby={hint ? hintId : undefined}
           rows={2}
           onPaste={event => {
@@ -481,7 +482,7 @@ export function PromptInput({
                 size="icon-xs"
                 variant="ghost"
                 disabled={!canEditText}
-                aria-label="Attach files or images"
+                aria-label={t('composer.attachLabel')}
                 title={t('composer.attachTooltip')}
                 onClick={() => fileInputRef.current?.click()}
               >
@@ -517,7 +518,7 @@ export function PromptInput({
                 aria-checked={resume}
                 aria-describedby={hint ? hintId : undefined}
                 disabled={!canStart}
-                title={resume ? 'Continuing previous agent session (click to start fresh)' : 'Starting fresh session (click to resume)'}
+                title={resume ? t('composer.resumeOnTitle') : t('composer.resumeOffTitle')}
                 className="resume-pill"
                 onClick={() => edit({ resume: new Map(draft.resume).set(harness.id, !resume) })}
               >
@@ -534,8 +535,8 @@ export function PromptInput({
                     size="sm"
                     variant="secondary"
                     className="queue-submit-button"
-                    aria-label="Queue follow-up"
-                    title="Queue for next turn (Enter)"
+                    aria-label={t('composer.queueFollowUp')}
+                    title={t('composer.queueFollowUpTitle')}
                   >
                     <CornerDownRight size={12}/> {t('composer.queue')}
                   </Button>
@@ -550,8 +551,8 @@ export function PromptInput({
                 size="icon"
                 className="send-button"
                 disabled={!readyToStart}
-                aria-label={run ? 'Send message' : 'Start thread'}
-                title="Send (Enter)"
+                aria-label={run ? t('composer.sendMessage') : t('composer.startThread')}
+                title={t('composer.sendTitle')}
               >
                 <ArrowUp size={17} strokeWidth={2.3}/>
               </Button>
@@ -565,7 +566,7 @@ export function PromptInput({
           {extraTools}
           {onRuntimeModeChange && (
             <Select disabled={!canEditText} value={runtimeMode} onValueChange={v => onRuntimeModeChange(v as RuntimeMode)}>
-              <PromptInputSelectTrigger aria-label="Autonomy" className="gap-1.5 px-2 text-xs" size="sm">
+              <PromptInputSelectTrigger aria-label={t('composer.autonomyLabel')} className="gap-1.5 px-2 text-xs" size="sm">
                 <Shield size={13} className="shrink-0 text-subtle-foreground"/>
                 <SelectValue>{t(`composer.autonomy.${runtimeMode}`)}</SelectValue>
               </PromptInputSelectTrigger>

@@ -116,7 +116,11 @@ func (s *Service) UpdateProject(ctx context.Context, in domain.UpdateProjectInpu
 		p.State = *in.State
 	}
 	if in.Settings != nil {
-		p.Settings = *in.Settings
+		next := *in.Settings
+		if next.IgnoreRepositories == nil {
+			next.IgnoreRepositories = p.Settings.IgnoreRepositories
+		}
+		p.Settings = next
 	}
 	p.UpdatedAt = domain.NowMillis()
 	if err := s.store.UpdateProject(ctx, p); err != nil {
@@ -153,15 +157,31 @@ func (s *Service) InitProjectGit(ctx context.Context, projectID string) (domain.
 }
 
 func (s *Service) ApproveProjectCommand(ctx context.Context, in domain.ApproveCommandInput) (domain.Project, error) {
-	if strings.TrimSpace(in.ProjectID) == "" || strings.TrimSpace(in.CommandText) == "" {
-		return domain.Project{}, domain.NewError(domain.ErrCodeInvalidRequest, "project_id and command_text are required")
+	if strings.TrimSpace(in.ProjectID) == "" {
+		return domain.Project{}, domain.NewError(domain.ErrCodeInvalidRequest, "project_id is required")
+	}
+	var hash, commandText string
+	if len(in.CommandParts) > 0 {
+		if strings.TrimSpace(in.CommandParts[0]) == "" {
+			return domain.Project{}, domain.NewError(domain.ErrCodeInvalidRequest, "command_parts[0] is required")
+		}
+		hash = domain.CommandPartsHash(in.CommandParts)
+		commandText = strings.Join(in.CommandParts, " ")
+	} else {
+		commandText = in.CommandText
+		if commandText == "" {
+			commandText = in.Command
+		}
+		if strings.TrimSpace(commandText) == "" {
+			return domain.Project{}, domain.NewError(domain.ErrCodeInvalidRequest, "project_id and command are required")
+		}
+		hash = domain.CommandHash(commandText)
 	}
 	p, err := s.store.GetProject(ctx, in.ProjectID)
 	if err != nil {
 		return domain.Project{}, err
 	}
-	hash := domain.CommandHash(in.CommandText)
-	if err := s.store.ApproveProjectCommand(ctx, p.ProjectID, hash, in.CommandText, domain.NowMillis()); err != nil {
+	if err := s.store.ApproveProjectCommand(ctx, p.ProjectID, hash, commandText, domain.NowMillis()); err != nil {
 		return domain.Project{}, err
 	}
 	s.publish(domain.LiveEvent{Kind: "change", EventType: "project.command_approved"})

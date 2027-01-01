@@ -106,7 +106,7 @@ test('Checks & Ship approves project checks inline and ships branch in one click
 
   renderReview('checks')
   await user.click(screen.getByRole('button', { name: /Approve & run/ }))
-  expect(approveCmd).toHaveBeenCalledWith('p1', 'pnpm test')
+  expect(approveCmd).toHaveBeenCalledWith('p1', ['pnpm', 'test'])
   expect(startCheck).toHaveBeenCalledWith('t1', 'unit', undefined)
 
   await user.click(screen.getByRole('button', { name: /Create branch/ }))

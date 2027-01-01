@@ -8,13 +8,18 @@
   place-items: center;
   padding: 20px;
   background: var(--scrim);
+  -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
+  overscroll-behavior: contain;
   animation: settings-overlay-in 140ms ease-out;
 }
 
 .settings-shell {
   width: min(1040px, 94vw);
+  max-width: 100%;
+  height: min(84vh, 760px);
   height: min(84dvh, 760px);
+  max-height: 100dvh;
   border-radius: 14px;
   border: 1px solid var(--border-strong);
   background: var(--surface);
@@ -170,6 +175,7 @@
 .settings-main {
   flex: 1;
   min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   background: var(--surface);
@@ -177,6 +183,7 @@
 
 .settings-topbar {
   flex: none;
+  min-width: 0;
   height: 46px;
   display: flex;
   align-items: center;
@@ -216,7 +223,9 @@
 .settings-content {
   flex: 1;
   min-width: 0;
+  min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 26px clamp(20px, 4vw, 40px) 56px;
 }
 
@@ -234,12 +243,14 @@
   font-weight: 620;
   letter-spacing: -0.025em;
   color: var(--foreground);
+  overflow-wrap: anywhere;
 }
 .settings-header p {
   margin-top: 5px;
   font-size: 13px;
   color: var(--muted-foreground);
   line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 /* Sections and unified cards */
@@ -265,6 +276,7 @@
   font-size: 12px;
   line-height: 1.5;
   color: var(--subtle-foreground);
+  overflow-wrap: anywhere;
 }
 
 .settings-card {
@@ -322,6 +334,7 @@
   font-size: 12.5px;
   line-height: 1.45;
   color: var(--muted-foreground);
+  overflow-wrap: anywhere;
 }
 
 .settings-control {
@@ -432,6 +445,7 @@
 
 .settings-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   padding-top: 4px;
@@ -489,6 +503,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  min-width: 0;
   padding: 5px 6px 5px 10px;
   border-radius: 8px;
   background: var(--surface);
@@ -496,6 +511,7 @@
   font-size: 11.5px;
   color: var(--foreground);
 }
+.agent-setup-strip code { min-width: 0; }
 
 .favorites-list { display: flex; flex-direction: column; gap: 4px; }
 .settings-card > .favorites-list { padding: 6px; }
@@ -503,6 +519,7 @@
   display: flex;
   align-items: center;
   gap: 9px;
+  min-width: 0;
   padding: 8px 10px;
   border-radius: 8px;
   background: var(--surface-dim);
@@ -542,6 +559,7 @@
 .agents-split-card {
   display: grid;
   grid-template-columns: 236px minmax(0, 1fr);
+  min-width: 0;
   min-height: 280px;
   max-height: 480px;
   height: min(560px, calc(84dvh - 200px));
@@ -658,9 +676,10 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px 12px;
   flex-wrap: wrap;
 }
+.agents-detail-head > div { min-width: 0; }
 .agents-detail-head h2,
 .agents-detail-head h3,
 .agents-detail-title {
@@ -683,11 +702,12 @@
 
 .agents-models-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 1fr));
   gap: 4px;
   padding: 10px 16px 14px;
   max-height: 280px;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .agents-models-grid > * { min-width: 0; }
 .agents-model-item,
@@ -772,37 +792,65 @@
 
 /* Responsive */
 
+@keyframes settings-sheet-in {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
 @media (max-width: 820px) {
   .settings-overlay { padding: 0; }
+
+  /* Full-bleed sheet: topbar (with close) first, then search + scrollable section tabs, then content. */
   .settings-shell {
-    width: 100vw;
+    width: 100%;
+    max-width: 100%;
+    height: 100vh;
     height: 100dvh;
-    max-width: none;
+    max-height: none;
     border-radius: 0;
     border: 0;
+    box-shadow: none;
     flex-direction: column;
+    animation: settings-sheet-in 200ms var(--ease-out);
+  }
+  .settings-main { display: contents; }
+  .settings-topbar {
+    order: -1;
+    padding: 0 8px 0 16px;
   }
   .settings-nav {
+    order: 0;
     width: 100%;
-    flex-direction: row;
-    align-items: center;
+    flex: none;
+    flex-direction: column;
+    align-items: stretch;
     gap: 8px;
-    padding: 8px 10px;
+    padding: 8px 10px 10px;
     border-right: 0;
     border-bottom: 1px solid var(--border);
-    overflow-x: auto;
-    overflow-y: visible;
+    overflow: visible;
   }
   .settings-search {
-    width: 176px;
+    width: 100%;
     flex: none;
+    height: 38px;
   }
+  .settings-search-kbd { display: none; }
   .settings-nav-groups {
     flex-direction: row;
     align-items: center;
-    gap: 6px;
+    gap: 4px;
+    width: 100%;
+    min-width: 0;
+    padding-bottom: 2px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
   }
+  .settings-nav-groups::-webkit-scrollbar { display: none; }
   .settings-nav-group {
+    flex: none;
     flex-direction: row;
     align-items: center;
     gap: 2px;
@@ -811,13 +859,37 @@
   .settings-nav-item {
     width: auto;
     flex: none;
+    min-height: 40px;
+    padding: 8px 11px;
     white-space: nowrap;
   }
-  .settings-topbar { padding: 0 12px 0 16px; }
-  .settings-content { padding: 20px 16px 44px; }
+  .settings-content {
+    order: 1;
+    padding: 18px 16px calc(44px + env(safe-area-inset-bottom, 0px));
+  }
   .autonomy-grid { grid-template-columns: 1fr; }
   .settings-card-row { align-items: flex-start; }
-  .settings-card-row .settings-segmented { flex-wrap: wrap; }
+  .settings-card-row .settings-segmented { flex-wrap: wrap; max-width: 100%; }
+  .settings-segmented { max-width: 100%; }
+}
+
+@media (max-width: 820px) and (max-height: 480px) {
+  .settings-nav {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+  }
+  .settings-search {
+    width: 140px;
+    flex: 0 0 140px;
+    height: 34px;
+  }
+  .settings-nav-groups {
+    flex: 1 1 auto;
+    width: auto;
+    padding-bottom: 0;
+  }
 }
 
 @media (max-width: 780px) {
@@ -825,20 +897,25 @@
     grid-template-columns: minmax(0, 1fr);
     height: auto;
     min-height: 0;
+    max-height: none;
   }
   .agents-master {
     flex-direction: row;
     align-items: stretch;
+    gap: 4px;
     border-right: 0;
     border-bottom: 1px solid var(--border);
     overflow-x: auto;
-    overflow-y: visible;
+    overflow-y: hidden;
     padding: 8px;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
   }
   .agents-master-item {
     width: auto;
     flex: 0 0 auto;
     min-width: 168px;
+    min-height: 44px;
   }
   .agents-detail { min-height: 0; }
   .agents-detail-body { overflow-y: visible; }
@@ -847,4 +924,38 @@
 
 @media (max-width: 560px) {
   .settings-control { width: 100%; }
+  .settings-content { padding-inline: 12px; }
+  .settings-card-row { padding: 12px 14px; }
+  .settings-header h1 { font-size: 18px; }
+  .diag-row { align-items: flex-start; }
+  .diag-label { width: 100%; flex: 1 1 100%; }
+  .diag-value {
+    flex: 1 1 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (pointer: coarse), (max-width: 820px) {
+  .settings-shell [data-slot="button"] { min-height: 36px; }
+  .settings-shell [data-slot="button"]:is([data-size="icon"], [data-size="icon-xs"], [data-size="icon-sm"]) {
+    min-width: 36px;
+    min-height: 36px;
+  }
+  .settings-shell :is(input:not([type="checkbox"]), textarea, select) { min-height: 36px; }
+  .settings-search { height: 38px; }
+  .settings-nav-item { min-height: 40px; padding-block: 8px; }
+  .settings-segmented button { min-height: 36px; padding: 7px 12px; }
+  .preset-chip { min-height: 36px; padding: 6px 10px; }
+  .autonomy-card { padding: 13px 14px; }
+  .agents-master-item { min-height: 44px; }
+  .agents-model-item, .agents-model-row { min-height: 40px; }
+  .settings-switch { width: 44px; height: 26px; padding: 3px; }
+  .settings-switch-thumb { width: 18px; height: 18px; }
+  .settings-switch[aria-checked="true"] .settings-switch-thumb { transform: translateX(18px); }
+}
+
+/* Keep iOS Safari from auto-zooming focused form fields (needs >= 16px). */
+@media (pointer: coarse) {
+  .settings-shell :is(input:not([type="checkbox"]), textarea, select) { font-size: 16px; }
 }

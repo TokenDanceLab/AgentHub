@@ -1,4 +1,5 @@
 import { FileText, LoaderCircle, X } from 'lucide-react'
+import { useI18n } from '@/i18n'
 
 export type AttachedFile = {
   path: string
@@ -23,9 +24,10 @@ export function AttachmentTray({
   uploadingCount: number
   onRemove: (path: string) => void
 }) {
+  const { t } = useI18n()
   if (!attachments.length && uploadingCount === 0) return null
   return (
-    <div className="composer-attachments" aria-label="Attached files">
+    <div className="composer-attachments" aria-label={t('composer.attachedFilesLabel')}>
       {attachments.map(att => (
         <span key={att.path} className="attachment-chip" title={att.path}>
           {att.previewUrl ? (
@@ -38,7 +40,7 @@ export function AttachmentTray({
           <button
             type="button"
             className="attachment-remove"
-            aria-label={`Remove ${att.name}`}
+            aria-label={t('composer.removeAttachment', { name: att.name })}
             onClick={() => onRemove(att.path)}
           >
             <X size={11}/>
@@ -48,7 +50,7 @@ export function AttachmentTray({
       {uploadingCount > 0 && (
         <span className="attachment-chip" role="status">
           <LoaderCircle size={12} className="animate-spin shrink-0"/>
-          <span>Uploading…</span>
+          <span>{t('composer.uploading')}</span>
         </span>
       )}
     </div>

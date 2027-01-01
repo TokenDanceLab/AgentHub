@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, Copy, FolderOpen, Sparkles } from 'lucide-react'
 import { Badge, Button } from '@/components/ui'
-import type { HostBootstrap } from '@/lib/host'
+import { openDataDirectory, type HostBootstrap } from '@/lib/host'
 import { modKeyLabel } from '@/lib/platform'
 import { useControls } from '@/features/shell/controls'
 import { useI18n, type MessageKey } from '@/i18n'
@@ -143,7 +143,16 @@ export function AboutSettings({
             <div className="settings-card-row diag-row">
               <span className="diag-label">{t('settings.about.dataDir')}</span>
               <code className="diag-value">{host.dataDir}</code>
-              <Button type="button" size="xs" variant="ghost" onClick={() => onOpenDirectory(host.dataDir!)}>
+              <Button
+                type="button"
+                size="xs"
+                variant="ghost"
+                onClick={() => {
+                  void openDataDirectory().catch(() => {
+                    if (host.dataDir) onOpenDirectory(host.dataDir)
+                  })
+                }}
+              >
                 <FolderOpen size={13}/> {t('settings.about.open')}
               </Button>
             </div>

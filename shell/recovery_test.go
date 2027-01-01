@@ -95,7 +95,7 @@ func TestRenderRecoveryFiltersAndFailures(t *testing.T) {
 	log.SetOutput(&output)
 	const private = "https://example.invalid/?code=private-marker"
 	failure := &mygo.LoadError{URL: private, Description: private}
-	for _, reason := range []string{"unresponsive", "normal", "terminated", "terminated by API", private} {
+	for _, reason := range []string{"unresponsive", "normal", "terminated by API", private} {
 		w.gone(reason)
 	}
 	w.failed(failure)
@@ -128,6 +128,27 @@ func TestRenderRecoveryStopsOnClose(t *testing.T) {
 	w.retry.Click(w.retry, nil)
 	if len(w.loads) != 0 || w.prompts != 0 || len(w.queue) != 0 {
 		t.Fatal("shutdown must suppress queued and late recovery")
+	}
+}
+
+func TestRenderRecoveryPlatformCrashReasons(t *testing.T) {
+	for _, reason := range []string{"browser-exited", "crashed", "exceeded memory limit", "terminated"} {
+		w := newTestRenderer()
+		w.gone(reason)
+		w.step(t)
+		if len(w.loads) != 1 || w.loads[0] != workbenchURL {
+			t.Fatalf("%q should trigger recovery, got loads %q", reason, w.loads)
+		}
+	}
+}
+
+func TestRenderRecoveryUsesConfiguredEntry(t *testing.T) {
+	w := newTestRenderer()
+	w.entry = "http://127.0.0.1:5173/"
+	w.gone("crashed")
+	w.step(t)
+	if len(w.loads) != 1 || w.loads[0] != w.entry {
+		t.Fatalf("recovery reloaded %q instead of the configured entry %q", w.loads, w.entry)
 	}
 }
 

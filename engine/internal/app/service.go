@@ -368,7 +368,9 @@ func (s *Service) ProbeHarness(ctx context.Context, harnessID string) (domain.Pr
 	s.probeMu.Lock()
 	s.probeCache[harnessID] = res
 	var snapshot map[string]domain.ProbeResult
-	if res.Available && s.probeCachePath != "" {
+	// Persist every completed probe (including unavailable/auth-required results)
+	// unless the probe was canceled, so restarts do not resurrect stale availability.
+	if ctx.Err() == nil && s.probeCachePath != "" {
 		snapshot = make(map[string]domain.ProbeResult, len(s.probeCache))
 		for k, v := range s.probeCache {
 			snapshot[k] = v

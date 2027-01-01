@@ -8,12 +8,19 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
 )
 
 var okResponse = map[string]bool{"ok": true}
+
+func isHTMLFile(relPath string) bool {
+	ext := strings.ToLower(filepath.Ext(strings.ReplaceAll(relPath, "\\", "/")))
+	return ext == ".html" || ext == ".htm"
+}
 
 func rejectBody(w http.ResponseWriter, err error) {
 	var tooLarge *http.MaxBytesError
@@ -98,37 +105,49 @@ func (s *Server) routes() *http.ServeMux {
 		out, err := svc.ListFiles(r.Context(), "project", r.PathValue("id"), q.Get("q"), limit)
 		writeJSON(w, http.StatusOK, out, err)
 	})
-	serveWorkspaceFile := func(scope string) http.HandlerFunc {
+	serveRaw := func(w http.ResponseWriter, r *http.Request, scope, rel string) {
+		abs, mimeType, size, err := svc.ResolveWorkspaceFile(r.Context(), scope, r.PathValue("id"), rel)
+		if err != nil {
+			writeJSON(w, http.StatusOK, nil, err)
+			return
+		}
+		f, err := os.Open(abs) // #nosec G304 -- resolved inside authorized workspace by service.
+		if err != nil {
+			reject(w, domain.ErrCodeNotFound)
+			return
+		}
+		defer func() { _ = f.Close() }()
+		// HTML previews run in an opaque origin (no allow-same-origin) so inline
+		// scripts/styles work without exposing the parent app or its CSP.
+		if r.URL.Query().Get("preview") == "html" && isHTMLFile(rel) {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Content-Security-Policy", "sandbox allow-scripts")
+		} else {
+			w.Header().Set("Content-Type", mimeType)
+			w.Header().Set("Content-Security-Policy", "sandbox")
+		}
+		w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.Copy(w, io.LimitReader(f, size))
+	}
+	serveWorkspaceFile := func(scope string, forceRaw bool) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			q := r.URL.Query()
 			rel := q.Get("path")
-			if q.Get("raw") == "1" {
-				abs, mimeType, size, err := svc.ResolveWorkspaceFile(r.Context(), scope, r.PathValue("id"), rel)
-				if err != nil {
-					writeJSON(w, http.StatusOK, nil, err)
-					return
-				}
-				f, err := os.Open(abs) // #nosec G304 -- resolved inside authorized workspace by service.
-				if err != nil {
-					reject(w, domain.ErrCodeNotFound)
-					return
-				}
-				defer func() { _ = f.Close() }()
-				w.Header().Set("Content-Type", mimeType)
-				w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
-				w.Header().Set("X-Content-Type-Options", "nosniff")
-				w.Header().Set("Cache-Control", "no-store")
-				w.Header().Set("Content-Security-Policy", "sandbox")
-				w.WriteHeader(http.StatusOK)
-				_, _ = io.Copy(w, io.LimitReader(f, size))
+			if forceRaw || q.Get("raw") == "1" {
+				serveRaw(w, r, scope, rel)
 				return
 			}
 			out, err := svc.ReadFilePreview(r.Context(), scope, r.PathValue("id"), rel)
 			writeJSON(w, http.StatusOK, out, err)
 		}
 	}
-	mux.HandleFunc("GET /v2/threads/{id}/file", serveWorkspaceFile("thread"))
-	mux.HandleFunc("GET /v2/projects/{id}/file", serveWorkspaceFile("project"))
+	mux.HandleFunc("GET /v2/threads/{id}/file", serveWorkspaceFile("thread", false))
+	mux.HandleFunc("GET /v2/projects/{id}/file", serveWorkspaceFile("project", false))
+	mux.HandleFunc("GET /v2/threads/{id}/files/raw", serveWorkspaceFile("thread", true))
+	mux.HandleFunc("GET /v2/projects/{id}/files/raw", serveWorkspaceFile("project", true))
 	uploadAttachment := func(scope string) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			mr, err := r.MultipartReader()

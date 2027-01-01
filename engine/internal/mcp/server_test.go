@@ -53,13 +53,38 @@ func TestNewServer(t *testing.T) {
 	if _, err := NewServer("work", nil); err == nil {
 		t.Fatal("accepted nil client")
 	}
+	c := &clientStub{}
+	s, err := NewServer("  bound  ", c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.invoke(t.Context(), "stage_revision", nil); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(c.calls, []any{"stage:bound"}) {
+		t.Fatalf("thread ID was not trimmed: %v", c.calls)
+	}
+}
+
+func TestStageRevisionAllowsOmittedArguments(t *testing.T) {
+	c := &clientStub{}
+	got := exchange(t, c, `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"stage_revision"}}`)
+	if len(got) != 1 || !reflect.DeepEqual(c.calls, []any{"stage:bound"}) {
+		t.Fatalf("unexpected replies or calls: %+v %v", got, c.calls)
+	}
+	if text := got[0].text(t, false); !strings.Contains(text, `"revision_id":"rev"`) {
+		t.Fatalf("unexpected payload: %s", text)
+	}
 }
 
 type response struct {
 	JSONRPC string
 	ID      json.RawMessage
 	Result  json.RawMessage
-	Error   *struct{ Code int }
+	Error   *struct {
+		Code    int
+		Message string
+	}
 }
 
 // Exercise both directions of stdio and require every reply to fit one line.
@@ -147,9 +172,11 @@ func TestHandshakeAndNotifications(t *testing.T) {
 			ProtocolVersion string
 			Capabilities    map[string]json.RawMessage
 			ServerInfo      struct{ Name, Version string }
+			Instructions    string
 		}
 		if json.Unmarshal(got[0].Result, &init) != nil || init.ProtocolVersion != version || len(init.Capabilities) != 1 ||
-			string(init.Capabilities["tools"]) != "{}" || init.ServerInfo.Name != "agenthub-mcp" || init.ServerInfo.Version != "1" {
+			string(init.Capabilities["tools"]) != "{}" || init.ServerInfo.Name != "agenthub-mcp" || init.ServerInfo.Version != "1" ||
+			init.Instructions == "" {
 			t.Fatalf("initialize: %s", got[0].Result)
 		}
 	}
@@ -162,7 +189,7 @@ func TestListTools(t *testing.T) {
 			Name, Description string
 			InputSchema       struct {
 				Type                 string
-				Properties           map[string]struct{ Type string }
+				Properties           map[string]struct{ Type, Description string }
 				Required             []string
 				AdditionalProperties *bool
 			}
@@ -191,7 +218,7 @@ func TestListTools(t *testing.T) {
 			t.Fatalf("incorrect properties: %+v", item)
 		}
 		for _, key := range required {
-			if s.Properties[key].Type != "string" {
+			if s.Properties[key].Type != "string" || s.Properties[key].Description == "" {
 				t.Fatalf("missing %s: %+v", key, item)
 			}
 		}

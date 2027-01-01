@@ -140,7 +140,7 @@ function ChecksAndShip({ detail, project }: { detail: ThreadDetail; project?: Pr
                       variant="outline"
                       disabled={locked || !project}
                       onClick={() => submit(async () => {
-                        await api.approveProjectCommand(project!.project_id, commandText)
+                        await api.approveProjectCommand(project!.project_id, chk.command)
                         await api.startCheck(thread.thread_id, chk.name, latestRevision)
                       })}
                     >

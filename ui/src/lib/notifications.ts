@@ -1,4 +1,5 @@
 // Background desktop/browser notifications for multi-agent thread milestones.
+import { isDesktopHost, sendDesktopNotification } from '@/lib/host'
 import { createStore, useStore } from '@/lib/store'
 
 export type NotificationMode = 'off' | 'attention' | 'all'
@@ -64,16 +65,25 @@ export function notifyThreadEvent({
   const mode = getNotificationMode()
   if (!shouldNotifyFor(mode, kind)) return false
   if (typeof document !== 'undefined' && !document.hidden && document.hasFocus?.()) return false
-  if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return false
-  try {
-    const n = new Notification(title, { body, tag: `agenthub-thread-${threadId}` })
-    n.onclick = () => {
-      window.focus()
-      onFocus?.(threadId)
-      n.close()
+  const fallback = () => {
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return false
+    try {
+      const n = new Notification(title, { body, tag: `agenthub-thread-${threadId}` })
+      n.onclick = () => {
+        window.focus()
+        onFocus?.(threadId)
+        n.close()
+      }
+      return true
+    } catch {
+      return false
     }
-    return true
-  } catch {
-    return false
   }
+  if (isDesktopHost()) {
+    void sendDesktopNotification(title, body).then(sent => {
+      if (!sent) fallback()
+    })
+    return true
+  }
+  return fallback()
 }

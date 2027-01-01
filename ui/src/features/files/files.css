@@ -2,6 +2,7 @@
   display: flex;
   flex-direction: column;
   height: 100%;
+  min-width: 0;
   min-height: 0;
 }
 
@@ -9,6 +10,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
   min-height: 40px;
   padding: 6px 12px;
   border-bottom: 1px solid var(--border);
@@ -64,6 +66,7 @@
   flex: none;
   max-height: min(30dvh, 210px);
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 6px 8px 8px;
   border-bottom: 1px solid var(--border);
   scrollbar-width: thin;
@@ -153,6 +156,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
   min-height: 40px;
   padding: 6px 10px 6px 12px;
   border-bottom: 1px solid var(--border);
@@ -162,8 +166,10 @@
 
 .file-preview-body {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   overflow: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   scrollbar-width: thin;
@@ -174,36 +180,44 @@
 .file-html-frame {
   flex: 1;
   width: 100%;
-  min-height: 360px;
+  max-width: 100%;
+  min-height: 200px;
   border: 0;
   background: var(--surface);
 }
 
 .file-image-stage {
   flex: 1;
+  min-height: 0;
   display: grid;
   place-items: center;
   padding: 20px;
+  overflow: auto;
   background: var(--surface-dim);
 }
 
 .file-image-view {
   max-width: 100%;
   max-height: 100%;
+  min-width: 0;
   object-fit: contain;
   border-radius: 8px;
 }
 
 .file-doc-prose {
+  min-width: 0;
   padding: 18px 20px 32px;
   font-size: 13.5px;
   line-height: 1.72;
   letter-spacing: -0.006em;
+  overflow-wrap: anywhere;
 }
 
 .file-code-view {
   margin: 0;
   padding: 14px 16px;
+  min-width: 0;
+  max-width: 100%;
   font-family: var(--font-mono);
   font-size: 12px;
   line-height: 1.65;
@@ -211,6 +225,7 @@
   tab-size: 2;
   white-space: pre;
   overflow: auto;
+  overscroll-behavior: contain;
   flex: 1;
   scrollbar-width: thin;
   scrollbar-color: var(--border-strong) transparent;
@@ -231,6 +246,7 @@
   border-bottom: 1px solid var(--border);
   background: color-mix(in srgb, var(--surface-dim) 60%, var(--surface));
   overflow-x: auto;
+  overscroll-behavior-x: contain;
   flex: none;
   scrollbar-width: thin;
 }
@@ -262,8 +278,10 @@
 
 .file-table-scroll {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   overflow: auto;
+  overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--border-strong) transparent;
 }
@@ -322,6 +340,7 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+  overflow-wrap: anywhere;
 }
 
 .file-slide-badge {
@@ -368,4 +387,51 @@
   font-weight: 600;
   color: var(--foreground);
   margin-bottom: 4px;
+}
+
+@container review (max-width: 480px) {
+  .file-preview-bar {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  .file-preview-bar > span:first-child {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .file-image-stage { padding: 12px; }
+  .file-doc-prose { padding: 14px 14px 28px; }
+  .file-code-view { padding: 12px; }
+  .file-slides-deck { padding: 12px; }
+  .file-slide-card { padding: 12px; }
+  .file-table th,
+  .file-table td {
+    max-width: 180px;
+    padding: 6px 8px;
+  }
+}
+
+@media (pointer: coarse), (max-width: 799px) {
+  .files-search-bar {
+    min-height: 44px;
+    padding: 6px 10px;
+  }
+  .files-search-bar [data-slot="button"],
+  .file-preview-bar [data-slot="button"] {
+    min-width: 36px;
+    min-height: 36px;
+  }
+  .files-section-bar { padding: 4px 10px; }
+  .files-section-toggle { min-height: 36px; padding: 6px 8px; }
+  .files-row { min-height: 40px; padding: 8px; }
+  .file-sheet-tab { min-height: 36px; padding: 6px 10px; }
+}
+
+@media (max-width: 799px) {
+  .files-list { max-height: min(32dvh, 220px); }
+  .files-empty { padding: 22px 16px; }
+}
+
+/* Keep iOS Safari from auto-zooming focused form fields (needs >= 16px). */
+@media (pointer: coarse) {
+  .files-pane :is(input:not([type="checkbox"]), textarea, select) { font-size: 16px; }
 }

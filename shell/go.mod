@@ -4,7 +4,7 @@ go 1.27.3
 
 require (
 	github.com/TokenDanceLab/AgentHub/engine v0.0.0
-	github.com/egoist/mygo v1.0.0-beta.18
+	github.com/egoist/mygo v1.0.0-beta.20
 )
 
 require (

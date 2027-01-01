@@ -133,12 +133,12 @@ func CommandHash(commandText string) string {
 }
 
 type rawProjectConfig struct {
-	DefaultEnvMode     string `json:"defaultEnvMode"`
-	DefaultEnvModeSnk  string `json:"default_env_mode"`
+	DefaultEnvMode     string   `json:"defaultEnvMode"`
+	DefaultEnvModeSnk  string   `json:"default_env_mode"`
 	IgnoreRepositories []string `json:"ignoreRepositories"`
 	IgnoreReposSnk     []string `json:"ignore_repositories"`
-	WorktreeSetup      string `json:"worktreeSetup"`
-	WorktreeSetupSnk   string `json:"worktree_setup"`
+	WorktreeSetup      string   `json:"worktreeSetup"`
+	WorktreeSetupSnk   string   `json:"worktree_setup"`
 	Checks             []struct {
 		Name           string   `json:"name"`
 		Command        []string `json:"command"`
@@ -208,12 +208,11 @@ func (a *Adapter) ReadProjectConfig(root string) (*domain.ProjectConfig, error) 
 		if timeout <= 0 {
 			timeout = c.TimeoutSecCam
 		}
-		cmdText := strings.Join(c.Command, "\x00")
 		cfg.Checks = append(cfg.Checks, domain.ProjectCheckConfig{
 			Name:           name,
 			Command:        c.Command,
 			TimeoutSeconds: timeout,
-			CommandHash:    CommandHash(cmdText),
+			CommandHash:    domain.CommandPartsHash(c.Command),
 		})
 	}
 	return cfg, nil

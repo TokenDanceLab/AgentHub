@@ -29,11 +29,13 @@ AgentHub 不强制要求任何语言或固定测试命令。你可以在项目�
 {
   "defaultEnvMode": "worktree",
   "checks": [
-    { "name": "test", "command": "pnpm test" },
-    { "name": "lint", "command": "pnpm lint" }
+    { "name": "test", "command": ["pnpm", "test"] },
+    { "name": "lint", "command": ["pnpm", "lint"] }
   ]
 }
 ```
+
+`command` 使用字符串数组声明，第一项为可执行文件、其余为参数，逐项传给执行器而不经过 shell 拼接。
 
 安全边界：来自仓库文件的命令以你的本机用户权限运行。首次执行某条命令前，工作台会展示完整命令文本，须由你点击 **Approve & run** 明确批准；命令文本发生任何变化都会自动失效并要求重新确认。
 

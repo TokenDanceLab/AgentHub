@@ -143,11 +143,11 @@ export function ExecutionPane({
 
   function sendQueuedNow(item: QueuedTurn) {
     void enqueueAction(async () => {
-      await api.deleteQueuedTurn(thread.thread_id, item.queue_id)
       await api.startRun(thread.thread_id, item.harness_id, item.instruction, item.resume_session, item.runtime_mode, {
         model: item.model || undefined,
         reasoning_effort: item.reasoning_effort || undefined,
       })
+      await api.deleteQueuedTurn(thread.thread_id, item.queue_id)
     })
   }
 

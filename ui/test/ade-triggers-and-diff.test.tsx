@@ -116,7 +116,7 @@ describe('PromptInput interactive triggers', () => {
     // 2. Typing @ triggers file search and Enter inserts mention
     fireEvent.change(textarea, { target: { value: 'inspect @serv', selectionStart: 13 } })
     await waitFor(() => expect(screen.getByRole('listbox', { name: 'Mention workspace file' })).toBeTruthy())
-    expect(screen.getByText('engine/internal/app/service.go')).toBeTruthy()
+    expect(await screen.findByText('engine/internal/app/service.go')).toBeTruthy()
     fireEvent.keyDown(textarea, { key: 'Enter' })
     expect(textarea.value).toBe('inspect @engine/internal/app/service.go ')
 

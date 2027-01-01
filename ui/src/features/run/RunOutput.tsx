@@ -2,8 +2,11 @@ import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { MessageResponse } from '@/components/ai-elements/Message'
 import { WorkGroup } from '@/components/ai-elements/WorkLog'
 import { Button } from '@/components/ui'
+import { i18nStore, translate, useI18n, type MessageKey } from '@/i18n'
 import { api, type Run, type RunItem, type RunOutputPage, type ToolKind } from '@/lib/api'
 import type { DeltaEnvelope, ExecutionPaneProps } from '@/types/workbench'
+
+type Translate = (key: MessageKey, vars?: Record<string, string | number>) => string
 
 function inferLegacyToolKind(call: string): ToolKind {
   const lower = call.trim().toLowerCase()
@@ -17,7 +20,7 @@ function inferLegacyToolKind(call: string): ToolKind {
 // Convert legacy text-trace runs (persisted before items_json existed) into the
 // same structured RunItem[] stream so historical and live runs both render in
 // the bounded, scrollable, auto-collapsing WorkGroup.
-function legacyTextToRunItems(text: string, runId: string, finished: boolean): RunItem[] {
+function legacyTextToRunItems(text: string, runId: string, finished: boolean, t: Translate): RunItem[] {
   const items: RunItem[] = []
   let fence = ''
   let counter = 0
@@ -36,7 +39,7 @@ function legacyTextToRunItems(text: string, runId: string, finished: boolean): R
         items.push({ run_id: runId, item_id: `legacy-msg-${++counter}`, kind: 'message', text: line })
       }
     } else if (match[1] === 'tool_call') {
-      const summary = match[2].trim() || 'Tool call'
+      const summary = match[2].trim() || t('runoutput.toolCall')
       items.push({
         run_id: runId,
         item_id: `legacy-tool-${++counter}`,
@@ -59,7 +62,7 @@ function legacyTextToRunItems(text: string, runId: string, finished: boolean): R
           item_id: `legacy-tool-${++counter}`,
           kind: 'tool',
           tool_kind: 'execute',
-          title: 'Tool output',
+          title: t('runoutput.toolOutput'),
           status: failed ? 'failed' : 'completed',
           output_preview: result,
         })
@@ -136,6 +139,7 @@ export function RunOutput(props: Props) {
 }
 
 function OutputStream({ run, liveDelta, online, onError, finished, previous }: Props & { finished: boolean }) {
+  const { t, locale } = useI18n()
   const id = run.run_id
   const [output, setOutput] = useState<RunOutputPage>()
   const [failed, setFailed] = useState(false)
@@ -189,7 +193,7 @@ function OutputStream({ run, liveDelta, online, onError, finished, previous }: P
           newestDuringRead = 0
           const page = await api.output(id, after, controller.signal)
           if (controller.signal.aborted) return
-          if (page.run_id !== id) throw new Error('Output does not match the selected run.')
+          if (page.run_id !== id) throw new Error(translate(i18nStore.getState().locale, 'runoutput.mismatch'))
           if (page.unavailable) {
             receive.current = null
             setOutput(page)
@@ -198,7 +202,7 @@ function OutputStream({ run, liveDelta, online, onError, finished, previous }: P
           const next = Number(page.next_cursor || 0)
           const base = after && !page.reset ? current : undefined
           if (!Number.isSafeInteger(next) || next < (base ? cursor : 0)) {
-            throw new Error('Invalid run output cursor.')
+            throw new Error(translate(i18nStore.getState().locale, 'runoutput.invalidCursor'))
           }
           const chunk = base && next === cursor ? '' : page.content
           const nextItems = page.items?.length ? page.items : base?.items
@@ -251,18 +255,18 @@ function OutputStream({ run, liveDelta, online, onError, finished, previous }: P
   const unifiedItems = useMemo(() => {
     if (output?.items?.length) return output.items
     if (!text) return null
-    return legacyTextToRunItems(text, id, finished)
-  }, [output?.items, text, id, finished])
+    return legacyTextToRunItems(text, id, finished, (key, vars) => translate(locale, key, vars))
+  }, [output?.items, text, id, finished, locale])
   const segments = useMemo(() => (unifiedItems ? groupRunItems(unifiedItems) : []), [unifiedItems])
   const hasContent = segments.length > 0
-  let empty = finished ? 'No output recorded.' : 'Waiting for output…'
-  if (!output) empty = online ? 'Loading output…' : 'Output offline.'
-  if (output?.unavailable) empty = 'Output unavailable for this run.'
+  let empty = finished ? t('runoutput.emptyFinished') : t('runoutput.emptyWaiting')
+  if (!output) empty = online ? t('runoutput.loading') : t('runoutput.offline')
+  if (output?.unavailable) empty = t('runoutput.unavailable')
 
   return (
-    <div aria-label={previous ? 'Earlier output' : 'Run output'} className="turn-output">
-      {output?.truncated && <p className="text-xs text-warning">Earlier output was truncated.</p>}
-      {failed && <Button size="sm" disabled={!online} onClick={() => setRetry(n => n + 1)}>Retry output</Button>}
+    <div aria-label={previous ? t('runoutput.earlierLabel') : t('runoutput.runLabel')} className="turn-output">
+      {output?.truncated && <p className="text-xs text-warning">{t('runoutput.truncated')}</p>}
+      {failed && <Button size="sm" disabled={!online} onClick={() => setRetry(n => n + 1)}>{t('runoutput.retry')}</Button>}
       {!hasContent && !failed && <p className="text-muted-foreground">{empty}</p>}
       {segments.map((seg, idx) => {
         if (seg.kind === 'work') {

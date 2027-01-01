@@ -115,8 +115,10 @@ export function createEngineClient(getConfig: () => Readonly<TransportConfig>) {
       request<{ ok: boolean }>('projects/' + enc(projectId), { method: 'DELETE' }),
     initProjectGit: (projectId: string) =>
       request<Project>('projects/' + enc(projectId) + '/git-init', { body: {} }),
-    approveProjectCommand: (projectId: string, command_text: string) =>
-      request<Project>('projects/' + enc(projectId) + '/approve-command', { body: { command_text } }),
+    approveProjectCommand: (projectId: string, command: string | string[]) =>
+      request<Project>('projects/' + enc(projectId) + '/approve-command', {
+        body: Array.isArray(command) ? { command_parts: command } : { command },
+      }),
     createThread: (input: CreateThreadInput) =>
       request<{ thread: Thread; run: Run | null }>('threads', { body: input }),
     updateThread: (threadId: string, input: UpdateThreadInput) =>

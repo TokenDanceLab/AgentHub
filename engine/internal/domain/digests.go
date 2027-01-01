@@ -6,12 +6,19 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math"
+	"strings"
 )
 
 // CommandHash computes the canonical SHA-256 digest of a repo-declared command string.
 func CommandHash(commandText string) string {
 	h := sha256.Sum256([]byte(commandText))
 	return hex.EncodeToString(h[:])
+}
+
+// CommandPartsHash computes the canonical digest of an argv command, matching
+// how repo-declared checks in agenthub.json are hashed.
+func CommandPartsHash(parts []string) string {
+	return CommandHash(strings.Join(parts, "\x00"))
 }
 
 func appendLengthPrefixed(dst []byte, s string) []byte {

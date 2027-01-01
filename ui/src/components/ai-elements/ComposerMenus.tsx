@@ -1,4 +1,5 @@
 import { FileCode2, Slash } from 'lucide-react'
+import { useI18n } from '@/i18n'
 import type { SlashAction } from './composerTriggers'
 
 export function ComposerMenus({
@@ -20,12 +21,13 @@ export function ComposerMenus({
   onSelectMention: (filePath: string) => void
   onSelectSlash: (cmd: SlashAction) => void
 }) {
+  const { t } = useI18n()
   return (
     <>
       {showMentionMenu && (
-        <div className="composer-menu" role="listbox" aria-label="Mention workspace file">
+        <div className="composer-menu" role="listbox" aria-label={t('composer.mentionMenuLabel')}>
           {mentionLoading && !mentionFiles.length ? (
-            <div className="composer-menu-empty">Searching workspace files…</div>
+            <div className="composer-menu-empty">{t('composer.searchingFiles')}</div>
           ) : (
             mentionFiles.slice(0, 10).map((filePath, idx) => (
               <button
@@ -49,7 +51,7 @@ export function ComposerMenus({
       )}
 
       {showSlashMenu && (
-        <div className="composer-menu" role="listbox" aria-label="Slash commands">
+        <div className="composer-menu" role="listbox" aria-label={t('composer.slashMenuLabel')}>
           {matchedSlash.map((cmd, idx) => (
             <button
               key={cmd.id}

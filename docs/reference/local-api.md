@@ -28,7 +28,7 @@ GET 不带正文。JSON 正文最多 1 MiB，提交单个对象，拒绝未知�
 | `GET /v2/harnesses` | `{"harnesses":[…]}`，列出[运行器配置](harnesses.md)。 |
 | `GET /v2/threads/{id}/diff` | 实时计算工作区 Diff（含未跟踪文件）。多仓项目支持 `?repo=<rel_path>`，分页支持 `?cursor=…`。200 返回 `LiveDiffResult`。 |
 | `GET /v2/threads/{id}/files` | 列出并模糊筛选线程工作区内的相对文件路径（`?q=…&limit=…`，Git 仓库自动遵循 `.gitignore`），用于 `@file` 引用与工作区文件浏览器。 |
-| `GET /v2/threads/{id}/file` | 读取并预览线程工作区内受 `pathguard` 保护的文件（`?path=…` 返回结构化 JSON 预览，支持 Markdown、交互式 HTML、代码、CSV/TSV、`.docx`/`.xlsx`/`.pptx`、PDF 与图片元信息；追加 `&raw=1` 以 `nosniff` + `sandbox` CSP 安全返回原始字节流）。 |
+| `GET /v2/threads/{id}/file` | 读取并预览线程工作区内受 `pathguard` 保护的文件（`?path=…` 返回结构化 JSON 预览，支持 Markdown、交互式 HTML、代码、CSV/TSV、`.docx`/`.xlsx`/`.pptx`、PDF 与图片元信息；追加 `&raw=1` 或访问 `/v2/threads/{id}/files/raw?path=…` 以 `nosniff` + `sandbox` CSP 安全返回原始字节流；对 `.html`/`.htm` 追加 `&preview=html` 时下发 `sandbox allow-scripts` CSP 以在独立 opaque origin 沙箱内允许内联脚本与样式）。 |
 | `POST /v2/threads/{id}/attachments` | 通过 `multipart/form-data`（字段名 `file`，单文件上限 16 MiB）上传图片或文件附件至引擎独立附件库 `<data_dir>/attachments/<scope_id>/`（不修改用户工作目录，运行轮次自动授予 T0 只读权限），201 返回 `WorkspaceAttachment`（含 `path` 与 `storage_name`）。 |
 | `GET /v2/threads/{id}/attachments/{name}` | 以 `nosniff` + `sandbox` CSP 安全读取该会话已上传的附件原始字节流。 |
 | `GET /v2/projects/{id}/files` | 列出并模糊筛选项目根目录内的相对文件路径（`?q=…&limit=…`），用于新建草稿线程时的 `@file` 引用。 |
@@ -50,7 +50,7 @@ GET 不带正文。JSON 正文最多 1 MiB，提交单个对象，拒绝未知�
 | `PATCH /v2/projects/{id}` | `name?`、`pinned?`、`state?`、`settings?` | 200 `Project` |
 | `DELETE /v2/projects/{id}` | 空 | 200 `{"ok":true}`（软归档，不删磁盘文件） |
 | `POST /v2/projects/{id}/git-init` | 空，将普通文件夹初始化为 Git 仓库 | 200 `Project` |
-| `POST /v2/projects/{id}/approve-command` | `command_text`，批准 `agenthub.json` 中的检查或 setup 命令 | 200 `Project` |
+| `POST /v2/projects/{id}/approve-command` | `command_parts`（推荐，字符串数组，与 `agenthub.json` 逐项 argv 一致）或 `command` / `command_text`（单字符串兼容），批准 `agenthub.json` 中的检查或 setup 命令 | 200 `Project` |
 | `POST /v2/threads` | `project_id?`（空则自动使用 Scratch）、`title?`、`goal?`、`env_mode?`、`runtime_mode?`、`model?`、`reasoning_effort?`、`target_branch?`、`start_run?`、`harness_id?`、`instruction?` | 201 `{thread, run}` |
 | `PATCH /v2/threads/{id}` | `title?`、`state?`、`runtime_mode?`、`model?`、`reasoning_effort?` | 200 `Thread` |
 | `DELETE /v2/threads/{id}` | 可选 `?force=true`。脏 Worktree 默认返回 `409 WORKSPACE_DIRTY` | 200 `{"ok":true}` |

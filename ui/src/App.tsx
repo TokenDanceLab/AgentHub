@@ -43,7 +43,13 @@ export function App() {
         : { status: 'disconnected', reason: 'expired', error: '' },
     )
   }, [])
-  const [dark, setDark] = useState(() => localStorage.getItem('agenthub.theme') !== 'light')
+  const [dark, setDark] = useState(() => {
+    try {
+      return localStorage.getItem('agenthub.theme') !== 'light'
+    } catch {
+      return true
+    }
+  })
   const themeMounted = useRef(false)
 
   useEffect(() => {
@@ -53,7 +59,11 @@ export function App() {
       root.classList.add('no-transitions')
     }
     root.dataset.theme = mode
-    localStorage.setItem('agenthub.theme', mode)
+    try {
+      localStorage.setItem('agenthub.theme', mode)
+    } catch {
+      // Sandboxed hosts can deny storage; the in-memory theme still applies.
+    }
     const meta = document.querySelector('meta[name="color-scheme"]')
     if (meta) meta.setAttribute('content', mode)
     if (themeMounted.current) {

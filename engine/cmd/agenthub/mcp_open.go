@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"net/http"
@@ -23,15 +22,14 @@ import (
 )
 
 func runOpenCLI(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("open", flag.ContinueOnError)
-	fs.SetOutput(stderr)
+	fs := newFlagSet("open", "open [--data-dir <dir>] [--print-only]")
 	dataDir := fs.String("data-dir", defaultDataDir(), "engine data directory")
 	printOnly := fs.Bool("print-only", false, "print one-time login URL without launching a browser")
-	if err := fs.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return 0
-		}
-		return 2
+	if code, ok := parseFlags(fs, args, stdout, stderr); !ok {
+		return code
+	}
+	if code := rejectPositional("open", fs, stderr); code != 0 {
+		return code
 	}
 	rt, err := loadRuntime(*dataDir)
 	if err != nil {
@@ -70,7 +68,10 @@ func requestPairURL(ctx context.Context, rt runtimeInfo) (string, error) {
 		return "", err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	if err != nil {
+		return "", fmt.Errorf("read pair-code response: %w", err)
+	}
 	if resp.StatusCode != http.StatusCreated {
 		return "", decodeHTTPError(resp.StatusCode, raw)
 	}
@@ -104,17 +105,17 @@ func openBrowserURL(target string) error {
 }
 
 func runMCPCLI(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("mcp", flag.ContinueOnError)
-	fs.SetOutput(stderr)
+	fs := newFlagSet("mcp", "mcp --thread <thread-id> [--data-dir <dir>]")
 	dataDir := fs.String("data-dir", defaultDataDir(), "engine data directory")
-	threadID := fs.String("thread", "", "bound thread ID")
-	if err := fs.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return 0
-		}
-		return 2
+	threadID := fs.String("thread", "", "bound thread ID (required)")
+	if code, ok := parseFlags(fs, args, stdout, stderr); !ok {
+		return code
 	}
-	if strings.TrimSpace(*threadID) == "" {
+	if code := rejectPositional("mcp", fs, stderr); code != 0 {
+		return code
+	}
+	thread := strings.TrimSpace(*threadID)
+	if thread == "" {
 		_, _ = fmt.Fprintln(stderr, "mcp requires --thread <thread-id>")
 		return 2
 	}
@@ -123,7 +124,7 @@ func runMCPCLI(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 		_, _ = fmt.Fprintf(stderr, "%v\n", err)
 		return 1
 	}
-	srv, err := mcp.NewServer(*threadID, newHTTPMCPClient(rt))
+	srv, err := mcp.NewServer(thread, newHTTPMCPClient(rt))
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "init mcp: %v\n", err)
 		return 1

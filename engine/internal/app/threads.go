@@ -268,7 +268,11 @@ func (s *Service) threadRef(ctx context.Context, t domain.Thread) (domain.Worktr
 }
 
 func (s *Service) dispatchNextQueued(threadID string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	s.dispatchNextQueuedWithin(threadID, 15*time.Second)
+}
+
+func (s *Service) dispatchNextQueuedWithin(threadID string, timeout time.Duration) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	item, ok, err := s.store.PopNextQueuedTurn(ctx, threadID)
 	if err != nil || !ok {
@@ -286,7 +290,10 @@ func (s *Service) dispatchNextQueued(threadID string) {
 	})
 	if err != nil {
 		// Restore the queued prompt if auto-dispatch could not start (e.g., race or offline harness).
-		_, _ = s.store.EnqueueTurn(ctx, item)
+		// The dispatch context may have expired, so re-enqueue under a fresh deadline.
+		requeueCtx, requeueCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		_, _ = s.store.EnqueueTurn(requeueCtx, item)
+		requeueCancel()
 		s.publish(domain.LiveEvent{Kind: "change", EventType: "thread.queue_updated", ThreadID: threadID})
 	}
 }

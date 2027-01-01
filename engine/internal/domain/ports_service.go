@@ -62,8 +62,10 @@ type UpdateProjectInput struct {
 }
 
 type ApproveCommandInput struct {
-	ProjectID   string `json:"project_id,omitempty"`
-	CommandText string `json:"command_text"`
+	ProjectID    string   `json:"project_id,omitempty"`
+	CommandText  string   `json:"command_text,omitempty"`
+	Command      string   `json:"command,omitempty"`
+	CommandParts []string `json:"command_parts,omitempty"`
 }
 
 type CreateThreadInput struct {

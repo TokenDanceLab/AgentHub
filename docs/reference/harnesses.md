@@ -48,9 +48,9 @@ AgentHub 用 Profile 描述如何启动本机运行器，用驱动处理协议�
 
 ## 按需探测、模型发现与续接
 
-引擎启动时不主动拉起任何运行器子进程。`GET /v2/snapshot` 仅做无进程派生的 `PATH` 可执行文件检查（`harness_installed`），配合 `environment.settings.enabled_harnesses` 让用户按需接入和启用运行器。
+引擎启动时不主动拉起任何运行器子进程。`GET /v2/snapshot` 仅做无进程派生的 `PATH` 可执行文件检查（`harness_installed`），并即时从本地配置文件（如 `~/.codex/config.toml`、`~/.claude/settings.json`、`~/.config/opencode/opencode.json`、`~/.pi/agent/models.json`）与数据目录磁盘缓存 `harness-probe-cache.json` 回填 `harness_status`（只保存模型、思考强度、版本、探测时间等非密目录字段），配合 `environment.settings.enabled_harnesses` 让用户按需接入和启用运行器。
 
-仅当用户在模型选择器中点选某个运行器，或在 Agents 面板中点击单条检查时，前端才对单个运行器调用 `POST /v2/harnesses/{id}/probe`，引擎经 [ProviderAdapter](../../engine/internal/harness/provider.go) 汇总本地配置文件回退发现（如 `~/.codex/config.toml`、`~/.claude/settings.json`、`~/.config/opencode/opencode.json`、`~/.pi/agent/models.json`）并统一归一化为驼峰模型显示名与厂商标识（`vendor`）后缓存至内存并随快照返回（`harness_status`）：
+查看或选中单个已安装运行器时，前端自动对它调用一次 `POST /v2/harnesses/{id}/probe`：在 Agents 面板打开或切换当前查看的运行器时按单个运行器触发，在模型选择器中点选某个运行器时同理，从不批量探测未查看的兄弟运行器；面板中的「检查 / 重新检查」可随时手动重探。引擎经 [ProviderAdapter](../../engine/internal/harness/provider.go) 汇总本地配置回退与进程发现，并统一归一化为驼峰模型显示名与厂商标识（`vendor`），缓存至内存、持久化到 `harness-probe-cache.json` 且随快照返回（`harness_status`）。命中本地配置或磁盘缓存的条目会标出「已从本地配置加载」或「已缓存 · {age}」，无需先等待子进程：
 
 - **CLI 探测**：只解析可执行文件；对 `pi` 由 [内置适配器](../../engine/internal/harness/providers_builtin.go) 读取本地 `settings.json` / `models.json` 并暴露思考强度等级（`off` / `minimal` / `low` / `medium` / `high` / `xhigh`），运行轮次时通过 `--model` 与 `--thinking` 透传。
 - **ACP 探测与模型发现**：在临时目录启动单次进程（带该 Profile 显式声明的 `auth_env_keys`），执行 `initialize` 协商能力，并尝试打开临时会话（若返回 JSON-RPC `-32000` 且对端声明 `authMethods`，尝试非交互 `authenticate` 后重试一次）以解析 `configOptions` 中的模型列表（`category="model"`）与思考强度（`category="thought_level"` / `"thinking"`）；若对端声明 `sessionCapabilities.close`，随即关闭临时会话释放资源。若仍需登录，`available` 为 `true` 且 `auth_required` 为 `true`，提示用户先在终端完成对应登录（如 `claude login`、`codex login`、`agy acp --login`）。

@@ -53,6 +53,7 @@ export function ProjectSettings({
           worktree_root: projWorktreeRoot.trim(),
           branch_prefix: projBranchPrefix.trim(),
           default_branch: projDefaultBranch.trim(),
+          ignore_repositories: project.settings?.ignore_repositories,
         },
       })
       setSaved(true)

@@ -80,33 +80,34 @@ function firstLine(text?: string): string {
   return line.trim()
 }
 
-function toolDisplay(item: RunItem): { verb: string; target: string; isMono: boolean } {
+function toolDisplay(item: RunItem, t: Translate): { verb: string; target: string; isMono: boolean } {
   const path = item.paths?.length
     ? item.paths.length === 1
       ? item.paths[0]
       : `${item.paths[0]} (+${item.paths.length - 1})`
     : ''
   if (item.tool_kind === 'execute') {
-    return { verb: '', target: item.command || item.title || 'Command', isMono: true }
+    return { verb: '', target: item.command || item.title || t('worklog.command'), isMono: true }
   }
   if (item.tool_kind === 'read') {
-    return { verb: 'Read', target: path || item.title || 'file', isMono: !!path }
+    return { verb: t('worklog.verbRead'), target: path || item.title || t('worklog.file'), isMono: !!path }
   }
   if (item.tool_kind === 'edit') {
-    return { verb: '', target: path || item.title || 'Edit file', isMono: !!path }
+    return { verb: '', target: path || item.title || t('worklog.editFile'), isMono: !!path }
   }
   if (item.tool_kind === 'search') {
-    return { verb: 'Search', target: path || item.title || 'workspace', isMono: !!path }
+    return { verb: t('worklog.verbSearch'), target: path || item.title || t('worklog.workspace'), isMono: !!path }
   }
-  return { verb: '', target: path || item.command || item.title || 'Tool call', isMono: !!(path || item.command) }
+  return { verb: '', target: path || item.command || item.title || t('worklog.toolCall'), isMono: !!(path || item.command) }
 }
 
 function WorkRow({ item }: { item: RunItem }) {
+  const { t } = useI18n()
   const [expanded, setExpanded] = useState(false)
 
   if (item.kind === 'reasoning') {
     const text = (item.text ?? '').trim()
-    const preview = firstLine(text) || 'Thinking…'
+    const preview = firstLine(text) || t('worklog.thinking')
     const expandable = text.length > preview.length || text.length > 100
     return (
       <div className="worklog-item" data-kind="reasoning">
@@ -134,7 +135,7 @@ function WorkRow({ item }: { item: RunItem }) {
 
   const failed = item.status === 'failed'
   const running = item.status === 'running'
-  const { verb, target, isMono } = toolDisplay(item)
+  const { verb, target, isMono } = toolDisplay(item, t)
   const detailText = [item.command && item.tool_kind !== 'execute' ? `$ ${item.command}` : '', item.output_preview ?? '']
     .filter(Boolean)
     .join('\n')
@@ -162,9 +163,9 @@ function WorkRow({ item }: { item: RunItem }) {
         onClick={() => expandable && setExpanded(v => !v)}
       >
         {running ? (
-          <LoaderCircle size={13} className="worklog-icon text-primary motion-safe:animate-spin" aria-label="Running"/>
+          <LoaderCircle size={13} className="worklog-icon text-primary motion-safe:animate-spin" aria-label={t('worklog.statusRunning')}/>
         ) : failed ? (
-          <CircleAlert size={13} className="worklog-icon text-destructive" aria-label="Failed"/>
+          <CircleAlert size={13} className="worklog-icon text-destructive" aria-label={t('worklog.statusFailed')}/>
         ) : (
           <Icon size={14} className="worklog-icon text-subtle-foreground" aria-hidden="true"/>
         )}

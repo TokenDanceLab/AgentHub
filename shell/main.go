@@ -34,19 +34,37 @@ func webOrigin() string {
 
 func parseLoopbackDevURL(raw string) (string, string, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || u.Scheme != "http" || u.User != nil || u.Port() == "" {
+	if err != nil || !strings.EqualFold(u.Scheme, "http") || u.Opaque != "" || u.User != nil || u.Port() == "" {
 		return "", "", errors.New("--dev-url must be a loopback http://127.0.0.1:<port> or http://localhost:<port> URL")
 	}
 	host := strings.ToLower(u.Hostname())
 	if host != "127.0.0.1" && host != "localhost" {
 		return "", "", errors.New("--dev-url only permits loopback hosts (127.0.0.1 or localhost)")
 	}
-	origin := "http://" + u.Host
-	target := origin + "/"
-	if u.Path != "" && u.Path != "/" {
-		target = origin + u.Path
+	origin := "http://" + strings.ToLower(u.Host)
+	target := origin + u.RequestURI()
+	if u.Fragment != "" {
+		target += "#" + u.EscapedFragment()
 	}
 	return target, origin, nil
+}
+
+const (
+	windowDefaultWidth  = 1360
+	windowDefaultHeight = 880
+	windowMinWidth      = 800
+	windowMinHeight     = 580
+)
+
+func fitWindowSize(workWidth, workHeight int) (int, int) {
+	width, height := windowDefaultWidth, windowDefaultHeight
+	if workWidth > 0 {
+		width = min(width, workWidth)
+	}
+	if workHeight > 0 {
+		height = min(height, workHeight)
+	}
+	return max(width, windowMinWidth), max(height, windowMinHeight)
 }
 
 func start(ctx context.Context, fs *flag.FlagSet, args []string) (*HostService, error) {
@@ -87,6 +105,7 @@ func start(ctx context.Context, fs *flag.FlagSet, args []string) (*HostService, 
 		open:           mygo.Shell.OpenExternal,
 		openDir:        openOSDirectory,
 		openTerm:       openOSTerminal,
+		notify:         showNativeNotification,
 		demo:           *demo,
 	}
 	if *demo {
@@ -124,6 +143,9 @@ func run() (err error) {
 	}
 	defer func() { err = errors.Join(err, h.Shutdown(nil)) }()
 	mygo.App.SetName("AgentHub")
+	if h.dataDir != "" {
+		mygo.App.SetWindowStateStore(newWindowStateStore(h.dataDir))
+	}
 	mygo.SetFrontend(embedded.UIFS())
 	mygo.BindAs("HostService", h)
 	mygo.App.WhenReady(func() {
@@ -131,8 +153,10 @@ func run() (err error) {
 		if h.launchURL != "" {
 			startURL = h.launchURL
 		}
+		workArea := mygo.Screen.PrimaryDisplay().WorkArea
+		width, height := fitWindowSize(workArea.Width, workArea.Height)
 		w := mygo.NewWindow(mygo.WindowOptions{
-			Title: "AgentHub", URL: startURL, Width: 1360, Height: 880, MinWidth: 800, MinHeight: 580,
+			Title: "AgentHub", URL: startURL, Width: width, Height: height, MinWidth: windowMinWidth, MinHeight: windowMinHeight,
 			Frameless: true, BackgroundColor: "#1a1a20", StateKey: "main",
 		})
 		w.Page().OnWillNavigate(func(e *mygo.NavigateEvent) {
@@ -146,7 +170,7 @@ func run() (err error) {
 			}
 			return nil
 		})
-		setupTray(w, watchRenderer(w))
+		setupTray(w, watchRenderer(w, startURL))
 	})
 	return mygo.App.Run()
 }

@@ -9,67 +9,121 @@ import (
 	"strings"
 )
 
-func openOSDirectory(dir string) error {
-	clean := filepath.Clean(strings.TrimSpace(dir))
-	if clean == "" {
-		return errors.New("directory path is required")
+func existingDir(dir string) (string, error) {
+	if strings.TrimSpace(dir) == "" {
+		return "", errors.New("directory path is required")
 	}
-	info, err := os.Stat(clean)
+	abs, err := filepath.Abs(filepath.Clean(dir))
+	if err != nil {
+		return "", errors.New("directory does not exist")
+	}
+	info, err := os.Stat(abs)
 	if err != nil || !info.IsDir() {
-		return errors.New("directory does not exist")
+		return "", errors.New("directory does not exist")
 	}
-	var cmd *exec.Cmd
-	switch runtime.GOOS {
+	return abs, nil
+}
+
+func startDetached(cmd *exec.Cmd) error {
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	// Reap the child so launchers like explorer.exe, open and xdg-open do not
+	// linger as zombies on Unix or keep handles open on Windows.
+	go func() { _ = cmd.Wait() }()
+	return nil
+}
+
+func openOSDirectory(dir string) error {
+	clean, err := existingDir(dir)
+	if err != nil {
+		return err
+	}
+	cmd, err := directoryCommand(runtime.GOOS, clean)
+	if err != nil {
+		return err
+	}
+	return startDetached(cmd)
+}
+
+func directoryCommand(goos, dir string) (*exec.Cmd, error) {
+	switch goos {
 	case "windows":
-		// #nosec G204 -- clean is verified against the engine's authorized workspace allowlist.
-		cmd = exec.Command("explorer.exe", clean)
+		// #nosec G204 -- dir is verified against the engine's authorized workspace allowlist.
+		return exec.Command("explorer.exe", dir), nil
 	case "darwin":
-		// #nosec G204 -- clean is verified against the engine's authorized workspace allowlist.
-		cmd = exec.Command("open", clean)
+		// #nosec G204 -- dir is verified against the engine's authorized workspace allowlist.
+		return exec.Command("open", dir), nil
 	default:
-		// #nosec G204 -- clean is verified against the engine's authorized workspace allowlist.
-		cmd = exec.Command("xdg-open", clean)
+		// #nosec G204 -- dir is verified against the engine's authorized workspace allowlist.
+		return exec.Command("xdg-open", dir), nil
 	}
-	return cmd.Start()
 }
 
 func openOSTerminal(dir string) error {
-	clean := filepath.Clean(strings.TrimSpace(dir))
-	if clean == "" {
-		return errors.New("directory path is required")
+	clean, err := existingDir(dir)
+	if err != nil {
+		return err
 	}
-	info, err := os.Stat(clean)
-	if err != nil || !info.IsDir() {
-		return errors.New("directory does not exist")
+	cmd, err := terminalCommand(runtime.GOOS, clean, exec.LookPath)
+	if err != nil {
+		return err
 	}
-	switch runtime.GOOS {
-	case "windows":
-		if wt, err := exec.LookPath("wt.exe"); err == nil {
-			// #nosec G204 -- clean is verified against the engine's authorized workspace allowlist.
-			return exec.Command(wt, "-d", clean).Start()
-		}
-		shell := "powershell.exe"
-		if pwsh, err := exec.LookPath("pwsh.exe"); err == nil {
-			shell = pwsh
-		}
-		// #nosec G204 -- clean is verified against the engine's authorized workspace allowlist; no shell command string.
-		cmd := exec.Command(shell, "-NoExit")
-		cmd.Dir = clean
-		return cmd.Start()
+	return startDetached(cmd)
+}
+
+type terminalCandidate struct {
+	bin  string
+	args []string
+}
+
+func terminalCandidates(goos, dir string) []terminalCandidate {
+	switch goos {
 	case "darwin":
-		// #nosec G204 -- clean is verified against the engine's authorized workspace allowlist.
-		return exec.Command("open", "-a", "Terminal", clean).Start()
-	default:
-		for _, candidate := range [][]string{
-			{"x-terminal-emulator", "--working-directory", clean},
-			{"gnome-terminal", "--working-directory", clean},
-			{"konsole", "--workdir", clean},
-		} {
-			if bin, err := exec.LookPath(candidate[0]); err == nil {
-				// #nosec G204 -- fixed terminal binary and verified directory argument.
-				return exec.Command(bin, candidate[1:]...).Start()
-			}
+		return []terminalCandidate{{bin: "open", args: []string{"-a", "Terminal", dir}}}
+	case "windows":
+		var out []terminalCandidate
+		// Windows Terminal splits its command line on ';'. A directory name may
+		// legally contain one, so fall back to PowerShell (cmd.Dir only) instead
+		// of letting it parse a second command.
+		if !strings.ContainsAny(dir, ";") {
+			out = append(out, terminalCandidate{bin: "wt.exe", args: []string{"-d", dir}})
 		}
-		return errors.New("no supported system terminal found")
+		out = append(out,
+			terminalCandidate{bin: "pwsh.exe", args: []string{"-NoExit"}},
+			terminalCandidate{bin: "powershell.exe", args: []string{"-NoExit"}},
+		)
+		return out
+	default:
+		return []terminalCandidate{
+			{bin: "x-terminal-emulator", args: []string{"--working-directory", dir}},
+			{bin: "gnome-terminal", args: []string{"--working-directory", dir}},
+			{bin: "konsole", args: []string{"--workdir", dir}},
+			{bin: "xfce4-terminal", args: []string{"--working-directory", dir}},
+			{bin: "kitty", args: []string{"--directory", dir}},
+			{bin: "alacritty", args: []string{"--working-directory", dir}},
+			{bin: "foot", args: []string{"--working-directory", dir}},
+			{bin: "xterm"},
+		}
 	}
+}
+
+func terminalCommand(goos, dir string, lookPath func(string) (string, error)) (*exec.Cmd, error) {
+	for _, candidate := range terminalCandidates(goos, dir) {
+		bin, err := lookPath(candidate.bin)
+		if err != nil {
+			continue
+		}
+		// #nosec G204 -- fixed terminal binary and verified directory argument; no shell command string.
+		cmd := exec.Command(bin, candidate.args...)
+		cmd.Dir = dir
+		return cmd, nil
+	}
+	if goos == "windows" {
+		return nil, errors.New("no supported system terminal found")
+	}
+	if goos == "darwin" {
+		return nil, errors.New("system terminal unavailable")
+	}
+	return nil, errors.New("no supported system terminal found")
 }

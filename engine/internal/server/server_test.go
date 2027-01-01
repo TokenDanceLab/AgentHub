@@ -25,6 +25,8 @@ type fakeService struct {
 	events       chan domain.LiveEvent
 	subscribed   chan context.Context
 	subscribeErr error
+	resolve      func(rel string) (string, string, int64, error)
+	approved     *domain.ApproveCommandInput
 }
 
 func (*fakeService) GetHealth(_ context.Context) (domain.HealthStatus, error) {
@@ -57,7 +59,10 @@ func (*fakeService) InitProjectGit(_ context.Context, id string) (domain.Project
 	return domain.Project{ProjectID: id, Vcs: domain.ProjectVcs{Kind: domain.VcsKindGit}}, nil
 }
 
-func (*fakeService) ApproveProjectCommand(_ context.Context, in domain.ApproveCommandInput) (domain.Project, error) {
+func (f *fakeService) ApproveProjectCommand(_ context.Context, in domain.ApproveCommandInput) (domain.Project, error) {
+	if f.approved != nil {
+		*f.approved = in
+	}
 	return domain.Project{ProjectID: in.ProjectID}, nil
 }
 
@@ -91,7 +96,10 @@ func (*fakeService) ReadFilePreview(_ context.Context, _, _, relPath string) (do
 	return domain.WorkspaceFilePreview{Path: relPath, Kind: domain.FilePreviewText, MimeType: "text/plain; charset=utf-8", Text: "ok"}, nil
 }
 
-func (*fakeService) ResolveWorkspaceFile(_ context.Context, _, _, _ string) (string, string, int64, error) {
+func (f *fakeService) ResolveWorkspaceFile(_ context.Context, _, _, rel string) (string, string, int64, error) {
+	if f.resolve != nil {
+		return f.resolve(rel)
+	}
 	return "", "", 0, domain.NewError(domain.ErrCodeNotFound, "not found")
 }
 
@@ -500,7 +508,7 @@ func TestRequestBounds(t *testing.T) {
 	}
 	for path, body := range map[string]string{
 		"/v2/runs/r/cancel":         `{"extra":1}`,
-		"/v2/threads/w/runs":          `{"thread_id":"other"}`,
+		"/v2/threads/w/runs":        `{"thread_id":"other"}`,
 		"/v2/interactions/i/decide": `{"interaction_id":"other"}`,
 		"/v2/deliveries":            `{"op":"unknown"}`,
 	} {

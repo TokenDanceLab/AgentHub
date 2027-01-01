@@ -9,13 +9,14 @@
 | 启动 | `agenthub serve` 提供同源页面，用户兑换一次性链接 | [shell/main.go](../../shell/main.go) 以 GUI 子系统（Windows `-ldflags "-H=windowsgui"`，经 [gen-win-syso.py](../../scripts/release/gen-win-syso.py) 嵌入图标与 `VS_VERSIONINFO`，无黑框控制台）启动同进程引擎并加载内嵌页面 `mygo://localhost/`；开发期支持 `--dev-url` 直连 Vite 热更新 |
 | 连接 | 使用同源 Cookie，写请求（`POST/PATCH/DELETE`）附加 CSRF 头 | `HostService.Bootstrap` 提供当前引擎 URL、Bearer 和演示状态。Windows WebView2 的 HTTP Origin 为 `http://mygo.localhost` |
 | 目录授权 | `--allow` 可重复指定任意可登记根目录 | `PickProjectDirectory` 弹出系统目录选择器，将用户选择的任意文件夹加入授权范围并注册为 `Project`；`PickDirectory` 用于选择自定义 Worktree 根目录 |
-| 逃生舱 | 路径复制 | `OpenDirectory` 与 `OpenTerminal` 经受控白名单校验（仅允许已授权项目或受管 Worktree 目录，无 shell 拼接注入）直接拉起系统文件管理器与终端 |
+| 逃生舱 | 路径复制 | `OpenDirectory` 与 `OpenTerminal` 经受控白名单校验（仅允许已授权项目或受管 Worktree 目录，无 shell 拼接注入）直接拉起系统文件管理器与终端；`OpenDataDir` 打开应用数据目录，`Notify` 发送原生系统通知 |
 | 演示 | `agenthub demo` 在独立临时目录启动 | 应用内可随时切换临时演示引擎，也可用 `--demo` 直接启动独立演示 |
 
 ## 桌面宿主 IPC 边界
 
-[HostService](../../shell/host.go) 与 [escape.go](../../shell/escape.go) 对来自页面的连接、目录选择、原生打开目录/终端、演示切换、外链及草稿操作严格核对调用页来源。只信任无用户信息、主机为 `localhost` 的 `mygo` 页面；窗口拦截离开该来源的导航；外链仅接受无内嵌凭据的 HTTPS URL。
+[HostService](../../shell/host.go) 与 [escape.go](../../shell/escape.go) 对来自页面的连接、目录选择、原生打开目录/终端、数据目录、系统通知、演示切换、外链及草稿操作严格核对调用页来源。只信任无用户信息、主机为 `localhost` 的 `mygo` 页面；窗口拦截离开该来源的导航；外链仅接受无内嵌凭据的 HTTPS URL。
 
+- `OpenDataDir` 校验调用页来源后打开宿主管理的应用数据目录；`Notify` 经 `HostService.Notify` 把标题与正文作为参数交给原生宿主发送系统通知，浏览器宿主回退到 Web `Notification` API。
 - `StartDemo` 保留主引擎，另启临时演示实例，返回新的连接信息和 `demo_thread_id`。演示期间禁用目录选择。
 - 仅 `can_exit_demo` 为真时使用 `ExitDemo`，切回主引擎并关闭临时演示实例。进入与退出时均清空宿主内存草稿副本。
 - `--demo` 直接以演示作为唯一引擎，不能与 `--data-dir` 或 `--harnesses` 同用。
@@ -29,7 +30,7 @@
 - **右侧可拖拽工作区检查器**：面向所有目录提供 **Files** 文件浏览与可扩展产物预览注册表（[previewers.tsx](../../ui/src/features/files/previewers.tsx)，支持 Markdown、交互式 HTML 沙箱、代码、PDF、Office、CSV/TSV、图片）；Git 仓库额外提供 **Changes**（实时 Unified/Split 词级差异）与 **Checks & Ship** 面板。检查器标签经 [inspectorRegistry.tsx](../../ui/src/features/review/inspectorRegistry.tsx) 注册表登记（见[前端可扩展注册表缝隙](#ui-extension-seams)）。
 - **框架无关客户端运行时与薄状态层**：协议类型集中在 [protocol.ts](../../ui/src/types/protocol.ts)，可实例化多环境客户端位于 [client.ts](../../ui/src/runtime/client.ts)，单一传输连接监督器位于 [connection.ts](../../ui/src/runtime/connection.ts)（见[客户端连接运行时不变量](#connection-runtime)）；页面偏好与快照投影经零依赖的 [store.ts](../../ui/src/lib/store.ts) 与 `ui/src/state/` 管理。
 
-Windows 的[渲染恢复](../../shell/recovery.go)在 WebView2 进程异常退出时最多自动重载两次受信首页，重载后从快照和内存草稿副本恢复当前 `thread_id` 与未发送输入，不重放请求或审批。
+跨平台的[渲染恢复](../../shell/recovery.go)覆盖 Windows WebView2（`browser-exited` / `crashed`）、macOS WKWebView（`terminated`）与 Linux WebKitGTK（`crashed` / `exceeded memory limit`）：渲染进程异常退出时最多自动重载两次受信首页，重载后从快照和内存草稿副本恢复当前 `thread_id` 与未发送输入，不重放请求或审批。
 
 [草稿副本](../../shell/workbench.go)仅存于宿主内存：`RestoreWorkbench` 分配新 `page`，`SaveWorkbench` 仅接受递增 `sequence`，最多保留 16 份草稿（单份 ≤64 KiB，ID ≤256 字节），正常退出后清空。
 
