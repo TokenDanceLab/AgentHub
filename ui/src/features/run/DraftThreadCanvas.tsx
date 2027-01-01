@@ -6,8 +6,8 @@ import { PromptInput, PromptInputSelectTrigger } from '@/components/ai-elements/
 import { Button, Popover, PopoverContent, PopoverTrigger, Select, SelectContent, SelectItem, SelectValue } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import {
-  api, ApiError, type AgentCommand, type EnvMode, type EnvironmentSettings, type Harness,
-  type HarnessProbeResult, type Project, type RuntimeMode,
+  api, ApiError, type AgentCommand, type ContextRef, type EnvMode, type EnvironmentSettings, type Harness,
+  type HarnessProbeResult, type Project, type RuntimeMode, type Thread,
 } from '@/lib/api'
 import { projectName } from '@/features/projects/ProjectsRail'
 import { useProjectSkills } from '@/lib/useProjectSkills'
@@ -34,6 +34,7 @@ export function DraftThreadCanvas({
   project,
   environment,
   harnesses,
+  threads = [],
   harnessInstalled,
   harnessStatus,
   harnessCommands,
@@ -54,6 +55,7 @@ export function DraftThreadCanvas({
   project: Project
   environment?: EnvironmentSettings
   harnesses: Harness[]
+  threads?: Thread[]
   harnessInstalled?: Record<string, boolean>
   harnessStatus?: Record<string, HarnessProbeResult>
   harnessCommands?: Record<string, AgentCommand[]>
@@ -101,10 +103,11 @@ export function DraftThreadCanvas({
     instruction: string,
     _resume: boolean,
     mode: RuntimeMode,
-    options?: { model?: string; reasoningEffort?: string },
+    options?: { model?: string; reasoningEffort?: string; contextRefs?: ContextRef[] },
   ) {
     if (!online || locked || submitting) return false
     setSubmitting(true)
+    const contextRefs = options?.contextRefs?.length ? options.contextRefs : undefined
     try {
       const { thread } = await api.createThread({
         project_id: project.project_id,
@@ -115,8 +118,20 @@ export function DraftThreadCanvas({
         target_branch: effectiveEnvMode === 'worktree' && targetBranch ? targetBranch : undefined,
         harness_id: harnessId,
         instruction,
-        start_run: true,
+        start_run: !contextRefs,
       })
+      if (contextRefs) {
+        try {
+          await api.startRun(thread.thread_id, harnessId, instruction, false, mode, {
+            ...(options?.model ? { model: options.model } : {}),
+            ...(options?.reasoningEffort ? { reasoning_effort: options.reasoningEffort } : {}),
+            context_refs: contextRefs,
+          })
+        } catch (error) {
+          await api.deleteThread(thread.thread_id).catch(() => {})
+          throw error
+        }
+      }
       onCreated(thread.thread_id)
       return true
     } catch (error) {
@@ -198,6 +213,7 @@ export function DraftThreadCanvas({
           onUploadAttachment={online ? uploadAttachment : undefined}
           slashCommands={slashCommands}
           skills={skills}
+          threads={threads}
           harnessCommands={harnessCommands}
           history={[]}
           canStart={online && !locked && !submitting}

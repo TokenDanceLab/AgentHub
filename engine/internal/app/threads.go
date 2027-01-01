@@ -145,6 +145,7 @@ func (s *Service) CreateThread(ctx context.Context, in domain.CreateThreadInput)
 		BranchName:      branchName,
 		BaseCommit:      baseCommit,
 		TargetBranch:    targetBranch,
+		OriginKind:      "root",
 		State:           domain.ThreadStateActive,
 		CreatedAt:       now,
 		UpdatedAt:       now,
@@ -298,6 +299,7 @@ func (s *Service) DispatchQueuedTurn(ctx context.Context, threadID, queueID stri
 		RuntimeMode:     item.RuntimeMode,
 		ResumeSession:   item.ResumeSession,
 		Instruction:     item.Instruction,
+		ContextRefs:     item.ContextRefs,
 	})
 	if err != nil {
 		requeueCtx, requeueCancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -331,6 +333,15 @@ func (s *Service) EnqueueTurn(ctx context.Context, in domain.EnqueueTurnInput) (
 	if runtimeMode != domain.RuntimeModeSupervised && runtimeMode != domain.RuntimeModeAutoEdit && runtimeMode != domain.RuntimeModeFullAccess {
 		return domain.QueuedTurn{}, domain.NewError(domain.ErrCodeInvalidRequest, "invalid runtime_mode")
 	}
+	refs, err := normalizeContextRefs(in.ContextRefs)
+	if err != nil {
+		return domain.QueuedTurn{}, err
+	}
+	if len(refs) > 0 {
+		if _, err := s.resolveContextRefs(ctx, thread, refs); err != nil {
+			return domain.QueuedTurn{}, err
+		}
+	}
 	item, err := s.store.EnqueueTurn(ctx, domain.QueuedTurn{
 		QueueID:         domain.NewUUIDv7(),
 		ThreadID:        thread.ThreadID,
@@ -340,6 +351,7 @@ func (s *Service) EnqueueTurn(ctx context.Context, in domain.EnqueueTurnInput) (
 		RuntimeMode:     runtimeMode,
 		ResumeSession:   in.ResumeSession,
 		Instruction:     instruction,
+		ContextRefs:     refs,
 		CreatedAt:       domain.NowMillis(),
 	})
 	if err != nil {

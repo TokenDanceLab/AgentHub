@@ -31,6 +31,10 @@ func (s *Service) startRunLocked(ctx context.Context, in domain.StartRunInput) (
 	if err != nil {
 		return domain.Run{}, err
 	}
+	preamble, err := s.resolveContextRefs(ctx, thread, in.ContextRefs)
+	if err != nil {
+		return domain.Run{}, err
+	}
 	runtimeMode := cmp.Or(in.RuntimeMode, thread.RuntimeMode, domain.RuntimeModeAutoEdit)
 	model := cmp.Or(strings.TrimSpace(in.Model), thread.Model)
 	effort := cmp.Or(strings.TrimSpace(in.ReasoningEffort), thread.ReasoningEffort)
@@ -78,16 +82,17 @@ func (s *Service) startRunLocked(ctx context.Context, in domain.StartRunInput) (
 
 	s.publish(domain.LiveEvent{Kind: "change", EventType: "run.started", ThreadID: thread.ThreadID, RunID: run.RunID})
 
+	prompt := composeRunPrompt(preamble, run.Instruction)
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
 		defer s.releaseRun(run.RunID, cancel)
-		s.executeAgentRun(runCtx, thread, runtimeMode, run, sink)
+		s.executeAgentRun(runCtx, thread, runtimeMode, run, prompt, sink)
 	}()
 	return run, nil
 }
 
-func (s *Service) executeAgentRun(ctx context.Context, thread domain.Thread, runtimeMode domain.RuntimeMode, run domain.Run, sink *runSink) {
+func (s *Service) executeAgentRun(ctx context.Context, thread domain.Thread, runtimeMode domain.RuntimeMode, run domain.Run, prompt string, sink *runSink) {
 	var resumeID string
 	if run.HarnessSessionRef != nil {
 		resumeID = *run.HarnessSessionRef
@@ -98,7 +103,7 @@ func (s *Service) executeAgentRun(ctx context.Context, thread domain.Thread, run
 		ProjectID:       thread.ProjectID,
 		WorkspacePath:   thread.WorkspacePath,
 		ReadOnlyRoots:   s.attachmentReadRoots(thread.ThreadID, thread.ProjectID),
-		Instruction:     run.Instruction,
+		Instruction:     prompt,
 		ResumeSessionID: resumeID,
 		RuntimeMode:     runtimeMode,
 		Model:           run.Model,

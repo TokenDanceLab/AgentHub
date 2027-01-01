@@ -127,11 +127,11 @@ func TestStoreOpenAndLock(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "db #1%")
 	s := open(t, dir)
 	for _, p := range []struct{ name, want string }{
-		{"busy_timeout", "5000"}, {"journal_mode", "wal"}, {"foreign_keys", "1"}, {"synchronous", "2"}, {"temp_store", "2"}, {"user_version", "3"},
+		{"busy_timeout", "5000"}, {"journal_mode", "wal"}, {"foreign_keys", "1"}, {"synchronous", "2"}, {"temp_store", "2"}, {"user_version", "4"},
 	} {
 		equal(t, scalar[string](t, s, "PRAGMA "+p.name), p.want)
 	}
-	equal(t, scalar[int](t, s, "SELECT count(*) FROM pragma_table_list WHERE schema='main' AND strict=1"), 13)
+	equal(t, scalar[int](t, s, "SELECT count(*) FROM pragma_table_list WHERE schema='main' AND strict=1"), 14)
 	equal(t, s.db.Stats().MaxOpenConnections, 1)
 	s.db.SetMaxIdleConns(0)
 	equal(t, scalar[int](t, s, "PRAGMA foreign_keys"), 1)
@@ -159,7 +159,7 @@ func TestStoreOpenAndLock(t *testing.T) {
 	must(t, err)
 	equal(t, got.ProjectID, p.ProjectID)
 	equal(t, got.WorkspaceRoot, p.WorkspaceRoot)
-	_, err = s.db.Exec("PRAGMA user_version=4")
+	_, err = s.db.Exec("PRAGMA user_version=5")
 	must(t, err)
 	must(t, s.Close())
 	for range 2 {

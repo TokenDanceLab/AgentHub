@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -523,7 +524,7 @@ func TestThreadSendPayloadsAndQueueFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := domain.StartRunInput{HarnessID: "last-h", Model: "m1", ReasoningEffort: "high", Instruction: "hello there"}
-	if start != want {
+	if !reflect.DeepEqual(start, want) {
 		t.Fatalf("start payload = %+v, want %+v", start, want)
 	}
 

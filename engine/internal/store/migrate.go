@@ -23,6 +23,7 @@ type migration struct {
 // place without bumping user_version.
 var migrations = []migration{
 	{version: 3, name: "v3-additive-columns-and-queue", apply: migrateV3Schema},
+	{version: 4, name: "v4-durable-run-items-and-lineage", apply: migrateV4Schema},
 }
 
 // v3CoreTables is the historical schema version 3 table set present before
@@ -37,6 +38,13 @@ var v3CoreTables = []string{
 var schemaV3Tables = []string{
 	"environment_meta", "projects", "project_command_approvals", "threads", "runs",
 	"run_outputs", "thread_queue", "interactions", "revisions", "checks",
+	"decisions", "deliveries", "events",
+}
+
+// schemaV4Tables is the exact target business table set of schema version 4.
+var schemaV4Tables = []string{
+	"environment_meta", "projects", "project_command_approvals", "threads", "runs",
+	"run_outputs", "run_items", "thread_queue", "interactions", "revisions", "checks",
 	"decisions", "deliveries", "events",
 }
 
@@ -124,6 +132,38 @@ func verifyV3CoreTables(db *sql.DB) error {
 
 func verifyV3Tables(db *sql.DB) error {
 	return verifyTables(db, schemaV3Tables, "tables do not match schema version 3")
+}
+
+func verifyV4Tables(db *sql.DB) error {
+	return verifyTables(db, schemaV4Tables, "tables do not match schema version 4")
+}
+
+func migrateV4Schema(tx *sql.Tx) error {
+	if _, err := tx.Exec(schemaV4); err != nil {
+		return err
+	}
+	for _, spec := range []struct {
+		table  string
+		column string
+		ddl    string
+	}{
+		{"threads", "parent_thread_id", `ALTER TABLE threads ADD COLUMN parent_thread_id TEXT NOT NULL DEFAULT ''`},
+		{"threads", "origin_kind", `ALTER TABLE threads ADD COLUMN origin_kind TEXT NOT NULL DEFAULT 'root'`},
+		{"threads", "fork_after_run_id", `ALTER TABLE threads ADD COLUMN fork_after_run_id TEXT NOT NULL DEFAULT ''`},
+		{"thread_queue", "context_refs_json", `ALTER TABLE thread_queue ADD COLUMN context_refs_json TEXT NOT NULL DEFAULT '[]'`},
+	} {
+		var exists bool
+		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM pragma_table_info(?) WHERE name=?)`, spec.table, spec.column).Scan(&exists); err != nil {
+			return err
+		}
+		if exists {
+			continue
+		}
+		if _, err := tx.Exec(spec.ddl); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func verifyTables(db *sql.DB, tables []string, message string) error {

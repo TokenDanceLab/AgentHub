@@ -3,7 +3,7 @@ import type { AttachedFile } from '@/components/ai-elements/AttachmentTray'
 import type { SlashAction } from '@/components/ai-elements/composerTriggers'
 import { usePromptDraft } from '@/components/ai-elements/PromptDrafts'
 import { useI18n } from '@/i18n'
-import { api, type Harness, type QueuedTurn, type Run, type RuntimeMode, type SkillSummary, type ThreadDetail } from '@/lib/api'
+import { api, type ContextRef, type Harness, type QueuedTurn, type Run, type RuntimeMode, type SkillSummary, type ThreadDetail } from '@/lib/api'
 import { useProjectSkills } from '@/lib/useProjectSkills'
 
 export type ComposerStart = (
@@ -11,7 +11,7 @@ export type ComposerStart = (
   instruction: string,
   resume: boolean,
   runtimeMode: RuntimeMode,
-  options?: { model?: string; reasoningEffort?: string },
+  options?: { model?: string; reasoningEffort?: string; contextRefs?: ContextRef[] },
 ) => Promise<boolean>
 
 export type ModelSelection = { harnessId: string; model: string; reasoningEffort: string }
@@ -164,6 +164,7 @@ export function useComposer({
       selection: item.harness_id,
       model: item.model,
       reasoningEffort: item.reasoning_effort,
+      contextRefs: item.context_refs ?? [],
     })
     inputRef.current?.focus()
   }
@@ -253,10 +254,12 @@ export function useComposer({
       const effectiveMode = editedQueuedId && !editingModeTouchedRef.current
         ? (editingQueuedModeRef.current ?? mode)
         : mode
-      if (options?.model || options?.reasoningEffort) {
+      const contextRefs = options?.contextRefs?.length ? options.contextRefs : undefined
+      if (options?.model || options?.reasoningEffort || contextRefs) {
         await api.startRun(thread.thread_id, id, instruction, resume, effectiveMode, {
-          model: options.model,
-          reasoning_effort: options.reasoningEffort,
+          model: options?.model,
+          reasoning_effort: options?.reasoningEffort,
+          ...(contextRefs ? { context_refs: contextRefs } : {}),
         })
       } else {
         await api.startRun(thread.thread_id, id, instruction, resume, effectiveMode)
@@ -285,9 +288,11 @@ export function useComposer({
         if (editingQueuedIdRef.current === editedQueuedId) trackEditingQueued(null)
         return
       }
+      const contextRefs = options?.contextRefs?.length ? options.contextRefs : undefined
       await api.enqueueTurn(thread.thread_id, id, instruction, resume, mode, {
         model: options?.model,
         reasoning_effort: options?.reasoningEffort,
+        ...(contextRefs ? { context_refs: contextRefs } : {}),
       })
     })
 

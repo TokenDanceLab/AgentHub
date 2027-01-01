@@ -150,6 +150,8 @@ func (s *Service) ExportThread(ctx context.Context, threadID, format string) (do
 			page.Items = nil
 			page.Content = ""
 			unavailable = true
+		} else if items, itemErr := s.store.ListRunItems(ctx, run.RunID); itemErr == nil && len(items) > 0 {
+			page.Items = items
 		}
 		runs = append(runs, exportRun{
 			RunID:             run.RunID,

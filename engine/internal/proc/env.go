@@ -160,6 +160,24 @@ func NewOutputFilter(env []string) (OutputFilter, error) {
 	return OutputFilter{secrets: secrets}, err
 }
 
+// EnvironmentFilter builds an output filter from the current process
+// environment, skipping entries that are invalid or disallowed for child
+// processes instead of failing. It is used to redact text assembled outside a
+// specific child process environment, such as cross-thread context excerpts.
+func EnvironmentFilter(env []string) OutputFilter {
+	var f OutputFilter
+	for _, item := range env {
+		key, value, ok := strings.Cut(item, "=")
+		if !ok || !validKey.MatchString(key) || deniedKey(key) || strings.ContainsRune(value, 0) {
+			continue
+		}
+		if value != "" && !systemKey(envKey(key)) {
+			f.AddSecrets(value)
+		}
+	}
+	return f
+}
+
 func (f *OutputFilter) Chunk(text string, final bool) string {
 	clean, rest := redactChunk(f.pending+text, f.secrets, final)
 	f.pending = strings.Clone(rest)

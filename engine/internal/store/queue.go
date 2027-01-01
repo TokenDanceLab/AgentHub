@@ -3,17 +3,45 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 
 	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
 )
 
-const queueColumns = `queue_id,thread_id,position,harness_id,model,reasoning_effort,runtime_mode,resume_session,instruction,created_at`
+const queueColumns = `queue_id,thread_id,position,harness_id,model,reasoning_effort,runtime_mode,resume_session,instruction,created_at,context_refs_json`
+const queueInsertColumns = `queue_id,thread_id,position,harness_id,model,reasoning_effort,runtime_mode,resume_session,instruction,created_at,context_refs_json`
+
+func encodeContextRefs(refs []domain.ContextRef) string {
+	if len(refs) == 0 {
+		return "[]"
+	}
+	raw, err := json.Marshal(refs)
+	if err != nil {
+		return "[]"
+	}
+	return string(raw)
+}
+
+func decodeContextRefs(raw string) ([]domain.ContextRef, error) {
+	if raw == "" || raw == "[]" {
+		return nil, nil
+	}
+	var refs []domain.ContextRef
+	if err := json.Unmarshal([]byte(raw), &refs); err != nil {
+		return nil, domain.WrapError(domain.ErrCodeStoreCorrupt, "queued context_refs JSON is corrupt", err)
+	}
+	return refs, nil
+}
 
 func scanQueuedTurn(row scanner) (q domain.QueuedTurn, err error) {
-	err = dbError(row.Scan(
+	var refsRaw string
+	if err = dbError(row.Scan(
 		&q.QueueID, &q.ThreadID, &q.Position, &q.HarnessID, &q.Model, &q.ReasoningEffort,
-		&q.RuntimeMode, &q.ResumeSession, &q.Instruction, &q.CreatedAt,
-	))
+		&q.RuntimeMode, &q.ResumeSession, &q.Instruction, &q.CreatedAt, &refsRaw,
+	)); err != nil {
+		return
+	}
+	q.ContextRefs, err = decodeContextRefs(refsRaw)
 	return
 }
 
@@ -35,9 +63,9 @@ func (s *Store) EnqueueTurn(ctx context.Context, item domain.QueuedTurn) (domain
 				return err
 			}
 		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO thread_queue(`+queueColumns+`) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+		_, err := tx.ExecContext(ctx, `INSERT INTO thread_queue(`+queueInsertColumns+`) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
 			item.QueueID, item.ThreadID, item.Position, item.HarnessID, item.Model, item.ReasoningEffort,
-			item.RuntimeMode, item.ResumeSession, item.Instruction, item.CreatedAt)
+			item.RuntimeMode, item.ResumeSession, item.Instruction, item.CreatedAt, encodeContextRefs(item.ContextRefs))
 		if err != nil {
 			return err
 		}
@@ -53,8 +81,8 @@ func (s *Store) UpdateQueuedTurn(ctx context.Context, item domain.QueuedTurn) (d
 	var updated domain.QueuedTurn
 	err := s.write(ctx, func(tx *sql.Tx) error {
 		if err := cas(ctx, tx, domain.ErrCodeNotFound,
-			`UPDATE thread_queue SET harness_id=?,model=?,reasoning_effort=?,runtime_mode=?,instruction=? WHERE thread_id=? AND queue_id=?`,
-			item.HarnessID, item.Model, item.ReasoningEffort, item.RuntimeMode, item.Instruction, item.ThreadID, item.QueueID); err != nil {
+			`UPDATE thread_queue SET harness_id=?,model=?,reasoning_effort=?,runtime_mode=?,instruction=?,context_refs_json=? WHERE thread_id=? AND queue_id=?`,
+			item.HarnessID, item.Model, item.ReasoningEffort, item.RuntimeMode, item.Instruction, encodeContextRefs(item.ContextRefs), item.ThreadID, item.QueueID); err != nil {
 			return err
 		}
 		var readErr error

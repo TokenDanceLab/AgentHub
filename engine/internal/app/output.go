@@ -13,11 +13,11 @@ import (
 )
 
 const (
-	maxRunOutput  = 256 << 10
-	maxFrameSizes = 1024
-	maxRunItems   = 256
-	maxPlanItems  = 64
-	maxPlanRunes  = 2048
+	maxRunOutput       = 256 << 10
+	maxFrameSizes      = 1024
+	maxDurableRunItems = 4096
+	maxPlanItems       = 64
+	maxPlanRunes       = 2048
 )
 
 type runSink struct {
@@ -480,7 +480,7 @@ func (s *runSink) recordItemLocked(ev domain.TurnEvent) *domain.RunItem {
 }
 
 func (s *runSink) pushItemLocked(item domain.RunItem) *domain.RunItem {
-	if len(s.items) >= maxRunItems {
+	if len(s.items) >= maxDurableRunItems {
 		s.truncated = true
 		dropped := s.items[0].ItemID
 		s.items = append(s.items[:0], s.items[1:]...)

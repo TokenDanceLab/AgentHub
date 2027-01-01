@@ -129,23 +129,25 @@ type UpdateThreadInput struct {
 }
 
 type StartRunInput struct {
-	ThreadID        string      `json:"thread_id,omitempty"`
-	HarnessID       string      `json:"harness_id"`
-	Model           string      `json:"model,omitempty"`
-	ReasoningEffort string      `json:"reasoning_effort,omitempty"`
-	Instruction     string      `json:"instruction"`
-	ResumeSession   bool        `json:"resume_session,omitempty"`
-	RuntimeMode     RuntimeMode `json:"runtime_mode,omitempty"`
+	ThreadID        string       `json:"thread_id,omitempty"`
+	HarnessID       string       `json:"harness_id"`
+	Model           string       `json:"model,omitempty"`
+	ReasoningEffort string       `json:"reasoning_effort,omitempty"`
+	Instruction     string       `json:"instruction"`
+	ResumeSession   bool         `json:"resume_session,omitempty"`
+	RuntimeMode     RuntimeMode  `json:"runtime_mode,omitempty"`
+	ContextRefs     []ContextRef `json:"context_refs,omitempty"`
 }
 
 type EnqueueTurnInput struct {
-	ThreadID        string      `json:"thread_id,omitempty"`
-	HarnessID       string      `json:"harness_id"`
-	Model           string      `json:"model,omitempty"`
-	ReasoningEffort string      `json:"reasoning_effort,omitempty"`
-	Instruction     string      `json:"instruction"`
-	ResumeSession   bool        `json:"resume_session,omitempty"`
-	RuntimeMode     RuntimeMode `json:"runtime_mode,omitempty"`
+	ThreadID        string       `json:"thread_id,omitempty"`
+	HarnessID       string       `json:"harness_id"`
+	Model           string       `json:"model,omitempty"`
+	ReasoningEffort string       `json:"reasoning_effort,omitempty"`
+	Instruction     string       `json:"instruction"`
+	ResumeSession   bool         `json:"resume_session,omitempty"`
+	RuntimeMode     RuntimeMode  `json:"runtime_mode,omitempty"`
+	ContextRefs     []ContextRef `json:"context_refs,omitempty"`
 }
 
 type UpdateQueuedTurnInput struct {
@@ -210,6 +212,7 @@ type EngineService interface {
 	GetHealth(ctx context.Context) (HealthStatus, error)
 	GetSnapshot(ctx context.Context, selectedThreadID string) (EngineSnapshot, error)
 	GetThreadDetail(ctx context.Context, threadID string) (ThreadDetail, error)
+	GetThreadTranscript(ctx context.Context, threadID string, beforeAttempt, limit int) (ThreadTranscript, error)
 	ListSkills(ctx context.Context, projectID string) ([]SkillSummary, error)
 	ExportThread(ctx context.Context, threadID, format string) (ThreadExport, error)
 	UpdateEnvironmentSettings(ctx context.Context, settings EnvironmentSettingsPatch) (EnvironmentMeta, error)

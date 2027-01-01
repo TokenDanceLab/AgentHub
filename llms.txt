@@ -29,7 +29,7 @@
 
 - [Architecture and ownership](docs/architecture.md)
 - [Security model and trust boundaries](docs/architecture/security.md)
-- [SQLite v3, physical workspace lock and recovery](docs/architecture/storage.md)
+- [SQLite v4, durable run_items, physical workspace lock and recovery](docs/architecture/storage.md)
 - [Workspaces, file preview, checks and Git delivery](docs/architecture/delivery.md)
 - [Browser and desktop hosts](docs/architecture/desktop.md)
 - [Local HTTP API and SSE](docs/reference/local-api.md)

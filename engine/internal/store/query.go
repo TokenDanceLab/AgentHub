@@ -121,13 +121,14 @@ func (s *Store) ListProjectCommandApprovals(ctx context.Context, projectID strin
 }
 
 const threadColumns = `thread_id,project_id,title,goal,env_mode,runtime_mode,model,reasoning_effort,workspace_path,branch_name,
-	base_commit,target_branch,state,created_at,updated_at`
+	base_commit,target_branch,state,created_at,updated_at,parent_thread_id,origin_kind,fork_after_run_id`
 const threadsQuery = "SELECT " + threadColumns + " FROM threads"
 const threadOrder = " ORDER BY updated_at DESC,thread_id"
 
 func threadFields(t *domain.Thread) []any {
 	return []any{&t.ThreadID, &t.ProjectID, &t.Title, &t.Goal, &t.EnvMode, &t.RuntimeMode, &t.Model, &t.ReasoningEffort,
-		&t.WorkspacePath, &t.BranchName, &t.BaseCommit, &t.TargetBranch, &t.State, &t.CreatedAt, &t.UpdatedAt}
+		&t.WorkspacePath, &t.BranchName, &t.BaseCommit, &t.TargetBranch, &t.State, &t.CreatedAt, &t.UpdatedAt,
+		&t.ParentThreadID, &t.OriginKind, &t.ForkAfterRunID}
 }
 
 func scanThread(row scanner) (t domain.Thread, err error) {
@@ -187,10 +188,19 @@ func (s *Store) GetRunOutput(ctx context.Context, runID string) (domain.RunOutpu
 	var itemsRaw string
 	err := s.db.QueryRowContext(ctx, `SELECT run_id,content,items_json,truncated,coalesce(next_cursor,'')
 		FROM run_outputs WHERE run_id=?`, runID).Scan(&output.RunID, &output.Content, &itemsRaw, &output.Truncated, &output.NextCursor)
-	if err == nil && itemsRaw != "" && itemsRaw != "[]" {
+	if err != nil {
+		return output, dbError(err)
+	}
+	items, itemErr := listRunItems(ctx, s.db, runID)
+	if itemErr != nil {
+		return output, itemErr
+	}
+	if len(items) > 0 {
+		output.Items = items
+	} else if itemsRaw != "" && itemsRaw != "[]" {
 		_ = json.Unmarshal([]byte(itemsRaw), &output.Items)
 	}
-	return output, dbError(err)
+	return output, nil
 }
 
 func (s *Store) ListRunsByThread(ctx context.Context, id string) ([]domain.Run, error) {

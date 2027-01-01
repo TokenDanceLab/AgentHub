@@ -337,6 +337,9 @@ type Thread struct {
 	BranchName      string      `json:"branch_name,omitempty"`
 	BaseCommit      string      `json:"base_commit,omitempty"`
 	TargetBranch    string      `json:"target_branch,omitempty"`
+	ParentThreadID  string      `json:"parent_thread_id,omitempty"`
+	OriginKind      string      `json:"origin_kind,omitempty"`
+	ForkAfterRunID  string      `json:"fork_after_run_id,omitempty"`
 	State           ThreadState `json:"state"`
 	CreatedAt       int64       `json:"created_at"`
 	UpdatedAt       int64       `json:"updated_at"`
@@ -433,16 +436,17 @@ type RunItem struct {
 }
 
 type QueuedTurn struct {
-	QueueID         string      `json:"queue_id"`
-	ThreadID        string      `json:"thread_id"`
-	Position        int         `json:"position"`
-	HarnessID       string      `json:"harness_id"`
-	Model           string      `json:"model,omitempty"`
-	ReasoningEffort string      `json:"reasoning_effort,omitempty"`
-	RuntimeMode     RuntimeMode `json:"runtime_mode"`
-	ResumeSession   bool        `json:"resume_session"`
-	Instruction     string      `json:"instruction"`
-	CreatedAt       int64       `json:"created_at"`
+	QueueID         string       `json:"queue_id"`
+	ThreadID        string       `json:"thread_id"`
+	Position        int          `json:"position"`
+	HarnessID       string       `json:"harness_id"`
+	Model           string       `json:"model,omitempty"`
+	ReasoningEffort string       `json:"reasoning_effort,omitempty"`
+	RuntimeMode     RuntimeMode  `json:"runtime_mode"`
+	ResumeSession   bool         `json:"resume_session"`
+	Instruction     string       `json:"instruction"`
+	ContextRefs     []ContextRef `json:"context_refs,omitempty"`
+	CreatedAt       int64        `json:"created_at"`
 }
 
 type Interaction struct {

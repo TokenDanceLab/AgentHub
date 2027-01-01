@@ -58,6 +58,9 @@ type Store interface {
 	TransitionRun(ctx context.Context, runID string, expectedState RunState, next Run) error
 	TransitionRunWithOutput(ctx context.Context, runID string, expected RunState, next Run, output RunOutputPage, capture *Revision) error
 	GetRunOutput(ctx context.Context, runID string) (RunOutputPage, error)
+	SaveRunItems(ctx context.Context, threadID, runID string, items []RunItem) error
+	ListRunItems(ctx context.Context, runID string) ([]RunItem, error)
+	ReadThreadTranscript(ctx context.Context, threadID string, beforeAttempt, limit int) (ThreadTranscript, error)
 
 	ListThreadQueue(ctx context.Context, threadID string) ([]QueuedTurn, error)
 	EnqueueTurn(ctx context.Context, item QueuedTurn) (QueuedTurn, error)

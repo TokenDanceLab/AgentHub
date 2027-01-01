@@ -21,21 +21,39 @@ import (
 )
 
 type fakeService struct {
-	snapshotErr     error
-	events          chan domain.LiveEvent
-	subscribed      chan context.Context
-	subscribeErr    error
-	resolve         func(rel string) (string, string, int64, error)
-	approved        *domain.ApproveCommandInput
-	decided         *domain.DecideInteractionInput
-	threadDetail    *domain.ThreadDetail
-	threadDetailErr error
-	skills          []domain.SkillSummary
-	skillsErr       error
-	export          *domain.ThreadExport
-	exportErr       error
-	envPatch        *domain.EnvironmentSettingsPatch
-	projectInput    *domain.UpdateProjectInput
+	snapshotErr      error
+	events           chan domain.LiveEvent
+	subscribed       chan context.Context
+	subscribeErr     error
+	resolve          func(rel string) (string, string, int64, error)
+	approved         *domain.ApproveCommandInput
+	decided          *domain.DecideInteractionInput
+	threadDetail     *domain.ThreadDetail
+	threadDetailErr  error
+	skills           []domain.SkillSummary
+	skillsErr        error
+	export           *domain.ThreadExport
+	exportErr        error
+	envPatch         *domain.EnvironmentSettingsPatch
+	projectInput     *domain.UpdateProjectInput
+	transcript       *domain.ThreadTranscript
+	transcriptErr    error
+	transcriptID     string
+	transcriptBefore int
+	transcriptLimit  int
+	startRunInput    *domain.StartRunInput
+	enqueueInput     *domain.EnqueueTurnInput
+}
+
+func (f *fakeService) GetThreadTranscript(_ context.Context, id string, beforeAttempt, limit int) (domain.ThreadTranscript, error) {
+	f.transcriptID, f.transcriptBefore, f.transcriptLimit = id, beforeAttempt, limit
+	if f.transcriptErr != nil {
+		return domain.ThreadTranscript{}, f.transcriptErr
+	}
+	if f.transcript != nil {
+		return *f.transcript, nil
+	}
+	return domain.ThreadTranscript{ThreadID: id, Turns: []domain.TranscriptTurn{}}, nil
 }
 
 func (f *fakeService) GetThreadDetail(_ context.Context, id string) (domain.ThreadDetail, error) {
@@ -175,12 +193,18 @@ func (*fakeService) OpenAttachment(_ context.Context, _, _, _ string) (string, s
 	return "", "", 0, domain.NewError(domain.ErrCodeNotFound, "not found")
 }
 
-func (*fakeService) StartRun(_ context.Context, in domain.StartRunInput) (domain.Run, error) {
+func (f *fakeService) StartRun(_ context.Context, in domain.StartRunInput) (domain.Run, error) {
+	if f.startRunInput != nil {
+		*f.startRunInput = in
+	}
 	return domain.Run{ThreadID: in.ThreadID, HarnessID: in.HarnessID, Instruction: in.Instruction}, nil
 }
 
-func (*fakeService) EnqueueTurn(_ context.Context, in domain.EnqueueTurnInput) (domain.QueuedTurn, error) {
-	return domain.QueuedTurn{QueueID: "q1", ThreadID: in.ThreadID, HarnessID: in.HarnessID, Instruction: in.Instruction}, nil
+func (f *fakeService) EnqueueTurn(_ context.Context, in domain.EnqueueTurnInput) (domain.QueuedTurn, error) {
+	if f.enqueueInput != nil {
+		*f.enqueueInput = in
+	}
+	return domain.QueuedTurn{QueueID: "q1", ThreadID: in.ThreadID, HarnessID: in.HarnessID, Instruction: in.Instruction, ContextRefs: in.ContextRefs}, nil
 }
 
 func (*fakeService) UpdateQueuedTurn(_ context.Context, in domain.UpdateQueuedTurnInput) (domain.QueuedTurn, error) {
