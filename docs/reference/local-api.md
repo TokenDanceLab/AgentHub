@@ -64,6 +64,7 @@ GET 不带正文。JSON 正文最多 1 MiB，提交单个对象，拒绝未知�
 | `POST /api/v1/threads/{id}/queue` | `harness_id`、`instruction`、`model?`、`reasoning_effort?`、`resume_session?`、`runtime_mode?` | 201 `QueuedTurn` |
 | `PATCH /api/v1/threads/{id}/queue/{qid}` | `instruction?`、`harness_id?`、`model?`、`reasoning_effort?`、`runtime_mode?` | 200 `QueuedTurn` |
 | `DELETE /api/v1/threads/{id}/queue/{qid}` | 空 | 200 `{"ok":true}` |
+| `POST /api/v1/threads/{id}/queue/{qid}/dispatch` | 空，原子地移除排队项并启动运行 | 201 `Run`（线程忙碌 409 且保留原队列位置，排队项不存在 404） |
 | `POST /api/v1/runs/{id}/cancel` | 空 | 202 `{"ok":true}` |
 | `POST /api/v1/interactions/{id}/decide` | `run_id`、`decision`（`approved_once` / `approved_for_run` / `rejected` / `answered`）、`answer?`、`comment?`、`remember_for_project?` | 200 `{"ok":true}` |
 | `POST /api/v1/threads/{id}/revisions` | 空，显式捕获不可变修订 | 201 `Revision` |

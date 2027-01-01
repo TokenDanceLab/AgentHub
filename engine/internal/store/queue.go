@@ -27,6 +27,9 @@ func listThreadQueue(ctx context.Context, q queryer, threadID string) ([]domain.
 
 func (s *Store) EnqueueTurn(ctx context.Context, item domain.QueuedTurn) (domain.QueuedTurn, error) {
 	err := s.write(ctx, func(tx *sql.Tx) error {
+		if item.CreatedAt <= 0 {
+			item.CreatedAt = domain.NowMillis()
+		}
 		if item.Position <= 0 {
 			if err := tx.QueryRowContext(ctx, `SELECT coalesce(max(position),0)+1 FROM thread_queue WHERE thread_id=?`, item.ThreadID).Scan(&item.Position); err != nil {
 				return err
@@ -74,18 +77,27 @@ func (s *Store) DeleteQueuedTurn(ctx context.Context, threadID, queueID string) 
 }
 
 func (s *Store) PopNextQueuedTurn(ctx context.Context, threadID string) (domain.QueuedTurn, bool, error) {
+	return s.PopQueuedTurn(ctx, threadID, "")
+}
+
+func (s *Store) PopQueuedTurn(ctx context.Context, threadID, queueID string) (domain.QueuedTurn, bool, error) {
 	var popped domain.QueuedTurn
 	var found bool
 	err := s.write(ctx, func(tx *sql.Tx) error {
-		item, err := scanQueuedTurn(tx.QueryRowContext(ctx,
-			`SELECT `+queueColumns+` FROM thread_queue WHERE thread_id=? ORDER BY position ASC, queue_id ASC LIMIT 1`, threadID))
+		query := `SELECT ` + queueColumns + ` FROM thread_queue WHERE thread_id=? AND queue_id=?`
+		args := []any{threadID, queueID}
+		if queueID == "" {
+			query = `SELECT ` + queueColumns + ` FROM thread_queue WHERE thread_id=? ORDER BY position ASC, queue_id ASC LIMIT 1`
+			args = []any{threadID}
+		}
+		item, err := scanQueuedTurn(tx.QueryRowContext(ctx, query, args...))
 		if domain.HasCode(err, domain.ErrCodeNotFound) {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		if err := cas(ctx, tx, domain.ErrCodeNotFound, `DELETE FROM thread_queue WHERE queue_id=?`, item.QueueID); err != nil {
+		if err := cas(ctx, tx, domain.ErrCodeNotFound, `DELETE FROM thread_queue WHERE thread_id=? AND queue_id=?`, threadID, item.QueueID); err != nil {
 			return err
 		}
 		popped = item

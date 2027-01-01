@@ -1,31 +1,18 @@
-# pkg/ — Go 共享包 SSOT
+# pkg/ — AgentHub 共享 Go 模块
 
-`server` 与 `daemon` 共享的 Go 包。独立 Go module（`pkg/go.mod`），由根 `go.work` 与两个服务联编。
-
-## 上提规则
-
-任何**线契约 / 安全相关 / 算法必须一致**的代码，只要 `server` 和 `daemon` 各维护一份就会分叉（详见 [AGENTS.md](../AGENTS.md)）：
-
-1. 上提 `pkg/` 单点定义；
-2. hub/edge 两侧只留 **re-export shim**；
-3. 配 **characterization 测试**防止行为漂移。
-
-不要为了"统一"抹掉合理信任边界；先确认是否真的重复，再决定上提。
-
-## 包清单
+AgentHub 的共享 Go module（`github.com/TokenDanceLab/AgentHub/pkg`），由根 [go.work](../go.work) 与 `engine/`、`shell/` 一起联编。只放跨模块复用的低层原语，不依赖业务包。
 
 | 包 | 职责 |
 |---|---|
-| `errcode/` | 错误码 + `NewTraceID` 单实现（常以别名 `sharederr` 引入），edge 侧 `internal/errcode` re-export |
-| `jwtutil/` | Hub 签发 / Edge 校验的线契约：capability token、`HubSessionClaims` |
-| `safego/` | `SafeGo`：panic-recovering 的 goroutine 启动器 |
-| `reqlog/` | gin / net/http 请求日志中间件 + trace 辅助 |
-| `testkit/` | 确定性测试 helper（`Eventually`/`WaitFor`、`oidcfixture`） |
-| `outboundmetrics/` | 可复用出站 HTTP 指标 |
-| `otelids/` | OTel trace/span ID 原语（ADR-027 配套） |
-| `debug/` | 调试辅助 |
+| `pathguard/` | 基于真实路径（解析符号链接与 junction）的目录越界校验：`NormalizedRealPath`、`IsPathWithin`、`ResolveWithin` |
+| `worktree/` | 并发 Agent 线程的 Git worktree 隔离：在允许列表内创建、列出、清理 worktree 与 `agenthub/thread-*` 分支 |
+| `winjob/` | Windows 子进程树监督：Job Object `KILL_ON_JOB_CLOSE`、启动后归属再恢复、退出前等待进程树静默 |
 
-## 权威指针
+## 验证
 
-- 项目结构与边界：[AGENTS.md](../AGENTS.md)。
-- 具体包契约以各包内 `doc.go` / 包注释为准。
+```bash
+go -C pkg test ./pathguard ./worktree
+go -C pkg test ./winjob   # Windows
+```
+
+具体接口契约见各包注释。

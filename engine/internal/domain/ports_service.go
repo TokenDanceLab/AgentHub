@@ -225,6 +225,7 @@ type EngineService interface {
 	EnqueueTurn(ctx context.Context, in EnqueueTurnInput) (QueuedTurn, error)
 	UpdateQueuedTurn(ctx context.Context, in UpdateQueuedTurnInput) (QueuedTurn, error)
 	DeleteQueuedTurn(ctx context.Context, threadID, queueID string) error
+	DispatchQueuedTurn(ctx context.Context, threadID, queueID string) (Run, error)
 	CancelRun(ctx context.Context, runID string) error
 	GetRunOutput(ctx context.Context, runID, cursor string) (RunOutputPage, error)
 	GetLiveDiff(ctx context.Context, threadID, repoRelPath, cursor string) (LiveDiffResult, error)

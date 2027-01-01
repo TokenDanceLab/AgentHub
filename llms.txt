@@ -22,6 +22,7 @@
 
 ## Core concepts
 
+- [Product & UI design principles: attention budget, restraint, and single-source workflow](docs/concepts/product-principles.md)
 - [Core glossary: Environment, Project, Workspace, Thread, Turn, Run, Attempt, Session Ref, Harness, Agent, Skill, MCP Server](docs/concepts/glossary.md)
 
 ## Current architecture & contracts

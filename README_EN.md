@@ -3,9 +3,9 @@
 
   # AgentHub
 
-  **Run multiple coding agents from one desktop app or browser tab.**
+  **One workbench for all your coding agents, built for effortless daily development.**
 
-  Open a folder, start a task, and review files and code changes. Works with Claude Code, Codex, Antigravity, Pi, TokenDance Agent, and custom [ACP / CLI agents](docs/user/agents-and-bots.md).
+  Drive Claude Code, Codex, OpenCode, Antigravity, Pi, TokenDance Agent, and custom [ACP / CLI agents](docs/user/agents-and-bots.md) from one desktop app or browser tab. Open a folder, start a task, and review results in clear conversation, file, and diff views.
 
   [Live Workbench](https://hub.tokendancelab.com/#preview) · [Download](https://github.com/TokenDanceLab/agenthub/releases) · [User Guide](docs/user/getting-started.md) · [Developer Quickstart](docs/developer-quickstart.en.md) · [Docs](docs/README.md) · [中文](README.md)
 
@@ -18,26 +18,27 @@
 
 ![AgentHub workbench](docs/releases/workbench.png)
 
-## Run your agents from one workbench
+## One workbench for all your coding agents
 
-Drive coding agents installed on your machine from a single desktop app or browser tab instead of juggling terminals and web UIs. Each thread picks its own agent, model, reasoning effort, and autonomy level.
+Run several tasks in parallel without bouncing between terminals and web UIs. Each thread picks its own agent, model, and reasoning effort, so you can switch tasks while keeping every conversation, run trail, and workspace intact.
 
-- **Queue follow-ups while an agent runs**: Keep typing during a run. Follow-up messages go into a persistent queue and dispatch in order after the current turn finishes cleanly.
-- **Structured work log**: Tool calls, file edits, and reasoning fold into scrollable activity cards, leaving conclusions and key artifacts in the conversation.
-- **Per-thread autonomy**: Choose `Supervised`, `Auto-edit`, or `Full access`. `Supervised` asks before in-workspace writes, and `Auto-edit` allows in-workspace reads and writes. `Full access` auto-approves high-risk requests; only out-of-scope paths are still rejected.
+- **Multi-agent orchestration**: Claude Code, Codex, OpenCode, Antigravity, Pi, TokenDance Agent, and custom ACP / CLI agents work side by side, each thread moving at its own pace.
+- **Queue follow-ups mid-run**: Keep typing while an agent works. Follow-ups go into a persistent queue and dispatch in order after the current turn finishes; edit or cancel queued messages any time.
+- **A clear trail of work**: Tool calls, file edits, and reasoning fold into collapsible activity cards, leaving conclusions and key artifacts in the conversation; live diffs and file previews keep review fast.
+- **Per-thread autonomy**: Pick `Supervised`, `Auto-edit`, or `Full access` per task and handle decisions inline. Project settings, thread history, and run logs stay on your machine (see [Security Model](docs/architecture/security.md)).
 
 ## Any folder, not just code
 
-Open any authorized directory: a Git repository, a multi-repo workspace, a research or writing folder, a dataset directory, or the built-in Scratch space. No Git setup is required up front.
+Open any authorized directory and start working: a Git repository, a multi-repo workspace, a research or writing folder, a dataset directory, or the built-in Scratch space, with no Git setup required up front.
 
 - **File browsing and artifact preview**: The right-hand inspector renders Markdown, code, PDF, Word (`.docx`), Excel (`.xlsx`), PowerPoint (`.pptx`), CSV/TSV tables, and images. See [Workspaces and Files](docs/user/workspaces-and-files.md).
-- **Git workflows when a repository is detected**: Switch between `Local` and `Worktree`, review live working-tree diffs, run `agenthub.json` checks, and deliver branches. See [Git Worktrees and Delivery](docs/user/git-and-delivery.md).
+- **Git workflows when a repository is detected**: Switch between `Local` and `Worktree` to isolate parallel threads in dedicated worktrees, review live working-tree diffs, run `agenthub.json` checks, and deliver branches. See [Git Worktrees and Delivery](docs/user/git-and-delivery.md).
 
 [Try the live workbench](https://hub.tokendancelab.com/#preview) · [3-minute User Guide](docs/user/getting-started.md) · [Build from source](docs/developer-quickstart.en.md#workbench-demo)
 
 ## Roadmap
 
-The current focus is the single-machine multi-agent workbench. Later stages for multi-device access, team collaboration, and `@Agent` IM are tracked in the [Roadmap](ROADMAP.md) and [RFC-005](docs/rfcs/005-remote-access-and-evolution.md).
+The current focus is the multi-agent workbench; next up are fluid context and cross-thread collaboration, then cross-device access and team collaboration. See the [Roadmap](ROADMAP.md) and [RFC-005](docs/rfcs/005-remote-access-and-evolution.md).
 
 ## Documentation & Contributing
 

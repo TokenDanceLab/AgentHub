@@ -153,6 +153,10 @@ func (s *sessionStore) PopNextQueuedTurn(context.Context, string) (domain.Queued
 	return domain.QueuedTurn{}, false, nil
 }
 
+func (s *sessionStore) PopQueuedTurn(context.Context, string, string) (domain.QueuedTurn, bool, error) {
+	return domain.QueuedTurn{}, false, nil
+}
+
 func (s *sessionStore) GetRunOutput(_ context.Context, runID string) (domain.RunOutputPage, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

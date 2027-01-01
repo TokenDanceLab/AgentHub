@@ -274,12 +274,23 @@ func (s *Service) dispatchNextQueued(threadID string) {
 func (s *Service) dispatchNextQueuedWithin(threadID string, timeout time.Duration) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	item, ok, err := s.store.PopNextQueuedTurn(ctx, threadID)
-	if err != nil || !ok {
-		return
+	_, _ = s.DispatchQueuedTurn(ctx, threadID, "")
+}
+
+func (s *Service) DispatchQueuedTurn(ctx context.Context, threadID, queueID string) (domain.Run, error) {
+	if strings.TrimSpace(threadID) == "" {
+		return domain.Run{}, domain.NewError(domain.ErrCodeInvalidRequest, "thread_id is required")
 	}
-	s.publish(domain.LiveEvent{Kind: "change", EventType: "thread.queue_updated", ThreadID: threadID})
-	_, err = s.StartRun(ctx, domain.StartRunInput{
+	unlock := s.lockThread(threadID)
+	defer unlock()
+	item, ok, err := s.store.PopQueuedTurn(ctx, threadID, queueID)
+	if err != nil {
+		return domain.Run{}, err
+	}
+	if !ok {
+		return domain.Run{}, domain.NewError(domain.ErrCodeNotFound, "queued turn not found")
+	}
+	run, err := s.startRunLocked(ctx, domain.StartRunInput{
 		ThreadID:        item.ThreadID,
 		HarnessID:       item.HarnessID,
 		Model:           item.Model,
@@ -289,13 +300,14 @@ func (s *Service) dispatchNextQueuedWithin(threadID string, timeout time.Duratio
 		Instruction:     item.Instruction,
 	})
 	if err != nil {
-		// Restore the queued prompt if auto-dispatch could not start (e.g., race or offline harness).
-		// The dispatch context may have expired, so re-enqueue under a fresh deadline.
 		requeueCtx, requeueCancel := context.WithTimeout(context.Background(), 5*time.Second)
 		_, _ = s.store.EnqueueTurn(requeueCtx, item)
 		requeueCancel()
 		s.publish(domain.LiveEvent{Kind: "change", EventType: "thread.queue_updated", ThreadID: threadID})
+		return domain.Run{}, err
 	}
+	s.publish(domain.LiveEvent{Kind: "change", EventType: "thread.queue_updated", ThreadID: threadID})
+	return run, nil
 }
 
 func (s *Service) EnqueueTurn(ctx context.Context, in domain.EnqueueTurnInput) (domain.QueuedTurn, error) {

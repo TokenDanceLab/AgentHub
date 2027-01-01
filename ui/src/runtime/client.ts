@@ -209,6 +209,10 @@ export function createEngineClient(getConfig: () => Readonly<TransportConfig>) {
       request<{ ok: boolean }>('threads/' + enc(threadId) + '/queue/' + enc(queueId), {
         method: 'DELETE',
       }),
+    dispatchQueuedTurn: (threadId: string, queueId: string) =>
+      request<Run>('threads/' + enc(threadId) + '/queue/' + enc(queueId) + '/dispatch', {
+        method: 'POST',
+      }),
     captureRevision: (threadId: string) =>
       request<Revision>('threads/' + enc(threadId) + '/revisions', { body: {} }),
     syncBase: (threadId: string) =>

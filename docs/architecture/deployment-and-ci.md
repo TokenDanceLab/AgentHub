@@ -11,7 +11,7 @@
 |---|---|
 | `validate` | whitespace、actionlint、提交消息（PR）、ruff、secret 门禁、doc SSOT、CI 不变量与发布脚本自测 |
 | `backend-required` | 聚合 `engine-check`（Linux 与 Windows 矩阵测试 `engine/` 与 `pkg/`；Windows 原生测试与构建 `shell/` 及 `pkg/winjob`；Linux 执行 `gosec`、`govulncheck` 与 `-race`） |
-| `frontend-required` | 聚合 `ui-check`（同一检出执行 `make build-engine-ui` 验证真实内嵌资源，并交叉编译 Windows MyGo 宿主）；`ui/` 变更同时触发 `vuln-scan-js`（fail-closed `pnpm audit`） |
+| `frontend-required` | 聚合 `ui-check`（同一检出执行 `make build-engine-ui` 验证真实内嵌资源，并交叉编译 Windows MyGo 宿主）与 `vuln-scan-js`（fail-closed `pnpm audit`） |
 
 规则：
 
