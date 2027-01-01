@@ -59,6 +59,13 @@
   --diff-hunk-text: #005b9c;
   --font-sans: 'Inter', 'PingFang SC', 'Microsoft YaHei UI', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', 'Cascadia Code', 'PingFang SC', 'Microsoft YaHei UI', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --dur-press: 110ms;
+  --dur-fast: 150ms;
+  --dur-base: 200ms;
+  --dur-overlay: 220ms;
 }
 
 [data-theme="dark"] {

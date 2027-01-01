@@ -27,6 +27,7 @@ import {
 import { WorkbenchToolbar } from '@/features/shell/WorkbenchToolbar'
 import logo from '@/assets/agenthub-icon.svg'
 import '@/styles/theme.css'
+import '@/styles/motion.css'
 import '@/features/shell/workbench.css'
 
 export function App() {
@@ -560,7 +561,10 @@ function Workbench({
 
       <Dialog open={!!modal} onOpenChange={open => !open && workbenchActions.setModal(undefined)}>
         {modal && (
-          <DialogContent aria-describedby={undefined} className={modal.kind === 'rail' ? 'ah-drawer' : 'ah-dialog'}>
+          <DialogContent
+            aria-describedby={undefined}
+            className={modal.kind === 'rail' ? 'ah-drawer' : modal.kind === 'commands' ? 'ah-dialog ah-dialog-palette' : 'ah-dialog'}
+          >
             <DialogTitle className={modal.kind === 'rail' ? 'sr-only' : 'pr-6'}>{modalTitle(modal, t)}</DialogTitle>
             {notice && <p role="alert" className="ah-warning rounded-lg text-xs">{notice}</p>}
             {modal.kind === 'rail' && <>{rail}{tray}</>}

@@ -67,7 +67,7 @@ Windows 的[渲染恢复](../../shell/recovery.go)在 WebView2 进程异常退�
 
 ## UI 设计约束与静态门禁
 
-- **单一语义色板**：所有颜色集中定义在 [theme.css](../../ui/src/styles/theme.css) 的 `:root`、`[data-theme="dark"]` 与 `@theme inline`，并同步更新 `<meta name="color-scheme">` 与标准滚动条属性。除 `theme.css` 与图标资源外，禁止裸 hex、`rgb()/rgba()/hsl()` 字面量与原始 Tailwind 调色板类；JSX 中禁止内联 `style` 属性与 `dangerouslySetInnerHTML`（样式走语义 token 类，不可信内容按纯文本或安全 React 节点渲染）。
+- **单一语义色板与集中动效体系**：所有颜色与动效曲线（`--ease-out`、`--ease-in-out`、`--ease-drawer` 与时长阶梯）集中定义在 [theme.css](../../ui/src/styles/theme.css) 的 `:root`、`[data-theme="dark"]` 与 `@theme inline`，并同步更新 `<meta name="color-scheme">` 与标准滚动条属性；组件触觉反馈、浮层入场与骨架闪烁统一收敛于 [motion.css](../../ui/src/styles/motion.css)（仅使用 GPU 合成的 `transform`/`opacity`、按钮按下 `scale(0.97)`、Popovers/Selects 按触发源 `transform-origin` 展开、高频键盘命令面板保持 0ms 零动画、完整响应 `prefers-reduced-motion`）。除 `theme.css` 与图标资源外，禁止裸 hex、`rgb()/rgba()/hsl()` 字面量与原始 Tailwind 调色板类；JSX 中禁止内联 `style` 属性与 `dangerouslySetInnerHTML`（样式走语义 token 类，不可信内容按纯文本或安全 React 节点渲染）。
 - **克制视觉层次**：带填充底色的胶囊与选中行不叠加多余边框；输入框、浮层和高风险权限卡保留结构边界。界面不展示内部缩写或协议术语（如 `AHG1`、`T1`、`Draining`）。
 - **清晰图标与无障碍**：所有纯图标按钮（`<Button size="icon*">`）必须声明 `aria-label` 或 `aria-labelledby`；图标按钮尺寸仅使用 `icon` / `icon-xs` / `icon-sm` / `icon-lg`。
 - **分层零越界与显式状态**：`ui/src/types/` 仅允许纯类型导入；`ui/src/runtime/` 保持框架无关（禁导入 React、`components/`、`features/` 与 `App`）；`ui/src/components/` 仅做纯展示与回调分发，禁止运行时引入 `ui/src/lib/{api,host,events}.ts`、`ui/src/runtime/` 或 `ui/src/features/`（允许 `import type`），也不得直接调用 `fetch`/`EventSource`/`WebSocket`；宿主桥接 `window.mygo`/`__mygo` 只能经 `ui/src/lib/host.ts` 访问；外部依赖仅限 `ui/package.json` 已声明的包，且不得相对导入 `ui/src` 之外的文件。状态以显式判别联合表达，如 `TransportHealth = 'connecting' | 'connected' | 'reconnecting' | 'offline'` 与相互独立的 `online` / `syncing` / `reconnecting`。

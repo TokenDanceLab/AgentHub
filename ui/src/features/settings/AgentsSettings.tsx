@@ -1,11 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Plus, RefreshCw, Star, Trash2 } from 'lucide-react'
 import { HarnessIcon, HarnessProbeInfo, harnessSetupHint, ModelIcon } from '@/components/HarnessIcon'
 import { CopyButton } from '@/components/ai-elements/Message'
 import type { FavoriteModel } from '@/components/ai-elements/ModelPicker'
 import { Badge, Button, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui'
 import { api, type CustomHarnessProfile, type EnvironmentSettings, type Harness, type HarnessProbeResult } from '@/lib/api'
-import { formatModelName } from '@/lib/modelFormat'
+import { formatEffortName, formatModelName } from '@/lib/modelFormat'
 import { cn } from '@/lib/utils'
 import { useControls } from '@/features/shell/controls'
 import { useI18n } from '@/i18n'
@@ -37,6 +37,7 @@ export function AgentsSettings({
   const installed = snapshot?.harness_installed
 
   const [selectedId, setSelectedId] = useState(harnesses[0]?.id ?? '')
+  const autoProbedRef = useRef<Set<string>>(new Set())
   const [addingAgent, setAddingAgent] = useState(false)
   const [customName, setCustomName] = useState('')
   const [customId, setCustomId] = useState('')
@@ -126,6 +127,16 @@ export function AgentsSettings({
   const activeOnPath = activeHarness ? installed?.[activeHarness.id] : undefined
   const activeEnabled = activeHarness ? isAgentEnabled(activeHarness.id) : false
   const activeChecking = activeHarness ? probingHarnessId === activeHarness.id : false
+
+  // Selective on-demand discovery: auto-probe ONLY the currently viewed installed agent once,
+  // matching ModelPicker behavior without bulk-probing unselected siblings.
+  useEffect(() => {
+    if (!online || !activeHarness) return
+    if (activeOnPath === false || activeProbe || probingHarnessId) return
+    if (autoProbedRef.current.has(activeHarness.id)) return
+    autoProbedRef.current.add(activeHarness.id)
+    onProbeHarness(activeHarness.id)
+  }, [online, activeHarness?.id, activeOnPath, activeProbe, probingHarnessId, onProbeHarness])
   const activeHint = activeHarness ? harnessSetupHint(activeHarness) : {}
   const activeCommand = activeProbe?.auth_required
     ? activeHint.login
@@ -380,7 +391,7 @@ export function AgentsSettings({
                 </div>
               </div>
 
-              <div className="agents-detail-body">
+              <div key={activeHarness.id} className="agents-detail-body">
                 <div className="settings-card-row">
                   <div className="min-w-0 flex-1">
                     <p role="status" className="text-xs text-muted-foreground">
@@ -437,11 +448,32 @@ export function AgentsSettings({
                   </div>
                 )}
 
+                {activeChecking && !activeProbe?.models?.length && (
+                  <div className="settings-card-row">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-medium text-foreground">{t('settings.agents.discoveredModels')}</p>
+                      <div className="ah-skeleton-stack" aria-hidden="true">
+                        <div className="ah-skeleton"/>
+                        <div className="ah-skeleton ah-skeleton-sm"/>
+                        <div className="ah-skeleton"/>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 {!!activeProbe?.models?.length && (
                   <div className="settings-card-row">
                     <div className="min-w-0 flex-1">
                       <p className="text-xs font-medium text-foreground">{t('settings.agents.discoveredModels')}</p>
                       <p className="mt-0.5 text-xs text-muted-foreground">{t('settings.agents.discoveredModelsDesc')}</p>
+                      {!!activeProbe.thought_levels?.length && (
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                          <span className="text-[11px] text-subtle-foreground">{t('model.thinkingLevel')}:</span>
+                          {activeProbe.thought_levels.map(level => (
+                            <Badge key={level.id} variant="outline">{formatEffortName(level.id, level.name)}</Badge>
+                          ))}
+                        </div>
+                      )}
                       <div className="agents-models-grid mt-2">
                         {activeProbe.models.map(m => {
                           const displayName = formatModelName(m.id, m.name)

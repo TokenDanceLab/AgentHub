@@ -102,15 +102,20 @@ describe('SettingsView', () => {
     )
   })
 
-  test('agents tab selectively checks one agent and shows favorite shortcuts', async () => {
+  test('agents tab selectively auto-probes only the viewed installed agent and supports manual recheck', async () => {
     const user = userEvent.setup()
     const onProbeHarness = vi.fn()
     renderSettings('agents', { onProbeHarness })
 
-    const checkButtons = screen.getAllByRole('button', { name: 'Check' })
-    await user.click(checkButtons[0])
+    // Opening Agents selectively probes only the currently viewed installed agent (never bulk-probing uninstalled siblings).
     expect(onProbeHarness).toHaveBeenCalledTimes(1)
     expect(onProbeHarness).toHaveBeenCalledWith('claude-acp')
+    expect(onProbeHarness).not.toHaveBeenCalledWith('agy')
+
+    const checkButtons = screen.getAllByRole('button', { name: 'Check' })
+    await user.click(checkButtons[0])
+    expect(onProbeHarness).toHaveBeenCalledTimes(2)
+    expect(onProbeHarness).toHaveBeenLastCalledWith('claude-acp')
     expect(screen.getByText('Ctrl+1')).toBeTruthy()
   })
 

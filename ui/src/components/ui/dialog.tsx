@@ -18,7 +18,7 @@ export function DialogContent({
   return (
     <DialogPrimitive.Portal>
       {/* The viewport is already scroll-locked. Radix Overlay injects a stylesheet blocked by CSP. */}
-      <div aria-hidden="true" className="pointer-events-auto fixed inset-0 z-50 bg-scrim" />
+      <div aria-hidden="true" className="ah-scrim-motion pointer-events-auto fixed inset-0 z-50 bg-scrim" />
       <DialogPrimitive.Content
         onOpenAutoFocus={event => {
           opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -32,7 +32,7 @@ export function DialogContent({
           }
         }}
         className={cn(
-          'fixed left-1/2 top-1/2 z-50 w-full max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-lg border border-border-strong bg-surface p-5 text-foreground shadow-xl focus:outline-none',
+          'ah-dialog-motion fixed left-1/2 top-1/2 z-50 w-full max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-lg border border-border-strong bg-surface p-5 text-foreground shadow-xl focus:outline-none',
           className,
         )}
         {...props}
