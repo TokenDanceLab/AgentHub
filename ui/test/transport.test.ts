@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { api, configureTransport } from '../src/lib/api'
+import { api, configureTransport, createEngineClient } from '../src/lib/api'
 import { subscribe } from '../src/lib/events'
 import { bootstrapHost, exitDesktopDemo, openDirectory, openTerminal, pickProjectDirectory, startDesktopDemo } from '../src/lib/host'
 
@@ -93,4 +93,21 @@ test('desktop host routes demo switching, folder picker and escape hatches clean
   await openTerminal('/notes')
   expect(call).toHaveBeenCalledWith('HostService.OpenDirectory', '/notes')
   expect(call).toHaveBeenCalledWith('HostService.OpenTerminal', '/notes')
+})
+
+test('queued turn dispatch is a single atomic POST to the dispatch endpoint', async () => {
+  const client = createEngineClient(() => ({ baseURL: 'http://127.0.0.1:4321', bearerToken: 'local-test' }))
+  const network = vi.fn().mockResolvedValue(Response.json({ run_id: 'r1', thread_id: 't/1', instruction: 'queued' }))
+  vi.stubGlobal('fetch', network)
+
+  const run = await client.dispatchQueuedTurn('t/1', 'q 2/3')
+
+  expect(run.run_id).toBe('r1')
+  expect(network).toHaveBeenCalledTimes(1)
+  const [url, init] = network.mock.calls[0]
+  expect(url).toBe('http://127.0.0.1:4321/api/v1/threads/t%2F1/queue/q%202%2F3/dispatch')
+  expect(init.method).toBe('POST')
+  expect(init.headers.Authorization).toBe('Bearer local-test')
+  expect(init.headers['X-AgentHub-CSRF']).toBe('1')
+  expect(init.body).toBeUndefined()
 })

@@ -9,6 +9,8 @@ jobs/steps still exist, cannot become advisory, and keep their script wiring.
 import argparse
 import os
 import re
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -20,6 +22,18 @@ REQUIRED_CHECKS = (
     "backend-required",
     "frontend-required",
 )
+
+# Aggregator job -> (path-filter lane, ((gate job, result env var), ...)).
+AGGREGATORS = {
+    "backend-required": ("engine", (("engine-check", "ENGINE_RESULT"),)),
+    "frontend-required": (
+        "ui",
+        (
+            ("ui-check", "UI_RESULT"),
+            ("vuln-scan-js", "VULN_JS_RESULT"),
+        ),
+    ),
+}
 
 POLICY = {
     "checks.yml": {
@@ -120,26 +134,33 @@ def check_engine(jobs, errors):
 
 def check_aggregators(jobs, errors):
     outputs = (jobs.get("changes") or {}).get("outputs") or {}
-    for name, lane in (("backend-required", "engine"), ("frontend-required", "ui")):
+    for name, (lane, gates) in AGGREGATORS.items():
         job = jobs.get(name) or {}
         steps = job_steps(job)
         if job.get("if") != "always()" or not steps or any(advisory(step) or "if" in step for step in steps):
             errors.append(f"checks.yml: {name} must always evaluate its gates without advisory steps")
         if outputs.get(lane) != "${{ steps.filter.outputs.%s }}" % lane:
             errors.append(f"checks.yml: changes must forward the {lane} filter")
-        dep = f"{lane}-check"
-        for dependency in ("changes", dep):
-            if dependency not in (job.get("needs") or []):
+        needs = job.get("needs") or []
+        if isinstance(needs, str):
+            needs = [needs]
+        for dependency in ("changes", *(gate for gate, _ in gates)):
+            if dependency not in needs:
                 errors.append(f"checks.yml: {name} must depend on {dependency}")
         bindings = {
             "EVENT_NAME": "${{ github.event_name }}",
             "CHANGES_STATUS": "${{ needs.changes.result }}",
             f"{lane.upper()}_SELECTED": "${{ needs.changes.outputs.%s }}" % lane,
-            f"{lane.upper()}_RESULT": "${{ needs.%s.result }}" % dep,
         }
+        for gate, key in gates:
+            bindings[key] = "${{ needs.%s.result }}" % gate
         for key, expression in bindings.items():
             if (job.get("env") or {}).get(key) != expression:
                 errors.append(f"checks.yml: {name} must map {key} to {expression}")
+        script = "\n".join(str(step.get("run") or "") for step in steps)
+        for _, key in gates:
+            if f"${key}" not in script and f"${{{key}}}" not in script:
+                errors.append(f"checks.yml: {name} script does not evaluate {key}")
 
 
 def check_ui(jobs, errors):
@@ -297,6 +318,73 @@ def verify(repo_root, checks_path, release_path):
     return errors
 
 
+def resolve_bash():
+    if os.name == "nt":
+        git = shutil.which("git")
+        if git:
+            candidate = Path(git).parents[1] / "bin/bash.exe"
+            if candidate.is_file():
+                return str(candidate)
+    bash = shutil.which("bash")
+    if not bash:
+        raise AssertionError("bash is required to run the aggregator self-test")
+    return bash
+
+
+def check_aggregator_behavior(jobs):
+    bash = resolve_bash()
+    base_env = {
+        "EVENT_NAME": "pull_request",
+        "CHANGES_STATUS": "success",
+        "ENGINE_SELECTED": "false",
+        "ENGINE_RESULT": "skipped",
+        "UI_SELECTED": "false",
+        "UI_RESULT": "skipped",
+        "VULN_JS_RESULT": "skipped",
+    }
+    scripts = {
+        name: "\n".join(str(step.get("run") or "") for step in job_steps(jobs[name]))
+        for name in AGGREGATORS
+    }
+
+    def expect(name, expected, **overrides):
+        env = os.environ | base_env | overrides
+        result = subprocess.run(
+            [bash, "-e", "-c", scripts[name]],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        if result.returncode != expected:
+            raise AssertionError(
+                f"aggregator {name} with {overrides}: expected exit {expected}, "
+                f"got {result.returncode} ({result.stdout}{result.stderr})"
+            )
+
+    for name, (lane, gates) in AGGREGATORS.items():
+        prefix = lane.upper()
+        result_keys = [key for _, key in gates]
+        selected = {f"{prefix}_SELECTED": "true", **{key: "success" for key in result_keys}}
+        unselected = {f"{prefix}_SELECTED": "false", **{key: "skipped" for key in result_keys}}
+        dispatch = {f"{prefix}_SELECTED": "", **{key: "success" for key in result_keys}}
+        expect(name, 0)
+        expect(name, 0, **unselected)
+        expect(name, 0, **selected)
+        expect(name, 0, EVENT_NAME="workflow_dispatch", **dispatch)
+        for key in result_keys:
+            for bad in ("failure", "cancelled", "skipped", ""):
+                expect(name, 1, **{**selected, key: bad})
+            for bad in ("success", "failure", "cancelled", ""):
+                expect(name, 1, **{**unselected, key: bad})
+            for bad in ("failure", "cancelled", "skipped", ""):
+                expect(name, 1, EVENT_NAME="workflow_dispatch", **{**dispatch, key: bad})
+        for bad in ("failure", "cancelled", "skipped", ""):
+            expect(name, 1, CHANGES_STATUS=bad)
+            expect(name, 1, **{**selected, f"{prefix}_SELECTED": bad})
+            expect(name, 1, **{**unselected, f"{prefix}_SELECTED": bad})
+
+
 def run_self_test():
     requirements = {
         "required_jobs": ("validate",),
@@ -392,9 +480,11 @@ def run_self_test():
     check_case("engine-check", {"steps": [{"run": "bash run-govulncheck.sh"}]}, "verify-gosec-gates.sh")
     check_case("engine-check", {"steps": [{"run": "bash verify-gosec-gates.sh"}]}, "run-govulncheck.sh")
     check_case("engine-check", {"steps": []}, "native Windows shell tests")
-    for name, lane in (("backend-required", "engine"), ("frontend-required", "ui")):
-        check_case(name, {"needs": ["changes"]}, f"depend on {lane}-check")
-        for key in (f"{lane.upper()}_SELECTED", f"{lane.upper()}_RESULT"):
+    for name, (lane, gates) in AGGREGATORS.items():
+        for gate, _ in gates:
+            remaining = [dependency for dependency in jobs[name]["needs"] if dependency != gate]
+            check_case(name, {"needs": remaining}, f"depend on {gate}")
+        for key in (f"{lane.upper()}_SELECTED", *(result_key for _, result_key in gates)):
             check_case(name, {"env": jobs[name]["env"] | {key: "${{ needs.changes.result }}"}}, key)
         check_case(name, {"steps": [{"if": "false", "run": "true"}]}, "must always evaluate")
     check_case("changes", {"outputs": {}}, "forward the ui filter")
@@ -412,6 +502,8 @@ def run_self_test():
         ({"run": "\n".join(reversed(build["run"].splitlines()))}, "out of order"),
     ):
         check_case("ui-check", {"steps": [step | patch if step is build else step for step in steps]}, expected)
+
+    check_aggregator_behavior(jobs)
 
     print("CI invariant self-test ok")
 

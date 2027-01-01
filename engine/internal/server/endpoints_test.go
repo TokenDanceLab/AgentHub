@@ -1,12 +1,42 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
 
 	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
 )
+
+func (*fakeService) DispatchQueuedTurn(_ context.Context, threadID, queueID string) (domain.Run, error) {
+	switch {
+	case queueID == "missing":
+		return domain.Run{}, domain.NewError(domain.ErrCodeNotFound, "queued turn not found")
+	case threadID == "busy":
+		return domain.Run{}, domain.NewError(domain.ErrCodeThreadBusy, "another agent is active")
+	}
+	return domain.Run{RunID: "r-dispatch", ThreadID: threadID, HarnessID: "h1", Instruction: "queued:" + queueID, State: domain.RunStateRunning}, nil
+}
+
+func TestDispatchQueuedTurnEndpoint(t *testing.T) {
+	l := start(t, &fakeService{}, Options{})
+	res, raw := l.do(t, l.cli(t, "POST", "/api/v1/threads/t1/queue/q1/dispatch", ""), 201, "")
+	if res.Header.Get("Content-Type") != "application/json" {
+		t.Fatalf("content-type = %q", res.Header.Get("Content-Type"))
+	}
+	var run domain.Run
+	if err := json.Unmarshal([]byte(raw), &run); err != nil {
+		t.Fatal(err)
+	}
+	if run.RunID != "r-dispatch" || run.ThreadID != "t1" || run.HarnessID != "h1" || run.Instruction != "queued:q1" {
+		t.Fatalf("dispatch payload = %+v", run)
+	}
+	l.do(t, l.cli(t, "POST", "/api/v1/threads/t1/queue/missing/dispatch", ""), 404, "NOT_FOUND")
+	l.do(t, l.cli(t, "POST", "/api/v1/threads/busy/queue/q1/dispatch", ""), 409, "THREAD_BUSY")
+	l.do(t, l.request(t, "POST", "/api/v1/threads/t1/queue/q1/dispatch", ""), 401, "UNAUTHORIZED")
+	l.do(t, l.cli(t, "POST", "/api/v1/threads/t1/queue/q1/dispatch", "[]"), 400, "INVALID_REQUEST")
+}
 
 func TestSettingsPATCHDecodesOnlyProvidedFields(t *testing.T) {
 	var envPatch domain.EnvironmentSettingsPatch

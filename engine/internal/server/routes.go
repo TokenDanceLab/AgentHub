@@ -391,6 +391,13 @@ func (s *Server) routes() *http.ServeMux {
 		}
 		writeJSON(w, http.StatusOK, okResponse, svc.DeleteQueuedTurn(r.Context(), r.PathValue("id"), r.PathValue("qid")))
 	})
+	mux.HandleFunc("POST /api/v1/threads/{id}/queue/{qid}/dispatch", func(w http.ResponseWriter, r *http.Request) {
+		if !decode(w, r, nil) {
+			return
+		}
+		out, err := svc.DispatchQueuedTurn(r.Context(), r.PathValue("id"), r.PathValue("qid"))
+		writeJSON(w, http.StatusCreated, out, err)
+	})
 	mux.HandleFunc("POST /api/v1/runs/{id}/cancel", action(http.StatusAccepted, func(ctx context.Context, id string) (any, error) {
 		return okResponse, svc.CancelRun(ctx, id)
 	}))

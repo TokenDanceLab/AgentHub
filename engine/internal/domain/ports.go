@@ -64,6 +64,7 @@ type Store interface {
 	UpdateQueuedTurn(ctx context.Context, item QueuedTurn) (QueuedTurn, error)
 	DeleteQueuedTurn(ctx context.Context, threadID, queueID string) error
 	PopNextQueuedTurn(ctx context.Context, threadID string) (QueuedTurn, bool, error)
+	PopQueuedTurn(ctx context.Context, threadID, queueID string) (QueuedTurn, bool, error)
 
 	CreateInteraction(ctx context.Context, interaction Interaction) error
 	DecideInteraction(ctx context.Context, interactionID, runID string, state InteractionState, decisionJSON string, nowMillis int64) error

@@ -18,6 +18,7 @@
 
 ## 架构与贡献
 
+- [产品与设计准则](concepts/product-principles.md)：产品定位、底层严谨与表层零阻力、注意力预算、克制排版与演进原则。
 - [运行架构](architecture.md)：系统分层、一次任务的执行流、模块归属与编译期依赖约束。
 - [安全模型与信任边界](architecture/security.md)：本机鉴权、权限分级、审批与交付边界、密钥隔离、路径防护与已知限制。
 - [本地数据与崩溃恢复](architecture/storage.md)：SQLite v3 表结构、历史 v3 升级、物理目录写锁、运行状态机与重启对账。

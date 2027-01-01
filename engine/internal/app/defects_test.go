@@ -86,8 +86,12 @@ func (s *fakeStore) GetIdleThread(ctx context.Context, _ string) (domain.Thread,
 	return domain.Thread{}, ctx.Err()
 }
 
-func (s *fakeStore) PopNextQueuedTurn(_ context.Context, threadID string) (domain.QueuedTurn, bool, error) {
-	if s.queued == nil || s.queued.ThreadID != threadID {
+func (s *fakeStore) PopNextQueuedTurn(ctx context.Context, threadID string) (domain.QueuedTurn, bool, error) {
+	return s.PopQueuedTurn(ctx, threadID, "")
+}
+
+func (s *fakeStore) PopQueuedTurn(_ context.Context, threadID, queueID string) (domain.QueuedTurn, bool, error) {
+	if s.queued == nil || s.queued.ThreadID != threadID || (queueID != "" && s.queued.QueueID != queueID) {
 		return domain.QueuedTurn{}, false, nil
 	}
 	item := *s.queued

@@ -34,6 +34,7 @@ class AggregationTests(unittest.TestCase):
             "ENGINE_RESULT": "skipped",
             "UI_SELECTED": "false",
             "UI_RESULT": "skipped",
+            "VULN_JS_RESULT": "skipped",
             **overrides,
         }
         with self.subTest(gate=gate, **overrides):
@@ -49,6 +50,7 @@ class AggregationTests(unittest.TestCase):
         for result in ("success", "failure", "cancelled", ""):
             self.check_result(1, ENGINE_RESULT=result)
             self.check_result(1, "frontend-required", UI_RESULT=result)
+            self.check_result(1, "frontend-required", VULN_JS_RESULT=result)
 
     def test_engine_selected(self):
         self.check_result(0, ENGINE_SELECTED="true", ENGINE_RESULT="success")
@@ -56,22 +58,31 @@ class AggregationTests(unittest.TestCase):
             self.check_result(1, ENGINE_SELECTED="true", ENGINE_RESULT=result)
 
     def test_ui_selected(self):
-        self.check_result(0, "frontend-required", UI_SELECTED="true", UI_RESULT="success")
+        self.check_result(
+            0, "frontend-required", UI_SELECTED="true", UI_RESULT="success", VULN_JS_RESULT="success",
+        )
         for result in ("failure", "skipped", "cancelled", ""):
-            self.check_result(1, "frontend-required", UI_SELECTED="true", UI_RESULT=result)
+            self.check_result(
+                1, "frontend-required", UI_SELECTED="true", UI_RESULT=result, VULN_JS_RESULT="success",
+            )
+            self.check_result(
+                1, "frontend-required", UI_SELECTED="true", UI_RESULT="success", VULN_JS_RESULT=result,
+            )
 
     def test_dispatch_requires_lanes_regardless_of_filters(self):
-        for gate, key in (
-            ("backend-required", "ENGINE_RESULT"),
-            ("frontend-required", "UI_RESULT"),
+        for gate, keys in (
+            ("backend-required", ("ENGINE_RESULT",)),
+            ("frontend-required", ("UI_RESULT", "VULN_JS_RESULT")),
         ):
-            self.check_result(0, gate, EVENT_NAME="workflow_dispatch", **{key: "success"})
+            ok = dict.fromkeys(keys, "success")
+            self.check_result(0, gate, EVENT_NAME="workflow_dispatch", **ok)
             self.check_result(
                 0, gate, EVENT_NAME="workflow_dispatch",
-                ENGINE_SELECTED="", UI_SELECTED="", **{key: "success"},
+                ENGINE_SELECTED="", UI_SELECTED="", **ok,
             )
-            for bad in ("skipped", "failure", "cancelled", ""):
-                self.check_result(1, gate, EVENT_NAME="workflow_dispatch", **{key: bad})
+            for key in keys:
+                for bad in ("skipped", "failure", "cancelled", ""):
+                    self.check_result(1, gate, EVENT_NAME="workflow_dispatch", **{**ok, key: bad})
 
     def test_bad_filter_outputs(self):
         for gate, lane in (("backend-required", "ENGINE"), ("frontend-required", "UI")):

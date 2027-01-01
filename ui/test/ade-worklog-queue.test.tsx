@@ -332,6 +332,99 @@ describe('ExecutionPane active composer & engine queue', () => {
     view.unmount()
     expect(deleteSpy).not.toHaveBeenCalled()
   })
+
+  test('sendQueuedNow dispatches atomically without startRun or deleteQueuedTurn', async () => {
+    vi.spyOn(api, 'output').mockResolvedValue({ run_id: 'r1', content: '', truncated: false })
+    const dispatchSpy = vi.spyOn(api, 'dispatchQueuedTurn').mockResolvedValue({
+      run_id: 'r2',
+      thread_id: 't1',
+      attempt: 1,
+      kind: 'agent',
+      harness_id: 'claude-acp',
+      model: 'opus',
+      instruction: 'Existing queued step',
+      state: 'running',
+      resource_state: 'active',
+      created_at: 1002,
+    })
+    const startSpy = vi.spyOn(api, 'startRun')
+    const deleteSpy = vi.spyOn(api, 'deleteQueuedTurn')
+    const onChanged = vi.fn()
+    const onError = vi.fn()
+    const detail = queuedDetail()
+    detail.runs = [{
+      ...detail.runs![0],
+      state: 'completed',
+      resource_state: 'quiescent',
+    }]
+    detail.allowed_actions = ['start_run', 'cancel_run']
+
+    render(
+      <PromptDrafts>
+        <ExecutionPane
+          detail={detail}
+          harnesses={harnesses}
+          defaultHarnessId="claude-acp"
+          online={true}
+          desktop={true}
+          liveDelta={null}
+          onChanged={onChanged}
+          onError={onError}
+        />
+      </PromptDrafts>,
+    )
+
+    fireEvent.click(screen.getByLabelText('Edit queued message'))
+    expect(screen.getByText('Editing')).toBeTruthy()
+    fireEvent.click(screen.getByLabelText('Send queued message now'))
+
+    await waitFor(() => expect(dispatchSpy).toHaveBeenCalledTimes(1))
+    expect(dispatchSpy).toHaveBeenCalledWith('t1', 'q0')
+    expect(startSpy).not.toHaveBeenCalled()
+    expect(deleteSpy).not.toHaveBeenCalled()
+    expect(onError).not.toHaveBeenCalled()
+    expect(onChanged).toHaveBeenCalled()
+    await waitFor(() => expect(screen.queryByText('Editing')).toBeNull())
+  })
+
+  test('sendQueuedNow failure reports the error and keeps editing state', async () => {
+    vi.spyOn(api, 'output').mockResolvedValue({ run_id: 'r1', content: '', truncated: false })
+    const dispatchSpy = vi.spyOn(api, 'dispatchQueuedTurn').mockRejectedValue(new Error('busy'))
+    const deleteSpy = vi.spyOn(api, 'deleteQueuedTurn')
+    const onChanged = vi.fn()
+    const onError = vi.fn()
+    const detail = queuedDetail()
+    detail.runs = [{
+      ...detail.runs![0],
+      state: 'completed',
+      resource_state: 'quiescent',
+    }]
+    detail.allowed_actions = ['start_run', 'cancel_run']
+
+    render(
+      <PromptDrafts>
+        <ExecutionPane
+          detail={detail}
+          harnesses={harnesses}
+          defaultHarnessId="claude-acp"
+          online={true}
+          desktop={true}
+          liveDelta={null}
+          onChanged={onChanged}
+          onError={onError}
+        />
+      </PromptDrafts>,
+    )
+
+    fireEvent.click(screen.getByLabelText('Edit queued message'))
+    fireEvent.click(screen.getByLabelText('Send queued message now'))
+
+    await waitFor(() => expect(dispatchSpy).toHaveBeenCalledTimes(1))
+    expect(deleteSpy).not.toHaveBeenCalled()
+    expect(onChanged).not.toHaveBeenCalled()
+    expect(onError).toHaveBeenCalled()
+    expect(screen.getByText('Editing')).toBeTruthy()
+  })
 })
 
 function RuntimeModeHarness({

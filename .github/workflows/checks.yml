@@ -257,7 +257,7 @@ jobs:
   # ── Frontend-required: fail-closed aggregator ──
   frontend-required:
     name: frontend-required
-    needs: [changes, ui-check]
+    needs: [changes, ui-check, vuln-scan-js]
     if: always()
     runs-on: ubuntu-latest
     env:
@@ -265,6 +265,7 @@ jobs:
       CHANGES_STATUS: ${{ needs.changes.result }}
       UI_SELECTED: ${{ needs.changes.outputs.ui }}
       UI_RESULT: ${{ needs.ui-check.result }}
+      VULN_JS_RESULT: ${{ needs.vuln-scan-js.result }}
     steps:
       - name: Assert frontend gates
         run: |
@@ -275,6 +276,9 @@ jobs:
             if [ "$UI_RESULT" != "success" ]; then
               echo "::error::ui-check result: $UI_RESULT"; exit 1
             fi
-          elif [ "$UI_SELECTED" != "false" ] || [ "$UI_RESULT" != "skipped" ]; then
-            echo "::error::Unexpected ui selection '$UI_SELECTED' and result '$UI_RESULT'"; exit 1
+            if [ "$VULN_JS_RESULT" != "success" ]; then
+              echo "::error::vuln-scan-js result: $VULN_JS_RESULT"; exit 1
+            fi
+          elif [ "$UI_SELECTED" != "false" ] || [ "$UI_RESULT" != "skipped" ] || [ "$VULN_JS_RESULT" != "skipped" ]; then
+            echo "::error::Unexpected ui selection '$UI_SELECTED', ui-check result '$UI_RESULT' and vuln-scan-js result '$VULN_JS_RESULT'"; exit 1
           fi

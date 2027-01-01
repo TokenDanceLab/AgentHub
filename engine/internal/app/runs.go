@@ -11,15 +11,22 @@ import (
 )
 
 func (s *Service) StartRun(ctx context.Context, in domain.StartRunInput) (domain.Run, error) {
-	if strings.TrimSpace(in.ThreadID) == "" || strings.TrimSpace(in.HarnessID) == "" {
+	if strings.TrimSpace(in.ThreadID) == "" {
+		return domain.Run{}, domain.NewError(domain.ErrCodeInvalidRequest, "thread_id and harness_id are required")
+	}
+	unlock := s.lockThread(in.ThreadID)
+	defer unlock()
+	return s.startRunLocked(ctx, in)
+}
+
+func (s *Service) startRunLocked(ctx context.Context, in domain.StartRunInput) (domain.Run, error) {
+	if strings.TrimSpace(in.HarnessID) == "" {
 		return domain.Run{}, domain.NewError(domain.ErrCodeInvalidRequest, "thread_id and harness_id are required")
 	}
 	profile, ok := s.harnesses.Get(in.HarnessID)
 	if !ok {
 		return domain.Run{}, domain.NewError(domain.ErrCodeHarnessUnavailable, "unknown harness "+in.HarnessID)
 	}
-	unlock := s.lockThread(in.ThreadID)
-	defer unlock()
 	thread, err := s.store.GetIdleThread(ctx, in.ThreadID)
 	if err != nil {
 		return domain.Run{}, err
