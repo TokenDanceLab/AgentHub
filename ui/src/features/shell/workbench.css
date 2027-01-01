@@ -389,6 +389,27 @@
   --row-bg: color-mix(in srgb, var(--surface-dim) 88%, var(--foreground) 12%);
 }
 
+.thread-row-wrap[data-child="true"] {
+  padding-left: 16px;
+}
+
+.thread-row-wrap[data-child="true"]::before {
+  content: "";
+  position: absolute;
+  left: 12px;
+  top: 4px;
+  bottom: 4px;
+  width: 1px;
+  border-radius: 1px;
+  background: var(--border);
+}
+
+.thread-child-icon {
+  flex: none;
+  color: var(--subtle-foreground);
+  opacity: 0.8;
+}
+
 .rail-menu-divider {
   height: 1px;
   margin: 4px 2px;
@@ -433,6 +454,10 @@
   font-size: 11px;
   color: var(--subtle-foreground);
   min-width: 0;
+}
+
+.thread-row-wrap[data-child="true"] .thread-subline {
+  padding-left: 38px;
 }
 
 .thread-subline-branch,

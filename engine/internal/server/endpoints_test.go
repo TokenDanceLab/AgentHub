@@ -199,6 +199,91 @@ func TestRunAndQueueEndpointsAcceptContextRefs(t *testing.T) {
 	l.do(t, l.cli(t, "POST", "/api/v1/threads/t1/runs", `{"harness_id":"h1","instruction":"x","context_refs":[{"kind":"thread","thread_id":"t2","unknown":1}]}`), 400, "INVALID_REQUEST")
 }
 
+func TestForkAndMergeBackEndpoints(t *testing.T) {
+	var forkIn domain.ForkThreadInput
+	var mergeIn domain.MergeBackInput
+	svc := &fakeService{forkInput: &forkIn, mergeBackInput: &mergeIn}
+	l := start(t, svc, Options{})
+
+	res, raw := l.do(t, l.cli(t, "POST", "/api/v1/threads/t1/fork", `{"after_run_id":"r1","title":"Forked"}`), 201, "")
+	if res.Header.Get("Content-Type") != "application/json" {
+		t.Fatalf("fork content-type = %q", res.Header.Get("Content-Type"))
+	}
+	if forkIn.SourceThreadID != "t1" || forkIn.AfterRunID != "r1" || forkIn.Title != "Forked" {
+		t.Fatalf("fork input = %+v", forkIn)
+	}
+	var forked struct {
+		Thread domain.Thread `json:"thread"`
+	}
+	if err := json.Unmarshal([]byte(raw), &forked); err != nil {
+		t.Fatal(err)
+	}
+	if forked.Thread.OriginKind != "fork" || forked.Thread.ParentThreadID != "t1" || forked.Thread.ForkAfterRunID != "r1" {
+		t.Fatalf("fork response = %+v", forked.Thread)
+	}
+	forkIn = domain.ForkThreadInput{}
+	l.do(t, l.cli(t, "POST", "/api/v1/threads/t1/fork", ""), 201, "")
+	if forkIn.SourceThreadID != "t1" {
+		t.Fatalf("fork default body input = %+v", forkIn)
+	}
+	l.do(t, l.cli(t, "POST", "/api/v1/threads/t1/fork", `{"source_thread_id":"other"}`), 400, "INVALID_REQUEST")
+	l.do(t, l.request(t, "POST", "/api/v1/threads/t1/fork", "{}"), 401, "UNAUTHORIZED")
+	l.do(t, l.cli(t, "POST", "/api/v1/threads/t1/fork", `{"unknown":true}`), 400, "INVALID_REQUEST")
+	svc.forkErr = domain.NewError(domain.ErrCodeConflict, "after_run_id is still in flight")
+	l.do(t, l.cli(t, "POST", "/api/v1/threads/t1/fork", `{"after_run_id":"r-active"}`), 409, "CONFLICT")
+	svc.forkErr = domain.NewError(domain.ErrCodeNotFound, "source thread not found")
+	l.do(t, l.cli(t, "POST", "/api/v1/threads/missing/fork", "{}"), 404, "NOT_FOUND")
+	svc.forkErr = nil
+
+	_, raw = l.do(t, l.cli(t, "POST", "/api/v1/threads/child/merge-back", `{"target_thread_id":"parent","run_id":"r2"}`), 200, "")
+	if mergeIn.SourceThreadID != "child" || mergeIn.TargetThreadID != "parent" || mergeIn.RunID != "r2" {
+		t.Fatalf("merge-back input = %+v", mergeIn)
+	}
+	var merged domain.MergeBackResult
+	if err := json.Unmarshal([]byte(raw), &merged); err != nil {
+		t.Fatal(err)
+	}
+	if merged.TargetThreadID != "parent-thread" || merged.ContextRef.ThreadID != "child" || merged.ContextRef.Excerpt != "summary" {
+		t.Fatalf("merge-back payload = %+v", merged)
+	}
+	mergeIn = domain.MergeBackInput{}
+	l.do(t, l.cli(t, "POST", "/api/v1/threads/child/merge-back", ""), 200, "")
+	if mergeIn.SourceThreadID != "child" || mergeIn.TargetThreadID != "" {
+		t.Fatalf("merge-back default input = %+v", mergeIn)
+	}
+	l.do(t, l.cli(t, "POST", "/api/v1/threads/child/merge-back", `{"source_thread_id":"other"}`), 400, "INVALID_REQUEST")
+	svc.mergeBackErr = domain.NewError(domain.ErrCodeForbidden, "merge target belongs to another project")
+	l.do(t, l.cli(t, "POST", "/api/v1/threads/child/merge-back", `{"target_thread_id":"foreign"}`), 403, "FORBIDDEN")
+	svc.mergeBackErr = domain.NewError(domain.ErrCodeInvalidRequest, "target_thread_id is required")
+	l.do(t, l.cli(t, "POST", "/api/v1/threads/child/merge-back", `{}`), 400, "INVALID_REQUEST")
+}
+
+func TestQueuePATCHDecodesContextRefs(t *testing.T) {
+	var in domain.UpdateQueuedTurnInput
+	svc := &fakeService{updateQueueInput: &in}
+	l := start(t, svc, Options{})
+
+	l.do(t, l.cli(t, "PATCH", "/api/v1/threads/t1/queue/q1", `{"instruction":"keep refs"}`), 200, "")
+	if in.ThreadID != "t1" || in.QueueID != "q1" || in.Instruction == nil || *in.Instruction != "keep refs" || in.ContextRefs != nil {
+		t.Fatalf("omitted context_refs input = %+v", in)
+	}
+
+	l.do(t, l.cli(t, "PATCH", "/api/v1/threads/t1/queue/q1", `{"context_refs":[]}`), 200, "")
+	if in.ContextRefs == nil || len(*in.ContextRefs) != 0 {
+		t.Fatalf("empty context_refs input = %+v", in.ContextRefs)
+	}
+
+	l.do(t, l.cli(t, "PATCH", "/api/v1/threads/t1/queue/q1", `{"context_refs":[{"kind":"turn","thread_id":"t2","run_id":"r9","title":"Ref","excerpt":"selected"}]}`), 200, "")
+	if in.ContextRefs == nil || len(*in.ContextRefs) != 1 {
+		t.Fatalf("replacement context_refs input = %+v", in.ContextRefs)
+	}
+	ref := (*in.ContextRefs)[0]
+	if ref.Kind != "turn" || ref.ThreadID != "t2" || ref.RunID != "r9" || ref.Title != "Ref" || ref.Excerpt != "selected" {
+		t.Fatalf("decoded context_ref = %+v", ref)
+	}
+	l.do(t, l.cli(t, "PATCH", "/api/v1/threads/t1/queue/q1", `{"context_refs":[{"kind":"thread","thread_id":"t2","unknown":1}]}`), 400, "INVALID_REQUEST")
+}
+
 func TestThreadExportEndpoint(t *testing.T) {
 	secret := "fixture-secret-export-value"
 	svc := &fakeService{export: &domain.ThreadExport{

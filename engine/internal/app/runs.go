@@ -31,9 +31,34 @@ func (s *Service) startRunLocked(ctx context.Context, in domain.StartRunInput) (
 	if err != nil {
 		return domain.Run{}, err
 	}
+	willNativeResume, err := s.willNativeResume(ctx, thread.ThreadID, in.HarnessID, profile, in.ResumeSession)
+	if err != nil {
+		return domain.Run{}, err
+	}
 	preamble, err := s.resolveContextRefs(ctx, thread, in.ContextRefs)
 	if err != nil {
 		return domain.Run{}, err
+	}
+	if in.ResumeSession && !willNativeResume {
+		handoff, handoffErr := s.buildHandoffContext(ctx, thread, defaultTransferMaxRunes)
+		if handoffErr != nil {
+			return domain.Run{}, handoffErr
+		}
+		switch {
+		case handoff != "":
+			preamble = joinPreambles(handoff, preamble)
+		case thread.OriginKind == "fork" && strings.TrimSpace(thread.ParentThreadID) != "":
+			forked, forkErr := s.buildForkPrefixContext(ctx, thread.ParentThreadID, thread.ForkAfterRunID, defaultTransferMaxRunes)
+			if forkErr != nil {
+				return domain.Run{}, forkErr
+			}
+			preamble = joinPreambles(forked, preamble)
+		default:
+			if !profile.Capabilities.SessionResume {
+				return domain.Run{}, domain.NewError(domain.ErrCodeHarnessUnavailable, "Session continuation is disabled for this runner. Start a new session.")
+			}
+			return domain.Run{}, domain.NewError(domain.ErrCodeInvalidRequest, "no resumable session for this thread and runner; start a new session")
+		}
 	}
 	runtimeMode := cmp.Or(in.RuntimeMode, thread.RuntimeMode, domain.RuntimeModeAutoEdit)
 	model := cmp.Or(strings.TrimSpace(in.Model), thread.Model)
@@ -48,10 +73,7 @@ func (s *Service) startRunLocked(ctx context.Context, in domain.StartRunInput) (
 		_ = s.store.UpdateThread(ctx, thread)
 	}
 	create := s.store.CreateRun
-	if in.ResumeSession {
-		if !profile.Capabilities.SessionResume {
-			return domain.Run{}, domain.NewError(domain.ErrCodeHarnessUnavailable, "Session continuation is disabled for this runner. Start a new session.")
-		}
+	if willNativeResume {
 		create = s.store.CreateResumedRun
 	}
 	now := domain.NowMillis()
@@ -90,6 +112,26 @@ func (s *Service) startRunLocked(ctx context.Context, in domain.StartRunInput) (
 		s.executeAgentRun(runCtx, thread, runtimeMode, run, prompt, sink)
 	}()
 	return run, nil
+}
+
+// willNativeResume reports whether a resume request can reuse a session from
+// the same harness. Session refs are never carried across different harnesses.
+func (s *Service) willNativeResume(ctx context.Context, threadID, harnessID string, profile domain.HarnessProfile, resume bool) (bool, error) {
+	if !resume || !profile.Capabilities.SessionResume {
+		return false, nil
+	}
+	runs, err := s.store.ListRunsByThread(ctx, threadID)
+	if err != nil {
+		return false, err
+	}
+	for i := len(runs) - 1; i >= 0; i-- {
+		run := runs[i]
+		if run.Kind != domain.RunKindAgent || run.HarnessID != harnessID {
+			continue
+		}
+		return run.HarnessSessionRef != nil && strings.TrimSpace(*run.HarnessSessionRef) != "", nil
+	}
+	return false, nil
 }
 
 func (s *Service) executeAgentRun(ctx context.Context, thread domain.Thread, runtimeMode domain.RuntimeMode, run domain.Run, prompt string, sink *runSink) {

@@ -284,6 +284,7 @@ export function useComposer({
           ...(editingModeTouchedRef.current ? { runtime_mode: mode } : {}),
           ...(options?.model ? { model: options.model } : {}),
           ...(options?.reasoningEffort ? { reasoning_effort: options.reasoningEffort } : {}),
+          context_refs: options?.contextRefs ?? [],
         })
         if (editingQueuedIdRef.current === editedQueuedId) trackEditingQueued(null)
         return

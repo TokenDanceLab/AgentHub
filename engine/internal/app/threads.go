@@ -61,102 +61,32 @@ func (s *Service) CreateThread(ctx context.Context, in domain.CreateThreadInput)
 		}
 	}
 
-	// Resolve EnvMode inheritance: Thread -> Project -> agenthub.json -> Environment -> local.
-	envMode := in.EnvMode
-	explicitWorktree := envMode == domain.EnvModeWorktree
-	if envMode == "" {
-		envMode = project.Settings.DefaultEnvMode
-	}
-	if envMode == "" && project.Config != nil {
-		envMode = project.Config.DefaultEnvMode
-	}
-	if envMode == "" {
-		envMode = env.Settings.DefaultEnvMode
-	}
-	if envMode == "" {
-		envMode = domain.EnvModeLocal
-	}
-	if envMode != domain.EnvModeLocal && envMode != domain.EnvModeWorktree {
-		return domain.Thread{}, nil, domain.NewError(domain.ErrCodeInvalidRequest, "env_mode must be local or worktree")
-	}
-	canWorktree := project.Vcs.Kind == domain.VcsKindGit && project.Vcs.HasCommits
-	if envMode == domain.EnvModeWorktree && !canWorktree {
-		if explicitWorktree {
-			return domain.Thread{}, nil, domain.NewError(domain.ErrCodeGitRequired, "worktree mode requires a Git repository with at least one commit")
-		}
-		envMode = domain.EnvModeLocal
+	envMode, err := resolveThreadEnvMode(project, env, in.EnvMode)
+	if err != nil {
+		return domain.Thread{}, nil, err
 	}
 
 	// Resolve RuntimeMode inheritance: Thread -> Project -> Environment -> auto_edit.
 	runtimeMode := cmp.Or(in.RuntimeMode, project.Settings.DefaultRuntimeMode, env.Settings.DefaultRuntimeMode, domain.RuntimeModeAutoEdit)
-	if runtimeMode != domain.RuntimeModeSupervised && runtimeMode != domain.RuntimeModeAutoEdit && runtimeMode != domain.RuntimeModeFullAccess {
+	if !validRuntimeMode(runtimeMode) {
 		return domain.Thread{}, nil, domain.NewError(domain.ErrCodeInvalidRequest, "invalid runtime_mode")
-	}
-
-	threadID := domain.NewUUIDv7()
-	workspacePath := project.WorkspaceRoot
-	var branchName, baseCommit, targetBranch string
-	var createdRef *domain.WorktreeRef
-
-	if envMode == domain.EnvModeWorktree {
-		targetBranch = strings.TrimPrefix(cmp.Or(
-			strings.TrimSpace(in.TargetBranch),
-			strings.TrimSpace(project.Settings.DefaultBranch),
-			project.Vcs.DefaultBranch,
-		), "refs/heads/")
-		if targetBranch == "" {
-			return domain.Thread{}, nil, domain.NewError(domain.ErrCodeInvalidTarget, "choose a local base branch for the worktree")
-		}
-		wtRoot := cmp.Or(strings.TrimSpace(project.Settings.WorktreeRoot), strings.TrimSpace(env.Settings.WorktreeRoot))
-		prefix := cmp.Or(strings.TrimSpace(project.Settings.BranchPrefix), strings.TrimSpace(env.Settings.BranchPrefix), "agenthub/")
-		ref, err := s.adapter.PrepareWorktree(ctx, domain.WorktreeSpec{
-			RepoRoot:      project.WorkspaceRoot,
-			ProjectID:     project.ProjectID,
-			ThreadID:      threadID,
-			BaseRef:       targetBranch,
-			WorktreeRoot:  wtRoot,
-			BranchPrefix:  prefix,
-			AllowlistRoot: project.WorkspaceRoot,
-		})
-		if err != nil {
-			return domain.Thread{}, nil, err
-		}
-		workspacePath = ref.WorktreePath
-		branchName = ref.BranchName
-		baseCommit = ref.BaseCommit
-		createdRef = &ref
-	} else if project.Vcs.Kind == domain.VcsKindGit {
-		targetBranch = cmp.Or(strings.TrimSpace(in.TargetBranch), project.Vcs.DefaultBranch)
 	}
 
 	instruction := cmp.Or(strings.TrimSpace(in.Instruction), strings.TrimSpace(in.Goal))
 	title := deriveThreadTitle(in.Title, instruction, in.Goal)
-	now := domain.NowMillis()
-	thread := domain.Thread{
-		ThreadID:        threadID,
-		ProjectID:       project.ProjectID,
+	thread, err := s.createThreadRecord(ctx, project, env, threadCreationSpec{
 		Title:           title,
 		Goal:            strings.TrimSpace(in.Goal),
 		EnvMode:         envMode,
 		RuntimeMode:     runtimeMode,
 		Model:           strings.TrimSpace(in.Model),
 		ReasoningEffort: strings.TrimSpace(in.ReasoningEffort),
-		WorkspacePath:   workspacePath,
-		BranchName:      branchName,
-		BaseCommit:      baseCommit,
-		TargetBranch:    targetBranch,
+		TargetBranch:    strings.TrimSpace(in.TargetBranch),
 		OriginKind:      "root",
-		State:           domain.ThreadStateActive,
-		CreatedAt:       now,
-		UpdatedAt:       now,
-	}
-	if err := s.store.CreateThread(ctx, thread); err != nil {
-		if createdRef != nil {
-			_ = s.adapter.CleanupWorktree(context.Background(), *createdRef, true)
-		}
+	})
+	if err != nil {
 		return domain.Thread{}, nil, err
 	}
-	s.publish(domain.LiveEvent{Kind: "change", EventType: "thread.created", ThreadID: thread.ThreadID})
 	if !in.StartRun {
 		return thread, nil, nil
 	}
@@ -174,6 +104,123 @@ func (s *Service) CreateThread(ctx context.Context, in domain.CreateThreadInput)
 		return thread, nil, problem
 	}
 	return thread, &started, nil
+}
+
+func validRuntimeMode(mode domain.RuntimeMode) bool {
+	return mode == domain.RuntimeModeSupervised || mode == domain.RuntimeModeAutoEdit || mode == domain.RuntimeModeFullAccess
+}
+
+// resolveThreadEnvMode applies EnvMode inheritance: Thread -> Project -> agenthub.json -> Environment -> local.
+func resolveThreadEnvMode(project domain.Project, env domain.EnvironmentMeta, requested domain.EnvMode) (domain.EnvMode, error) {
+	envMode := requested
+	explicitWorktree := envMode == domain.EnvModeWorktree
+	if envMode == "" {
+		envMode = project.Settings.DefaultEnvMode
+	}
+	if envMode == "" && project.Config != nil {
+		envMode = project.Config.DefaultEnvMode
+	}
+	if envMode == "" {
+		envMode = env.Settings.DefaultEnvMode
+	}
+	if envMode == "" {
+		envMode = domain.EnvModeLocal
+	}
+	if envMode != domain.EnvModeLocal && envMode != domain.EnvModeWorktree {
+		return "", domain.NewError(domain.ErrCodeInvalidRequest, "env_mode must be local or worktree")
+	}
+	canWorktree := project.Vcs.Kind == domain.VcsKindGit && project.Vcs.HasCommits
+	if envMode == domain.EnvModeWorktree && !canWorktree {
+		if explicitWorktree {
+			return "", domain.NewError(domain.ErrCodeGitRequired, "worktree mode requires a Git repository with at least one commit")
+		}
+		envMode = domain.EnvModeLocal
+	}
+	return envMode, nil
+}
+
+type threadCreationSpec struct {
+	Title           string
+	Goal            string
+	EnvMode         domain.EnvMode
+	RuntimeMode     domain.RuntimeMode
+	Model           string
+	ReasoningEffort string
+	TargetBranch    string
+	ParentThreadID  string
+	OriginKind      string
+	ForkAfterRunID  string
+}
+
+// createThreadRecord allocates the thread's workspace (a fresh isolated
+// worktree or the shared project root), persists the thread with lineage, and
+// publishes creation. It never copies runs or queue state.
+func (s *Service) createThreadRecord(ctx context.Context, project domain.Project, env domain.EnvironmentMeta, spec threadCreationSpec) (domain.Thread, error) {
+	threadID := domain.NewUUIDv7()
+	workspacePath := project.WorkspaceRoot
+	var branchName, baseCommit, targetBranch string
+	var createdRef *domain.WorktreeRef
+
+	if spec.EnvMode == domain.EnvModeWorktree {
+		targetBranch = strings.TrimPrefix(cmp.Or(
+			strings.TrimSpace(spec.TargetBranch),
+			strings.TrimSpace(project.Settings.DefaultBranch),
+			project.Vcs.DefaultBranch,
+		), "refs/heads/")
+		if targetBranch == "" {
+			return domain.Thread{}, domain.NewError(domain.ErrCodeInvalidTarget, "choose a local base branch for the worktree")
+		}
+		wtRoot := cmp.Or(strings.TrimSpace(project.Settings.WorktreeRoot), strings.TrimSpace(env.Settings.WorktreeRoot))
+		prefix := cmp.Or(strings.TrimSpace(project.Settings.BranchPrefix), strings.TrimSpace(env.Settings.BranchPrefix), "agenthub/")
+		ref, err := s.adapter.PrepareWorktree(ctx, domain.WorktreeSpec{
+			RepoRoot:      project.WorkspaceRoot,
+			ProjectID:     project.ProjectID,
+			ThreadID:      threadID,
+			BaseRef:       targetBranch,
+			WorktreeRoot:  wtRoot,
+			BranchPrefix:  prefix,
+			AllowlistRoot: project.WorkspaceRoot,
+		})
+		if err != nil {
+			return domain.Thread{}, err
+		}
+		workspacePath = ref.WorktreePath
+		branchName = ref.BranchName
+		baseCommit = ref.BaseCommit
+		createdRef = &ref
+	} else if project.Vcs.Kind == domain.VcsKindGit {
+		targetBranch = cmp.Or(strings.TrimSpace(spec.TargetBranch), project.Vcs.DefaultBranch)
+	}
+
+	now := domain.NowMillis()
+	thread := domain.Thread{
+		ThreadID:        threadID,
+		ProjectID:       project.ProjectID,
+		Title:           spec.Title,
+		Goal:            spec.Goal,
+		EnvMode:         spec.EnvMode,
+		RuntimeMode:     spec.RuntimeMode,
+		Model:           spec.Model,
+		ReasoningEffort: spec.ReasoningEffort,
+		WorkspacePath:   workspacePath,
+		BranchName:      branchName,
+		BaseCommit:      baseCommit,
+		TargetBranch:    targetBranch,
+		ParentThreadID:  spec.ParentThreadID,
+		OriginKind:      cmp.Or(spec.OriginKind, "root"),
+		ForkAfterRunID:  spec.ForkAfterRunID,
+		State:           domain.ThreadStateActive,
+		CreatedAt:       now,
+		UpdatedAt:       now,
+	}
+	if err := s.store.CreateThread(ctx, thread); err != nil {
+		if createdRef != nil {
+			_ = s.adapter.CleanupWorktree(context.Background(), *createdRef, true)
+		}
+		return domain.Thread{}, err
+	}
+	s.publish(domain.LiveEvent{Kind: "change", EventType: "thread.created", ThreadID: thread.ThreadID})
+	return thread, nil
 }
 
 func (s *Service) UpdateThread(ctx context.Context, in domain.UpdateThreadInput) (domain.Thread, error) {
@@ -408,6 +455,22 @@ func (s *Service) UpdateQueuedTurn(ctx context.Context, in domain.UpdateQueuedTu
 			return domain.QueuedTurn{}, domain.NewError(domain.ErrCodeInvalidRequest, "instruction is required")
 		}
 		current.Instruction = inst
+	}
+	if in.ContextRefs != nil {
+		thread, err := s.store.GetThread(ctx, in.ThreadID)
+		if err != nil {
+			return domain.QueuedTurn{}, err
+		}
+		refs, err := normalizeContextRefs(*in.ContextRefs)
+		if err != nil {
+			return domain.QueuedTurn{}, err
+		}
+		if len(refs) > 0 {
+			if _, err := s.resolveContextRefs(ctx, thread, refs); err != nil {
+				return domain.QueuedTurn{}, err
+			}
+		}
+		current.ContextRefs = refs
 	}
 	item, err := s.store.UpdateQueuedTurn(ctx, current)
 	if err != nil {

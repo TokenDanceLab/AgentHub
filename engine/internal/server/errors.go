@@ -19,7 +19,7 @@ func statusFor(code domain.ErrorCode) int {
 		return http.StatusForbidden
 	case domain.ErrCodeNotFound:
 		return http.StatusNotFound
-	case domain.ErrCodeThreadBusy, domain.ErrCodeWorkspaceDirty, domain.ErrCodeInteractionClosed, domain.ErrCodeStaleRevision,
+	case domain.ErrCodeConflict, domain.ErrCodeThreadBusy, domain.ErrCodeWorkspaceDirty, domain.ErrCodeInteractionClosed, domain.ErrCodeStaleRevision,
 		domain.ErrCodeChecksRequired, domain.ErrCodeApprovalRequired, domain.ErrCodeTargetDirty,
 		domain.ErrCodeTargetMoved, domain.ErrCodeTargetBusy, domain.ErrCodeIdempotencyConflict,
 		domain.ErrCodeDeliveryUncertain, domain.ErrCodeDeliveryNotStarted, domain.ErrCodeDeliveryNotApplied:

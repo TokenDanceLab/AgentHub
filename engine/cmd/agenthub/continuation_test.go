@@ -161,8 +161,13 @@ func TestContinuationAndReplayAfterRestart(t *testing.T) {
 	if last.HarnessSessionRef != nil {
 		t.Fatal("session ID alone does not imply resumability")
 	}
-	if _, err := svc.StartRun(ctx, domain.StartRunInput{ThreadID: w.ThreadID, HarnessID: "one", ResumeSession: true}); !domain.HasCode(err, domain.ErrCodeInvalidRequest) {
-		t.Fatalf("unexpected fallback to older session: %v", err)
+	// The latest run negotiated no resumable session: a resume request starts
+	// a fresh session with handoff context instead of resurrecting an older ref.
+	handoff := turn("one", "continue after unsupported", true, domain.RunStateCompleted)
+	handoffPage, err := svc.GetRunOutput(ctx, handoff, "")
+	requireOK(t, err)
+	if handoffPage.Content != "loaded=" {
+		t.Fatalf("resume reused an older session: %q", handoffPage.Content)
 	}
 }
 

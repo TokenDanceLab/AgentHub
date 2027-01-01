@@ -61,9 +61,11 @@ GET 不带正文。JSON 正文最多 1 MiB，提交单个对象，拒绝未知�
 | `POST /api/v1/threads` | `project_id?`（空则自动使用 Scratch）、`title?`、`goal?`、`env_mode?`、`runtime_mode?`、`model?`、`reasoning_effort?`、`target_branch?`、`start_run?`、`harness_id?`、`instruction?` | 201 `{thread, run}` |
 | `PATCH /api/v1/threads/{id}` | `title?`、`state?`、`runtime_mode?`、`model?`、`reasoning_effort?` | 200 `Thread` |
 | `DELETE /api/v1/threads/{id}` | 可选 `?force=true`。脏 Worktree 默认返回 `409 WORKSPACE_DIRTY` | 200 `{"ok":true}` |
-| `POST /api/v1/threads/{id}/runs` | `harness_id`、`instruction`、`model?`、`reasoning_effort?`、`resume_session?`、`runtime_mode?`、`context_refs?`（同项目线程/轮次引用，单轮最多注入 4 条有界脱敏上下文，跨项目返回 403） | 202 `Run` |
+| `POST /api/v1/threads/{id}/runs` | `harness_id`、`instruction`、`model?`、`reasoning_effort?`、`resume_session?`（同一运行器优先原生续接；换运行器或分叉线程首轮自动注入有界脱敏 `<session_handoff>` / `<forked_context>`；传 `false` 清空上下文）、`runtime_mode?`、`context_refs?`（同项目线程/轮次引用，单轮最多注入 4 条有界脱敏上下文，跨项目返回 403） | 202 `Run` |
+| `POST /api/v1/threads/{id}/fork` | `after_run_id?`（默认最新终态 Agent 轮次，在途返回 409）、`title?`、`env_mode?`、`target_branch?`、`model?`、`reasoning_effort?`、`runtime_mode?`；仅记录谱系不复制历史 Run | 201 `{"thread": Thread}` |
+| `POST /api/v1/threads/{id}/merge-back` | `target_thread_id?`（默认 `parent_thread_id`，跨项目返回 403）、`run_id?`；提炼源线程精简脱敏结论返回可预填至目标线程的 `ContextRef` | 200 `MergeBackResult` |
 | `POST /api/v1/threads/{id}/queue` | `harness_id`、`instruction`、`model?`、`reasoning_effort?`、`resume_session?`、`runtime_mode?`、`context_refs?`（入队校验并随队列持久化至派发） | 201 `QueuedTurn` |
-| `PATCH /api/v1/threads/{id}/queue/{qid}` | `instruction?`、`harness_id?`、`model?`、`reasoning_effort?`、`runtime_mode?` | 200 `QueuedTurn` |
+| `PATCH /api/v1/threads/{id}/queue/{qid}` | `instruction?`、`harness_id?`、`model?`、`reasoning_effort?`、`runtime_mode?`、`context_refs?`（省略保留、`[]` 清空、非空按同项目校验替换） | 200 `QueuedTurn` |
 | `DELETE /api/v1/threads/{id}/queue/{qid}` | 空 | 200 `{"ok":true}` |
 | `POST /api/v1/threads/{id}/queue/{qid}/dispatch` | 空，原子地移除排队项并启动运行 | 201 `Run`（线程忙碌 409 且保留原队列位置，排队项不存在 404） |
 | `POST /api/v1/runs/{id}/cancel` | 空 | 202 `{"ok":true}` |

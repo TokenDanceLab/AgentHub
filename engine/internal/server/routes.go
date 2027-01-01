@@ -70,6 +70,25 @@ func decode(w http.ResponseWriter, r *http.Request, dst any) bool {
 	return true
 }
 
+func decodeOptional(w http.ResponseWriter, r *http.Request, dst any) bool {
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		rejectBody(w, err)
+		return false
+	}
+	body = bytes.Trim(body, " \r\n\t")
+	if len(body) == 0 {
+		return true
+	}
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.DisallowUnknownFields()
+	if body[0] != '{' || dec.Decode(dst) != nil || dec.InputOffset() != int64(len(body)) {
+		reject(w, domain.ErrCodeInvalidRequest)
+		return false
+	}
+	return true
+}
+
 func action[T any](status int, call func(context.Context, string) (T, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !decode(w, r, nil) {
@@ -366,6 +385,32 @@ func (s *Server) routes() *http.ServeMux {
 		}
 		force := r.URL.Query().Get("force") == "true" || r.URL.Query().Get("force") == "1"
 		writeJSON(w, http.StatusOK, okResponse, svc.DeleteThread(r.Context(), r.PathValue("id"), force))
+	})
+	mux.HandleFunc("POST /api/v1/threads/{id}/fork", func(w http.ResponseWriter, r *http.Request) {
+		var in domain.ForkThreadInput
+		if !decodeOptional(w, r, &in) {
+			return
+		}
+		if in.SourceThreadID != "" && in.SourceThreadID != r.PathValue("id") {
+			reject(w, domain.ErrCodeInvalidRequest)
+			return
+		}
+		in.SourceThreadID = r.PathValue("id")
+		thread, err := svc.ForkThread(r.Context(), in)
+		writeJSON(w, http.StatusCreated, map[string]any{"thread": thread}, err)
+	})
+	mux.HandleFunc("POST /api/v1/threads/{id}/merge-back", func(w http.ResponseWriter, r *http.Request) {
+		var in domain.MergeBackInput
+		if !decodeOptional(w, r, &in) {
+			return
+		}
+		if in.SourceThreadID != "" && in.SourceThreadID != r.PathValue("id") {
+			reject(w, domain.ErrCodeInvalidRequest)
+			return
+		}
+		in.SourceThreadID = r.PathValue("id")
+		out, err := svc.MergeBackContext(r.Context(), in)
+		writeJSON(w, http.StatusOK, out, err)
 	})
 	mux.HandleFunc("POST /api/v1/threads/{id}/runs", func(w http.ResponseWriter, r *http.Request) {
 		var in domain.StartRunInput
