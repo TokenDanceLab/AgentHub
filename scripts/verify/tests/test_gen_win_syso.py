@@ -83,8 +83,42 @@ def png_dimensions(data: bytes) -> tuple[int, int]:
     return struct.unpack_from(">II", data, 16)
 
 
+def version_strings(blob: bytes) -> dict[str, str]:
+    """Collect the StringFileInfo key/value pairs declared by a VS_VERSIONINFO blob."""
+    strings: dict[str, str] = {}
+
+    def align4(offset: int) -> int:
+        return (offset + 3) & ~3
+
+    def walk(start: int, end: int) -> None:
+        while start + 6 <= end:
+            length, value_len, value_type = struct.unpack_from("<HHH", blob, start)
+            if length < 6 or start + length > end:
+                raise AssertionError(f"malformed version node at offset {start}: length {length}")
+            pos = start + 6
+            key = []
+            while True:
+                (code,) = struct.unpack_from("<H", blob, pos)
+                pos += 2
+                if code == 0:
+                    break
+                key.append(chr(code))
+            value_at = align4(pos)
+            value_size = value_len * (2 if value_type == 1 else 1)
+            if value_type == 1 and value_len:
+                text = blob[value_at : value_at + value_size].decode("utf-16-le")
+                strings["".join(key)] = text.removesuffix("\x00")
+            walk(align4(value_at + value_size), start + length)
+            start += length
+
+    walk(0, len(blob))
+    return strings
+
+
 class GenWinSysoTests(unittest.TestCase):
-    def assert_valid_syso(self, syso_bytes: bytes, expected_manifest_version: str | None = None) -> None:
+    def assert_valid_syso(
+        self, syso_bytes: bytes, expected_manifest_version: str | None = None, expected_version: str | None = None
+    ) -> None:
         rsrc = parse_rsrc_coff_amd64(syso_bytes)
 
         self.assertEqual(sorted(rsrc.keys()), [RT_ICON, RT_GROUP_ICON, RT_VERSION, RT_MANIFEST])
@@ -108,9 +142,15 @@ class GenWinSysoTests(unittest.TestCase):
             self.assertEqual((width, height, planes, bpp, res_id), (expected_dim, expected_dim, 1, 32, idx + 1))
             self.assertEqual(bytes_in_res, len(icons[res_id][LANG_EN_US]))
 
-        # RT_VERSION: VS_FIXEDFILEINFO signature present.
+        # RT_VERSION: VS_FIXEDFILEINFO signature present, and the declared version when one is expected.
         version_blob = rsrc[RT_VERSION][1][LANG_EN_US]
         self.assertIn(struct.pack("<I", 0xFEEF04BD), version_blob)
+        if expected_version is not None:
+            declared = version_strings(version_blob)
+            self.assertEqual(
+                (declared.get("FileVersion"), declared.get("ProductVersion")),
+                (expected_version, expected_version),
+            )
 
         # RT_MANIFEST: valid UTF-8 XML declaring PerMonitorV2, longPathAware, Common Controls v6, supportedOS.
         manifest_bytes = rsrc[RT_MANIFEST][1][LANG_EN_US]
@@ -156,11 +196,32 @@ class GenWinSysoTests(unittest.TestCase):
                 text=True,
             )
             self.assertEqual(png_dimensions(png_path.read_bytes()), (256, 256))
-            self.assert_valid_syso(syso_path.read_bytes(), expected_manifest_version="0.2.5.3")
+            self.assert_valid_syso(syso_path.read_bytes(), expected_manifest_version="0.2.5.3", expected_version="0.2.5-rc.3")
 
-    def test_checked_in_syso_has_expected_resources(self) -> None:
+    def test_rejects_a_resource_left_over_from_an_earlier_release_candidate(self) -> None:
+        # 0.1.0-rc.0 and 0.1.0 share the numeric manifest version 0.1.0.0, so only the
+        # declared string tells a stale resource apart from a regenerated one.
+        with tempfile.TemporaryDirectory() as tmp:
+            syso_path = Path(tmp) / "resource_windows_amd64.syso"
+            subprocess.run(
+                [sys.executable, str(SCRIPT), "--version", "0.1.0-rc.0", "--png", str(Path(tmp) / "icon.png"),
+                 "--syso", str(syso_path)],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            with self.assertRaises(AssertionError):
+                self.assert_valid_syso(syso_path.read_bytes(), expected_manifest_version="0.1.0.0", expected_version="0.1.0")
+
+    def test_checked_in_syso_matches_the_workbench_version(self) -> None:
+        version = GEN["workbench_manifest"](ROOT)["version"]
+        major, minor, patch, build = GEN["_parse_version_tuple"](version)
         syso_path = ROOT / "shell" / "resource_windows_amd64.syso"
-        self.assert_valid_syso(syso_path.read_bytes())
+        self.assert_valid_syso(
+            syso_path.read_bytes(),
+            expected_manifest_version=f"{major}.{minor}.{patch}.{build}",
+            expected_version=version,
+        )
 
 
 if __name__ == "__main__":

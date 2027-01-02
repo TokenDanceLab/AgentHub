@@ -161,5 +161,59 @@ class PackageTests(unittest.TestCase):
             verify()
 
 
+class ReleaseCommitTests(unittest.TestCase):
+    TAG = "v0.1.0-rc.1"
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.repo = Path(temp.name)
+        self.git("init", "-q", "-b", "main")
+        self.commit("release")
+        self.git("tag", "-a", self.TAG, "-m", self.TAG)
+
+    def git(self, *args):
+        subprocess.run(
+            ["git", "-C", str(self.repo), "-c", "user.name=t", "-c", "user.email=t@example.com",
+             "-c", "commit.gpgsign=false", "-c", "tag.gpgSign=false", *args],
+            check=True, capture_output=True, text=True,
+        )
+
+    def commit(self, message):
+        (self.repo / "file.txt").write_text(message + "\n", encoding="utf-8")
+        self.git("add", "file.txt")
+        self.git("commit", "-q", "-m", message)
+
+    def test_accepts_a_clean_checkout_of_the_annotated_tag(self):
+        PACKAGE["require_release_commit"](self.repo, self.TAG)
+
+    def test_rejects_a_commit_after_the_tag(self):
+        self.commit("later")
+        with self.assertRaisesRegex(RuntimeError, "is not the commit tagged"):
+            PACKAGE["require_release_commit"](self.repo, self.TAG)
+
+    def test_rejects_uncommitted_changes_at_the_tag(self):
+        (self.repo / "file.txt").write_text("dirty\n", encoding="utf-8")
+        (self.repo / "stray.go").write_text("package main\n", encoding="utf-8")
+        with self.assertRaisesRegex(RuntimeError, "modified or untracked files"):
+            PACKAGE["require_release_commit"](self.repo, self.TAG)
+
+    def test_rejects_untracked_files_when_git_is_configured_to_hide_them(self):
+        self.git("config", "status.showUntrackedFiles", "no")
+        (self.repo / "engine" / "cmd" / "agenthub").mkdir(parents=True)
+        (self.repo / "engine" / "cmd" / "agenthub" / "extra.go").write_text("package main\n", encoding="utf-8")
+        with self.assertRaisesRegex(RuntimeError, "modified or untracked files"):
+            PACKAGE["require_release_commit"](self.repo, self.TAG)
+
+    def test_rejects_a_lightweight_tag(self):
+        self.git("tag", "v0.1.0-rc.2")
+        with self.assertRaisesRegex(RuntimeError, "not an annotated tag"):
+            PACKAGE["require_release_commit"](self.repo, "v0.1.0-rc.2")
+
+    def test_rejects_an_unknown_tag(self):
+        with self.assertRaisesRegex(RuntimeError, "cannot verify"):
+            PACKAGE["require_release_commit"](self.repo, "v0.9.9")
+
+
 if __name__ == "__main__":
     unittest.main()
