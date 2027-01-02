@@ -1,7 +1,8 @@
-import { useEffect, useId, useMemo, useState, type ReactNode } from 'react'
-import { CornerDownLeft, Search, SearchX } from 'lucide-react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { CornerDownLeft, MessageSquare, Search, SearchX } from 'lucide-react'
 import { Input } from '@/components/ui'
 import { useI18n } from '@/i18n'
+import type { HistorySearchMatch } from '@/types/protocol'
 import type { CommandGroup } from './commandRegistry'
 import {
   clampPaletteIndex, highlightQuerySegments, rankPaletteItems, stepPaletteIndex,
@@ -11,11 +12,18 @@ export type Command = {
   id?: string
   label: string
   description?: string
+  meta?: string
   keywords?: string[]
   group?: CommandGroup
   icon?: ReactNode
   disabled?: boolean
   run: () => void
+}
+
+function groupLabelKey(group: CommandGroup) {
+  if (group === 'threads') return 'palette.groupThreads' as const
+  if (group === 'messages') return 'palette.groupMessages' as const
+  return 'palette.groupActions' as const
 }
 
 function HighlightedText({ text, query }: { text: string; query: string }) {
@@ -32,13 +40,91 @@ function HighlightedText({ text, query }: { text: string; query: string }) {
   )
 }
 
-export function Palette({ commands }: { commands: Command[] }) {
+export function Palette({
+  commands,
+  searchHistory,
+  onSelectHistoryMatch,
+  projectNames,
+}: {
+  commands: Command[]
+  searchHistory?: (query: string, signal: AbortSignal) => Promise<HistorySearchMatch[]>
+  onSelectHistoryMatch?: (match: HistorySearchMatch) => void
+  projectNames?: Record<string, string>
+}) {
   const { t } = useI18n()
   const listId = useId()
   const [query, setQuery] = useState('')
   const [index, setIndex] = useState(0)
+  const searchHistoryRef = useRef(searchHistory)
+  searchHistoryRef.current = searchHistory
+  const hasHistorySearch = Boolean(searchHistory)
+  const trimmedQuery = query.trim()
+  const [historyState, setHistoryState] = useState<{ query: string; matches: HistorySearchMatch[] }>({
+    query: '',
+    matches: [],
+  })
+
+  useEffect(() => {
+    if (!hasHistorySearch || trimmedQuery.length < 2) {
+      setHistoryState(prev => (prev.matches.length || prev.query ? { query: '', matches: [] } : prev))
+      return
+    }
+    let active = true
+    const controller = new AbortController()
+    const timer = setTimeout(() => {
+      const runSearch = searchHistoryRef.current
+      if (!runSearch) return
+      void runSearch(trimmedQuery, controller.signal)
+        .then(matches => {
+          if (!active || controller.signal.aborted) return
+          setHistoryState({ query: trimmedQuery, matches: Array.isArray(matches) ? matches : [] })
+        })
+        .catch(() => {
+          if (!active || controller.signal.aborted) return
+          setHistoryState({ query: trimmedQuery, matches: [] })
+        })
+    }, 180)
+    return () => {
+      active = false
+      clearTimeout(timer)
+      controller.abort()
+    }
+  }, [hasHistorySearch, trimmedQuery])
+
   const available = useMemo(() => commands.filter(command => !command.disabled), [commands])
-  const items = useMemo(() => rankPaletteItems(available, query), [available, query])
+  const localItems = useMemo(() => rankPaletteItems(available, query), [available, query])
+  const activeHistoryMatches =
+    hasHistorySearch && trimmedQuery.length >= 2 && historyState.query === trimmedQuery ? historyState.matches : []
+
+  const historyItems = useMemo<Command[]>(() => {
+    if (!activeHistoryMatches.length) return []
+    const localThreadIds = new Set<string>()
+    for (const item of localItems) {
+      if (item.group !== 'threads' || !item.id) continue
+      localThreadIds.add(item.id)
+      if (item.id.startsWith('thread.')) localThreadIds.add(item.id.slice('thread.'.length))
+    }
+    const next: Command[] = []
+    activeHistoryMatches.forEach((match, matchIndex) => {
+      if (match.matched_in === 'title' && localThreadIds.has(match.thread_id)) return
+      const label = match.thread_title?.trim() || t('thread.untitled')
+      next.push({
+        id: `history.${match.thread_id}.${match.run_id ?? 'thread'}.${match.matched_in}.${matchIndex}`,
+        group: 'messages',
+        icon: <MessageSquare size={14}/>,
+        label,
+        description: match.snippet || undefined,
+        meta: projectNames?.[match.project_id],
+        run: () => onSelectHistoryMatch?.(match),
+      })
+    })
+    return next
+  }, [activeHistoryMatches, localItems, onSelectHistoryMatch, projectNames, t])
+
+  const items = useMemo(
+    () => (historyItems.length ? [...localItems, ...historyItems] : localItems),
+    [localItems, historyItems],
+  )
   const optionId = (flatIndex: number) => `${listId}-option-${flatIndex}`
 
   const groups = useMemo(() => {
@@ -129,7 +215,7 @@ export function Palette({ commands }: { commands: Command[] }) {
         ) : groups.map(group => (
           <div key={group.id} role="presentation" className="palette-group">
             <div role="presentation" className="palette-group-label">
-              {t(group.id === 'threads' ? 'palette.groupThreads' : 'palette.groupActions')}
+              {t(groupLabelKey(group.id))}
             </div>
             {group.rows.map(({ item, flatIndex }) => (
               <button
@@ -147,8 +233,11 @@ export function Palette({ commands }: { commands: Command[] }) {
                   <span className="palette-row-icon" aria-hidden="true">{item.icon}</span>
                 )}
                 <span className="palette-row-main">
-                  <span className="palette-row-label">
-                    <HighlightedText text={item.label} query={query}/>
+                  <span className="palette-row-top">
+                    <span className="palette-row-label">
+                      <HighlightedText text={item.label} query={query}/>
+                    </span>
+                    {item.meta && <span className="palette-row-meta">{item.meta}</span>}
                   </span>
                   {item.description && (
                     <span className="palette-row-desc">

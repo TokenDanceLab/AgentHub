@@ -21,11 +21,19 @@ func TestLoadProfiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	builtins := NewRegistry(profiles)
-	for _, id := range []string{"codex-acp", "claude-acp", "opencode-acp", "agy", "tdagent-acp"} {
+	for _, id := range []string{"codex-acp", "claude-acp", "opencode-acp", "agy", "tokendance-code", "tdagent-acp"} {
 		p, ok := builtins.Get(id)
 		if !ok || p.Protocol != "acp" || !p.Capabilities.SessionResume {
 			t.Errorf("%s should negotiate session loading: %+v", id, p)
 		}
+	}
+	tcCode, ok := builtins.Get("tokendance-code")
+	if !ok || tcCode.DisplayName != "TokenDance Code" || tcCode.Executable != "tokendance" ||
+		!slices.Equal(tcCode.Args, []string{"acp"}) || tcCode.PromptMode != "acp" || tcCode.OutputFormat != "acp" ||
+		!tcCode.Capabilities.Streaming || !tcCode.Capabilities.InteractivePermissions || !tcCode.Capabilities.SessionResume || !tcCode.Capabilities.MCPStdio ||
+		!slices.Equal(tcCode.AuthEnvKeys, []string{"TOKENDANCE_BASE_URL", "TOKENDANCE_MODEL", "TOKENDANCE_API_KEY", "AGENT_BASE_URL", "AGENT_MODEL", "AGENT_API_KEY"}) ||
+		tcCode.SetupHints == nil || !strings.Contains(tcCode.SetupHints.Install, "tokendance-code/cmd/tokendance") {
+		t.Fatalf("unexpected tokendance-code profile: %+v", tcCode)
 	}
 	td, ok := builtins.Get("tdagent-acp")
 	if !ok || td.DisplayName != "TokenDance Agent (ACP)" || td.Executable != "tdagent" ||
@@ -84,26 +92,34 @@ func TestLoadProfiles(t *testing.T) {
 
 func TestCustomTokenDanceLauncherRequiresExplicitCredentials(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "harnesses.json")
-	for _, tc := range []struct {
-		fields     string
-		auth, args []string
+	for _, spec := range []struct {
+		id          string
+		defaultAuth []string
 	}{
-		{`"protocol":"acp","executable":"custom"`, nil, nil},
-		{`"protocol":"cli","executable":"custom"`, nil, nil},
-		{`"executable":"custom"`, nil, []string{"acp"}},
-		{`"executable":"custom","auth_env_keys":["CUSTOM_TOKEN"]`, []string{"CUSTOM_TOKEN"}, []string{"acp"}},
-		{`"args":["acp","--offline"]`, []string{"AGENT_BASE_URL", "AGENT_MODEL", "AGENT_API_KEY"}, []string{"acp", "--offline"}},
+		{"tdagent-acp", []string{"AGENT_BASE_URL", "AGENT_MODEL", "AGENT_API_KEY"}},
+		{"tokendance-code", []string{"TOKENDANCE_BASE_URL", "TOKENDANCE_MODEL", "TOKENDANCE_API_KEY", "AGENT_BASE_URL", "AGENT_MODEL", "AGENT_API_KEY"}},
 	} {
-		if err := os.WriteFile(path, []byte(`[{"id":"tdagent-acp",`+tc.fields+`}]`), 0600); err != nil {
-			t.Fatal(err)
-		}
-		profiles, err := LoadProfiles(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		p, ok := NewRegistry(profiles).Get("tdagent-acp")
-		if !ok || !slices.Equal(p.AuthEnvKeys, tc.auth) || !slices.Equal(p.Args, tc.args) {
-			t.Errorf("%s: unexpected credential or argument inheritance: %+v", tc.fields, p)
+		for _, tc := range []struct {
+			fields     string
+			auth, args []string
+		}{
+			{`"protocol":"acp","executable":"custom"`, nil, nil},
+			{`"protocol":"cli","executable":"custom"`, nil, nil},
+			{`"executable":"custom"`, nil, []string{"acp"}},
+			{`"executable":"custom","auth_env_keys":["CUSTOM_TOKEN"]`, []string{"CUSTOM_TOKEN"}, []string{"acp"}},
+			{`"args":["acp","--offline"]`, spec.defaultAuth, []string{"acp", "--offline"}},
+		} {
+			if err := os.WriteFile(path, []byte(`[{"id":"`+spec.id+`",`+tc.fields+`}]`), 0600); err != nil {
+				t.Fatal(err)
+			}
+			profiles, err := LoadProfiles(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p, ok := NewRegistry(profiles).Get(spec.id)
+			if !ok || !slices.Equal(p.AuthEnvKeys, tc.auth) || !slices.Equal(p.Args, tc.args) {
+				t.Errorf("%s %s: unexpected credential or argument inheritance: %+v", spec.id, tc.fields, p)
+			}
 		}
 	}
 }

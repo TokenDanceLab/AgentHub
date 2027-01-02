@@ -178,6 +178,10 @@ function Workbench({
   const startInspectorResize = useInspectorResize(shellRef, inspectorWidth)
 
   const projects = (snapshot?.projects ?? []).filter(p => p.state !== 'archived')
+  const projectNames = useMemo(
+    () => Object.fromEntries((snapshot?.projects ?? []).map(p => [p.project_id, projectName(p)])),
+    [snapshot?.projects],
+  )
   const activeProject = detail
     ? projects.find(p => p.project_id === detail.thread.project_id)
     : draftProjectID
@@ -698,7 +702,14 @@ function Workbench({
             {notice && <p role="alert" className="ah-warning rounded-lg text-xs">{notice}</p>}
             {modal.kind === 'rail' && <>{rail}{tray}</>}
             {modal.kind === 'folder' && <AddFolderForm registered={registered}/>}
-            {modal.kind === 'commands' && <Palette commands={commands}/>}
+            {modal.kind === 'commands' && (
+              <Palette
+                commands={commands}
+                searchHistory={online ? (q, signal) => api.searchHistory(q, { limit: 12, signal }).then(r => r.matches ?? []) : undefined}
+                onSelectHistoryMatch={match => { workbenchActions.setModal(undefined); choose(match.thread_id) }}
+                projectNames={projectNames}
+              />
+            )}
           </DialogContent>
         )}
       </Dialog>

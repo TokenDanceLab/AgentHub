@@ -953,12 +953,31 @@
   color: var(--foreground);
 }
 
+.palette-row-top {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
 .palette-row-label {
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   color: var(--foreground);
   font-size: 13px;
   font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.palette-row-meta {
+  flex: none;
+  margin-left: auto;
+  max-width: 38%;
+  overflow: hidden;
+  color: var(--subtle-foreground);
+  font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

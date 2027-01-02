@@ -111,3 +111,24 @@ test('queued turn dispatch is a single atomic POST to the dispatch endpoint', as
   expect(init.headers['X-AgentHub-CSRF']).toBe('1')
   expect(init.body).toBeUndefined()
 })
+
+test('searchHistory sends encoded query, optional project_id and limit, and forwards AbortSignal', async () => {
+  const client = createEngineClient(() => ({ baseURL: 'http://127.0.0.1:4321', bearerToken: 'local-test' }))
+  const payload = { query: 'auth flow', matches: [] }
+  const network = vi.fn().mockResolvedValue(Response.json(payload))
+  vi.stubGlobal('fetch', network)
+  const controller = new AbortController()
+
+  const result = await client.searchHistory('auth flow', {
+    projectId: 'p/1',
+    limit: 12,
+    signal: controller.signal,
+  })
+
+  expect(result).toEqual(payload)
+  expect(network).toHaveBeenCalledTimes(1)
+  const [url, init] = network.mock.calls[0]
+  expect(url).toBe('http://127.0.0.1:4321/api/v1/search?q=auth+flow&project_id=p%2F1&limit=12')
+  expect(init.headers.Authorization).toBe('Bearer local-test')
+  expect(init.signal).toBe(controller.signal)
+})

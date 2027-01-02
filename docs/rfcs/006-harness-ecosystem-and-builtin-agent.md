@@ -3,6 +3,7 @@
 > 何时读：评估内置 `tdagent` 运行器方案、通用 ACP/CLI 协议边界、或主流 Harness 深度适配判据时读；当前接入规范见 [harnesses.md](../reference/harnesses.md)。
 
 - **状态**：Draft（讨论稿，未排期）
+- **进展注记**：独立第一方产品仓 `TokenDanceLab/tokendance-code`（`tokendance acp`）现已作为官方第一方 ACP 运行器（`tokendance-code`）经标准进程隔离 ACP 缝隙接入，不导入其内部 Go 包；原有 `tdagent-acp`（`tdagent acp`）继续完整保留以兼容既有配置。
 - **关联文档**：[运行器接入参考](../reference/harnesses.md) · [RFC-007 ADE 重塑](archive/007-project-thread-ade-model.md) · [RFC-002 历史背景](archive/002-harness-drivers-and-process-tree.md)
 
 本提案讨论两个方向的后续演进：一是将可选的第一方 `tdagent`（基于 TokenDance Agent SDK）作为多进程内置运行器随单二进制分发，降低零配置上手门槛；二是确立多 Harness 接入的长期工程铁律与渐进深化判据。
@@ -37,7 +38,8 @@
 
 | Harness | 当前接入方式 | 后续观察方向 | 启用判据 |
 |---|---|---|---|
-| **TokenDance Agent** | `tdagent acp`（外部 ACP） | 可选单二进制内置入口，复用 ACP | 跨平台体积、启动耗时与权限/续接兼容达标 |
+| **TokenDance Code** | `tokendance acp`（官方第一方 ACP） | 沿标准进程隔离 ACP 缝隙演进，不导入内部 Go 包 | 独立仓发布节奏、权限与续接兼容达标 |
+| **TokenDance Agent** | `tdagent acp`（外部 ACP，兼容保留） | 可选单二进制内置入口，复用 ACP | 跨平台体积、启动耗时与权限/续接兼容达标 |
 | **Claude Code** | `claude-agent-acp`（ACP） | 保持 ACP 为主，必要时评估独立适配进程 | 出现 ACP 明确缺口且不引入 Go 制品对 Node 的硬依赖 |
 | **Codex** | `codex-acp`（ACP） | 保留 ACP，按需评估原生 App Server 适配 | 实证在会话恢复、审批或事件保真度上有显著收益 |
 | **DeepSeek Harness** | `dsh`（文本 CLI） | 保持 CLI，待上游支持 ACP 后补充 ACP Profile | 上游版本实测握手通过，文本模式不伪造交互审批 |

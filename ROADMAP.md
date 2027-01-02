@@ -8,18 +8,17 @@
 
 目标：用一个工作台高效驱动本机编码智能体，让上下文在 Agent 与线程之间自然流动。
 
-- **多 Agent 并行编排**：在同一工作台里运行 Claude Code、Codex、OpenCode、Antigravity、Pi、TokenDance Agent 与自定义 ACP / CLI Agent，跨项目与任意文件夹并行推进任务。
-- **无感切换与上下文流动**：输入区直接切换 Agent 无感续接（Handoff）、任意回答一键分叉（Fork）与带回原线程（Merge-back）、`@ / $ #` 四符号引用与一键「发送到线程…」、持久完整历史与运行中原子排队。
+- **多 Agent 并行编排**：在同一工作台里运行 Claude Code、Codex、Antigravity、Pi、TokenDance Code（标准 ACP 接入）、TokenDance Agent 与自定义 ACP / CLI Agent，跨项目与任意文件夹并行推进任务。
+- **无感切换与上下文流动**：输入区直接切换 Agent 无感续接（Handoff）、任意回答一键分叉（Fork）与带回原线程（Merge-back）、`@ / $ #` 四符号引用与一键「发送到线程…」、运行中原子排队、跨线程持久历史全文检索，以及按线程增量刷新与 SSE `since`/`reset` 补读。
 - **轻量委派与协作 MCP**：`/delegate` 派发子任务（共享目录或独立 Worktree）、主线程内联查看与回收结果，并提供 6 工具协作 MCP（`agenthub mcp --collab`）供 Agent 同源协作。
-- **Skills、MCP 与流畅审阅**：复用 `SKILL.md` 与外部 MCP 服务，实时 Diff、文件与富文档预览，以及 MyGo 原生桌面打包。
+- **Skills、MCP 与原生桌面体验**：复用 `SKILL.md` 与外部 MCP 服务，实时 Diff、文件与富文档预览，以及 MyGo 原生高 DPI 桌面体验与跨平台打包。
 
 ## Next · Deepening Daily Orchestration ([RFC-008](docs/rfcs/008-session-primitives-open-skills-dual-mcp.md))
 
 目标：继续提升长会话与多任务并行下的日常流畅度。
 
-- **全仓搜索与历史增量同步**：命令面板跨线程检索持久历史、按线程增量刷新与事件补读。
-- **跨平台桌面打包闭环**：Windows 安装器自动发布与 macOS / Linux 原生宿主验收。
-- **自动唤醒与结果汇总**：自主委派完成后自动合并回传多路子任务结果，兼顾上下文预算与低打扰体验。
+- **跨平台桌面打包与发布闭环**：macOS / Linux 原生桌面壳验收与自动安装器发布。
+- **自动唤醒与多路委派结果汇总**：自主委派完成后自动合并回传多路子任务结果，兼顾上下文预算与低打扰体验。
 
 ## Later · Cross-Device & Multi-Environment ([RFC-005](docs/rfcs/005-remote-access-and-evolution.md))
 

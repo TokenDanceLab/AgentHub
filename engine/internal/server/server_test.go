@@ -42,6 +42,11 @@ type fakeService struct {
 	transcriptID     string
 	transcriptBefore int
 	transcriptLimit  int
+	searchResult     *domain.HistorySearchResult
+	searchErr        error
+	searchQuery      string
+	searchProjectID  string
+	searchLimit      int
 	startRunInput    *domain.StartRunInput
 	enqueueInput     *domain.EnqueueTurnInput
 	forkInput        *domain.ForkThreadInput
@@ -73,6 +78,17 @@ func (f *fakeService) GetThreadTranscript(_ context.Context, id string, beforeAt
 		return *f.transcript, nil
 	}
 	return domain.ThreadTranscript{ThreadID: id, Turns: []domain.TranscriptTurn{}}, nil
+}
+
+func (f *fakeService) SearchHistory(_ context.Context, query, projectID string, limit int) (domain.HistorySearchResult, error) {
+	f.searchQuery, f.searchProjectID, f.searchLimit = query, projectID, limit
+	if f.searchErr != nil {
+		return domain.HistorySearchResult{}, f.searchErr
+	}
+	if f.searchResult != nil {
+		return *f.searchResult, nil
+	}
+	return domain.HistorySearchResult{Query: query, Matches: []domain.HistorySearchMatch{}}, nil
 }
 
 func (f *fakeService) GetThreadDetail(_ context.Context, id string) (domain.ThreadDetail, error) {

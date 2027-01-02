@@ -2,7 +2,7 @@
 """Exercise the release formats and failure paths without a Go or Node installation."""
 
 import hashlib
-import os
+import platform
 import runpy
 import shutil
 import subprocess
@@ -59,6 +59,19 @@ class PackageTests(unittest.TestCase):
                 self.assertEqual(member.mode, 0o755 if member.name == f"{name}/agenthub" else 0o644)
             self.assertEqual(package.extractfile(f"{name}/agenthub").read(), b"agenthub")
 
+    def test_darwin_arm64_tar_has_an_executable_cli_and_no_builder_identity(self):
+        path, name = self.archive("darwin-arm64", ".tar.gz")
+        with tarfile.open(path) as package:
+            self.assertCountEqual(package.getnames(), [f"{name}/{file}" for file in COMMON | {"agenthub"}])
+            for member in package:
+                self.assertTrue(member.isfile())
+                self.assertEqual((member.uid, member.gid, member.uname, member.gname), (0, 0, "", ""))
+                self.assertEqual(member.mode, 0o755 if member.name == f"{name}/agenthub" else 0o644)
+            self.assertEqual(package.extractfile(f"{name}/agenthub").read(), b"agenthub")
+            readme = package.extractfile(f"{name}/README.txt").read().decode("utf-8")
+            self.assertIn("darwin-arm64", readme)
+            self.assertIn("macOS", readme)
+
     def test_rejects_stray_files_that_go_would_embed(self):
         ui = self.stage / "ui"
         (ui / "bundle/assets").mkdir(parents=True)
@@ -80,14 +93,17 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2, result.stderr)
 
     def test_rejects_invalid_tags_targets_and_unsafe_output(self):
-        native = "windows-amd64" if os.name == "nt" else "linux-amd64"
+        host_arch = PACKAGE["ARCH_MAP"].get(platform.machine().lower(), platform.machine().lower())
+        native = f"{platform.system().lower()}-{host_arch}"
         for tag in ("v0.0.0-rc.999", "0.1.0", "v1.0.0", "v0.01.0", "v0.1.0-rc.01", "v0.1.0/other", "v0.1.0 -s"):
             with self.subTest(tag=tag):
                 self.reject(tag, native, self.stage)
         self.reject(TAG, "linux-arm64", self.stage)
-        self.reject(TAG, "linux-amd64" if os.name == "nt" else "windows-amd64", self.stage)
+        for cross in (target for target in PACKAGE["TARGETS"] if target != native):
+            with self.subTest(cross=cross):
+                self.reject(TAG, cross, self.stage)
         self.reject(TAG, native, ROOT)
-        suffix = ".zip" if os.name == "nt" else ".tar.gz"
+        suffix = PACKAGE["TARGETS"][native]
         existing = self.stage / f"agenthub-{TAG[1:]}-{native}{suffix}"
         existing.write_bytes(b"preserve")
         self.reject(TAG, native, self.stage)
