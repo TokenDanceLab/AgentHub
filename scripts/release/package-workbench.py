@@ -57,7 +57,7 @@ def require_release_commit(root, tag):
         head = git("rev-parse", "HEAD")
         tagged = git("rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}")
         kind = git("cat-file", "-t", f"refs/tags/{tag}")
-        dirty = git("status", "--porcelain")
+        dirty = git("status", "--porcelain", "--untracked-files=all")
     except subprocess.CalledProcessError as exc:
         raise RuntimeError(f"cannot verify {tag} against this checkout: {exc.stderr.strip()}") from exc
     if kind != "tag":
@@ -68,7 +68,7 @@ def require_release_commit(root, tag):
             "check out the tagged commit or cut a new pre-release tag"
         )
     if dirty:
-        raise RuntimeError("the working tree has uncommitted changes; package a clean checkout of the tagged commit")
+        raise RuntimeError("the working tree has modified or untracked files; package a clean checkout of the tagged commit")
 
 
 def build(stage, tag, target):

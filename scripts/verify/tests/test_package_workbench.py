@@ -195,7 +195,14 @@ class ReleaseCommitTests(unittest.TestCase):
     def test_rejects_uncommitted_changes_at_the_tag(self):
         (self.repo / "file.txt").write_text("dirty\n", encoding="utf-8")
         (self.repo / "stray.go").write_text("package main\n", encoding="utf-8")
-        with self.assertRaisesRegex(RuntimeError, "uncommitted changes"):
+        with self.assertRaisesRegex(RuntimeError, "modified or untracked files"):
+            PACKAGE["require_release_commit"](self.repo, self.TAG)
+
+    def test_rejects_untracked_files_when_git_is_configured_to_hide_them(self):
+        self.git("config", "status.showUntrackedFiles", "no")
+        (self.repo / "engine" / "cmd" / "agenthub").mkdir(parents=True)
+        (self.repo / "engine" / "cmd" / "agenthub" / "extra.go").write_text("package main\n", encoding="utf-8")
+        with self.assertRaisesRegex(RuntimeError, "modified or untracked files"):
             PACKAGE["require_release_commit"](self.repo, self.TAG)
 
     def test_rejects_a_lightweight_tag(self):
