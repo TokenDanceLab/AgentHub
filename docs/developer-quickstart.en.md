@@ -6,24 +6,24 @@
 <a id="workbench-rc"></a>
 ## Download and Run a Release Archive
 
-Download the unsigned archive for your platform and `SHA256SUMS` from [v0.1.0-rc.1](https://github.com/TokenDanceLab/agenthub/releases/tag/v0.1.0-rc.1). Both archives include the web UI and licenses. You need Git on `PATH` and Go 1.22+ for the demo check. The packaged workbench runs without Node.js, pnpm or a separate database.
+Download the unsigned archive for your platform and `SHA256SUMS` from [v0.1.0-rc.2](https://github.com/TokenDanceLab/agenthub/releases/tag/v0.1.0-rc.2). Both archives include the web UI and licenses. You need Git on `PATH` and Go 1.22+ for the demo check. The packaged workbench runs without Node.js, pnpm or a separate database.
 
 Before extracting, compare the SHA-256 value with the matching line in `SHA256SUMS`. Run the command for your platform in the download directory.
 
 ```powershell
-(Get-FileHash ./agenthub-0.1.0-rc.1-windows-amd64.zip -Algorithm SHA256).Hash
+(Get-FileHash ./agenthub-0.1.0-rc.2-windows-amd64.zip -Algorithm SHA256).Hash
 ```
 
 ```sh
-sha256sum agenthub-0.1.0-rc.1-linux-amd64.tar.gz
+sha256sum agenthub-0.1.0-rc.2-linux-amd64.tar.gz
 ```
 
-| Platform | Offline demo in RC.1 | Your repository |
+| Platform | Offline demo in RC.2 | Your repository |
 |---|---|---|
 | Windows x64 | Double-click `Desktop Demo.cmd` (WebView2) or `Browser Demo.cmd` | Open `agenthub-desktop.exe` or use `agenthub.exe serve` as shown below |
 | Linux x64 | Run `./agenthub demo` in the extracted directory | Use `./agenthub serve` as shown below |
 
-**Try offline demo** and **Exit demo** are available in the [desktop build from master](#workbench-demo). RC.1 uses the two Windows launchers above. For other versions, follow the instructions on the [release page](https://github.com/TokenDanceLab/agenthub/releases).
+**Try offline demo** and **Exit demo** are available in the [desktop build from master](#workbench-demo). RC.2 uses the two Windows launchers above. For other versions, follow the instructions on the [release page](https://github.com/TokenDanceLab/agenthub/releases).
 
 ### Offline Demo and Your First Delivery
 
