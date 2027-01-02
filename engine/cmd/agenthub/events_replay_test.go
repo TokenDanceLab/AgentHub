@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	gitadapter "github.com/TokenDanceLab/AgentHub/engine/internal/adapter/git"
 	"github.com/TokenDanceLab/AgentHub/engine/internal/app"
 	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
 	"github.com/TokenDanceLab/AgentHub/engine/internal/eventbus"
@@ -23,6 +24,7 @@ func newReplayTestService(t *testing.T) (*app.Service, *store.Store, *eventbus.H
 	bus := eventbus.New()
 	svc, err := app.NewService(app.ServiceOptions{
 		Store:       st,
+		Adapter:     gitadapter.New(gitadapter.AdapterConfig{}),
 		Events:      bus,
 		Harnesses:   harness.NewRegistry([]domain.HarnessProfile{{ID: "h1", Protocol: "cli"}}),
 		DataDir:     t.TempDir(),
