@@ -153,6 +153,11 @@ type Service struct {
 	envSettingsMu     sync.Mutex
 	projectSettingsMu sync.Mutex
 
+	// In-memory delegation auto-wakeup batches, armed child IDs per parent.
+	// Deliberately not persisted so no storage schema change is needed.
+	wakeupMu      sync.Mutex
+	wakeupParents map[string]map[string]bool
+
 	wg sync.WaitGroup
 }
 
@@ -214,6 +219,7 @@ func NewService(opts ServiceOptions) (*Service, error) {
 	svc.supervisors = trackedFactory
 	svc.checks = checks
 	svc.threadLocks = make(map[string]*sync.Mutex)
+	svc.wakeupParents = make(map[string]map[string]bool)
 	svc.probeCache = make(map[string]domain.ProbeResult)
 	svc.probeCachePath = strings.TrimSpace(opts.ProbeCachePath)
 	svc.harnessCommands = make(map[string][]domain.AgentCommand)

@@ -5,7 +5,7 @@
 
   **把多个编码智能体收进一个工作台，让日常开发更省心、更高效。**
 
-  在一个桌面应用或浏览器标签页里同时驱动 Claude Code、Codex、Antigravity、Pi、TokenDance Agent 以及自定义 [ACP / CLI Agent](docs/user/agents-and-bots.md)。打开文件夹，发起任务，在清晰的对话、文件与 Diff 视图里审阅结果。
+  在一个桌面应用或浏览器标签页里同时驱动 Claude Code、Codex、Antigravity、Pi、[TokenDance Code](https://github.com/TokenDanceLab/tokendance-code)（`tokendance acp`）以及自定义 [ACP / CLI Agent](docs/user/agents-and-bots.md)。打开文件夹，发起任务，在清晰的对话、文件与 Diff 视图里审阅结果。
 
   [体验交互工作台](https://hub.tokendancelab.com/zh/#preview) · [下载桌面端](https://github.com/TokenDanceLab/agenthub/releases) · [用户指南](docs/user/getting-started.md) · [源码开发](docs/developer-quickstart.md) · [全部文档](docs/README.md) · [English](README_EN.md)
 
@@ -22,7 +22,7 @@
 
 并行推进多个任务，不必在终端和网页之间来回切换。每条线程独立选择 Agent、模型与思考强度，随时切换任务并保留对话、运行记录与工作区。
 
-- **多 Agent 并行编排**：Claude Code、Codex、Antigravity、Pi、TokenDance Agent 与自定义 ACP / CLI Agent 同台协作，每个线程按自己的节奏推进；支持跨 Agent 无感接力（Handoff）、任意回合分支探索（Fork / Merge-back）、`#thread` 跨线程引用与 `/delegate` 子任务委派。
+- **多 Agent 并行编排**：Claude Code、Codex、Antigravity、Pi、[TokenDance Code](https://github.com/TokenDanceLab/tokendance-code)（`tokendance acp`）与自定义 ACP / CLI Agent 同台协作，每个线程按自己的节奏推进；支持跨 Agent 无感接力（Handoff）、任意回合分支探索（Fork / Merge-back）、`#thread` 跨线程引用与 `/delegate` 子任务委派。
 - **边跑边排队**：Agent 运行期间输入框保持可用。后续指令进入持久化队列，当前轮次结束后按顺序自动派发，也可以编辑或取消尚未派发的消息。
 - **清晰的推进过程**：工具调用、文件读写与推理步骤收拢为可折叠的工作流卡片，对话区保留结论和关键产物；实时 Diff 与文件预览让审阅更高效。
 - **按线程设定自主度**：按任务选择 `Supervised`、`Auto-edit` 或 `Full access`，需要你决定时直接在对话中处理；项目设置、线程历史和运行记录保存在本机（详见[安全模型](docs/architecture/security.md)）。

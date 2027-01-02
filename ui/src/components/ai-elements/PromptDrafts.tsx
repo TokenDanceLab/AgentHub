@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type Props
 import type { EngineSnapshot } from '@/lib/api'
 import type { HostBootstrap, WorkbenchState } from '@/lib/host'
 import type { ContextRef } from '@/types/protocol'
-import { addContextRef } from './composerTriggers'
+import { addContextRefs } from './composerTriggers'
 
 type Draft = {
   text: string
@@ -108,10 +108,11 @@ export function usePromptDraftHandoff() {
   const standalone = useDrafts()
   const [drafts, setDrafts] = useContext(Drafts) ?? standalone
   void drafts
-  return useCallback((threadId: string, ref: ContextRef) => {
+  return useCallback((threadId: string, refs: ContextRef | ContextRef[]) => {
+    const incoming = Array.isArray(refs) ? refs : [refs]
     setDrafts(current => {
       const existing: Draft = current.get(threadId) ?? { text: '', selection: '' }
-      const contextRefs = addContextRef(existing.contextRefs, ref)
+      const contextRefs = addContextRefs(existing.contextRefs, incoming)
       if (contextRefs === existing.contextRefs) return current
       return new Map(current).set(threadId, { ...existing, contextRefs })
     })

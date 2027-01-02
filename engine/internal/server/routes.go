@@ -449,6 +449,19 @@ func (s *Server) routes() *http.ServeMux {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"children": children}, err)
 	})
+	mux.HandleFunc("POST /api/v1/threads/{id}/children/rollup", func(w http.ResponseWriter, r *http.Request) {
+		var in domain.RollupDelegationsInput
+		if !decodeOptional(w, r, &in) {
+			return
+		}
+		if in.ParentThreadID != "" && in.ParentThreadID != r.PathValue("id") {
+			reject(w, domain.ErrCodeInvalidRequest)
+			return
+		}
+		in.ParentThreadID = r.PathValue("id")
+		out, err := svc.RollupChildDelegations(r.Context(), in)
+		writeJSON(w, http.StatusOK, out, err)
+	})
 	mux.HandleFunc("POST /api/v1/threads/{id}/send", func(w http.ResponseWriter, r *http.Request) {
 		var in domain.SendToThreadInput
 		if !decode(w, r, &in) {

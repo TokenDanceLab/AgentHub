@@ -61,6 +61,9 @@ type fakeService struct {
 	children         []domain.DelegationSummary
 	childrenErr      error
 	childrenParent   string
+	rollupInput      *domain.RollupDelegationsInput
+	rollupResult     *domain.RollupDelegationsResult
+	rollupErr        error
 	sendInput        *domain.SendToThreadInput
 	sendResult       *domain.SendToThreadResult
 	sendErr          error
@@ -263,6 +266,23 @@ func (f *fakeService) ListChildDelegations(_ context.Context, parentThreadID str
 
 func (*fakeService) GetDelegationStatus(_ context.Context, childThreadID string) (domain.DelegationSummary, error) {
 	return domain.DelegationSummary{Thread: domain.Thread{ThreadID: childThreadID}, WorkState: domain.WorkStateIdle}, nil
+}
+
+func (f *fakeService) RollupChildDelegations(_ context.Context, in domain.RollupDelegationsInput) (domain.RollupDelegationsResult, error) {
+	if f.rollupInput != nil {
+		*f.rollupInput = in
+	}
+	if f.rollupErr != nil {
+		return domain.RollupDelegationsResult{}, f.rollupErr
+	}
+	if f.rollupResult != nil {
+		return *f.rollupResult, nil
+	}
+	return domain.RollupDelegationsResult{
+		ParentThreadID: in.ParentThreadID,
+		Summary:        "rollup",
+		ContextRefs:    []domain.ContextRef{},
+	}, nil
 }
 
 func (f *fakeService) SendToThread(_ context.Context, in domain.SendToThreadInput) (domain.SendToThreadResult, error) {

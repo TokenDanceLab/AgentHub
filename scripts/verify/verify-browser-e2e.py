@@ -19,6 +19,9 @@ Journeys:
      up under Skills & MCP.
   5. Verify 1440x900 and 390x844 viewports have no uncaught errors or horizontal
      overflow.
+  6. Delegate two child subtasks, wait for convergence in the parent delegation
+     strip, click "Bring all back", and verify the composer gains thread context
+     ref chips while the in-progress draft text stays untouched.
 
 Usage:
   python scripts/verify/verify-browser-e2e.py --bin dist/agenthub.exe
@@ -55,6 +58,12 @@ SLOW_PROMPT = "Slow review of the workspace notes"
 QUEUED_DRAFT = "Draft the queued follow-up"
 QUEUED_EDITED = "Edited queued follow-up"
 CHECKLIST_PROMPT = "Draft a release checklist"
+DRAFT_NOTE = "Keep my in-progress note"
+CHILD_ALPHA_TITLE = "Child task alpha"
+CHILD_ALPHA_TASK = "Outline the migration steps"
+CHILD_BETA_TITLE = "Child task beta"
+CHILD_BETA_TASK = "Collect open review questions"
+BRING_ALL_BACK_LABEL = re.compile(r"bring\s+all\b.*\bback|汇总带回|全部带回", re.IGNORECASE)
 
 HARNESS_SCRIPT = r'''#!/usr/bin/env python3
 """Deterministic scripted CLI harness for the AgentHub browser E2E verifier."""
@@ -441,6 +450,17 @@ def thread_ids_for_title(base_url, token, title):
     return [thread["thread_id"] for thread in snapshot.get("threads", []) if thread.get("title") == title]
 
 
+def wait_for_delegated_children(base_url, token, parent_id, child_ids, timeout=20.0):
+    def settled():
+        listing = http_json(base_url, "GET", f"/api/v1/threads/{parent_id}/children", token)
+        children = {item.get("thread", {}).get("thread_id"): item for item in listing.get("children", [])}
+        return len(children) >= len(child_ids) and all(
+            children.get(child_id, {}).get("work_state") == "result_available" for child_id in child_ids
+        )
+
+    wait_until(settled, timeout, "delegated child runs did not converge to result_available")
+
+
 def overflow_metrics(page):
     return page.evaluate(
         """() => {
@@ -520,7 +540,7 @@ def run_journeys(page, expect, context, base_url, token, fixture):
         expect(more).to_have_attribute("open", "")
         return overview.locator(".overview-row", has_text="Thread ID").locator("code.overview-id")
 
-    print("[1/5] Plain folder project, scripted task, generated file preview")
+    print("[1/6] Plain folder project, scripted task, generated file preview")
     open_folder = page.locator('.projects-nav button[aria-label="Open folder"]')
     expect(open_folder).to_be_enabled(timeout=15000)
     open_folder.click()
@@ -587,7 +607,7 @@ def run_journeys(page, expect, context, base_url, token, fixture):
     expect(prose).to_contain_text("Deterministic browser E2E artifact", timeout=10000)
     expect(prose.locator("h1", has_text="Workspace Report")).to_be_visible()
 
-    print("[2/5] Queued follow-up while running, queue edit, auto-dispatch")
+    print("[2/6] Queued follow-up while running, queue edit, auto-dispatch")
     composer = page.locator('form.composer textarea[aria-label="Message"]')
     expect(composer).to_be_enabled()
     composer.fill(SLOW_PROMPT)
@@ -628,7 +648,7 @@ def run_journeys(page, expect, context, base_url, token, fixture):
     expect(page.locator(".user-bubble", has_text=QUEUED_EDITED)).to_have_count(1)
     expect(page.locator(".user-bubble", has_text=QUEUED_DRAFT)).to_have_count(0)
 
-    print("[3/5] Thread switching, Ctrl+F search, Overview export/duplicate, reload persistence")
+    print("[3/6] Thread switching, Ctrl+F search, Overview export/duplicate, reload persistence")
     thread1_ids = thread_ids_for_title(base_url, token, REPORT_PROMPT)
     check(len(thread1_ids) == 1, f"expected one thread titled {REPORT_PROMPT!r}, found {thread1_ids}")
     thread1_id = thread1_ids[0]
@@ -768,7 +788,7 @@ def run_journeys(page, expect, context, base_url, token, fixture):
     expect(overview).to_be_visible()
     expect(reveal_overview_thread_id(overview)).to_have_text(thread1_id)
 
-    print("[4/5] Settings: Agents & Models and Skills & MCP")
+    print("[4/6] Settings: Agents & Models and Skills & MCP")
     settings_button = page.locator('.sidebar-footer button[aria-label="Settings"]')
     expect(settings_button).to_be_visible()
     settings_button.click()
@@ -800,7 +820,7 @@ def run_journeys(page, expect, context, base_url, token, fixture):
     settings.get_by_role("button", name="Close settings").click()
     expect(settings).to_be_hidden()
 
-    print("[5/5] Responsive layout and horizontal overflow")
+    print("[5/6] Responsive layout and horizontal overflow")
     page.set_viewport_size({"width": 1440, "height": 900})
     page.wait_for_timeout(150)
     check_no_horizontal_overflow(page, "1440x900")
@@ -817,6 +837,56 @@ def run_journeys(page, expect, context, base_url, token, fixture):
     page.wait_for_timeout(150)
     check_no_horizontal_overflow(page, "390x844 conversation restored")
     page.set_viewport_size({"width": 1440, "height": 900})
+
+    print("[6/6] Multi-child delegation convergence and non-destructive Bring-all-back rollup")
+    parent_thread_id = thread1_id
+    expect(page.locator(".ah-toolbar h1")).to_have_text(REPORT_PROMPT)
+    composer = page.locator('form.composer textarea[aria-label="Message"]')
+    expect(composer).to_be_enabled(timeout=15000)
+    composer.fill(DRAFT_NOTE)
+    expect(composer).to_have_value(DRAFT_NOTE)
+
+    child_ids = []
+    for title, task in ((CHILD_ALPHA_TITLE, CHILD_ALPHA_TASK), (CHILD_BETA_TITLE, CHILD_BETA_TASK)):
+        delegated = http_json(
+            base_url,
+            "POST",
+            f"/api/v1/threads/{parent_thread_id}/delegate",
+            token,
+            {"task": task, "title": title},
+        )
+        child_thread = delegated.get("thread") or {}
+        child_id = child_thread.get("thread_id")
+        check(bool(child_id), f"delegate response did not include a child thread id: {delegated}")
+        check(
+            child_thread.get("parent_thread_id") == parent_thread_id,
+            f"delegated child {child_id} has an unexpected parent: {child_thread}",
+        )
+        child_ids.append(child_id)
+        # Shared-folder delegations serialize workspace writes; wait for each child before spawning the next.
+        wait_for_delegated_children(base_url, token, parent_thread_id, child_ids)
+
+    strip = page.locator(".delegation-strip")
+    expect(strip).to_be_visible(timeout=15000)
+    expect(strip.locator(".delegation-row")).to_have_count(len(child_ids), timeout=15000)
+    expect(strip.locator('.delegation-row[data-work-state="result_available"]')).to_have_count(
+        len(child_ids), timeout=15000
+    )
+    bring_all = strip.get_by_role("button", name=BRING_ALL_BACK_LABEL)
+    expect(bring_all).to_be_visible(timeout=15000)
+    expect(bring_all).to_be_enabled()
+    bring_all.click()
+
+    context_chips = page.locator("form.composer .context-chip")
+    expect(context_chips.nth(1)).to_be_visible(timeout=15000)
+    chip_count = context_chips.count()
+    check(chip_count >= len(child_ids), f"expected at least {len(child_ids)} #thread context ref chips, got {chip_count}")
+    composer_form = page.locator("form.composer")
+    expect(composer_form).to_contain_text(CHILD_ALPHA_TITLE)
+    expect(composer_form).to_contain_text(CHILD_BETA_TITLE)
+    expect(composer).to_have_value(re.compile(re.escape(DRAFT_NOTE)))
+    expect(page.locator("article.turn")).to_have_count(3)
+    expect(page.locator(".stop-button")).to_have_count(0)
 
 
 def run_capture(sync_playwright, expect, binary, out_path):
@@ -935,7 +1005,7 @@ def run_verification(sync_playwright, expect, binary, tmp_root):
 
             run_journeys(page, expect, context, base_url, token, fixture)
             tracker.assert_clean("full run")
-            print(f"PASS: 5 real-browser journeys verified against {binary}")
+            print(f"PASS: 6 real-browser journeys verified against {binary}")
         except AssertionError as exc:
             raise browser_assertion_error(exc, tracker, "verify") from exc
     finally:

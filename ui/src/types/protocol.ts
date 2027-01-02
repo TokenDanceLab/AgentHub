@@ -586,11 +586,28 @@ export type DelegateTaskInput = {
   isolation?: 'shared' | 'worktree'
   target_branch?: string
   runtime_mode?: RuntimeMode
+  auto_wakeup?: boolean
 }
 
 export type DelegateTaskResult = {
   thread: Thread
   run: Run
+}
+
+export type RollupDelegationsInput = {
+  child_thread_ids?: string[]
+  auto_deliver?: 'draft' | 'queue' | 'auto'
+}
+
+export type RollupDelegationsResult = {
+  parent_thread_id: string
+  included_count: number
+  pending_count: number
+  summary: string
+  context_refs: ContextRef[]
+  delivery?: 'draft' | 'started' | 'queued'
+  run?: Run
+  queued?: QueuedTurn
 }
 
 export type DelegationWorkState = 'working' | 'waiting_interaction' | 'result_available' | 'failed' | 'cancelled' | 'idle'

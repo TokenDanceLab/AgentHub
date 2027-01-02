@@ -684,3 +684,49 @@ func TestCollabUnknownMethodAndBadEnvelope(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestCollabDelegateTaskAutoWakeupOptIn(t *testing.T) {
+	stub := newCollabStub()
+	stub.delegateOut = domain.DelegateTaskResult{
+		Thread: domain.Thread{ThreadID: "child-1", OriginKind: domain.OriginKindDelegate},
+		Run:    domain.Run{RunID: "run-1", ThreadID: "child-1", State: domain.RunStateRunning},
+	}
+	list := collabExchange(t, "caller", stub, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
+	var toolList struct {
+		Tools []struct {
+			Name        string `json:"name"`
+			InputSchema struct {
+				Properties map[string]struct {
+					Type string `json:"type"`
+				} `json:"properties"`
+			} `json:"inputSchema"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal(list[0].Result, &toolList); err != nil {
+		t.Fatalf("decode tools/list: %v", err)
+	}
+	foundAutoWakeup := false
+	for _, tool := range toolList.Tools {
+		if tool.Name == "delegate_task" && tool.InputSchema.Properties["auto_wakeup"].Type == "boolean" {
+			foundAutoWakeup = true
+		}
+	}
+	if !foundAutoWakeup {
+		t.Fatalf("delegate_task schema missing boolean auto_wakeup: %s", list[0].Result)
+	}
+
+	got := collabExchange(t, "caller", stub,
+		call("delegate_task", `{"task":"x","auto_wakeup":true}`),
+		call("delegate_task", `{"task":"y"}`),
+		call("delegate_task", `{"task":"z","auto_wakeup":"yes"}`),
+	)
+	if got[2].Error == nil || got[2].Error.Code != -32602 {
+		t.Fatalf("non-boolean auto_wakeup = %+v %s", got[2].Error, got[2].Result)
+	}
+	if len(stub.delegateInps) != 2 {
+		t.Fatalf("delegate calls = %d, want 2", len(stub.delegateInps))
+	}
+	if !stub.delegateInps[0].AutoWakeup || stub.delegateInps[1].AutoWakeup {
+		t.Fatalf("auto_wakeup pass-through = %+v", stub.delegateInps)
+	}
+}

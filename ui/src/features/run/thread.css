@@ -1528,9 +1528,42 @@
   color: var(--muted-foreground);
 }
 .delegation-strip-count {
-  margin-left: auto;
   color: var(--subtle-foreground);
   font-variant-numeric: tabular-nums;
+}
+.delegation-strip-progress {
+  color: var(--subtle-foreground);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.delegation-strip-pill {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+.delegation-strip-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.delegation-strip-note {
+  color: var(--subtle-foreground);
+  font-size: 11px;
+  font-weight: 450;
+}
+.delegation-rollup {
+  color: var(--muted-foreground);
+}
+.delegation-rollup:hover:not(:disabled) {
+  color: var(--foreground);
 }
 .delegation-list {
   display: flex;
@@ -1709,6 +1742,31 @@
 .delegate-isolation-option:disabled {
   opacity: 0.5;
   cursor: default;
+}
+.delegate-opt-in {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  align-self: flex-start;
+  font-size: 12px;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  user-select: none;
+}
+.delegate-opt-in input {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+.delegate-opt-in:has(input:disabled) {
+  opacity: 0.5;
+  cursor: default;
+}
+.delegate-opt-in input:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
 
 @container thread (max-width: 530px) {

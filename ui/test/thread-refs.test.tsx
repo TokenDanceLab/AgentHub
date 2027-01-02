@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest'
 import { PromptDrafts, usePromptDraft } from '@/components/ai-elements/PromptDrafts'
 import { PromptInput } from '@/components/ai-elements/PromptInput'
 import {
-  addContextRef, applyThreadMention, contextRefKey, detectThreadTrigger, filterThreads, removeContextRef,
+  addContextRef, addContextRefs, applyThreadMention, contextRefKey, detectThreadTrigger, filterThreads, removeContextRef,
 } from '@/components/ai-elements/composerTriggers'
 import { boundExcerpt, excerptFromRunOutput, ExecutionPane } from '@/features/run/ExecutionPane'
 import { api } from '@/lib/api'
@@ -69,6 +69,26 @@ describe('thread mention grammar', () => {
     expect(removeContextRef(once, contextRefKey(ref))).toEqual([])
     const four = ['a', 'b', 'c', 'd'].reduce<ContextRef[]>((list, id) => addContextRef(list, { kind: 'thread', thread_id: id }), [])
     expect(addContextRef(four, { kind: 'thread', thread_id: 'e' })).toBe(four)
+  })
+
+  test('addContextRefs merges many refs deduplicated and capped without mutating the existing list', () => {
+    const existing: ContextRef[] = [{ kind: 'thread', thread_id: 't-old', title: 'Old' }]
+    const incoming: ContextRef[] = [
+      { kind: 'thread', thread_id: 't-a', title: 'A' },
+      { kind: 'thread', thread_id: 't-a', title: 'A duplicate' },
+      { kind: 'thread', thread_id: 't-b', title: 'B' },
+      { kind: 'thread', thread_id: 't-c', title: 'C' },
+      { kind: 'thread', thread_id: 't-d', title: 'D' },
+      { kind: 'thread', thread_id: 't-old', title: 'Old refreshed', excerpt: 'refreshed' },
+    ]
+    const merged = addContextRefs(existing, incoming)
+    expect(merged).toHaveLength(4)
+    expect(merged!.map(ref => ref.thread_id)).toEqual(['t-old', 't-a', 't-b', 't-c'])
+    expect(merged![0].excerpt).toBe('refreshed')
+    expect(existing).toEqual([{ kind: 'thread', thread_id: 't-old', title: 'Old' }])
+    expect(addContextRefs(existing, [])).toBe(existing)
+    expect(addContextRefs(undefined, [])).toBeUndefined()
+    expect(addContextRefs(undefined, incoming)!.map(ref => ref.thread_id)).toEqual(['t-a', 't-b', 't-c', 't-d'])
   })
 })
 

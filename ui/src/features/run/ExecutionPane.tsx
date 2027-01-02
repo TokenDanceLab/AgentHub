@@ -428,9 +428,11 @@ export function ExecutionPane({
           online={online}
           refreshKey={refreshKey}
           refreshToken={delegationEpoch}
+          detail={detail}
           fallbackHarnessId={run?.harness_id ?? defaultHarnessId}
           onOpenChild={threadId => onChooseThread?.(threadId)}
           onBringBack={(targetThreadId, ref) => handoff(targetThreadId, ref)}
+          onBringAllBack={(targetThreadId, refs) => handoff(targetThreadId, refs)}
           onChanged={onChanged}
           onError={onError}
         />
@@ -775,7 +777,7 @@ function TurnActions({
   threads: Thread[]
   onSendToThread?: (threadId: string) => void
   onFork?: () => void
-  handoff: (threadId: string, ref: ContextRef) => void
+  handoff: (threadId: string, ref: ContextRef | ContextRef[]) => void
 }) {
   const { t } = useI18n()
   const now = useNow()

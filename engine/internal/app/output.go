@@ -687,6 +687,19 @@ func (s *Service) recordFailure(ctx context.Context, id string, failure pendingF
 	s.runsMu.Unlock()
 	if !current.State.IsTerminal() {
 		s.publish(domain.LiveEvent{Kind: "change", EventType: event, ThreadID: current.ThreadID, RunID: id})
+		if failure.run.State.IsTerminal() {
+			s.wg.Add(1)
+			go func(threadID, runID string, state domain.RunState) {
+				defer s.wg.Done()
+				settleCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), wakeupCheckTimeout)
+				defer cancel()
+				thread, threadErr := s.store.GetThread(settleCtx, threadID)
+				if threadErr != nil {
+					return
+				}
+				s.onDelegatedChildSettled(settleCtx, thread, domain.Run{RunID: runID, ThreadID: threadID, State: state})
+			}(current.ThreadID, id, failure.run.State)
+		}
 	}
 	return nil
 }
