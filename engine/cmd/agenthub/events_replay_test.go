@@ -1,4 +1,4 @@
-package app
+package main
 
 import (
 	"context"
@@ -6,13 +6,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/TokenDanceLab/AgentHub/engine/internal/app"
 	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
 	"github.com/TokenDanceLab/AgentHub/engine/internal/eventbus"
 	"github.com/TokenDanceLab/AgentHub/engine/internal/harness"
 	"github.com/TokenDanceLab/AgentHub/engine/internal/store"
 )
 
-func newReplayTestService(t *testing.T) (*Service, *store.Store, *eventbus.Hub) {
+func newReplayTestService(t *testing.T) (*app.Service, *store.Store, *eventbus.Hub) {
 	t.Helper()
 	st, err := store.Open(t.TempDir())
 	if err != nil {
@@ -20,9 +21,8 @@ func newReplayTestService(t *testing.T) (*Service, *store.Store, *eventbus.Hub) 
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	bus := eventbus.New()
-	svc, err := NewService(ServiceOptions{
+	svc, err := app.NewService(app.ServiceOptions{
 		Store:       st,
-		Adapter:     &fakeVcsAdapter{},
 		Events:      bus,
 		Harnesses:   harness.NewRegistry([]domain.HarnessProfile{{ID: "h1", Protocol: "cli"}}),
 		DataDir:     t.TempDir(),
@@ -107,7 +107,7 @@ func TestSubscribeEventsSinceReplaysAndDeduplicates(t *testing.T) {
 	// transient delta event (whose per-run seq=1 must NOT be deduplicated),
 	// and a genuinely newer change persisted via Service.UpdateThread.
 	bus.Publish(domain.LiveEvent{Kind: "change", Seq: afterMissed, ThreadID: "t2", EventType: "thread.created"})
-	svc.publish(domain.LiveEvent{Kind: "delta", Seq: 1, ThreadID: "t1", RunID: "r1", EventType: "run.text_delta", Delta: "hi"})
+	bus.Publish(domain.LiveEvent{Kind: "delta", Seq: 1, ThreadID: "t1", RunID: "r1", EventType: "run.text_delta", Delta: "hi"})
 	newTitle := "first-live"
 	if _, err := svc.UpdateThread(ctx, domain.UpdateThreadInput{ThreadID: "t1", Title: &newTitle}); err != nil {
 		t.Fatal(err)
@@ -170,7 +170,7 @@ func TestSubscribeEventsSinceReplayWindowExceeded(t *testing.T) {
 	if err := st.CreateThread(ctx, th); err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < maxEventReplay+2; i++ {
+	for i := 0; i < 200+2; i++ {
 		th.Title = fmt.Sprintf("t-%d", i)
 		th.UpdatedAt = int64(3 + i)
 		if err := st.UpdateThread(ctx, th); err != nil {
