@@ -45,6 +45,32 @@ def check_embed_inputs(ui):
             raise RuntimeError(f"unexpected embedded UI file: {name}")
 
 
+def require_release_commit(root, tag):
+    # One version string must mean one build for everyone who downloads it, so a
+    # package may only be produced from a clean checkout of the annotated tag.
+    def git(*args):
+        return subprocess.run(
+            ["git", "-C", str(root), *args], capture_output=True, text=True, check=True,
+        ).stdout.strip()
+
+    try:
+        head = git("rev-parse", "HEAD")
+        tagged = git("rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}")
+        kind = git("cat-file", "-t", f"refs/tags/{tag}")
+        dirty = git("status", "--porcelain")
+    except subprocess.CalledProcessError as exc:
+        raise RuntimeError(f"cannot verify {tag} against this checkout: {exc.stderr.strip()}") from exc
+    if kind != "tag":
+        raise RuntimeError(f"{tag} is not an annotated tag; create it with git tag -a")
+    if tagged != head:
+        raise RuntimeError(
+            f"HEAD {head[:9]} is not the commit tagged {tag} ({tagged[:9]}); "
+            "check out the tagged commit or cut a new pre-release tag"
+        )
+    if dirty:
+        raise RuntimeError("the working tree has uncommitted changes; package a clean checkout of the tagged commit")
+
+
 def build(stage, tag, target):
     system, arch = target.split("-")
     env = os.environ | {"GOOS": system, "GOARCH": arch, "CGO_ENABLED": "0", "GOWORK": "off"}
@@ -183,6 +209,7 @@ def main():
     if out == ROOT or (out.exists() and not out.is_dir()) or destination.exists():
         parser.error("choose a separate output directory without an existing release of the same name")
 
+    require_release_commit(ROOT, args.tag)
     check_embed_inputs(BUNDLE.parent)
     with tempfile.TemporaryDirectory() as work:
         stage = Path(work)

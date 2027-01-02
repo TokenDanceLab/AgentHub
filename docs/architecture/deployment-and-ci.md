@@ -34,7 +34,7 @@
 
 ### 发布流程
 
-1. 在短分支运行 `python scripts/release/bump-version.py 0.1.0-rc.1`（换成目标版本），同步准备 `docs/releases/v<version>.md` 双语发布说明。完成 PR 验证后，以 squash 合入 `master`。
+1. 在短分支运行 `python scripts/release/bump-version.py 0.1.0-rc.1`（换成目标版本），再运行 `python scripts/release/gen-win-syso.py` 重新生成 `shell/resource_windows_amd64.syso`（`test_gen_win_syso.py` 核对它与 `ui/package.json` 一致），同步准备 `docs/releases/v<version>.md` 双语发布说明。完成 PR 验证后，以 squash 合入 `master`。
 2. 从干净主干核对目标 SHA，确认本地和远端均不存在同名标签。维护者核对打包清单与验收记录后，在 GitHub 设置 `RELEASE_RISK_REVIEWED` 为完整目标标签，并确认 `release` 环境的审批人。旧标签或布尔值均无效。
 3. 在 `origin/master` 祖先链上的已验收提交创建注解标签，例如 `git tag -a v0.1.0-rc.1 <commit> -m "Release v0.1.0-rc.1"`，只推送该标签。不要移动已发布的标签。热修也先走主干 PR。
 4. [发布工作流](../../.github/workflows/release.yml) 验证标签、主干祖先、版本与发布说明。通过受保护的 `release` 环境审批和风险检查后，Windows 与 Linux x64 原生运行器各自构建 WebUI、验证嵌入资源、打包并对解压后的 CLI 执行版本与演示冒烟测试。
@@ -43,3 +43,5 @@
 ### 本地验证打包
 
 在 Windows 或 Linux x64 上执行 `make ui-bundle`。使用 [打包脚本](../../scripts/release/package-workbench.py) 时传入当前标签和对应的 `--target windows-amd64` 或 `--target linux-amd64`，并指定独立的 `--out` 目录。脚本拒绝覆盖同名文件。
+
+脚本只接受恰好检出在目标注解标签提交上、工作树干净的目录，否则拒绝打包：同一个版本号必须对应同一份代码。要把构建交给他人使用时走预发布标签，不传散包。
