@@ -78,6 +78,8 @@ export function AboutSettings({
   const { snapshot, online, locked } = useControls()
   const { t } = useI18n()
   const desktop = host.mode === 'desktop'
+  // The browser host reports no version, so the build injects the manifest version.
+  const appVersion: string = host.appVersion || import.meta.env.VITE_APP_VERSION
   const [copied, setCopied] = useState(false)
   const copyTimer = useRef<number | undefined>(undefined)
 
@@ -87,7 +89,7 @@ export function AboutSettings({
 
   async function copyDiagnostics() {
     const payload = {
-      appVersion: host.appVersion || '0.1.0-rc.1',
+      appVersion,
       hostMode: host.mode,
       platform: typeof navigator !== 'undefined' ? navigator.platform : '',
       locale: document.documentElement.lang,
@@ -120,7 +122,7 @@ export function AboutSettings({
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <strong className="text-base font-semibold">AgentHub</strong>
-            <Badge variant="secondary">{host.appVersion || '0.1.0-rc.1'}</Badge>
+            <Badge variant="secondary">{appVersion}</Badge>
             {demo && <Badge variant="default">{t('nav.demo')}</Badge>}
           </div>
           <p className="mt-0.5 text-xs text-muted-foreground">

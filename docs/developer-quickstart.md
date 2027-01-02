@@ -6,32 +6,32 @@
 <a id="workbench-rc"></a>
 ## 下载与试用发行包
 
-前往 [v0.1.0-rc.1](https://github.com/TokenDanceLab/agenthub/releases/tag/v0.1.0-rc.1) 下载对应平台的压缩包与 `SHA256SUMS`。两包均未签名，已内嵌界面并附带许可文件。运行需要 `PATH` 中有 Git，演示检查需要 Go 1.22+。使用发行包无需安装 Node.js、pnpm 或外部数据库。
+前往 [v0.1.0-rc.2](https://github.com/TokenDanceLab/agenthub/releases/tag/v0.1.0-rc.2) 下载对应平台的压缩包与 `SHA256SUMS`。两包均未签名，已内嵌界面并附带许可文件。运行需要 `PATH` 中有 Git，演示检查需要 Go 1.22+。使用发行包无需安装 Node.js、pnpm 或外部数据库。
 
 在下载目录运行对应平台的命令，确认 SHA-256 与 `SHA256SUMS` 中同名条目一致后再解压。
 
 ```powershell
-(Get-FileHash ./agenthub-0.1.0-rc.1-windows-amd64.zip -Algorithm SHA256).Hash
+(Get-FileHash ./agenthub-0.1.0-rc.2-windows-amd64.zip -Algorithm SHA256).Hash
 ```
 
 ```sh
-sha256sum agenthub-0.1.0-rc.1-linux-amd64.tar.gz
+sha256sum agenthub-0.1.0-rc.2-linux-amd64.tar.gz
 ```
 
-| 平台 | RC.1 离线演示 | 使用自己的仓库 |
+| 平台 | RC.2 离线演示 | 使用自己的仓库 |
 |---|---|---|
-| Windows x64 | 双击 `Desktop Demo.cmd`（需要 WebView2）或 `Browser Demo.cmd` | 打开 `agenthub-desktop.exe`，或按下文运行 `agenthub.exe serve` |
+| Windows x64 | 打开 `agenthub-desktop.exe`，在欢迎页点 **Try offline demo**；浏览器模式在解压目录运行 `agenthub.exe demo` | 打开 `agenthub-desktop.exe`，或按下文运行 `agenthub.exe serve` |
 | Linux x64 | 在解压目录运行 `./agenthub demo` | 按下文运行 `./agenthub serve` |
 
-**Try offline demo** 和 **Exit demo** 仅见于[从主干构建的桌面端](#workbench-demo)。RC.1 使用上表的两个 Windows 脚本。其他版本请参照[对应的发行说明](https://github.com/TokenDanceLab/agenthub/releases)。
+压缩包里没有单独的演示启动脚本。桌面端在欢迎页或 `Ctrl+K` 命令面板提供 **Try offline demo**，浏览器模式由 `agenthub demo` 进入。其他版本请参照[对应的发行说明](https://github.com/TokenDanceLab/agenthub/releases)。
 
 ### 离线演示与第一次交付
 
-1. 在临时仓库 `welcome` 中核对创建与删除文件的权限请求，分别点 **Approve once**。
-2. 在 **Diff** 审阅改动，进入 **Checks & Delivery** 点击 **Run go-test** 等待通过。
-3. 选择 **Branch**，依次点击 **Approve** 和 **Deliver**。看到 **Delivered · Branch** 后，改动已提交至新分支，原 `main` 分支保持不变。
+1. 在临时仓库 `welcome` 中核对创建与删除文件的权限请求，各点一次 **Allow once**。
+2. 打开 **Changes** 审阅改动，点 **Checks** 里的 `go-test`，等待 **Passed**。
+3. 点 **Git** 里的 **Create branch**，改动即提交至新分支。看到 **Last shipped via branch** 后，原 `main` 分支保持不变。
 
-浏览器演示按 `Ctrl+C` 退出，正常退出会自动清理临时仓库。如需退出后保留结果，启动时传入 `--keep-temp`。
+中文界面对应「允许一次」「变更」「运行检查」「通过」「创建分支」「最近交付方式：独立分支」。浏览器演示按 `Ctrl+C` 退出，桌面端点 **Exit demo** 回到工作台。正常退出会自动清理临时仓库，浏览器模式如需保留结果，启动时传入 `--keep-temp`。
 
 ## 源码开发前置条件
 

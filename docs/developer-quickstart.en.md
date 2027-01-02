@@ -6,32 +6,32 @@
 <a id="workbench-rc"></a>
 ## Download and Run a Release Archive
 
-Download the unsigned archive for your platform and `SHA256SUMS` from [v0.1.0-rc.1](https://github.com/TokenDanceLab/agenthub/releases/tag/v0.1.0-rc.1). Both archives include the web UI and licenses. You need Git on `PATH` and Go 1.22+ for the demo check. The packaged workbench runs without Node.js, pnpm or a separate database.
+Download the unsigned archive for your platform and `SHA256SUMS` from [v0.1.0-rc.2](https://github.com/TokenDanceLab/agenthub/releases/tag/v0.1.0-rc.2). Both archives include the web UI and licenses. You need Git on `PATH` and Go 1.22+ for the demo check. The packaged workbench runs without Node.js, pnpm or a separate database.
 
 Before extracting, compare the SHA-256 value with the matching line in `SHA256SUMS`. Run the command for your platform in the download directory.
 
 ```powershell
-(Get-FileHash ./agenthub-0.1.0-rc.1-windows-amd64.zip -Algorithm SHA256).Hash
+(Get-FileHash ./agenthub-0.1.0-rc.2-windows-amd64.zip -Algorithm SHA256).Hash
 ```
 
 ```sh
-sha256sum agenthub-0.1.0-rc.1-linux-amd64.tar.gz
+sha256sum agenthub-0.1.0-rc.2-linux-amd64.tar.gz
 ```
 
-| Platform | Offline demo in RC.1 | Your repository |
+| Platform | Offline demo in RC.2 | Your repository |
 |---|---|---|
-| Windows x64 | Double-click `Desktop Demo.cmd` (WebView2) or `Browser Demo.cmd` | Open `agenthub-desktop.exe` or use `agenthub.exe serve` as shown below |
+| Windows x64 | Open `agenthub-desktop.exe` and choose **Try offline demo** on the welcome screen; for the browser mode, run `agenthub.exe demo` in the extracted directory | Open `agenthub-desktop.exe` or use `agenthub.exe serve` as shown below |
 | Linux x64 | Run `./agenthub demo` in the extracted directory | Use `./agenthub serve` as shown below |
 
-**Try offline demo** and **Exit demo** are available in the [desktop build from master](#workbench-demo). RC.1 uses the two Windows launchers above. For other versions, follow the instructions on the [release page](https://github.com/TokenDanceLab/agenthub/releases).
+The archive has no separate demo launcher. The desktop app offers **Try offline demo** on the welcome screen and in the `Ctrl+K` palette, and the browser mode starts with `agenthub demo`. For other versions, follow the instructions on the [release page](https://github.com/TokenDanceLab/agenthub/releases).
 
 ### Offline Demo and Your First Delivery
 
-1. In the temporary `welcome` repository, review the file creation and deletion requests and choose **Approve once** for each.
-2. Inspect the **Diff**, then open **Checks & Delivery** and select **Run go-test**. Wait for a passing result.
-3. Select **Branch**, then **Approve** and **Deliver**. Look for **Delivered · Branch** — the reviewed revision lands on a new branch while `main` stays untouched.
+1. In the temporary `welcome` repository, review the file creation and deletion requests and choose **Allow once** for each.
+2. Open **Changes** to inspect the diff, select `go-test` under **Checks**, and wait for **Passed**.
+3. Select **Create branch** under **Git**. The reviewed revision lands on a new branch right away; look for **Last shipped via branch** while `main` stays untouched.
 
-Stop the browser demo with `Ctrl+C`. A normal exit cleans up the temporary repository. Pass `--keep-temp` if you want to inspect Git state afterward.
+Stop the browser demo with `Ctrl+C`, or choose **Exit demo** in the desktop app to return to the workbench. A normal exit cleans up the temporary repository. Pass `--keep-temp` to the browser demo if you want to inspect Git state afterward.
 
 ## Prerequisites for Source Development
 
