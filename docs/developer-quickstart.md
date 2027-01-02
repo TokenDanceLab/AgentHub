@@ -121,6 +121,12 @@ pnpm --dir ui dev
 
 将引擎打印的一次性登录链接端口改为 `5175`（保持主机名 `127.0.0.1`）并用浏览器打开，Vite 会将配对、REST 与 SSE 自动代理到本地引擎。桌面宿主也支持直接以 `go run ./shell --dev-url http://127.0.0.1:5175` 连接 Vite 热更新。
 
+### 无头截图复核
+
+端到端浏览器回归可直接运行 `python scripts/verify/verify-browser-e2e.py`（自动构建带内嵌 UI 的引擎并用系统 Edge/Chrome 跑完核心旅程）。只改可见界面时也可以在 `127.0.0.1:5176` 起一个临时 HTTP mock，按[本机 HTTP 与 SSE](reference/local-api.md) 的契约返回 `/api/v1/snapshot`、`/api/v1/events` 等接口的最小 fixture，`pnpm --dir ui dev` 的 `127.0.0.1:5175` 会把 `/api/v1/` 代理给它。用任意可用的 Playwright 无头打开 `5175` 截图；页面有常驻 SSE，不要等 `networkidle`，应等待目标会话、确认卡片等状态专属元素出现（仅等 `.ah-shell` 可能会截到未加载完成的欢迎页），同时收集 `console` 与 `pageerror`。语言与主题可用 localStorage 的 `agenthub.locale`、`agenthub.theme` 键预置。
+
+至少覆盖：主会话亮/暗、hover 态、设置页搜索命中与空态、命令面板、等待确认的会话、390px 移动端。
+
 ## 验证命令速查
 
 | 目的 | 命令 |
