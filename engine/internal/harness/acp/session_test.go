@@ -24,10 +24,19 @@ func TestSessionResumeNegotiation(t *testing.T) {
 		{"resume only", "claude-acp", "resume-only", "resume", false},
 		{"both", "codex-acp", "both", "resume", false},
 		{"profile disabled", "codex-acp", "both", "", true},
-		{"read-only peer", "tdagent-acp", "", "", false},
+		{"read-only peer", "read-only-acp", "", "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			d, p, req, s, supervisor := fixture(t, tc.profile, "hello")
+			profile := tc.profile
+			if profile == "read-only-acp" {
+				profile = "codex-acp"
+			}
+			d, p, req, s, supervisor := fixture(t, profile, "hello")
+			if tc.profile == "read-only-acp" {
+				p.ID = tc.profile
+				p.Args = []string{"acp"}
+				p.Capabilities.InteractivePermissions = false
+			}
 			if tc.peer != "" {
 				p.Args = []string{tc.peer}
 			}
@@ -63,7 +72,7 @@ func TestSessionResumeNegotiation(t *testing.T) {
 			if !slices.Equal(supervisor.requests, []string{"initialize", "session/new", "initialize", "session/new", "session/prompt"}) {
 				t.Fatal(supervisor.requests)
 			}
-			if tc.profile == "tdagent-acp" && (len(s.requests) != 0 || len(s.events) != 2 || s.events[1].Delta != req.Instruction) {
+			if tc.profile == "read-only-acp" && (len(s.requests) != 0 || len(s.events) != 2 || s.events[1].Delta != req.Instruction) {
 				t.Fatalf("unexpected read-only turn: %+v", s.events)
 			}
 		})

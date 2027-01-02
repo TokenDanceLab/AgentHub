@@ -14,7 +14,7 @@
 | Codex (`codex-acp`) | ACP | `codex-acp` | `codex login` |
 | Antigravity (`agy`) | ACP | `agy acp` | `agy acp --login` |
 | OpenCode (`opencode-acp`) | ACP | `opencode acp` | 随本地配置 |
-| TokenDance Agent (`tdagent-acp`) | ACP | `tdagent acp` | 环境变量 `AGENT_BASE_URL` / `AGENT_API_KEY` |
+| TokenDance Code (`tokendance-code`) | ACP | `tokendance acp` | 环境变量 `TOKENDANCE_BASE_URL` / `TOKENDANCE_API_KEY` |
 | Pi (`pi`) | CLI | `pi -p --mode json {{prompt}}` | 本地 `~/.pi/agent/models.json` |
 
 选择某个运行器后，点击单条刷新（或在输入框切换该运行器）会按需探测可用模型与思考强度，并结合本机已有配置显示模型名与厂商图标。CLI 运行器的探测只检查可执行文件与本地配置，不启动交互式会话。

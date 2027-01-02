@@ -18,7 +18,6 @@ func BuiltInAdapters() []ProviderAdapter {
 		opencodeAdapter{},
 		agyAdapter{},
 		tokendanceCodeAdapter{},
-		tdagentAdapter{},
 		piAdapter{},
 	}
 }
@@ -326,32 +325,6 @@ func argFlagSet(args []string, flag string) bool {
 func (tokendanceCodeAdapter) InspectLocalConfig(string) LocalConfigDiscovery {
 	var out LocalConfigDiscovery
 	if m := cmp.Or(strings.TrimSpace(os.Getenv("TOKENDANCE_MODEL")), strings.TrimSpace(os.Getenv("AGENT_MODEL"))); m != "" {
-		out.CurrentModel = m
-		out.Models = []domain.HarnessOptionChoice{{ID: m}}
-	}
-	return out
-}
-
-// --- TokenDance Agent (ACP) ---
-
-type tdagentAdapter struct{}
-
-func (tdagentAdapter) ID() string { return "tdagent-acp" }
-func (tdagentAdapter) Profile() domain.HarnessProfile {
-	return domain.HarnessProfile{
-		ID: "tdagent-acp", DisplayName: "TokenDance Agent (ACP)", Protocol: "acp", Executable: "tdagent", Args: []string{"acp"}, PromptMode: "acp", OutputFormat: "acp",
-		AuthEnvKeys:  []string{"AGENT_BASE_URL", "AGENT_MODEL", "AGENT_API_KEY"},
-		Capabilities: domain.HarnessCapabilities{Streaming: true, SessionResume: true, MCPStdio: true},
-		SetupHints: &domain.HarnessSetupHints{
-			Install: "go install github.com/TokenDanceLab/agent-sdk-go/cmd/tdagent@latest",
-			Login:   "Set AGENT_API_KEY and AGENT_MODEL",
-		},
-	}
-}
-func (tdagentAdapter) ApplyTurnOptions(domain.TurnRequest, *domain.HarnessProfile) {}
-func (tdagentAdapter) InspectLocalConfig(string) LocalConfigDiscovery {
-	var out LocalConfigDiscovery
-	if m := strings.TrimSpace(os.Getenv("AGENT_MODEL")); m != "" {
 		out.CurrentModel = m
 		out.Models = []domain.HarnessOptionChoice{{ID: m}}
 	}

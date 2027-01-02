@@ -8,15 +8,16 @@
 
 目标：用一个工作台高效驱动本机编码智能体，让上下文在 Agent 与线程之间自然流动。
 
-- **多 Agent 并行编排**：在同一工作台里运行 Claude Code、Codex、Antigravity、Pi、TokenDance Code（标准 ACP 接入）、TokenDance Agent 与自定义 ACP / CLI Agent，跨项目与任意文件夹并行推进任务。
+- **多 Agent 并行编排**：在同一工作台里运行 Claude Code、Codex、Antigravity、Pi、TokenDance Code（标准 ACP 接入）与自定义 ACP / CLI Agent，跨项目与任意文件夹并行推进任务。
 - **无感切换与上下文流动**：输入区直接切换 Agent 无感续接（Handoff）、任意回答一键分叉（Fork）与带回原线程（Merge-back）、`@ / $ #` 四符号引用与一键「发送到线程…」、运行中原子排队、跨线程持久历史全文检索，以及按线程增量刷新与 SSE `since`/`reset` 补读。
 - **轻量委派与协作 MCP**：`/delegate` 派发子任务（共享目录或独立 Worktree）、主线程内联查看与回收结果，多路委派结果汇总与完成后自动唤醒，并提供 6 工具协作 MCP（`agenthub mcp --collab`）供 Agent 同源协作。
 - **Skills、MCP 与原生桌面体验**：复用 `SKILL.md` 与外部 MCP 服务，实时 Diff、文件与富文档预览，以及 MyGo 原生高 DPI 桌面体验与跨平台打包。
 
-## Next · Deepening Daily Orchestration ([RFC-008](docs/rfcs/008-session-primitives-open-skills-dual-mcp.md))
+## Next · v0.1.0 稳定基线
 
-目标：继续提升长会话与多任务并行下的日常流畅度。
+目标：把本地工作台与 `TokenDance Code` 的联调磨到日常重度可用，再进入跨设备方向。
 
+- **真实双二进制回归与体感收口**：`agenthub` 引擎驱动真实 `tokendance acp` 的端到端回归（多轮流式、审批同意与拒绝、运行中取消、重启恢复、Diff 交付）常态化，失败回合恢复与长输出提示等边角修净。
 - **跨平台桌面打包与发布闭环**：macOS / Linux 原生桌面壳验收与自动安装器发布。
 
 ## Later · Cross-Device & Multi-Environment ([RFC-005](docs/rfcs/005-remote-access-and-evolution.md))
