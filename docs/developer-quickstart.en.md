@@ -96,7 +96,7 @@ On desktop, click **Open folder** to authorize and open any folder via the nativ
 
 ### Try TokenDance Code
 
-[TokenDance Code](https://github.com/TokenDanceLab/tokendance-code) (`tokendance`) is the built-in first-party ACP runner (`tokendance-code`). When it is not installed, **Settings → Agents** offers **Download and install** for the official package (SHA-256 verified against `checksums.txt`, installed to `~/.tokendance/bin`; until the first official package is published only the source install entry is shown), or install it from source:
+[TokenDance Code](https://github.com/TokenDanceLab/tokendance-code) (`tokendance`) is the built-in first-party ACP runner (`tokendance-code`). When it is not installed, **Settings → Agents** offers **Download and install** for the official package (SHA-256 verified against `checksums.txt`, installed to `~/.tokendance/bin`; the official package has shipped since TokenDance Code v0.1.0), or install it from source:
 
 ```sh
 go install github.com/TokenDanceLab/tokendance-code/cmd/tokendance@latest

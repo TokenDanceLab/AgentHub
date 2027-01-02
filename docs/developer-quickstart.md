@@ -96,7 +96,7 @@ go run ./shell
 
 ### 试用 TokenDance Code
 
-[TokenDance Code](https://github.com/TokenDanceLab/tokendance-code)（`tokendance`）是内置的官方第一方 ACP 运行器（`tokendance-code`）。未安装时可在 **Settings → Agents** 点击「下载并安装」获取官方安装包（核对 `checksums.txt` 中的 SHA-256 后安装到 `~/.tokendance/bin`；首个正式包发布前仅显示源码安装入口），或直接源码安装：
+[TokenDance Code](https://github.com/TokenDanceLab/tokendance-code)（`tokendance`）是内置的官方第一方 ACP 运行器（`tokendance-code`）。未安装时可在 **Settings → Agents** 点击「下载并安装」获取官方安装包（核对 `checksums.txt` 中的 SHA-256 后安装到 `~/.tokendance/bin`；官方安装包已随 TokenDance Code v0.1.0 发布），或直接源码安装：
 
 ```sh
 go install github.com/TokenDanceLab/tokendance-code/cmd/tokendance@latest
