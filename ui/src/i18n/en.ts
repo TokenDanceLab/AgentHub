@@ -131,6 +131,7 @@ export const en = {
   // Actionable error recovery
   'error.openAgents': 'Open Agents & Models',
   'error.retry': 'Retry',
+  'error.discardAndRetry': 'Discard & retry',
   'error.showFull': 'Show full error',
   'error.showLess': 'Show less',
   'error.openTerminal': 'Open terminal',

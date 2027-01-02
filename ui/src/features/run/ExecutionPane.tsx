@@ -31,6 +31,7 @@ const INITIAL_VISIBLE_TURNS = 4
 const EARLIER_TURN_STEP = 4
 const LONG_ERROR_LINES = 6
 const LONG_ERROR_CHARS = 600
+const isUnfinishedTurn = (turn: Run) => (turn.error_code ?? '').toUpperCase() === 'HARNESS_UNFINISHED_TURN'
 
 function TurnErrorBody({ text, alert, expandLabel, collapseLabel }: {
   text: string
@@ -197,8 +198,9 @@ export function ExecutionPane({
     const harness = harnesses.find(h => h.id === turn.harness_id)
     const resume = !!harness?.capabilities.session_resume && !!turn.harness_session_ref &&
       (composer.prompt.draft.resume?.get(turn.harness_id) ?? true)
-    const options = turn.model || turn.reasoning_effort
-      ? { model: turn.model || undefined, reasoningEffort: turn.reasoning_effort || undefined }
+    const discard = isUnfinishedTurn(turn)
+    const options = turn.model || turn.reasoning_effort || discard
+      ? { model: turn.model || undefined, reasoningEffort: turn.reasoning_effort || undefined, discardUnfinishedTurn: discard || undefined }
       : undefined
     void composer.start(turn.harness_id, turn.instruction, resume, composer.runtimeMode, options)
   }
@@ -438,7 +440,7 @@ export function ExecutionPane({
                           <div className="turn-error-actions">
                             {canRetry && (
                               <Button type="button" size="xs" variant="secondary" onClick={() => retryTurn(turn)}>
-                                <RotateCcw size={12}/> {t('error.retry')}
+                                <RotateCcw size={12}/> {t(isUnfinishedTurn(turn) ? 'error.discardAndRetry' : 'error.retry')}
                               </Button>
                             )}
                             {showAgents && onManageAgents && (

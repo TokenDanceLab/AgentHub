@@ -63,6 +63,7 @@ const (
 	ErrCodeMainWorktreeProtected  ErrorCode = "MAIN_WORKTREE_PROTECTED"
 	ErrCodeHarnessUnavailable     ErrorCode = "HARNESS_UNAVAILABLE"
 	ErrCodeHarnessAuthUnavailable ErrorCode = "HARNESS_AUTH_UNAVAILABLE"
+	ErrCodeHarnessUnfinishedTurn  ErrorCode = "HARNESS_UNFINISHED_TURN"
 	ErrCodeWorktreeSetupFailed    ErrorCode = "WORKTREE_SETUP_FAILED"
 	ErrCodeAuthRequired           ErrorCode = "AUTH_REQUIRED"
 	ErrCodeRateLimited            ErrorCode = "RATE_LIMITED"

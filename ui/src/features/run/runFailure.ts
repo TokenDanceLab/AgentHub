@@ -14,7 +14,7 @@ export function classifyRunFailure(errorMessage?: string): RunFailureKind {
   return 'generic'
 }
 
-const INTERNAL_PREFIX = /^(?:AUTH_REQUIRED|HARNESS_UNAVAILABLE|RATE_LIMITED):\s*/
+const INTERNAL_PREFIX = /^(?:AUTH_REQUIRED|HARNESS_UNAVAILABLE|HARNESS_UNFINISHED_TURN|RATE_LIMITED):\s*/
 
 export function displayRunFailure(errorMessage?: string): string {
   const text = errorMessage?.trim() ?? ''

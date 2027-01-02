@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -99,6 +100,53 @@ func protocolError(message string, err error) error {
 		return domain.NewError(domain.ErrCodeHarnessAuthUnavailable, "ACP authentication required. Sign in to the runner before continuing.")
 	}
 	return domain.NewError(domain.ErrCodeHarnessUnavailable, "ACP "+message)
+}
+
+const (
+	discardUnfinishedTurnMetaKey = "tokendancelab.com/discardUnfinishedTurn"
+	unfinishedTurnCode           = -32003
+)
+
+var unfinishedToolName = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
+
+// A runner refuses to continue a session whose previous turn was interrupted
+// with uncertain tool effects. Only the structured, validated fields of that
+// refusal reach the workbench; the peer's free text never does.
+func promptError(err error) error {
+	var rpc *sdk.RequestError
+	if errors.As(err, &rpc) && rpc.Code == unfinishedTurnCode {
+		if names, ok := unfinishedTurnTools(rpc.Data); ok {
+			return domain.NewError(domain.ErrCodeHarnessUnfinishedTurn, unfinishedTurnMessage(names))
+		}
+	}
+	return protocolError("prompt failed", err)
+}
+
+func unfinishedTurnTools(data any) ([]string, bool) {
+	fields, ok := data.(map[string]any)
+	if !ok || fields["kind"] != "unfinished_turn" {
+		return nil, false
+	}
+	entries, _ := fields["unresolved"].([]any)
+	var names []string
+	for _, entry := range entries {
+		tool, ok := entry.(map[string]any)
+		if !ok {
+			continue
+		}
+		name, _ := tool["name"].(string)
+		if unfinishedToolName.MatchString(name) && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	return names, true
+}
+
+func unfinishedTurnMessage(names []string) string {
+	if len(names) == 0 {
+		return "The previous turn was interrupted with unfinished work. Discard it and retry to continue this session."
+	}
+	return "The previous turn was interrupted with unfinished tool calls (" + strings.Join(names, ", ") + "). Discard them and retry to continue this session."
 }
 
 const (
@@ -358,9 +406,13 @@ func (d *Driver) RunTurn(ctx context.Context, p domain.HarnessProfile, req domai
 		if err := h.finishReplies(events, conn.Done(), &id); err != nil {
 			return result, err
 		}
-		prompt, err := sdk.SendRequest[sdk.PromptResponse](conn, ctx, sdk.AgentMethodSessionPrompt, sdk.PromptRequest{
+		promptRequest := sdk.PromptRequest{
 			SessionId: id, Prompt: []sdk.ContentBlock{sdk.TextBlock(harness.PromptInstruction(p.Capabilities, req))},
-		})
+		}
+		if req.DiscardUnfinishedTurn && p.Capabilities.DiscardUnfinishedTurn {
+			promptRequest.Meta = map[string]any{discardUnfinishedTurnMetaKey: true}
+		}
+		prompt, err := sdk.SendRequest[sdk.PromptResponse](conn, ctx, sdk.AgentMethodSessionPrompt, promptRequest)
 		if ctx.Err() != nil {
 			return result, context.Cause(ctx)
 		}
@@ -370,7 +422,7 @@ func (d *Driver) RunTurn(ctx context.Context, p domain.HarnessProfile, req domai
 			return result, h.finishReplies(ctx, conn.Done(), nil)
 		}
 		if err != nil {
-			return result, protocolError("prompt failed", err)
+			return result, promptError(err)
 		}
 		return result, nil
 	})

@@ -591,6 +591,7 @@ type HarnessCapabilities struct {
 	NativeSkills           bool `json:"native_skills,omitempty"`
 	SessionFork            bool `json:"session_fork,omitempty"`
 	Steer                  bool `json:"steer,omitempty"`
+	DiscardUnfinishedTurn  bool `json:"discard_unfinished_turn,omitempty"`
 }
 
 type HarnessSetupHints struct {
@@ -669,7 +670,11 @@ type TurnRequest struct {
 	RuntimeMode     RuntimeMode
 	Model           string
 	ReasoningEffort string
-	Session         *SessionSpec
+	// DiscardUnfinishedTurn abandons a turn the runner left unfinished with
+	// uncertain tool effects before this prompt. Only an explicit user decision
+	// may set it.
+	DiscardUnfinishedTurn bool
+	Session               *SessionSpec
 }
 
 type TurnEvent struct {
