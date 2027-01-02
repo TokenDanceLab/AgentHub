@@ -123,8 +123,10 @@ export const en = {
   'welcome.noAgentsTitle': 'No local agent detected on PATH yet',
   'welcome.noAgentsBody': 'Install Claude Code, Codex, Antigravity, or Pi — or try the built-in offline demo right away.',
   'welcome.configureAgents': 'Configure agents',
-  'welcome.noAgentsShort': 'No agents connected yet',
-  'welcome.addAgent': 'Add agent',
+  'welcome.quickStart': 'Get started with TokenDance Code, or connect Claude Code / Codex',
+  'welcome.setup': 'Setup',
+  'welcome.copyInstallCommand': 'Copy install command',
+  'welcome.copied': 'Copied',
 
   // Actionable error recovery
   'error.openAgents': 'Open Agents & Models',
@@ -627,6 +629,7 @@ export const en = {
   'settings.agents.discoveredModelsDesc': 'Star any model to pin it to your quick-switch bar.',
   'settings.agents.configPath': 'Config file',
   'settings.agents.setupCommand': 'Setup command',
+  'settings.agents.authHint': 'Sign-in & environment',
   'settings.agents.launchConfig': 'Launch configuration',
   'settings.agents.addCustom': 'Add custom agent',
   'settings.agents.newCustomTitle': 'New custom agent',
@@ -655,6 +658,7 @@ export const en = {
   'settings.agents.deleteCustom': 'Delete custom agent {name}',
   'settings.agents.showInPicker': 'Show {name} in model picker',
   'settings.agents.copySetupCommand': 'Copy setup command for {name}',
+  'settings.agents.copyAuthHint': 'Copy sign-in hint for {name}',
   'settings.agents.pinnedFavorites': 'Pinned favorites',
   'settings.agents.pinnedFavoritesDesc': 'Star models in the composer picker to pin them here and switch with Ctrl+1–9.',
   'settings.agents.noFavorites': 'No favorite models pinned yet.',

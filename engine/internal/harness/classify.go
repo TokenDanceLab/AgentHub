@@ -86,7 +86,7 @@ func ClassifyActionWithReadRoots(worktreeRoot string, readOnlyRoots []string, ki
 		}
 	case "test", "build":
 		return domain.PermissionTierT1, "command:" + kind, true
-	case "execute", "command", "shell":
+	case "execute", "exec", "command", "shell":
 		cmd := title
 		if hasCommand {
 			cmd, _ = command.(string)

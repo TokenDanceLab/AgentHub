@@ -189,11 +189,19 @@ func (r *Registry) resolve(id string) (domain.HarnessProfile, domain.HarnessDriv
 	return p, d, nil
 }
 func (r *Registry) Probe(ctx context.Context, id string) (domain.ProbeResult, error) {
+	return r.ProbeWithOptions(ctx, id, domain.ProbeOptions{})
+}
+func (r *Registry) ProbeWithOptions(ctx context.Context, id string, opts domain.ProbeOptions) (domain.ProbeResult, error) {
 	p, d, err := r.resolve(id)
 	if err != nil {
 		return domain.ProbeResult{HarnessID: id, Protocol: p.Protocol, Reason: err.Error()}, err
 	}
-	res, err := d.Probe(ctx, p)
+	var res domain.ProbeResult
+	if pr, ok := d.(domain.ProbeRequester); ok {
+		res, err = pr.ProbeWithOptions(ctx, p, opts)
+	} else {
+		res, err = d.Probe(ctx, p)
+	}
 	NormalizeProbeResult(&res, userHomeDir())
 	return res, err
 }

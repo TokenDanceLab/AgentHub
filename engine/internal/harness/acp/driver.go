@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -23,6 +24,7 @@ type Driver struct {
 }
 
 var _ domain.HarnessDriver = (*Driver)(nil)
+var _ domain.ProbeRequester = (*Driver)(nil)
 
 func NewDriver(factory domain.SupervisorFactory, env harness.EnvBuilder) *Driver {
 	return &Driver{runtime: harness.Runtime{Factory: factory, EnvBuilder: env}}
@@ -165,15 +167,13 @@ func closeProbeSession(ctx context.Context, conn *sdk.Connection, caps sdk.Agent
 func applySessionConfig(ctx context.Context, conn *sdk.Connection, id sdk.SessionId, opts []sdk.SessionConfigOption, req domain.TurnRequest) error {
 	parsed := parseConfigOptions(opts)
 	model := strings.TrimSpace(req.Model)
-	if model != "" && model != parsed.CurrentModel {
-		cfgID := parsed.ModelConfigID
-		if cfgID == "" {
-			cfgID = "model"
-		}
+	// Runners that receive their model through argv advertise no config
+	// options and reject session/set_config_option.
+	if model != "" && parsed.ModelConfigID != "" && model != parsed.CurrentModel {
 		resp, err := sdk.SendRequest[sdk.SetSessionConfigOptionResponse](conn, ctx, sdk.AgentMethodSessionSetConfigOption, sdk.SetSessionConfigOptionRequest{
 			ValueId: &sdk.SetSessionConfigOptionValueId{
 				SessionId: id,
-				ConfigId:  sdk.SessionConfigId(cfgID),
+				ConfigId:  sdk.SessionConfigId(parsed.ModelConfigID),
 				Value:     sdk.SessionConfigValueId(model),
 			},
 		})
@@ -185,15 +185,11 @@ func applySessionConfig(ctx context.Context, conn *sdk.Connection, id sdk.Sessio
 		}
 	}
 	effort := strings.TrimSpace(req.ReasoningEffort)
-	if effort != "" && effort != parsed.CurrentThoughtLevel {
-		cfgID := parsed.ThoughtLevelConfigID
-		if cfgID == "" {
-			cfgID = "effort"
-		}
+	if effort != "" && parsed.ThoughtLevelConfigID != "" && effort != parsed.CurrentThoughtLevel {
 		if _, err := sdk.SendRequest[sdk.SetSessionConfigOptionResponse](conn, ctx, sdk.AgentMethodSessionSetConfigOption, sdk.SetSessionConfigOptionRequest{
 			ValueId: &sdk.SetSessionConfigOptionValueId{
 				SessionId: id,
-				ConfigId:  sdk.SessionConfigId(cfgID),
+				ConfigId:  sdk.SessionConfigId(parsed.ThoughtLevelConfigID),
 				Value:     sdk.SessionConfigValueId(effort),
 			},
 		}); err != nil {
@@ -204,10 +200,16 @@ func applySessionConfig(ctx context.Context, conn *sdk.Connection, id sdk.Sessio
 }
 
 func (d *Driver) Probe(ctx context.Context, p domain.HarnessProfile) (domain.ProbeResult, error) {
+	return d.ProbeWithOptions(ctx, p, domain.ProbeOptions{})
+}
+
+func (d *Driver) ProbeWithOptions(ctx context.Context, p domain.HarnessProfile, opts domain.ProbeOptions) (domain.ProbeResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 	result := domain.ProbeResult{HarnessID: p.ID, Protocol: d.Protocol()}
-	req := domain.TurnRequest{Owner: domain.RunIdentity{RunID: domain.NewUUIDv7()}, WorkspacePath: os.TempDir()}
+	req := domain.TurnRequest{Owner: domain.RunIdentity{RunID: domain.NewUUIDv7()}, WorkspacePath: os.TempDir(), SessionDir: opts.SessionDir}
+	p.Args = slices.Clone(p.Args)
+	harness.ApplyProviderTurnOptions(req, &p)
 	var method string
 	_, err := d.runtime.Run(ctx, p, req, func(ctx context.Context, s domain.ProcStreams) (domain.TurnResult, error) {
 		conn, resp, err := initialize(ctx, &client{ctx: ctx}, s)
@@ -262,6 +264,8 @@ func (d *Driver) RunTurn(ctx context.Context, p domain.HarnessProfile, req domai
 	if sink == nil || !filepath.IsAbs(req.WorkspacePath) {
 		return domain.TurnResult{Quiescent: true}, domain.NewError(domain.ErrCodeInvalidRequest, "ACP requires an absolute workspace path and sink")
 	}
+	p.Args = slices.Clone(p.Args)
+	harness.ApplyProviderTurnOptions(req, &p)
 	// On cooperative cancellation, close stdin and give the peer time to
 	// consume its last replies and exit within the notification budget.
 	var cancelled bool

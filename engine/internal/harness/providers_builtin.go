@@ -283,7 +283,46 @@ func (tokendanceCodeAdapter) Profile() domain.HarnessProfile {
 		},
 	}
 }
-func (tokendanceCodeAdapter) ApplyTurnOptions(domain.TurnRequest, *domain.HarnessProfile) {}
+
+// ApplyTurnOptions exposes mutation tools without --auto-approve so every
+// write or command still passes through ACP session/request_permission and the
+// workbench runtime mode decides the outcome.
+func (tokendanceCodeAdapter) ApplyTurnOptions(req domain.TurnRequest, p *domain.HarnessProfile) {
+	if p == nil {
+		return
+	}
+	p.Args = slices.Clone(p.Args)
+	addFlag := func(flag string) {
+		if !argFlagSet(p.Args, flag) {
+			p.Args = append(p.Args, flag)
+		}
+	}
+	addFlag("--allow-edit")
+	addFlag("--allow-create")
+	addFlag("--allow-exec")
+	addValueFlag := func(flag, value string) {
+		if value = strings.TrimSpace(value); value != "" && !argFlagSet(p.Args, flag) {
+			p.Args = append(p.Args, flag, value)
+		}
+	}
+	addValueFlag("--model", req.Model)
+	addValueFlag("--session-dir", req.SessionDir)
+}
+
+func argFlagSet(args []string, flag string) bool {
+	want := strings.TrimLeft(flag, "-")
+	for _, arg := range args {
+		if !strings.HasPrefix(arg, "-") {
+			continue
+		}
+		key, _, _ := strings.Cut(strings.TrimLeft(arg, "-"), "=")
+		if key == want {
+			return true
+		}
+	}
+	return false
+}
+
 func (tokendanceCodeAdapter) InspectLocalConfig(string) LocalConfigDiscovery {
 	var out LocalConfigDiscovery
 	if m := cmp.Or(strings.TrimSpace(os.Getenv("TOKENDANCE_MODEL")), strings.TrimSpace(os.Getenv("AGENT_MODEL"))); m != "" {
