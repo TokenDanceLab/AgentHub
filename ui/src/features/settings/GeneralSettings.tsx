@@ -1,46 +1,41 @@
 import { useEffect, useState } from 'react'
-import { Bell, BellOff, BellRing, Check, FolderOpen, GitBranch, Globe, Laptop, Moon, RotateCcw, Shield, Sun } from 'lucide-react'
+import {
+  Bell, BellOff, BellRing, Check, FolderOpen, GitBranch, Globe, Laptop, Minimize2,
+  Minus, Monitor, Moon, Plus, Power, RotateCcw, Shield, Sun,
+} from 'lucide-react'
 import { Badge, Button, Input } from '@/components/ui'
 import { useI18n } from '@/i18n'
 import { api, type EnvMode, type EnvironmentSettings, type RuntimeMode } from '@/lib/api'
-import { pickDirectory } from '@/lib/host'
+import { DEFAULT_ZOOM, formatZoomPercent, MAX_ZOOM, MIN_ZOOM } from '@/lib/displayZoom'
+import { pickDirectory, type CloseBehavior } from '@/lib/host'
 import { useNotificationMode } from '@/lib/notifications'
+import { modKeyLabel } from '@/lib/platform'
 import { useRailDensity } from '@/lib/railDensity'
+import type { ThemePreference } from '@/lib/theme'
 import { useControls } from '@/features/shell/controls'
-
-type TextSize = 'sm' | 'md' | 'lg'
-
-const TEXT_SIZE_KEY = 'agenthub.textSize'
-
-function loadTextSize(): TextSize {
-  try {
-    const saved = localStorage.getItem(TEXT_SIZE_KEY)
-    if (saved === 'sm' || saved === 'md' || saved === 'lg') return saved
-  } catch {
-    // Ignore storage unavailability in sandboxed contexts.
-  }
-  return 'md'
-}
-
-function applyTextSize(size: TextSize) {
-  if (typeof document !== 'undefined') {
-    document.documentElement.dataset.textSize = size
-  }
-}
-
-const initialTextSize = loadTextSize()
-applyTextSize(initialTextSize)
 
 export function GeneralSettings({
   envDefaults,
   desktop,
-  dark,
-  onSetDark,
+  themePreference,
+  onSetThemePreference,
+  zoom = DEFAULT_ZOOM,
+  onZoomIn,
+  onZoomOut,
+  onResetZoom,
+  closeBehavior = 'quit',
+  onSetCloseBehavior,
 }: {
   envDefaults: EnvironmentSettings
   desktop: boolean
-  dark: boolean
-  onSetDark: (dark: boolean) => void
+  themePreference: ThemePreference
+  onSetThemePreference: (pref: ThemePreference) => void
+  zoom?: number
+  onZoomIn?: () => void
+  onZoomOut?: () => void
+  onResetZoom?: () => void
+  closeBehavior?: CloseBehavior
+  onSetCloseBehavior?: (mode: CloseBehavior) => void
 }) {
   const { online, locked, submit, snapshot } = useControls()
   const { preference, locales, setLocale, t } = useI18n()
@@ -50,21 +45,11 @@ export function GeneralSettings({
   const [runtimeMode, setRuntimeMode] = useState<RuntimeMode>(envDefaults.default_runtime_mode)
   const [worktreeRoot, setWorktreeRoot] = useState(envDefaults.worktree_root)
   const [branchPrefix, setBranchPrefix] = useState(envDefaults.branch_prefix || 'agenthub/')
-  const [textSize, setTextSize] = useState<TextSize>(initialTextSize)
   const [savedFlag, setSavedFlag] = useState(false)
 
   const activeProjects = (snapshot?.projects ?? []).filter(p => p.state !== 'archived').length
   const activeThreads = (snapshot?.threads ?? []).filter(th => th.state !== 'archived').length
   const activeWorktrees = (snapshot?.threads ?? []).filter(th => th.state !== 'archived' && th.env_mode === 'worktree').length
-
-  useEffect(() => {
-    applyTextSize(textSize)
-    try {
-      localStorage.setItem(TEXT_SIZE_KEY, textSize)
-    } catch {
-      // Ignore storage unavailability in sandboxed contexts.
-    }
-  }, [textSize])
 
   useEffect(() => {
     setEnvMode(envDefaults.default_env_mode)
@@ -105,11 +90,22 @@ export function GeneralSettings({
     setRuntimeMode('auto_edit')
     setWorktreeRoot('')
     setBranchPrefix('agenthub/')
-    setTextSize('md')
+    onSetThemePreference('system')
+    onResetZoom?.()
+    setRailDensity('compact')
     setLocale('auto')
     setNotifyMode('attention')
+    if (desktop) {
+      onSetCloseBehavior?.('quit')
+    }
     setSavedFlag(false)
   }
+
+  const canZoomOut = zoom > MIN_ZOOM + 0.001
+  const canZoomIn = zoom < MAX_ZOOM - 0.001
+  const zoomDesc = desktop
+    ? t('settings.zoomDescDesktop', { mod: modKeyLabel() })
+    : t('settings.zoomDescWeb')
 
   return (
     <form onSubmit={e => void save(e)}>
@@ -123,50 +119,53 @@ export function GeneralSettings({
         <div className="settings-card">
           <div className="settings-card-row">
             <div className="settings-row-info">
-              <strong>{t('settings.language')}</strong>
-              <p>{t('settings.languageDesc')}</p>
-            </div>
-            <div className="settings-segmented" role="group" aria-label={t('settings.language')}>
-              <button type="button" aria-pressed={preference === 'auto'} onClick={() => setLocale('auto')}>
-                <Globe size={13}/> {t('settings.languageAuto')}
-              </button>
-              {locales.map(loc => (
-                <button key={loc.id} type="button" aria-pressed={preference === loc.id} onClick={() => setLocale(loc.id)}>
-                  {loc.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="settings-card-row">
-            <div className="settings-row-info">
               <strong>{t('settings.appearance')}</strong>
               <p>{t('settings.appearanceDesc')}</p>
             </div>
             <div className="settings-segmented" role="group" aria-label={t('settings.appearance')}>
-              <button type="button" aria-pressed={dark} onClick={() => onSetDark(true)}>
-                <Moon size={13}/> {t('settings.dark')}
+              <button type="button" aria-pressed={themePreference === 'system'} onClick={() => onSetThemePreference('system')}>
+                <Monitor size={13}/> {t('settings.system')}
               </button>
-              <button type="button" aria-pressed={!dark} onClick={() => onSetDark(false)}>
+              <button type="button" aria-pressed={themePreference === 'light'} onClick={() => onSetThemePreference('light')}>
                 <Sun size={13}/> {t('settings.light')}
+              </button>
+              <button type="button" aria-pressed={themePreference === 'dark'} onClick={() => onSetThemePreference('dark')}>
+                <Moon size={13}/> {t('settings.dark')}
               </button>
             </div>
           </div>
 
           <div className="settings-card-row">
             <div className="settings-row-info">
-              <strong>{t('settings.textSize')}</strong>
-              <p>{t('settings.textSizeDesc')}</p>
+              <strong>{t('settings.zoom')}</strong>
+              <p>{zoomDesc}</p>
             </div>
-            <div className="settings-segmented" role="group" aria-label={t('settings.textSize')}>
-              <button type="button" aria-pressed={textSize === 'sm'} onClick={() => setTextSize('sm')}>
-                {t('settings.textSize.sm')}
+            <div className="settings-segmented settings-zoom-control" role="group" aria-label={t('settings.zoom')}>
+              <button
+                type="button"
+                aria-label={t('settings.zoomOut')}
+                title={t('settings.zoomOut')}
+                disabled={!canZoomOut}
+                onClick={() => onZoomOut?.()}
+              >
+                <Minus size={13}/>
               </button>
-              <button type="button" aria-pressed={textSize === 'md'} onClick={() => setTextSize('md')}>
-                {t('settings.textSize.md')}
+              <button
+                type="button"
+                className="settings-zoom-value tabular-nums"
+                title={t('settings.zoomReset')}
+                onClick={() => onResetZoom?.()}
+              >
+                {formatZoomPercent(zoom)}
               </button>
-              <button type="button" aria-pressed={textSize === 'lg'} onClick={() => setTextSize('lg')}>
-                {t('settings.textSize.lg')}
+              <button
+                type="button"
+                aria-label={t('settings.zoomIn')}
+                title={t('settings.zoomIn')}
+                disabled={!canZoomIn}
+                onClick={() => onZoomIn?.()}
+              >
+                <Plus size={13}/>
               </button>
             </div>
           </div>
@@ -188,6 +187,23 @@ export function GeneralSettings({
 
           <div className="settings-card-row">
             <div className="settings-row-info">
+              <strong>{t('settings.language')}</strong>
+              <p>{t('settings.languageDesc')}</p>
+            </div>
+            <div className="settings-segmented" role="group" aria-label={t('settings.language')}>
+              <button type="button" aria-pressed={preference === 'auto'} onClick={() => setLocale('auto')}>
+                <Globe size={13}/> {t('settings.languageAuto')}
+              </button>
+              {locales.map(loc => (
+                <button key={loc.id} type="button" aria-pressed={preference === loc.id} onClick={() => setLocale(loc.id)}>
+                  {loc.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="settings-card-row">
+            <div className="settings-row-info">
               <strong>{t('settings.notifications')}</strong>
               <p>{t('settings.notificationsDesc')}</p>
             </div>
@@ -203,6 +219,31 @@ export function GeneralSettings({
               </button>
             </div>
           </div>
+
+          {desktop && (
+            <div className="settings-card-row">
+              <div className="settings-row-info">
+                <strong>{t('settings.closeBehavior')}</strong>
+                <p>{t('settings.closeBehaviorDesc')}</p>
+              </div>
+              <div className="settings-segmented" role="group" aria-label={t('settings.closeBehavior')}>
+                <button
+                  type="button"
+                  aria-pressed={closeBehavior === 'quit'}
+                  onClick={() => onSetCloseBehavior?.('quit')}
+                >
+                  <Power size={13}/> {t('settings.closeBehavior.quit')}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={closeBehavior === 'tray'}
+                  onClick={() => onSetCloseBehavior?.('tray')}
+                >
+                  <Minimize2 size={13}/> {t('settings.closeBehavior.tray')}
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </section>
 

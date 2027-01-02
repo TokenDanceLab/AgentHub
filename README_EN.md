@@ -5,7 +5,7 @@
 
   **One workbench for all your coding agents, built for effortless daily development.**
 
-  Drive Claude Code, Codex, OpenCode, Antigravity, Pi, TokenDance Agent, and custom [ACP / CLI agents](docs/user/agents-and-bots.md) from one desktop app or browser tab. Open a folder, start a task, and review results in clear conversation, file, and diff views.
+  Drive Claude Code, Codex, Antigravity, Pi, TokenDance Agent, and custom [ACP / CLI agents](docs/user/agents-and-bots.md) from one desktop app or browser tab. Open a folder, start a task, and review results in clear conversation, file, and diff views.
 
   [Live Workbench](https://hub.tokendancelab.com/#preview) · [Download](https://github.com/TokenDanceLab/agenthub/releases) · [User Guide](docs/user/getting-started.md) · [Developer Quickstart](docs/developer-quickstart.en.md) · [Docs](docs/README.md) · [中文](README.md)
 
@@ -22,7 +22,7 @@
 
 Run several tasks in parallel without bouncing between terminals and web UIs. Each thread picks its own agent, model, and reasoning effort, so you can switch tasks while keeping every conversation, run trail, and workspace intact.
 
-- **Multi-agent orchestration**: Claude Code, Codex, OpenCode, Antigravity, Pi, TokenDance Agent, and custom ACP / CLI agents work side by side, each thread moving at its own pace.
+- **Multi-agent orchestration**: Claude Code, Codex, Antigravity, Pi, TokenDance Agent, and custom ACP / CLI agents work side by side, each thread moving at its own pace—with seamless cross-agent handoff, turn fork/merge-back, `#thread` context references, and `/delegate` sub-task delegation.
 - **Queue follow-ups mid-run**: Keep typing while an agent works. Follow-ups go into a persistent queue and dispatch in order after the current turn finishes; edit or cancel queued messages any time.
 - **A clear trail of work**: Tool calls, file edits, and reasoning fold into collapsible activity cards, leaving conclusions and key artifacts in the conversation; live diffs and file previews keep review fast.
 - **Per-thread autonomy**: Pick `Supervised`, `Auto-edit`, or `Full access` per task and handle decisions inline. Project settings, thread history, and run logs stay on your machine (see [Security Model](docs/architecture/security.md)).
@@ -38,7 +38,7 @@ Open any authorized directory and start working: a Git repository, a multi-repo 
 
 ## Roadmap
 
-The current focus is the multi-agent workbench; next up are fluid context and cross-thread collaboration, then cross-device access and team collaboration. See the [Roadmap](ROADMAP.md) and [RFC-005](docs/rfcs/005-remote-access-and-evolution.md).
+The local multi-agent workbench—including cross-thread context references, seamless handoff, fork/merge-back, `/delegate`, and collaboration MCP—is in place; next up are cross-device access and team collaboration. See the [Roadmap](ROADMAP.md) and [RFC-005](docs/rfcs/005-remote-access-and-evolution.md).
 
 ## Documentation & Contributing
 

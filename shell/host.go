@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
+	"math"
 	"net/url"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -36,23 +39,30 @@ type HostService struct {
 	openFile       func(string) error
 	openTerm       func(string) error
 	notify         func(title, body string) error
+	prefs          desktopPrefs
 	input          workbenchMemory
 
 	uiMu      sync.Mutex
 	window    *mygo.Window
 	tray      *mygo.Tray
 	attention int
+	quitting  bool
 }
 
 type BootstrapInfo struct {
-	BaseURL      string `json:"base_url"`
-	BearerToken  string `json:"bearer_token"`
-	DemoMode     bool   `json:"demo_mode"`
-	DemoThreadID string `json:"demo_thread_id,omitempty"`
-	CanExitDemo  bool   `json:"can_exit_demo,omitempty"`
-	AppVersion   string `json:"app_version,omitempty"`
-	DataDir      string `json:"data_dir,omitempty"`
-	OpenedFolder string `json:"opened_folder,omitempty"`
+	BaseURL        string  `json:"base_url"`
+	BearerToken    string  `json:"bearer_token"`
+	DemoMode       bool    `json:"demo_mode"`
+	DemoThreadID   string  `json:"demo_thread_id,omitempty"`
+	CanExitDemo    bool    `json:"can_exit_demo,omitempty"`
+	AppVersion     string  `json:"app_version,omitempty"`
+	DataDir        string  `json:"data_dir,omitempty"`
+	OpenedFolder   string  `json:"opened_folder,omitempty"`
+	Platform       string  `json:"platform,omitempty"`
+	NativeTitleBar bool    `json:"native_titlebar,omitempty"`
+	ZoomFactor     float64 `json:"zoom_factor,omitempty"`
+	ThemeSource    string  `json:"theme_source,omitempty"`
+	CloseBehavior  string  `json:"close_behavior,omitempty"`
 }
 
 var (
@@ -94,29 +104,40 @@ func (h *HostService) activeEngine() *embedded.Instance {
 }
 
 func (h *HostService) bootstrapLocked() BootstrapInfo {
+	prefs := h.prefs.normalized()
 	if h.demoEngine != nil {
 		return BootstrapInfo{
-			BaseURL:      h.demoEngine.URL(),
-			BearerToken:  h.demoEngine.BearerToken(),
-			DemoMode:     true,
-			DemoThreadID: h.demoEngine.ThreadID,
-			CanExitDemo:  h.engine != nil,
-			AppVersion:   h.appVersion,
-			DataDir:      h.dataDir,
-			OpenedFolder: h.openedFolder,
+			BaseURL:        h.demoEngine.URL(),
+			BearerToken:    h.demoEngine.BearerToken(),
+			DemoMode:       true,
+			DemoThreadID:   h.demoEngine.ThreadID,
+			CanExitDemo:    h.engine != nil,
+			AppVersion:     h.appVersion,
+			DataDir:        h.dataDir,
+			OpenedFolder:   h.openedFolder,
+			Platform:       runtime.GOOS,
+			NativeTitleBar: true,
+			ZoomFactor:     prefs.ZoomFactor,
+			ThemeSource:    prefs.ThemeSource,
+			CloseBehavior:  prefs.CloseBehavior,
 		}
 	}
 	if h.engine == nil {
 		return BootstrapInfo{}
 	}
 	return BootstrapInfo{
-		BaseURL:      h.engine.URL(),
-		BearerToken:  h.engine.BearerToken(),
-		DemoMode:     h.demo,
-		DemoThreadID: h.threadID,
-		AppVersion:   h.appVersion,
-		DataDir:      h.dataDir,
-		OpenedFolder: h.openedFolder,
+		BaseURL:        h.engine.URL(),
+		BearerToken:    h.engine.BearerToken(),
+		DemoMode:       h.demo,
+		DemoThreadID:   h.threadID,
+		AppVersion:     h.appVersion,
+		DataDir:        h.dataDir,
+		OpenedFolder:   h.openedFolder,
+		Platform:       runtime.GOOS,
+		NativeTitleBar: true,
+		ZoomFactor:     prefs.ZoomFactor,
+		ThemeSource:    prefs.ThemeSource,
+		CloseBehavior:  prefs.CloseBehavior,
 	}
 }
 
@@ -414,6 +435,174 @@ func (h *HostService) attentionCount() int {
 	h.uiMu.Lock()
 	defer h.uiMu.Unlock()
 	return h.attention
+}
+
+func (h *HostService) desktopPrefs() desktopPrefs {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.prefs.normalized()
+}
+
+func (h *HostService) markQuitting() {
+	h.uiMu.Lock()
+	h.quitting = true
+	h.uiMu.Unlock()
+}
+
+func (h *HostService) shouldHideOnClose() bool {
+	h.mu.Lock()
+	behavior := normalizeCloseBehavior(h.prefs.CloseBehavior)
+	h.mu.Unlock()
+
+	h.uiMu.Lock()
+	hasTray := h.tray != nil
+	quitting := h.quitting
+	h.uiMu.Unlock()
+
+	return behavior == closeBehaviorTray && hasTray && !quitting
+}
+
+func (h *HostService) focusWindow() {
+	h.uiMu.Lock()
+	w := h.window
+	h.uiMu.Unlock()
+	showWindow(w)
+}
+
+func (h *HostService) persistZoomFactor(factor float64) {
+	if math.IsNaN(factor) || math.IsInf(factor, 0) || factor <= 0 {
+		return
+	}
+	clamped := clampZoomFactor(factor)
+	h.mu.Lock()
+	next := h.prefs.normalized()
+	next.ZoomFactor = clamped
+	h.prefs = next
+	dataDir := h.dataDir
+	h.mu.Unlock()
+	if err := saveDesktopPrefs(dataDir, next); err != nil {
+		log.Printf("persist zoom factor: %v", err)
+	}
+}
+
+func (h *HostService) SetZoomFactor(ctx context.Context, factor float64) (float64, error) {
+	if !h.isTrustedCaller(h.caller(ctx)) {
+		return 0, errCaller
+	}
+	clamped := clampZoomFactor(factor)
+	h.mu.Lock()
+	if h.closed {
+		h.mu.Unlock()
+		return 0, errShutdown
+	}
+	next := h.prefs.normalized()
+	next.ZoomFactor = clamped
+	if err := saveDesktopPrefs(h.dataDir, next); err != nil {
+		h.mu.Unlock()
+		return 0, err
+	}
+	h.prefs = next
+	h.mu.Unlock()
+
+	if mygo.App.IsReady() {
+		h.uiMu.Lock()
+		w := h.window
+		h.uiMu.Unlock()
+		if w != nil {
+			mygo.App.WhenReady(func() {
+				if !w.IsDestroyed() {
+					w.Page().SetZoomFactor(clamped)
+				}
+			})
+		}
+	}
+	return clamped, nil
+}
+
+func (h *HostService) GetZoomFactor(ctx context.Context) (float64, error) {
+	if !h.isTrustedCaller(h.caller(ctx)) {
+		return 0, errCaller
+	}
+	h.mu.Lock()
+	if h.closed {
+		h.mu.Unlock()
+		return 0, errShutdown
+	}
+	factor := h.prefs.normalized().ZoomFactor
+	h.mu.Unlock()
+
+	if mygo.App.IsReady() {
+		h.uiMu.Lock()
+		w := h.window
+		h.uiMu.Unlock()
+		if w != nil && !w.IsDestroyed() {
+			if live := w.Page().ZoomFactor(); live > 0 && !math.IsNaN(live) && !math.IsInf(live, 0) {
+				return clampZoomFactor(live), nil
+			}
+		}
+	}
+	return factor, nil
+}
+
+func (h *HostService) SetThemeSource(ctx context.Context, source string) error {
+	if !h.isTrustedCaller(h.caller(ctx)) {
+		return errCaller
+	}
+	normalized, ok := parseThemeSource(source)
+	if !ok {
+		return fmt.Errorf("invalid theme source %q: expected system, light, or dark", source)
+	}
+	h.mu.Lock()
+	if h.closed {
+		h.mu.Unlock()
+		return errShutdown
+	}
+	next := h.prefs.normalized()
+	next.ThemeSource = normalized
+	if err := saveDesktopPrefs(h.dataDir, next); err != nil {
+		h.mu.Unlock()
+		return err
+	}
+	h.prefs = next
+	h.mu.Unlock()
+
+	if mygo.App.IsReady() {
+		h.uiMu.Lock()
+		w := h.window
+		h.uiMu.Unlock()
+		theme := toMyGoTheme(normalized)
+		mygo.App.WhenReady(func() {
+			mygo.Theme.SetSource(theme)
+			if w != nil && !w.IsDestroyed() {
+				w.SetWindowButtonsTheme(theme)
+			}
+		})
+	}
+	return nil
+}
+
+func (h *HostService) SetCloseBehavior(ctx context.Context, mode string) error {
+	if !h.isTrustedCaller(h.caller(ctx)) {
+		return errCaller
+	}
+	normalized, ok := parseCloseBehavior(mode)
+	if !ok {
+		return fmt.Errorf("invalid close behavior %q: expected quit or tray", mode)
+	}
+	h.mu.Lock()
+	if h.closed {
+		h.mu.Unlock()
+		return errShutdown
+	}
+	next := h.prefs.normalized()
+	next.CloseBehavior = normalized
+	if err := saveDesktopPrefs(h.dataDir, next); err != nil {
+		h.mu.Unlock()
+		return err
+	}
+	h.prefs = next
+	h.mu.Unlock()
+	return nil
 }
 
 const (

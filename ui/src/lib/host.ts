@@ -21,6 +21,9 @@ export type WorkbenchState = {
   drafts: { thread_id: string; text: string; harness_id: string; fresh_sessions: string[] | null }[]
 }
 
+export type ThemeSource = 'system' | 'light' | 'dark'
+export type CloseBehavior = 'quit' | 'tray'
+
 export type HostBootstrap = {
   mode: 'desktop' | 'web'
   baseURL: string
@@ -30,6 +33,11 @@ export type HostBootstrap = {
   appVersion?: string
   dataDir?: string
   openedFolder?: string
+  platform?: string
+  nativeTitleBar?: boolean
+  zoomFactor?: number
+  themeSource?: ThemeSource
+  closeBehavior?: CloseBehavior
   recovery?: { state: WorkbenchState; save: (state: WorkbenchState) => void }
 }
 
@@ -42,6 +50,11 @@ type DesktopBootstrapResponse = {
   app_version?: string
   data_dir?: string
   opened_folder?: string
+  platform?: string
+  native_titlebar?: boolean
+  zoom_factor?: number
+  theme_source?: ThemeSource
+  close_behavior?: CloseBehavior
 }
 
 function getMyGoRuntime(): MyGoRuntime | null {
@@ -69,6 +82,20 @@ async function connectDesktop(rt: MyGoRuntime, info: DesktopBootstrapResponse): 
     appVersion: info.app_version || undefined,
     dataDir: info.data_dir || undefined,
     openedFolder: info.opened_folder || undefined,
+    platform: info.platform || undefined,
+    nativeTitleBar: typeof info.native_titlebar === 'boolean' ? info.native_titlebar : undefined,
+    zoomFactor:
+      typeof info.zoom_factor === 'number' && Number.isFinite(info.zoom_factor) && info.zoom_factor > 0
+        ? info.zoom_factor
+        : undefined,
+    themeSource:
+      info.theme_source === 'system' || info.theme_source === 'light' || info.theme_source === 'dark'
+        ? info.theme_source
+        : undefined,
+    closeBehavior:
+      info.close_behavior === 'quit' || info.close_behavior === 'tray'
+        ? info.close_behavior
+        : undefined,
     recovery: restored?.page ? {
       state: restored.state,
       save(state) {
@@ -174,6 +201,37 @@ export function setDesktopAttentionCount(count: number): void {
     void Promise.resolve(rt.call('HostService.SetAttentionCount', next)).catch(() => {})
   } catch {
     // Best-effort: syncing the attention badge must never break the workbench.
+  }
+}
+
+export async function setDesktopZoomFactor(factor: number): Promise<number> {
+  const rt = getMyGoRuntime()
+  if (!rt) return factor
+  try {
+    const applied = await rt.call<number>('HostService.SetZoomFactor', factor)
+    return typeof applied === 'number' && Number.isFinite(applied) && applied > 0 ? applied : factor
+  } catch {
+    return factor
+  }
+}
+
+export async function setDesktopThemeSource(source: ThemeSource): Promise<void> {
+  const rt = getMyGoRuntime()
+  if (!rt) return
+  try {
+    await rt.call('HostService.SetThemeSource', source)
+  } catch {
+    // Best-effort: host theme sync must never interrupt UI theme switching.
+  }
+}
+
+export async function setDesktopCloseBehavior(mode: CloseBehavior): Promise<void> {
+  const rt = getMyGoRuntime()
+  if (!rt) return
+  try {
+    await rt.call('HostService.SetCloseBehavior', mode)
+  } catch {
+    // Best-effort: older hosts without tray configuration remain functional.
   }
 }
 

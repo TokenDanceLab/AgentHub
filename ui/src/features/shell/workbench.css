@@ -45,7 +45,7 @@
 
 .rail-header {
   justify-content: space-between;
-  padding: 0 8px 0 14px;
+  padding: 0 8px 0 calc(14px + var(--mygo-titlebar-inset-left, 0px));
 }
 
 .brand {
@@ -55,7 +55,7 @@
 }
 
 .brand strong {
-  font-weight: 640;
+  font-weight: 600;
 }
 
 .app-drag :is(button, select, input) {
@@ -66,13 +66,17 @@
 
 .ah-toolbar {
   border-bottom: 1px solid var(--border);
-  padding: 0 12px 0 16px;
+  padding: 0 calc(12px + var(--mygo-titlebar-inset-right, 0px)) 0 16px;
+}
+
+.ah-shell[data-collapsed="true"] .ah-toolbar {
+  padding-left: calc(16px + var(--mygo-titlebar-inset-left, 0px));
 }
 
 .ah-toolbar h1 {
   flex: 1 1 auto;
   font-size: 13.5px;
-  font-weight: 560;
+  font-weight: 500;
   letter-spacing: -0.02em;
   min-width: 0;
   overflow: hidden;
@@ -161,8 +165,8 @@
 }
 
 .ah-window :last-child:hover {
-  color: var(--destructive);
-  background: var(--destructive-bg);
+  color: var(--destructive-foreground);
+  background: var(--destructive);
 }
 
 /* Sidebar */
@@ -274,7 +278,7 @@
   padding: 0 6px;
   gap: 6px;
   font-size: 12.5px;
-  font-weight: 560;
+  font-weight: 500;
   color: var(--foreground);
 }
 
@@ -668,7 +672,7 @@
 
 .welcome h1 {
   font-size: clamp(22px, 2.3vw, 28px);
-  font-weight: 620;
+  font-weight: 600;
   letter-spacing: -0.04em;
   margin: 20px 0 8px;
   text-wrap: balance;
@@ -971,7 +975,7 @@
 .palette-match {
   background: transparent;
   color: var(--primary);
-  font-weight: 620;
+  font-weight: 600;
 }
 
 .palette-row-enter {
@@ -1136,7 +1140,7 @@
 .connection-gate-heading h1 {
   margin: 0;
   font-size: 18px;
-  font-weight: 640;
+  font-weight: 600;
   letter-spacing: -0.02em;
   text-wrap: balance;
 }
@@ -1315,10 +1319,35 @@
   }
 }
 
+.ah-zoom-hud {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 60;
+  pointer-events: none;
+  padding: 6px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface-elevated) 92%, transparent);
+  color: var(--foreground);
+  box-shadow: var(--shadow);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  animation: ah-fade-up 140ms var(--ease-out) both;
+}
+
 @media (max-width: 1119px) {
   .ah-rail { display: none; }
   .compact-nav { display: flex; align-items: center; gap: 2px; flex: none; }
-  .ah-toolbar { padding: 0 10px 0 12px; gap: 6px; }
+  .ah-toolbar {
+    padding: 0 calc(10px + var(--mygo-titlebar-inset-right, 0px)) 0 calc(12px + var(--mygo-titlebar-inset-left, 0px));
+    gap: 6px;
+  }
   .work-crumb { max-width: 22%; }
   .ah-shell[data-review="true"] .ah-grid {
     grid-template-columns: minmax(0, 1fr) clamp(320px, var(--inspector-width, 46%), 52%);
@@ -1347,7 +1376,10 @@
   .changes-toggle, .demo-tag, .work-crumb, .toolbar-actions { display: none; }
   .ah-review { border: 0; }
   .ah-splitter { display: none; }
-  .ah-toolbar { padding-inline: 8px; gap: 6px; }
+  .ah-toolbar {
+    padding: 0 calc(8px + var(--mygo-titlebar-inset-right, 0px)) 0 calc(8px + var(--mygo-titlebar-inset-left, 0px));
+    gap: 6px;
+  }
   .ah-toolbar h1 { font-size: 13px; }
   .ah-window { padding: 0; border-left: 0; }
   .welcome { padding: 24px 16px 8%; }

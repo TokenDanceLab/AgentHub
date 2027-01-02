@@ -6,11 +6,13 @@ import (
 	"errors"
 	"flag"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -986,5 +988,176 @@ func TestEngineLockedHandledGracefully(t *testing.T) {
 		return nil
 	}, &buf); !errors.Is(got, other) {
 		t.Fatalf("unrelated error = %v", got)
+	}
+}
+
+func TestDesktopPrefsRPCsAndBootstrap(t *testing.T) {
+	ctx := t.Context()
+	data := t.TempDir()
+	if err := saveDesktopPrefs(data, desktopPrefs{
+		ThemeSource:   "dark",
+		ZoomFactor:    1.25,
+		CloseBehavior: "tray",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	h, err := startHost(t, "--data-dir", data)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Untrusted callers must be rejected by all new RPCs.
+	for _, raw := range []string{"", "file:///tmp/index.html", "https://example.org", "mygo://localhost.evil", "mygo://user@localhost/", "http://localhost:5173"} {
+		h.caller = func(context.Context) string { return raw }
+		if _, err := h.SetZoomFactor(ctx, 1.1); !errors.Is(err, errCaller) {
+			t.Fatalf("SetZoomFactor allowed %q: %v", raw, err)
+		}
+		if _, err := h.GetZoomFactor(ctx); !errors.Is(err, errCaller) {
+			t.Fatalf("GetZoomFactor allowed %q: %v", raw, err)
+		}
+		if err := h.SetThemeSource(ctx, "light"); !errors.Is(err, errCaller) {
+			t.Fatalf("SetThemeSource allowed %q: %v", raw, err)
+		}
+		if err := h.SetCloseBehavior(ctx, "quit"); !errors.Is(err, errCaller) {
+			t.Fatalf("SetCloseBehavior allowed %q: %v", raw, err)
+		}
+	}
+
+	h.caller = func(context.Context) string { return frontend + "/" }
+	b, err := h.Bootstrap(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.Platform != runtime.GOOS || !b.NativeTitleBar || b.ZoomFactor != 1.25 || b.ThemeSource != "dark" || b.CloseBehavior != "tray" {
+		t.Fatalf("bootstrap desktop metadata mismatch: %+v", b)
+	}
+	if got, err := h.GetZoomFactor(ctx); err != nil || got != 1.25 {
+		t.Fatalf("GetZoomFactor initial = %v (%v), want 1.25", got, err)
+	}
+
+	// Clamping and rounding.
+	if got, err := h.SetZoomFactor(ctx, 0.25); err != nil || got != 0.75 {
+		t.Fatalf("SetZoomFactor low clamp = %v (%v), want 0.75", got, err)
+	}
+	if got, err := h.SetZoomFactor(ctx, 2.5); err != nil || got != 1.5 {
+		t.Fatalf("SetZoomFactor high clamp = %v (%v), want 1.5", got, err)
+	}
+	if got, err := h.SetZoomFactor(ctx, 1.126); err != nil || got != 1.13 {
+		t.Fatalf("SetZoomFactor round = %v (%v), want 1.13", got, err)
+	}
+	if got, err := h.GetZoomFactor(ctx); err != nil || got != 1.13 {
+		t.Fatalf("GetZoomFactor updated = %v (%v), want 1.13", got, err)
+	}
+
+	// Invalid theme source / close behavior must be rejected without mutating saved state.
+	if err := h.SetThemeSource(ctx, "sepia"); err == nil {
+		t.Fatal("SetThemeSource accepted invalid theme")
+	}
+	if err := h.SetCloseBehavior(ctx, "minimize"); err == nil {
+		t.Fatal("SetCloseBehavior accepted invalid mode")
+	}
+
+	// Valid updates persist to desktop-prefs.json and surface via Bootstrap.
+	if err := h.SetThemeSource(ctx, " LIGHT "); err != nil {
+		t.Fatalf("SetThemeSource valid: %v", err)
+	}
+	if err := h.SetCloseBehavior(ctx, " QUIT "); err != nil {
+		t.Fatalf("SetCloseBehavior valid: %v", err)
+	}
+	b, err = h.Bootstrap(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.ZoomFactor != 1.13 || b.ThemeSource != "light" || b.CloseBehavior != "quit" {
+		t.Fatalf("bootstrap after updates = %+v", b)
+	}
+	persisted := loadDesktopPrefs(data)
+	if persisted != (desktopPrefs{ThemeSource: "light", ZoomFactor: 1.13, CloseBehavior: "quit"}) {
+		t.Fatalf("persisted prefs = %+v", persisted)
+	}
+
+	// persistZoomFactor ignores invalid values and persists valid clamped values.
+	h.persistZoomFactor(0)
+	h.persistZoomFactor(math.NaN())
+	if got := loadDesktopPrefs(data).ZoomFactor; got != 1.13 {
+		t.Fatalf("invalid persistZoomFactor overwrote zoom: %v", got)
+	}
+	h.persistZoomFactor(1.4)
+	if got := loadDesktopPrefs(data).ZoomFactor; got != 1.4 {
+		t.Fatalf("persistZoomFactor = %v, want 1.4", got)
+	}
+
+	// Shutdown rejects all preference RPCs.
+	if err := h.Shutdown(nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SetZoomFactor(ctx, 1.0); !errors.Is(err, errShutdown) {
+		t.Fatalf("SetZoomFactor after shutdown: %v", err)
+	}
+	if _, err := h.GetZoomFactor(ctx); !errors.Is(err, errShutdown) {
+		t.Fatalf("GetZoomFactor after shutdown: %v", err)
+	}
+	if err := h.SetThemeSource(ctx, "dark"); !errors.Is(err, errShutdown) {
+		t.Fatalf("SetThemeSource after shutdown: %v", err)
+	}
+	if err := h.SetCloseBehavior(ctx, "tray"); !errors.Is(err, errShutdown) {
+		t.Fatalf("SetCloseBehavior after shutdown: %v", err)
+	}
+}
+
+func TestShouldHideOnCloseAndSingleInstancePolicy(t *testing.T) {
+	ctx := t.Context()
+	h := &HostService{
+		caller: func(context.Context) string { return frontend + "/" },
+		prefs:  defaultDesktopPrefs(),
+	}
+
+	// Default "quit" never hides, even with a tray icon attached.
+	if h.shouldHideOnClose() {
+		t.Fatal("default quit mode should not hide on close")
+	}
+	h.attachDesktop(nil, &mygo.Tray{})
+	if h.shouldHideOnClose() {
+		t.Fatal("quit mode with tray should not hide on close")
+	}
+
+	// "tray" without a tray icon must not trap the window hidden.
+	h.attachDesktop(nil, nil)
+	if err := h.SetCloseBehavior(ctx, "tray"); err != nil {
+		t.Fatal(err)
+	}
+	if h.shouldHideOnClose() {
+		t.Fatal("tray mode without a tray icon should not hide on close")
+	}
+
+	// "tray" with a tray icon hides until an explicit quit begins.
+	h.attachDesktop(nil, &mygo.Tray{})
+	if !h.shouldHideOnClose() {
+		t.Fatal("tray mode with tray should hide on close")
+	}
+	h.markQuitting()
+	if h.shouldHideOnClose() {
+		t.Fatal("explicit quit must override close-to-tray")
+	}
+
+	// Single-instance lock applies only to normal default-data-dir launches.
+	for _, tc := range []struct {
+		args []string
+		want bool
+	}{
+		{nil, true},
+		{[]string{"--demo"}, false},
+		{[]string{"--data-dir", t.TempDir()}, false},
+	} {
+		fs := flag.NewFlagSet("agenthub-desktop", flag.ContinueOnError)
+		fs.SetOutput(io.Discard)
+		cfg, err := parseLaunchConfig(fs, tc.args)
+		if err != nil {
+			t.Fatalf("parseLaunchConfig(%q): %v", tc.args, err)
+		}
+		if got := cfg.usesSingleInstance(); got != tc.want {
+			t.Errorf("usesSingleInstance(%q) = %v, want %v", tc.args, got, tc.want)
+		}
 	}
 }

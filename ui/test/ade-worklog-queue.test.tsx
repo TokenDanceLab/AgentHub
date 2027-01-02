@@ -946,8 +946,8 @@ describe('SettingsView custom agent builder', () => {
           section="agents"
           onSectionChange={() => {}}
           host={{ mode: 'desktop', baseURL: 'http://127.0.0.1:9999', demoMode: false, canExitDemo: false }}
-          dark={true}
-          onSetDark={() => {}}
+          themePreference="dark"
+          onSetThemePreference={() => {}}
           harnessStatus={{}}
           probingHarnessId=""
           favorites={[]}

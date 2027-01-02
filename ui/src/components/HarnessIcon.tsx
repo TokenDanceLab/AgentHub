@@ -61,7 +61,7 @@ export function HarnessIcon({ id, size = 16 }: { id: string; size?: number }) {
       height={size}
       alt=""
       draggable={false}
-      className={cn('shrink-0', monoIcons.has(src) && 'dark:invert')}
+      className={cn('shrink-0 object-contain inline-block align-middle', monoIcons.has(src) && 'dark:invert')}
     />
   )
 }
@@ -89,7 +89,7 @@ export function ModelIcon({
       height={size}
       alt=""
       draggable={false}
-      className={cn('shrink-0', monoIcons.has(src) && 'dark:invert')}
+      className={cn('shrink-0 object-contain inline-block align-middle', monoIcons.has(src) && 'dark:invert')}
     />
   )
 }

@@ -106,40 +106,75 @@ func handleStartError(err error, notify func(title, body string) error, stderr i
 	return nil
 }
 
-func start(ctx context.Context, fs *flag.FlagSet, args []string) (*HostService, error) {
+type launchConfig struct {
+	demo          bool
+	customDataDir bool
+	dataDir       string
+	devOrigin     string
+	launchURL     string
+	folder        string
+	opts          embedded.Options
+}
+
+func (c launchConfig) usesSingleInstance() bool {
+	return !c.demo && !c.customDataDir
+}
+
+func parseLaunchConfig(fs *flag.FlagSet, args []string) (launchConfig, error) {
 	demo := fs.Bool("demo", false, "Run an isolated local demo")
 	devURL := fs.String("dev-url", "", "Load UI from a loopback Vite dev server (e.g. http://127.0.0.1:5173)")
 	opts := embedded.Options{AllowedOrigins: []string{webOrigin()}}
 	opts.BindHostFlags(fs)
 	if err := fs.Parse(args); err != nil {
-		return nil, err
+		return launchConfig{}, err
 	}
 	folder, err := parseFolderArgument(fs.Args(), *demo)
 	if err != nil {
-		return nil, err
+		return launchConfig{}, err
 	}
 	if *demo && (opts.DataDir != "" || opts.HarnessConfig != "") {
-		return nil, errors.New("--demo cannot be combined with --data-dir or --harnesses")
+		return launchConfig{}, errors.New("--demo cannot be combined with --data-dir or --harnesses")
 	}
 	var launchURL, devOrigin string
 	if strings.TrimSpace(*devURL) != "" {
 		var err error
 		launchURL, devOrigin, err = parseLoopbackDevURL(*devURL)
 		if err != nil {
-			return nil, err
+			return launchConfig{}, err
 		}
 		opts.AllowedOrigins = append(opts.AllowedOrigins, devOrigin)
 	}
+	customDataDir := opts.DataDir != ""
 	dataDir := strings.TrimSpace(opts.DataDir)
 	if dataDir == "" && !*demo {
 		dataDir = embedded.DefaultDataDir()
 	}
+	return launchConfig{
+		demo:          *demo,
+		customDataDir: customDataDir,
+		dataDir:       dataDir,
+		devOrigin:     devOrigin,
+		launchURL:     launchURL,
+		folder:        folder,
+		opts:          opts,
+	}, nil
+}
+
+func start(ctx context.Context, fs *flag.FlagSet, args []string) (*HostService, error) {
+	cfg, err := parseLaunchConfig(fs, args)
+	if err != nil {
+		return nil, err
+	}
+	return startWithConfig(ctx, cfg)
+}
+
+func startWithConfig(ctx context.Context, cfg launchConfig) (*HostService, error) {
 	h := &HostService{
-		allowedOrigins: opts.AllowedOrigins,
-		devOrigin:      devOrigin,
-		launchURL:      launchURL,
+		allowedOrigins: cfg.opts.AllowedOrigins,
+		devOrigin:      cfg.devOrigin,
+		launchURL:      cfg.launchURL,
 		appVersion:     version,
-		dataDir:        dataDir,
+		dataDir:        cfg.dataDir,
 		caller:         callerURL,
 		pick:           pickDirectory,
 		open:           mygo.Shell.OpenExternal,
@@ -147,10 +182,11 @@ func start(ctx context.Context, fs *flag.FlagSet, args []string) (*HostService, 
 		openFile:       openOSFile,
 		openTerm:       openOSTerminal,
 		notify:         showNativeNotification,
-		demo:           *demo,
+		prefs:          loadDesktopPrefs(cfg.dataDir),
+		demo:           cfg.demo,
 	}
-	if *demo {
-		d, err := embedded.StartDemo(ctx, embedded.DemoOptions{AllowedOrigins: opts.AllowedOrigins})
+	if cfg.demo {
+		d, err := embedded.StartDemo(ctx, embedded.DemoOptions{AllowedOrigins: cfg.opts.AllowedOrigins})
 		if err != nil {
 			return nil, err
 		}
@@ -158,21 +194,21 @@ func start(ctx context.Context, fs *flag.FlagSet, args []string) (*HostService, 
 		return h, nil
 	}
 
-	if opts.DataDir != "" {
-		if info, err := os.Stat(strings.TrimSpace(opts.DataDir)); err == nil && !info.IsDir() {
+	if cfg.opts.DataDir != "" {
+		if info, err := os.Stat(strings.TrimSpace(cfg.opts.DataDir)); err == nil && !info.IsDir() {
 			return nil, errors.New("--data-dir must be a directory")
 		}
 	}
-	inst, err := embedded.Start(ctx, opts)
+	inst, err := embedded.Start(ctx, cfg.opts)
 	if err != nil {
 		if isEngineLocked(err) {
 			return nil, fmt.Errorf("%w: %v", errEngineLocked, err)
 		}
 		return nil, err
 	}
-	if folder != "" {
+	if cfg.folder != "" {
 		registerCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		project, err := inst.AllowAndRegisterProject(registerCtx, folder)
+		project, err := inst.AllowAndRegisterProject(registerCtx, cfg.folder)
 		cancel()
 		if err != nil {
 			_ = inst.Shutdown(nil)
@@ -190,16 +226,39 @@ func main() {
 	}
 }
 
+func showWindow(w *mygo.Window) {
+	if w == nil || w.IsDestroyed() {
+		return
+	}
+	w.Show()
+	if w.IsMinimized() {
+		w.Restore()
+	}
+	w.Focus()
+}
+
 func run() (err error) {
-	h, err := start(context.Background(), flag.CommandLine, os.Args[1:])
+	cfg, err := parseLaunchConfig(flag.CommandLine, os.Args[1:])
+	if err != nil {
+		return handleStartError(err, showNativeNotification, os.Stderr)
+	}
+	mygo.App.SetName(desktopAppName)
+	if cfg.usesSingleInstance() && !mygo.App.RequestSingleInstanceLock() {
+		return nil
+	}
+	h, err := startWithConfig(context.Background(), cfg)
 	if err != nil {
 		return handleStartError(err, showNativeNotification, os.Stderr)
 	}
 	defer func() { err = errors.Join(err, h.Shutdown(nil)) }()
-	mygo.App.SetName(desktopAppName)
 	if h.dataDir != "" {
 		mygo.App.SetWindowStateStore(newWindowStateStore(h.dataDir))
 	}
+	prefs := h.desktopPrefs()
+	mygo.Theme.SetSource(toMyGoTheme(prefs.ThemeSource))
+	mygo.App.OnSecondInstance(func([]string, string) {
+		h.focusWindow()
+	})
 	mygo.SetFrontend(embedded.UIFS())
 	mygo.BindAs("HostService", h)
 	mygo.App.WhenReady(func() {
@@ -210,8 +269,36 @@ func run() (err error) {
 		workArea := mygo.Screen.PrimaryDisplay().WorkArea
 		width, height := fitWindowSize(workArea.Width, workArea.Height)
 		w := mygo.NewWindow(mygo.WindowOptions{
-			Title: desktopAppName, URL: startURL, Width: width, Height: height, MinWidth: windowMinWidth, MinHeight: windowMinHeight,
-			Frameless: true, BackgroundColor: "#1a1a20", StateKey: "main",
+			Title:           desktopAppName,
+			URL:             startURL,
+			Width:           width,
+			Height:          height,
+			MinWidth:        windowMinWidth,
+			MinHeight:       windowMinHeight,
+			TitleBarStyle:   mygo.TitleBarHiddenInset,
+			TitleBarHeight:  44,
+			BackgroundColor: "light-dark(#f3f4f6, #0d0e11)",
+			StateKey:        "main",
+			Page: mygo.PageOptions{
+				ZoomControl: true,
+				ZoomFactor:  prefs.ZoomFactor,
+			},
+		})
+		if err := w.SetIcon(icon); err != nil {
+			log.Printf("window icon unavailable: %v", err)
+		}
+		w.SetWindowButtonsTheme(toMyGoTheme(prefs.ThemeSource))
+		w.OnClose(func(e *mygo.CloseEvent) {
+			if e != nil && !e.Quitting && h.shouldHideOnClose() {
+				e.PreventDefault()
+				w.Hide()
+			}
+		})
+		mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
+			h.markQuitting()
+			if !w.IsDestroyed() {
+				h.persistZoomFactor(w.Page().ZoomFactor())
+			}
 		})
 		w.Page().OnPageTitleUpdated(func(e *mygo.TitleEvent) { e.PreventDefault() })
 		w.Page().OnWillNavigate(func(e *mygo.NavigateEvent) {
@@ -225,20 +312,14 @@ func run() (err error) {
 			}
 			return nil
 		})
-		tray := setupTray(w, watchRenderer(w, startURL))
+		tray := setupTray(h, w, watchRenderer(w, startURL))
 		h.attachDesktop(w, tray)
 	})
 	return mygo.App.Run()
 }
 
-func setupTray(w *mygo.Window, recovery *renderRecovery) *mygo.Tray {
-	show := func() {
-		w.Show()
-		if w.IsMinimized() {
-			w.Restore()
-		}
-		w.Focus()
-	}
+func setupTray(h *HostService, w *mygo.Window, recovery *renderRecovery) *mygo.Tray {
+	show := func() { showWindow(w) }
 	tray, err := mygo.NewTray(mygo.TrayOptions{
 		ID: "agenthub", Icon: icon, ToolTip: desktopAppName,
 		Menu: mygo.NewMenu([]*mygo.MenuItem{
@@ -246,6 +327,7 @@ func setupTray(w *mygo.Window, recovery *renderRecovery) *mygo.Tray {
 			recovery.retry,
 			{ID: "hide", Label: "Hide", Click: func(*mygo.MenuItem, *mygo.Window) { w.Hide() }},
 			{ID: "quit", Label: "Quit", Click: func(*mygo.MenuItem, *mygo.Window) {
+				h.markQuitting()
 				recovery.stop() // Quit posts the quit sequence to the UI thread.
 				mygo.App.Quit()
 			}},

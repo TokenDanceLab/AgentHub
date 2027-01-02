@@ -4,6 +4,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest'
 import { SettingsView, type SettingsSection } from '@/features/settings/SettingsView'
 import { Engine } from '@/features/shell/controls'
 import { api, type EngineSnapshot } from '@/lib/api'
+import type { ThemePreference } from '@/lib/theme'
 
 afterEach(() => {
   cleanup()
@@ -34,7 +35,10 @@ const snapshot: EngineSnapshot = {
   check_templates: [],
 }
 
-function renderSettings(section: SettingsSection, extra?: { onProbeHarness?: (id: string) => void; onSetDark?: (dark: boolean) => void }) {
+function renderSettings(
+  section: SettingsSection,
+  extra?: { onProbeHarness?: (id: string) => void; onSetThemePreference?: (pref: ThemePreference) => void },
+) {
   const onSectionChange = vi.fn()
   const onClose = vi.fn()
   const submit = vi.fn(async (op: () => Promise<unknown>) => { await op(); return true })
@@ -64,8 +68,8 @@ function renderSettings(section: SettingsSection, extra?: { onProbeHarness?: (id
         section={section}
         onSectionChange={onSectionChange}
         host={{ mode: 'desktop', baseURL: 'http://127.0.0.1:43120', demoMode: false, appVersion: 'v0.1.0-rc.1', dataDir: '/tmp/ah' }}
-        dark={true}
-        onSetDark={extra?.onSetDark ?? vi.fn()}
+        themePreference="dark"
+        onSetThemePreference={extra?.onSetThemePreference ?? vi.fn()}
         harnessStatus={{}}
         probingHarnessId=""
         favorites={[{ harnessId: 'claude-acp', modelId: 'opus', label: 'Opus' }]}
@@ -83,12 +87,12 @@ function renderSettings(section: SettingsSection, extra?: { onProbeHarness?: (id
 describe('SettingsView', () => {
   test('updates global workspace settings and switches theme cleanly', async () => {
     const user = userEvent.setup()
-    const onSetDark = vi.fn()
+    const onSetThemePreference = vi.fn()
     const updateEnv = vi.spyOn(api, 'updateEnvironmentSettings').mockResolvedValue(snapshot.environment!)
-    renderSettings('general', { onSetDark })
+    renderSettings('general', { onSetThemePreference })
 
     await user.click(screen.getByRole('button', { name: 'Light' }))
-    expect(onSetDark).toHaveBeenCalledWith(false)
+    expect(onSetThemePreference).toHaveBeenCalledWith('light')
 
     await user.click(screen.getByRole('radio', { name: /Full access/ }))
     await user.click(screen.getByRole('button', { name: '.worktrees (in-repo)' }))
