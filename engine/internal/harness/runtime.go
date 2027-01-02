@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 	"time"
 
@@ -60,6 +61,7 @@ func (r *Runtime) Run(ctx context.Context, p domain.HarnessProfile, req domain.T
 	if env == nil {
 		env = []string{}
 	}
+	parentCtx := ctx
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	if _, busy := r.active.LoadOrStore(req.Owner, cancel); busy {
@@ -135,8 +137,23 @@ func (r *Runtime) Run(ctx context.Context, p domain.HarnessProfile, req domain.T
 	if err == nil {
 		err = ctx.Err()
 	}
-	if err == nil && (exit.Code != 0 || exit.Signal != "" || exit.Forced) {
-		err = fmt.Errorf("harness exited abnormally (code %d)", exit.Code)
+	// Runner stderr already passed through the per-process secret filter. Surface
+	// it on failure so a crash or invalid launcher configuration reports the
+	// actionable diagnostic instead of only a generic protocol error or EOF.
+	stderrTail := strings.TrimSpace(strings.ToValidUTF8(exit.StderrTail, "\uFFFD"))
+	abnormal := exit.Code != 0 || exit.Signal != "" || exit.Forced
+	if err == nil && abnormal {
+		if stderrTail != "" {
+			err = fmt.Errorf("harness exited abnormally (code %d): %s", exit.Code, stderrTail)
+		} else {
+			err = fmt.Errorf("harness exited abnormally (code %d)", exit.Code)
+		}
+	} else if err != nil && parentCtx.Err() == nil && stderrTail != "" {
+		if exit.Code != 0 {
+			err = fmt.Errorf("%w (exit code %d, stderr: %s)", err, exit.Code, stderrTail)
+		} else {
+			err = fmt.Errorf("%w (stderr: %s)", err, stderrTail)
+		}
 	}
 	return result, err
 }

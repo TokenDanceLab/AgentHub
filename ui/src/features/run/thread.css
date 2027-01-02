@@ -421,6 +421,38 @@
 }
 .turn-output { min-width: 0; overflow-wrap: anywhere; }
 .turn-output > p { padding-block: 6px; font-size: 13px; }
+.turn-output > .turn-truncated-hint {
+  padding-top: 4px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.turn-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 8px;
+  padding: 6px 8px 6px 10px;
+  border: 1px solid var(--destructive-border);
+  border-radius: 10px;
+  background: var(--destructive-bg);
+  color: var(--destructive);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.turn-error-icon { flex: none; }
+.turn-error-body { flex: 1 1 200px; min-width: 0; }
+.turn-error-text { overflow-wrap: anywhere; }
+.turn-error-text[data-clamped] {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+  overflow: hidden;
+}
+.turn-error-toggle { margin-top: 2px; }
+.turn-error-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; }
 .message-prose {
   padding-block: 4px;
   font-size: 14px;

@@ -7,11 +7,28 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"unicode/utf8"
 
 	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
 	"github.com/TokenDanceLab/AgentHub/engine/internal/harness"
 	sdk "github.com/coder/acp-go-sdk"
 )
+
+// truncateUTF8Bytes returns the longest prefix of s that fits in limit bytes
+// without splitting a UTF-8 rune.
+func truncateUTF8Bytes(s string, limit int) string {
+	if limit <= 0 {
+		return ""
+	}
+	if len(s) <= limit {
+		return s
+	}
+	end := limit
+	for end > 0 && !utf8.RuneStart(s[end]) {
+		end--
+	}
+	return s[:end]
+}
 
 type client struct {
 	req     domain.TurnRequest
@@ -96,7 +113,7 @@ func (c *client) extractToolMetadata(rawInput any, locations []sdk.ToolCallLocat
 				}
 				cmd = sanitizeCommandForApproval(s)
 				if len(cmd) > 240 {
-					cmd = cmd[:240] + "…"
+					cmd = truncateUTF8Bytes(cmd, 240) + "…"
 				}
 				break
 			}
@@ -140,7 +157,7 @@ func (c *client) extractOutputPreview(content []sdk.ToolCallContent, rawOutput a
 		out = c.sink.Redact(out)
 	}
 	if len(out) > 2048 {
-		out = out[:2048] + "…"
+		out = truncateUTF8Bytes(out, 2048) + "…"
 	}
 	return out
 }

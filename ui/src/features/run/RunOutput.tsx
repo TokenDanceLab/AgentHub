@@ -319,6 +319,9 @@ function OutputStream({
           <UsagePill usage={usage}/>
         </div>
       )}
+      {output?.truncated && finished && (
+        <p className="turn-truncated-hint">{t('runoutput.truncatedFooter')}</p>
+      )}
     </div>
   )
 }

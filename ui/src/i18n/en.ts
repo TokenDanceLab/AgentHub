@@ -130,7 +130,9 @@ export const en = {
 
   // Actionable error recovery
   'error.openAgents': 'Open Agents & Models',
-  'error.retryPrompt': 'Edit & retry',
+  'error.retry': 'Retry',
+  'error.showFull': 'Show full error',
+  'error.showLess': 'Show less',
   'error.openTerminal': 'Open terminal',
   'error.engineUnreachable': 'Could not reach the local engine.',
   'notify.needsInput': 'Needs your input',
@@ -460,6 +462,7 @@ export const en = {
   'runoutput.earlierLabel': 'Earlier output',
   'runoutput.runLabel': 'Run output',
   'runoutput.truncated': 'Earlier output was truncated.',
+  'runoutput.truncatedFooter': 'Earlier output was dropped — only the latest part of this run is kept.',
   'runoutput.retry': 'Retry output',
 
   // Files & preview
