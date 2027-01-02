@@ -105,6 +105,8 @@ export function createEngineClient(getConfig: () => Readonly<TransportConfig>) {
       request<EngineSnapshot>('snapshot' + (thread ? '?thread_id=' + enc(thread) : ''), { signal }),
     getThread: (threadId: string, signal?: AbortSignal) =>
       request<ThreadDetail>('threads/' + enc(threadId), { signal }),
+    threadDetail: (id: string, signal?: AbortSignal) =>
+      request<ThreadDetail>('threads/' + enc(id), { signal }),
     getThreadTranscript: (threadId: string, opts?: { beforeAttempt?: number; limit?: number }, signal?: AbortSignal) => {
       const params = new URLSearchParams()
       params.set('limit', String(opts?.limit ?? 20))

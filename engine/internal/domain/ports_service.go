@@ -47,7 +47,7 @@ type EngineSnapshot struct {
 }
 
 type LiveEvent struct {
-	Kind      string   `json:"kind"` // "change" | "delta"
+	Kind      string   `json:"kind"` // "change" | "delta" | "reset"
 	Seq       int64    `json:"seq,omitempty"`
 	EventType string   `json:"event_type"`
 	ThreadID  string   `json:"thread_id,omitempty"`
@@ -277,4 +277,5 @@ type EngineService interface {
 	ListHarnesses(ctx context.Context) ([]HarnessProfile, error)
 	ProbeHarness(ctx context.Context, harnessID string) (ProbeResult, error)
 	SubscribeEvents(ctx context.Context) (<-chan LiveEvent, error)
+	SubscribeEventsSince(ctx context.Context, since int64) (<-chan LiveEvent, error)
 }

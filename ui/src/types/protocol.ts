@@ -619,3 +619,21 @@ export type StreamDeltaEvent = {
   seq?: number
   item?: RunItem
 }
+
+export type StreamChangeEvent = {
+  kind?: 'change'
+  seq?: number
+  thread_id?: string
+  run_id?: string
+  event_type?: string
+}
+
+export type StreamResetEvent = {
+  kind?: 'reset'
+  seq?: number
+  summary?: string
+}
+
+export type RefreshHint =
+  | { scope: 'full' }
+  | { scope: 'thread'; threadId: string }

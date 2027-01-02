@@ -29,6 +29,7 @@ type Store interface {
 
 	GetEnvironment(ctx context.Context) (EnvironmentMeta, error)
 	LatestEventSeq(ctx context.Context) (int64, error)
+	ListEventsSince(ctx context.Context, threadID string, after int64, limit int) ([]Event, error)
 	UpdateEnvironmentSettings(ctx context.Context, settings EnvironmentSettings, nowMillis int64) (EnvironmentMeta, error)
 
 	CreateProject(ctx context.Context, project Project) error

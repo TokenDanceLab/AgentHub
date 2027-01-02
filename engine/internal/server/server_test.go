@@ -24,6 +24,7 @@ type fakeService struct {
 	snapshotErr      error
 	events           chan domain.LiveEvent
 	subscribed       chan context.Context
+	subscribedSince  chan int64
 	subscribeErr     error
 	resolve          func(rel string) (string, string, int64, error)
 	approved         *domain.ApproveCommandInput
@@ -387,10 +388,19 @@ func (*fakeService) ProbeHarness(_ context.Context, id string) (domain.ProbeResu
 }
 
 func (f *fakeService) SubscribeEvents(ctx context.Context) (<-chan domain.LiveEvent, error) {
+	return f.SubscribeEventsSince(ctx, 0)
+}
+
+func (f *fakeService) SubscribeEventsSince(ctx context.Context, since int64) (<-chan domain.LiveEvent, error) {
 	if f.subscribeErr != nil {
 		return nil, f.subscribeErr
 	}
-	f.subscribed <- ctx
+	if f.subscribedSince != nil {
+		f.subscribedSince <- since
+	}
+	if f.subscribed != nil {
+		f.subscribed <- ctx
+	}
 	return f.events, nil
 }
 
@@ -858,12 +868,22 @@ func TestSSE(t *testing.T) {
 				if line == ": keepalive\n" {
 					heartbeat = true
 				} else {
-					if len(events) == 0 || line != "event: "+events[0].Kind+"\n" {
+					if len(events) == 0 {
+						t.Fatalf("unexpected SSE line %q", line)
+					}
+					want := events[0]
+					if (want.Kind == "change" || want.Kind == "reset") && want.Seq > 0 {
+						if line != fmt.Sprintf("id: %d\n", want.Seq) {
+							t.Fatalf("bad SSE id %q, want id: %d", line, want.Seq)
+						}
+						line = read()
+					}
+					if line != "event: "+want.Kind+"\n" {
 						t.Fatalf("bad SSE event %q", line)
 					}
 					data := read()
 					var got domain.LiveEvent
-					if !strings.HasPrefix(data, "data: ") || json.Unmarshal([]byte(data[6:]), &got) != nil || got != events[0] {
+					if !strings.HasPrefix(data, "data: ") || json.Unmarshal([]byte(data[6:]), &got) != nil || got != want {
 						t.Fatal(data)
 					}
 					events = events[1:]
@@ -903,6 +923,115 @@ func TestSSE(t *testing.T) {
 func TestSubscribeFailure(t *testing.T) {
 	l := start(t, &fakeService{subscribeErr: domain.NewError(domain.ErrCodeStoreBusy, "busy")}, Options{})
 	l.do(t, l.cli(t, "GET", "/api/v1/events", ""), 503, "STORE_BUSY")
+}
+
+func TestSSESinceAndFrames(t *testing.T) {
+	t.Run("rejects invalid since query param before SSE headers", func(t *testing.T) {
+		f := &fakeService{events: make(chan domain.LiveEvent, 1), subscribedSince: make(chan int64, 1)}
+		l := start(t, f, Options{})
+		for _, path := range []string{"/api/v1/events?since=-1", "/api/v1/events?since=abc", "/api/v1/events?since=1.5"} {
+			resp, _ := l.do(t, l.cli(t, "GET", path, ""), 400, "INVALID_REQUEST")
+			if resp.Header.Get("Content-Type") != "application/json" {
+				t.Fatalf("%s: content-type = %q, want application/json", path, resp.Header.Get("Content-Type"))
+			}
+		}
+		select {
+		case got := <-f.subscribedSince:
+			t.Fatalf("SubscribeEventsSince should not be called for invalid since, got %d", got)
+		default:
+		}
+	})
+
+	t.Run("forwards since query and Last-Event-ID header", func(t *testing.T) {
+		for _, tc := range []struct {
+			name        string
+			path        string
+			lastEventID string
+			wantSince   int64
+		}{
+			{"query since", "/api/v1/events?since=42", "", 42},
+			{"Last-Event-ID header", "/api/v1/events", "17", 17},
+			{"query takes precedence over header", "/api/v1/events?since=0", "17", 0},
+			{"malformed Last-Event-ID ignored", "/api/v1/events", "not-a-number", 0},
+			{"negative Last-Event-ID ignored", "/api/v1/events", "-5", 0},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				f := &fakeService{
+					events:          make(chan domain.LiveEvent, 1),
+					subscribed:      make(chan context.Context, 1),
+					subscribedSince: make(chan int64, 1),
+				}
+				l := start(t, f, Options{})
+				req := l.cli(t, "GET", tc.path, "")
+				if tc.lastEventID != "" {
+					req.Header.Set("Last-Event-ID", tc.lastEventID)
+				}
+				resp, err := l.client.Do(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _ = resp.Body.Close() }()
+				if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "text/event-stream" {
+					t.Fatalf("status=%d ct=%q", resp.StatusCode, resp.Header.Get("Content-Type"))
+				}
+				gotSince := <-f.subscribedSince
+				if gotSince != tc.wantSince {
+					t.Fatalf("since = %d, want %d", gotSince, tc.wantSince)
+				}
+				close(f.events)
+				_, _ = io.Copy(io.Discard, resp.Body)
+			})
+		}
+	})
+
+	t.Run("emits id only on change and reset frames with positive seq", func(t *testing.T) {
+		f := &fakeService{
+			events:     make(chan domain.LiveEvent, 8),
+			subscribed: make(chan context.Context, 1),
+		}
+		l := start(t, f, Options{})
+		resp, err := l.client.Do(l.cli(t, "GET", "/api/v1/events?since=10", ""))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		<-f.subscribed
+
+		sent := []domain.LiveEvent{
+			{Kind: "delta", Seq: 9, RunID: "r1", Delta: "chunk"},
+			{Kind: "change", Seq: 12, ThreadID: "t1", EventType: "thread.updated"},
+			{Kind: "change", Seq: 0, EventType: "harness.probed"},
+			{Kind: "reset", Seq: 25, Summary: "replay_window_exceeded"},
+			{Kind: "reset", Seq: 0, Summary: "cursor_ahead"},
+		}
+		for _, ev := range sent {
+			f.events <- ev
+		}
+		close(f.events)
+
+		raw, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		blocks := strings.Split(strings.TrimSpace(string(raw)), "\n\n")
+		// blocks[0] is ": connected"
+		if len(blocks) != len(sent)+1 || blocks[0] != ": connected" {
+			t.Fatalf("unexpected SSE output:\n%s", string(raw))
+		}
+		wantID := []string{"", "id: 12", "", "id: 25", ""}
+		for i, want := range sent {
+			lines := strings.Split(blocks[i+1], "\n")
+			if wantID[i] != "" {
+				if len(lines) != 3 || lines[0] != wantID[i] || lines[1] != "event: "+want.Kind || !strings.HasPrefix(lines[2], "data: ") {
+					t.Fatalf("frame %d = %q, want %s + event:%s", i, blocks[i+1], wantID[i], want.Kind)
+				}
+			} else {
+				if len(lines) != 2 || lines[0] != "event: "+want.Kind || !strings.HasPrefix(lines[1], "data: ") {
+					t.Fatalf("frame %d = %q, want no id + event:%s", i, blocks[i+1], want.Kind)
+				}
+			}
+		}
+	})
 }
 
 func TestPairCodeBearerOnly(t *testing.T) {

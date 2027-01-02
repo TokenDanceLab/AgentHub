@@ -34,6 +34,10 @@ func (*fakeStore) GetEnvironment(context.Context) (domain.EnvironmentMeta, error
 	return domain.EnvironmentMeta{}, nil
 }
 
+func (*fakeStore) LatestEventSeq(context.Context) (int64, error) {
+	return 0, nil
+}
+
 func (s *fakeStore) GetProject(_ context.Context, id string) (domain.Project, error) {
 	if s.project.ProjectID != id {
 		return domain.Project{}, domain.NewError(domain.ErrCodeNotFound, "project not found")
