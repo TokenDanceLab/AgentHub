@@ -63,7 +63,7 @@ AgentHub 用 Profile 描述如何启动本机运行器，用驱动处理协议�
 
 ## 官方安装包一键安装
 
-`tokendance-code` 未安装时，**Settings → Agents** 提供「下载并安装」入口（`POST /api/v1/harnesses/{id}/install`），仅在用户点击时执行一次，不自动检查更新、不在后台升级，也不把任何运行器嵌入 `agenthub` 可执行文件。流程：查询 TokenDance Code 最新 GitHub Release → 校验发布标签与当前平台包名 → 下载 `checksums.txt`（GNU `sha256sum` 格式）并取出本平台包的 SHA-256 → 下载平台包并核对长度与 SHA-256 → 只取压缩包根目录的 `tokendance` / `tokendance.exe` → 写入 `~/.tokendance/bin/tokendance`（Windows 为 `tokendance.exe`）。
+`tokendance-code` 未安装时，**Settings → Agents** 提供「下载并安装」入口（`POST /api/v1/harnesses/{id}/install`），仅在用户点击时执行一次，不自动检查更新、不在后台升级，也不把任何运行器嵌入 `agenthub` 可执行文件。流程：查询 TokenDance Code 最新 GitHub Release → 校验发布标签与当前平台包名 → 从 Release 资产元数据读取本平台包的文件长度，并下载 `checksums.txt`（GNU `sha256sum` 格式）取出该包的 SHA-256 → 下载平台包并核对长度与 SHA-256 → 只取压缩包根目录的 `tokendance` / `tokendance.exe` → 写入 `~/.tokendance/bin/tokendance`（Windows 为 `tokendance.exe`）。
 
 - 下载只走 HTTPS，客户端只跟随指向 `github.com`、`api.github.com`、`objects.githubusercontent.com`、`release-assets.githubusercontent.com` 的跳转（最多 5 跳），不把带签名的重定向地址写进状态或错误信息。
 - 先写入同目录临时文件，校验通过后才原子替换；任一步失败都保留已安装的旧版本，临时文件被删除。
