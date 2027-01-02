@@ -10,12 +10,15 @@ AgentHub 用 Profile 描述如何启动本机运行器，用驱动处理协议�
 
 | ID | 默认入口 | 驱动 |
 |---|---|---|
+| `tokendance-code` | `tokendance acp` | ACP（官方第一方 TokenDance Code） |
 | `codex-acp` | `codex-acp` | ACP |
 | `claude-acp` | `claude-agent-acp` | ACP |
 | `opencode-acp` | `opencode acp` | ACP |
 | `agy` | `agy acp` | ACP |
-| `tdagent-acp` | `tdagent acp` | ACP |
+| `tdagent-acp` | `tdagent acp` | ACP（兼容保留） |
 | `pi` | `pi -p --mode json {{prompt}}` | CLI，stream-json |
+
+`tokendance-code` 是官方第一方 **TokenDance Code** 运行器（入口 `tokendance acp`），优先使用 `TOKENDANCE_BASE_URL`、`TOKENDANCE_MODEL`、`TOKENDANCE_API_KEY`，未配置时回退到 `AGENT_*` 环境变量。`tdagent-acp`（入口 `tdagent acp`）继续保留以兼容既有配置。
 
 自定义或实验性 CLI/ACP 运行器可通过两种方式注册：启动参数 `--harnesses <file>`，或通过设置页 / `PATCH /api/v1/environment/settings` 写入 `custom_harnesses` 即时热生效（无需重启引擎，且不可覆盖内置 ID）。
 

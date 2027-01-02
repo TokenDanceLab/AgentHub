@@ -6,7 +6,7 @@ import {
 } from 'lucide-react'
 import type { MessageKey } from '@/i18n'
 
-export type CommandGroup = 'actions' | 'threads'
+export type CommandGroup = 'actions' | 'threads' | 'messages'
 
 export type CommandItem = {
   id: string

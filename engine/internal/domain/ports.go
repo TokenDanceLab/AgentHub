@@ -62,6 +62,7 @@ type Store interface {
 	SaveRunItems(ctx context.Context, threadID, runID string, items []RunItem) error
 	ListRunItems(ctx context.Context, runID string) ([]RunItem, error)
 	ReadThreadTranscript(ctx context.Context, threadID string, beforeAttempt, limit int) (ThreadTranscript, error)
+	SearchHistory(ctx context.Context, query, projectID string, limit int) ([]HistorySearchMatch, error)
 
 	ListThreadQueue(ctx context.Context, threadID string) ([]QueuedTurn, error)
 	EnqueueTurn(ctx context.Context, item QueuedTurn) (QueuedTurn, error)

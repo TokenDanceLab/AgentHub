@@ -236,6 +236,7 @@ type EngineService interface {
 	GetSnapshot(ctx context.Context, selectedThreadID string) (EngineSnapshot, error)
 	GetThreadDetail(ctx context.Context, threadID string) (ThreadDetail, error)
 	GetThreadTranscript(ctx context.Context, threadID string, beforeAttempt, limit int) (ThreadTranscript, error)
+	SearchHistory(ctx context.Context, query, projectID string, limit int) (HistorySearchResult, error)
 	ListSkills(ctx context.Context, projectID string) ([]SkillSummary, error)
 	ExportThread(ctx context.Context, threadID, format string) (ThreadExport, error)
 	UpdateEnvironmentSettings(ctx context.Context, settings EnvironmentSettingsPatch) (EnvironmentMeta, error)

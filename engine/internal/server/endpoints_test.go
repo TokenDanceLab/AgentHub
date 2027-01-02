@@ -413,3 +413,55 @@ func TestThreadExportEndpoint(t *testing.T) {
 	svc.exportErr = domain.NewError(domain.ErrCodeNotFound, "thread not found")
 	l.do(t, l.cli(t, "GET", "/api/v1/threads/missing/export", ""), 404, "NOT_FOUND")
 }
+
+func TestSearchEndpoint(t *testing.T) {
+	svc := &fakeService{
+		searchResult: &domain.HistorySearchResult{
+			Query: "migration",
+			Matches: []domain.HistorySearchMatch{{
+				ThreadID:    "t1",
+				ProjectID:   "p1",
+				ThreadTitle: "Schema migration",
+				RunID:       "r1",
+				Attempt:     2,
+				MatchedIn:   "message",
+				Snippet:     "…migration completed cleanly…",
+				UpdatedAt:   1234,
+			}},
+		},
+	}
+	l := start(t, svc, Options{})
+
+	res, raw := l.do(t, l.cli(t, "GET", "/api/v1/search?q=migration&project_id=p1&limit=15", ""), 200, "")
+	if res.Header.Get("Content-Type") != "application/json" || res.Header.Get("Cache-Control") != "no-store" {
+		t.Fatalf("search headers = %v", res.Header)
+	}
+	if svc.searchQuery != "migration" || svc.searchProjectID != "p1" || svc.searchLimit != 15 {
+		t.Fatalf("search params = q:%q project:%q limit:%d", svc.searchQuery, svc.searchProjectID, svc.searchLimit)
+	}
+	var got domain.HistorySearchResult
+	if err := json.Unmarshal([]byte(raw), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Query != "migration" || len(got.Matches) != 1 || got.Matches[0].ThreadID != "t1" || got.Matches[0].MatchedIn != "message" || got.Matches[0].RunID != "r1" {
+		t.Fatalf("search payload = %+v", got)
+	}
+
+	// Default limit is 0 and nil matches serialize as [].
+	empty := start(t, &fakeService{searchResult: &domain.HistorySearchResult{Query: "hi"}}, Options{})
+	_, raw = empty.do(t, empty.cli(t, "GET", "/api/v1/search?q=hi", ""), 200, "")
+	if strings.TrimSpace(raw) != `{"query":"hi","matches":[]}` {
+		t.Fatalf("empty search body = %q", raw)
+	}
+
+	// Invalid limits fail with 400 INVALID_REQUEST.
+	for _, query := range []string{"?q=hi&limit=abc", "?q=hi&limit=0", "?q=hi&limit=-5"} {
+		l.do(t, l.cli(t, "GET", "/api/v1/search"+query, ""), 400, "INVALID_REQUEST")
+	}
+	// Missing auth returns 401 UNAUTHORIZED.
+	l.do(t, l.request(t, "GET", "/api/v1/search?q=migration", ""), 401, "UNAUTHORIZED")
+
+	// Service validation errors surface as domain problem responses.
+	svc.searchErr = domain.NewError(domain.ErrCodeInvalidRequest, "search query too long")
+	l.do(t, l.cli(t, "GET", "/api/v1/search?q=too-long", ""), 400, "INVALID_REQUEST")
+}

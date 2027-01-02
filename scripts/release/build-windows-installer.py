@@ -23,7 +23,7 @@ OPTIONAL_DOCS = (
     ("THIRD_PARTY_NOTICES.md", (Path("THIRD_PARTY_NOTICES.md"),)),
     ("UI-LICENSES.txt", (Path("engine/internal/server/ui/bundle/licenses.txt"),)),
 )
-ICO_SIZES = (16, 32, 48, 64, 256)
+ICO_SIZES = (16, 20, 24, 32, 40, 48, 64, 256)
 VERSION_QUAD = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:-rc\.(\d+))?$")
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 ISS_REQUIRED = (

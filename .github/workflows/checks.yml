@@ -114,6 +114,7 @@ jobs:
           python scripts/verify/tests/test_engine_aggregation.py
           python scripts/release/bump-version.py --check
           python scripts/verify/tests/test_verify_release_gate.py
+          python scripts/verify/tests/test_gen_win_syso.py
           python scripts/verify/tests/test_package_workbench.py
           python scripts/verify/tests/test_publish_workbench.py
 

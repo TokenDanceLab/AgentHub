@@ -28,6 +28,7 @@ const harnessIcons = new Map([
   ['agy', antigravity],
   ['pi', pi],
   ['dsh', deepseek],
+  ['tokendance-code', logo],
   ['tdagent-acp', logo],
   ['demo', logo],
 ])
@@ -117,6 +118,11 @@ export function harnessSetupHint(target: Harness | string): HarnessSetupHints {
       return { install: 'npm i -g opencode-ai', login: 'opencode auth login', config_path: '~/.config/opencode/opencode.json' }
     case 'agy':
       return { install: 'Install Antigravity CLI (agy)', login: 'agy auth login', config_path: '~/.gemini/settings.json' }
+    case 'tokendance-code':
+      return {
+        install: 'go install github.com/TokenDanceLab/tokendance-code/cmd/tokendance@latest',
+        login: 'Set TOKENDANCE_BASE_URL, TOKENDANCE_MODEL, and TOKENDANCE_API_KEY',
+      }
     case 'tdagent-acp':
       return { install: 'go install github.com/TokenDanceLab/agent-sdk-go/cmd/tdagent@latest', login: 'Set AGENT_API_KEY and AGENT_MODEL' }
     case 'pi':

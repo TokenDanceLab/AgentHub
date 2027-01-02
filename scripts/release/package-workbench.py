@@ -21,7 +21,18 @@ from workbench_version import workbench_manifest
 
 ROOT = Path(__file__).resolve().parents[2]
 BUNDLE = ROOT / "engine/internal/server/ui/bundle"
-TARGETS = {"windows-amd64": ".zip", "linux-amd64": ".tar.gz"}
+TARGETS = {
+    "windows-amd64": ".zip",
+    "linux-amd64": ".tar.gz",
+    "darwin-arm64": ".tar.gz",
+    "darwin-amd64": ".tar.gz",
+}
+ARCH_MAP = {
+    "amd64": "amd64",
+    "x86_64": "amd64",
+    "arm64": "arm64",
+    "aarch64": "arm64",
+}
 
 
 def check_embed_inputs(ui):
@@ -53,18 +64,28 @@ def build(stage, tag, target):
 
 def write_archive(stage, archive, name, tag, target):
     windows = target == "windows-amd64"
+    darwin = target.startswith("darwin-")
     start = "agenthub-desktop.exe (WebView2)  /  agenthub.exe demo" if windows else "./agenthub demo"
+    if windows:
+        platform_en = "On Windows, open agenthub-desktop.exe directly to open any local folder or click Try offline demo inside the app."
+        platform_zh = "Windows 直接打开 agenthub-desktop.exe，选择任意本地目录或在应用内点击 Try offline demo 体验。"
+    elif darwin:
+        platform_en = "On macOS, run ./agenthub demo or ./agenthub serve in Terminal (clear quarantine with `xattr -d com.apple.quarantine ./agenthub` if downloaded via a browser)."
+        platform_zh = "macOS 在终端运行 ./agenthub demo 或 ./agenthub serve（经浏览器下载如遇安全拦截，可先执行 `xattr -d com.apple.quarantine ./agenthub`）。"
+    else:
+        platform_en = "On Linux, run ./agenthub demo or ./agenthub serve in your terminal to open the local workbench."
+        platform_zh = "Linux 在终端运行 ./agenthub demo 或 ./agenthub serve 打开本地工作台。"
     readme = f"""AgentHub {tag}  |  {target}
 
 Get started  /  快速开始
 {start}
 
 Extract the entire archive. Install Git 2.40+ for worktree isolation and branch delivery.
-On Windows, open agenthub-desktop.exe directly to open any local folder or click Try offline demo inside the app.
+{platform_en}
 To stop the browser CLI, press Ctrl+C in the terminal.
 
 完整解压后直接运行上面的程序。如需使用 Git Worktree 隔离与分支交付，请安装 Git 2.40+ 并确保终端能找到 git 命令。
-Windows 直接打开 agenthub-desktop.exe，选择任意本地目录或在应用内点击 Try offline demo 体验。
+{platform_zh}
 浏览器模式结束后，在终端按 Ctrl+C 退出。
 """
     (stage / "README.txt").write_text(readme, encoding="utf-8")
@@ -153,7 +174,8 @@ def main():
         parser.error(str(exc))
     if args.tag != expected:
         parser.error(f"workbench expects tag {expected}")
-    if platform.machine().lower() not in ("amd64", "x86_64") or args.target != platform.system().lower() + "-amd64":
+    host_arch = ARCH_MAP.get(platform.machine().lower())
+    if host_arch is None or args.target != f"{platform.system().lower()}-{host_arch}":
         parser.error("build on the requested native platform")
     out = args.out.resolve()
     name = f"agenthub-{args.tag[1:]}-{args.target}"

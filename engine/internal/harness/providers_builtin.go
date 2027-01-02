@@ -17,6 +17,7 @@ func BuiltInAdapters() []ProviderAdapter {
 		claudeAdapter{},
 		opencodeAdapter{},
 		agyAdapter{},
+		tokendanceCodeAdapter{},
 		tdagentAdapter{},
 		piAdapter{},
 	}
@@ -265,6 +266,32 @@ func (agyAdapter) Profile() domain.HarnessProfile {
 }
 func (agyAdapter) ApplyTurnOptions(domain.TurnRequest, *domain.HarnessProfile) {}
 func (agyAdapter) InspectLocalConfig(string) LocalConfigDiscovery              { return LocalConfigDiscovery{} }
+
+// --- TokenDance Code (ACP) ---
+
+type tokendanceCodeAdapter struct{}
+
+func (tokendanceCodeAdapter) ID() string { return "tokendance-code" }
+func (tokendanceCodeAdapter) Profile() domain.HarnessProfile {
+	return domain.HarnessProfile{
+		ID: "tokendance-code", DisplayName: "TokenDance Code", Protocol: "acp", Executable: "tokendance", Args: []string{"acp"}, PromptMode: "acp", OutputFormat: "acp",
+		AuthEnvKeys:  []string{"TOKENDANCE_BASE_URL", "TOKENDANCE_MODEL", "TOKENDANCE_API_KEY", "AGENT_BASE_URL", "AGENT_MODEL", "AGENT_API_KEY"},
+		Capabilities: domain.HarnessCapabilities{Streaming: true, InteractivePermissions: true, SessionResume: true, MCPStdio: true},
+		SetupHints: &domain.HarnessSetupHints{
+			Install: "go install github.com/TokenDanceLab/tokendance-code/cmd/tokendance@latest",
+			Login:   "Set TOKENDANCE_BASE_URL, TOKENDANCE_MODEL, and TOKENDANCE_API_KEY",
+		},
+	}
+}
+func (tokendanceCodeAdapter) ApplyTurnOptions(domain.TurnRequest, *domain.HarnessProfile) {}
+func (tokendanceCodeAdapter) InspectLocalConfig(string) LocalConfigDiscovery {
+	var out LocalConfigDiscovery
+	if m := cmp.Or(strings.TrimSpace(os.Getenv("TOKENDANCE_MODEL")), strings.TrimSpace(os.Getenv("AGENT_MODEL"))); m != "" {
+		out.CurrentModel = m
+		out.Models = []domain.HarnessOptionChoice{{ID: m}}
+	}
+	return out
+}
 
 // --- TokenDance Agent (ACP) ---
 

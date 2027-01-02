@@ -62,6 +62,7 @@ POLICY = {
                     "test_engine_aggregation.py",
                     "bump-version.py",
                     "test_verify_release_gate.py",
+                    "test_gen_win_syso.py",
                     "test_package_workbench.py",
                     "test_publish_workbench.py",
                 ),

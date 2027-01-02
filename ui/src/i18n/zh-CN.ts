@@ -69,7 +69,7 @@ export const zhCN: MessageBundle = {
   'nav.toggleThemeDark': '切换至深色主题',
   'nav.commandPalette': '命令面板',
   'nav.searchCommands': '搜索命令',
-  'nav.searchCommandsPlaceholder': '搜索会话与操作…',
+  'nav.searchCommandsPlaceholder': '搜索命令、线程或历史消息…',
   'nav.noMatchingCommands': '没有匹配的命令。',
   'nav.viewSwitch': '视图切换',
   'nav.resizeInspector': '调整右侧检查面板宽度',
@@ -92,6 +92,7 @@ export const zhCN: MessageBundle = {
   // 命令面板
   'palette.groupActions': '命令',
   'palette.groupThreads': '会话',
+  'palette.groupMessages': '历史消息',
   'palette.navigate': '导航',
   'palette.open': '选择',
   'palette.close': '关闭',

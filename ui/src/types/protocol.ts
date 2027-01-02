@@ -336,6 +336,22 @@ export type ThreadTranscript = {
   turns: TranscriptTurn[]
 }
 
+export type HistorySearchMatch = {
+  thread_id: string
+  project_id: string
+  thread_title: string
+  run_id?: string
+  attempt?: number
+  matched_in: 'title' | 'instruction' | 'message' | string
+  snippet: string
+  updated_at: number
+}
+
+export type HistorySearchResult = {
+  query: string
+  matches: HistorySearchMatch[]
+}
+
 export type Interaction = {
   interaction_id: string
   run_id: string

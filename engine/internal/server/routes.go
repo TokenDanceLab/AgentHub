@@ -122,6 +122,23 @@ func (s *Server) routes() *http.ServeMux {
 		out, err := svc.GetSnapshot(r.Context(), r.URL.Query().Get("thread_id"))
 		writeJSON(w, http.StatusOK, out, err)
 	})
+	mux.HandleFunc("GET /api/v1/search", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		limit := 0
+		if raw := q.Get("limit"); raw != "" {
+			n, err := strconv.Atoi(raw)
+			if err != nil || n <= 0 {
+				reject(w, domain.ErrCodeInvalidRequest)
+				return
+			}
+			limit = n
+		}
+		out, err := svc.SearchHistory(r.Context(), q.Get("q"), q.Get("project_id"), limit)
+		if err == nil && out.Matches == nil {
+			out.Matches = []domain.HistorySearchMatch{}
+		}
+		writeJSON(w, http.StatusOK, out, err)
+	})
 	mux.HandleFunc("GET /api/v1/skills", func(w http.ResponseWriter, r *http.Request) {
 		list, err := svc.ListSkills(r.Context(), r.URL.Query().Get("project_id"))
 		if list == nil {

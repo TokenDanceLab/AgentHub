@@ -3,9 +3,9 @@
 import type {
   Check, ContextRef, CreateThreadInput, DecideInteractionOptions, DelegateTaskInput, DelegateTaskResult,
   DelegationSummary, Delivery, EngineSnapshot, EnvironmentMeta, EnvironmentSettings, ForkThreadInput,
-  HarnessProbeResult, HealthStatus, Interaction, InteractionDecision, LiveDiffResult, MergeBackInput,
-  MergeBackResult, Mode, Project, QueuedTurn, Revision, RevisionDiff, Run, RunOutputPage, RuntimeMode,
-  SendToThreadInput, SendToThreadResult, SkillSummary, Thread, ThreadDetail, ThreadTranscript,
+  HarnessProbeResult, HealthStatus, HistorySearchResult, Interaction, InteractionDecision, LiveDiffResult,
+  MergeBackInput, MergeBackResult, Mode, Project, QueuedTurn, Revision, RevisionDiff, Run, RunOutputPage,
+  RuntimeMode, SendToThreadInput, SendToThreadResult, SkillSummary, Thread, ThreadDetail, ThreadTranscript,
   UpdateProjectInput, UpdateThreadInput, WorkspaceAttachment, WorkspaceFilePreview, WorkspaceFilesResult,
 } from '@/types/protocol'
 
@@ -112,6 +112,16 @@ export function createEngineClient(getConfig: () => Readonly<TransportConfig>) {
       params.set('limit', String(opts?.limit ?? 20))
       params.set('before_attempt', String(opts?.beforeAttempt ?? 0))
       return request<ThreadTranscript>('threads/' + enc(threadId) + '/transcript?' + params.toString(), { signal })
+    },
+    searchHistory: (
+      query: string,
+      opts?: { projectId?: string; limit?: number; signal?: AbortSignal },
+    ): Promise<HistorySearchResult> => {
+      const params = new URLSearchParams()
+      params.set('q', query)
+      if (opts?.projectId) params.set('project_id', opts.projectId)
+      if (opts?.limit) params.set('limit', String(opts.limit))
+      return request<HistorySearchResult>('search?' + params.toString(), { signal: opts?.signal })
     },
     exportThread: async (threadId: string, format: 'md' | 'json'): Promise<string> => {
       const cfg = getConfig()

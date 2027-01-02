@@ -67,7 +67,7 @@ export const en = {
   'nav.toggleThemeDark': 'Switch to dark theme',
   'nav.commandPalette': 'Command palette',
   'nav.searchCommands': 'Search commands',
-  'nav.searchCommandsPlaceholder': 'Search threads and actions…',
+  'nav.searchCommandsPlaceholder': 'Search commands, threads, or messages…',
   'nav.noMatchingCommands': 'No matching commands.',
   'nav.viewSwitch': 'View switch',
   'nav.resizeInspector': 'Resize changes inspector',
@@ -90,6 +90,7 @@ export const en = {
   // Command palette
   'palette.groupActions': 'Commands',
   'palette.groupThreads': 'Threads',
+  'palette.groupMessages': 'Messages',
   'palette.navigate': 'Navigate',
   'palette.open': 'Select',
   'palette.close': 'Close',
