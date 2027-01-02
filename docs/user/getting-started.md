@@ -10,7 +10,7 @@
 
 - **下载发行包**：前往 [GitHub Releases](https://github.com/TokenDanceLab/agenthub/releases) 下载对应平台压缩包并核对 `SHA256SUMS`。解压后 Windows 直接打开 `agenthub-desktop.exe`，Linux 运行 `./agenthub serve --allow "<目录路径>"`。
 - **从源码启动**：按[开发快速上手](../developer-quickstart.md#workbench-demo)构建内嵌前端后，Windows 运行 `go run ./shell`，Linux/macOS 运行 `go run ./engine/cmd/agenthub serve --allow "<目录路径>"`。
-- **先体验离线演示**：不操作本机目录时，在桌面端欢迎页或 `Ctrl+K` 命令面板点击 **Try offline demo**（`v0.1.0-rc.2` 压缩包运行包内 `Desktop Demo.cmd` 或 `./agenthub demo`）。
+- **先体验离线演示**：不操作本机目录时，在桌面端欢迎页或 `Ctrl+K` 命令面板点击 **Try offline demo**；浏览器模式在解压目录运行 `agenthub.exe demo`（Linux 为 `./agenthub demo`）。
 
 ## 2. 打开任意工作目录
 

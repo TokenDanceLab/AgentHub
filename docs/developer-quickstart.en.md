@@ -20,18 +20,18 @@ sha256sum agenthub-0.1.0-rc.2-linux-amd64.tar.gz
 
 | Platform | Offline demo in RC.2 | Your repository |
 |---|---|---|
-| Windows x64 | Double-click `Desktop Demo.cmd` (WebView2) or `Browser Demo.cmd` | Open `agenthub-desktop.exe` or use `agenthub.exe serve` as shown below |
+| Windows x64 | Open `agenthub-desktop.exe` and choose **Try offline demo** on the welcome screen; for the browser mode, run `agenthub.exe demo` in the extracted directory | Open `agenthub-desktop.exe` or use `agenthub.exe serve` as shown below |
 | Linux x64 | Run `./agenthub demo` in the extracted directory | Use `./agenthub serve` as shown below |
 
-**Try offline demo** and **Exit demo** are available in the [desktop build from master](#workbench-demo). RC.2 uses the two Windows launchers above. For other versions, follow the instructions on the [release page](https://github.com/TokenDanceLab/agenthub/releases).
+The archive has no separate demo launcher. The desktop app offers **Try offline demo** on the welcome screen and in the `Ctrl+K` palette, and the browser mode starts with `agenthub demo`. For other versions, follow the instructions on the [release page](https://github.com/TokenDanceLab/agenthub/releases).
 
 ### Offline Demo and Your First Delivery
 
-1. In the temporary `welcome` repository, review the file creation and deletion requests and choose **Approve once** for each.
-2. Inspect the **Diff**, then open **Checks & Delivery** and select **Run go-test**. Wait for a passing result.
-3. Select **Branch**, then **Approve** and **Deliver**. Look for **Delivered · Branch** — the reviewed revision lands on a new branch while `main` stays untouched.
+1. In the temporary `welcome` repository, review the file creation and deletion requests and choose **Allow once** for each.
+2. Open **Changes** to inspect the diff, select `go-test` under **Checks**, and wait for **Passed**.
+3. Select **Create branch** under **Git**. The reviewed revision lands on a new branch right away; look for **Last shipped via branch** while `main` stays untouched.
 
-Stop the browser demo with `Ctrl+C`. A normal exit cleans up the temporary repository. Pass `--keep-temp` if you want to inspect Git state afterward.
+Stop the browser demo with `Ctrl+C`, or choose **Exit demo** in the desktop app to return to the workbench. A normal exit cleans up the temporary repository. Pass `--keep-temp` to the browser demo if you want to inspect Git state afterward.
 
 ## Prerequisites for Source Development
 
