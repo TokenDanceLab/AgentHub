@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ChevronDown, ChevronRight, ChevronUp, CornerDownRight, FileDiff, FolderOpen, Forward, GitBranch, GitFork, Laptop,
-  LoaderCircle, Merge, MessageSquare, PencilLine, Play, Search, ShieldAlert, Terminal, Trash2, TriangleAlert, X,
+  LoaderCircle, Merge, MessageSquare, PencilLine, Play, RotateCcw, Search, ShieldAlert, Terminal, Trash2, TriangleAlert, X,
 } from 'lucide-react'
 import { HarnessIcon, ModelIcon } from '@/components/HarnessIcon'
 import { ApprovalCard } from '@/components/ai-elements/ApprovalCard'
@@ -21,10 +21,49 @@ import type { ExecutionPaneProps } from '@/types/workbench'
 import { DelegateDialog } from './DelegateDialog'
 import { DelegatedTasksStrip } from './DelegatedTasksStrip'
 import { RunOutput } from './RunOutput'
+import { classifyRunFailure, displayRunFailure, needsAgentSetup } from './runFailure'
 import { prefersReducedMotion, THREAD_FIND_QUERY_LIMIT } from './threadFind'
 import { useComposer } from './useComposer'
 import { useThreadFind } from './useThreadFind'
 import './thread.css'
+
+const INITIAL_VISIBLE_TURNS = 4
+const EARLIER_TURN_STEP = 4
+const LONG_ERROR_LINES = 6
+const LONG_ERROR_CHARS = 600
+
+function TurnErrorBody({ text, alert, expandLabel, collapseLabel }: {
+  text: string
+  alert: boolean
+  expandLabel: string
+  collapseLabel: string
+}) {
+  const [expanded, setExpanded] = useState(false)
+  const long = text.length > LONG_ERROR_CHARS || text.split('\n').length > LONG_ERROR_LINES
+  return (
+    <div className="turn-error-body">
+      <p
+        role={alert ? 'alert' : undefined}
+        className="turn-error-text"
+        data-clamped={long && !expanded ? '' : undefined}
+        data-find-text=""
+      >
+        {text}
+      </p>
+      {long && (
+        <Button
+          type="button"
+          size="xs"
+          variant="ghost"
+          className="turn-error-toggle"
+          onClick={() => setExpanded(value => !value)}
+        >
+          {expanded ? collapseLabel : expandLabel}
+        </Button>
+      )}
+    </div>
+  )
+}
 
 export function ExecutionPane({
   detail,
@@ -81,7 +120,9 @@ export function ExecutionPane({
     ? t('thread.delegatedFrom', { title: parentTitle })
     : t('thread.forkedFrom', { title: parentTitle })
   const isGitRepo = project?.vcs.kind === 'git' || thread.env_mode === 'worktree'
-  const [visible, setVisible] = useState(4)
+  const [revealed, setRevealed] = useState({ threadId: thread.thread_id, count: INITIAL_VISIBLE_TURNS, all: false })
+  const reveal = revealed.threadId === thread.thread_id ? revealed : { count: INITIAL_VISIBLE_TURNS, all: false }
+  const visible = reveal.all ? agents.length : reveal.count
   const [queueExpanded, setQueueExpanded] = useState(false)
   const [mergingBack, setMergingBack] = useState(false)
   const [delegateOpen, setDelegateOpen] = useState(false)
@@ -142,6 +183,24 @@ export function ExecutionPane({
         <PencilLine size={13}/> {t('thread.reusePrompt')}
       </Button>
     )
+  }
+
+  function showEarlierTurns() {
+    const count = Math.min(visible + EARLIER_TURN_STEP, agents.length)
+    const all = count >= agents.length
+    setRevealed({ threadId: thread.thread_id, count, all })
+    // The reveal button unmounts once every turn is shown; keep the keyboard on the composer.
+    if (all) input.current?.focus({ preventScroll: true })
+  }
+
+  function retryTurn(turn: Run) {
+    const harness = harnesses.find(h => h.id === turn.harness_id)
+    const resume = !!harness?.capabilities.session_resume && !!turn.harness_session_ref &&
+      (composer.prompt.draft.resume?.get(turn.harness_id) ?? true)
+    const options = turn.model || turn.reasoning_effort
+      ? { model: turn.model || undefined, reasoningEffort: turn.reasoning_effort || undefined }
+      : undefined
+    void composer.start(turn.harness_id, turn.instruction, resume, composer.runtimeMode, options)
   }
 
   const hidden = Math.max(0, agents.length - visible)
@@ -296,7 +355,7 @@ export function ExecutionPane({
             </div>
           )}
           {hidden > 0 && (
-            <Button size="sm" variant="ghost" className="self-center" onClick={() => setVisible(n => n + 4)}>
+            <Button type="button" size="sm" variant="ghost" className="self-center" onClick={showEarlierTurns}>
               {t('thread.showEarlierTurns', { count: hidden })}
             </Button>
           )}
@@ -317,16 +376,19 @@ export function ExecutionPane({
             const harnessChanged = !!previous && previous.harness_id !== turn.harness_id
             const errorText = turn.error_message ?? ''
             const errorCode = (turn.error_code ?? '').toUpperCase()
+            const failureKind = classifyRunFailure(errorText)
             const authLike = !!(errorText && (
-              ['AUTH_REQUIRED', 'HARNESS_UNAVAILABLE', 'RATE_LIMITED'].includes(errorCode)
-              || /auth|login|sign in|api key|not found|path|unavailable|rate limit/i.test(errorText)
+              ['AUTH_REQUIRED', 'HARNESS_UNAVAILABLE'].includes(errorCode)
+              || /auth|login|sign in|api key|not found|path|unavailable/i.test(errorText)
             ))
             const terminalLike = !!errorText && /git|worktree|merge|conflict|command/i.test(errorText)
             const stopped = isStoppedTurn(turn)
-            const canRetryPrompt = !!errorText && !stopped && !!turn.instruction?.trim() && composer.canStart && !composer.prompt.draft.text
-            const showAgents = authLike && !!onManageAgents
+            const canRetry = !!errorText && ['failed', 'interrupted'].includes(turn.state) && !!turn.instruction?.trim() &&
+              !!harness && composer.canStart && composer.editingQueuedId === null
+            const showAgents = (authLike || needsAgentSetup(failureKind)) && !!onManageAgents
             const showTerminal = terminalLike && desktop && !!onOpenTerminal
-            const showRecovery = !!errorText && (current || latest) && (showAgents || canRetryPrompt || showTerminal)
+            const showRecovery = !!errorText && (current || latest) && (showAgents || canRetry || showTerminal)
+            const displayError = displayRunFailure(errorText)
             const findState = find.stateForTurn(turn.run_id)
             return (
               <Fragment key={turn.run_id}>
@@ -364,30 +426,32 @@ export function ExecutionPane({
                       onOpenExternal={onOpenExternal}
                     />
                     {turn.error_message && (
-                      <p role={current ? 'alert' : undefined} className="mt-2 text-sm text-destructive" data-find-text="">
-                        {turn.error_message}
-                      </p>
-                    )}
-                    {showRecovery && (
-                      <div className="mt-2 flex flex-wrap items-center gap-2">
-                        {showAgents && onManageAgents && (
-                          <Button size="xs" variant="secondary" onClick={onManageAgents}>
-                            {t('error.openAgents')}
-                          </Button>
-                        )}
-                        {canRetryPrompt && (
-                          <Button
-                            size="xs"
-                            variant="secondary"
-                            onClick={() => composer.reusePrompt(turn.instruction)}
-                          >
-                            {t('error.retryPrompt')}
-                          </Button>
-                        )}
-                        {showTerminal && onOpenTerminal && (
-                          <Button size="xs" variant="ghost" onClick={() => onOpenTerminal(thread.workspace_path)}>
-                            <Terminal size={12}/> {t('error.openTerminal')}
-                          </Button>
+                      <div className="turn-error">
+                        <TriangleAlert size={13} className="turn-error-icon" aria-hidden="true"/>
+                        <TurnErrorBody
+                          text={displayError}
+                          alert={current}
+                          expandLabel={t('error.showFull')}
+                          collapseLabel={t('error.showLess')}
+                        />
+                        {showRecovery && (
+                          <div className="turn-error-actions">
+                            {canRetry && (
+                              <Button type="button" size="xs" variant="secondary" onClick={() => retryTurn(turn)}>
+                                <RotateCcw size={12}/> {t('error.retry')}
+                              </Button>
+                            )}
+                            {showAgents && onManageAgents && (
+                              <Button type="button" size="xs" variant="secondary" onClick={() => onManageAgents()}>
+                                {t('error.openAgents')}
+                              </Button>
+                            )}
+                            {showTerminal && onOpenTerminal && (
+                              <Button type="button" size="xs" variant="ghost" onClick={() => onOpenTerminal(thread.workspace_path)}>
+                                <Terminal size={12}/> {t('error.openTerminal')}
+                              </Button>
+                            )}
+                          </div>
                         )}
                       </div>
                     )}

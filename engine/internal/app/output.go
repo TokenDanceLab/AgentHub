@@ -205,6 +205,35 @@ func truncateRunes(text string, limit int) string {
 	return string(runes[:limit])
 }
 
+// boundItemText keeps durable item text valid UTF-8 and within the same byte
+// window as the run output tail so a streaming burst cannot grow memory or
+// storage without bound.
+func boundItemText(text string) (string, bool) {
+	text = strings.ToValidUTF8(text, "\uFFFD")
+	if len(text) <= maxRunOutput {
+		return text, false
+	}
+	cut := len(text) - maxRunOutput
+	for cut < len(text) && !utf8.RuneStart(text[cut]) {
+		cut++
+	}
+	return text[cut:], true
+}
+
+func (s *runSink) appendItemText(item *domain.RunItem, chunk, separator string) {
+	if chunk == "" {
+		return
+	}
+	if item.Text != "" && separator != "" {
+		chunk = separator + chunk
+	}
+	bounded, dropped := boundItemText(item.Text + chunk)
+	item.Text = bounded
+	if dropped {
+		s.truncated = true
+	}
+}
+
 func (s *runSink) redactPlanEntries(entries []domain.PlanEntry) []domain.PlanEntry {
 	if len(entries) == 0 {
 		return nil
@@ -276,7 +305,7 @@ func (s *runSink) flushItemStreamLocked(stream *proc.OutputFilter, itemID *strin
 	if !ok || idx >= len(s.items) {
 		return
 	}
-	s.items[idx].Text += rest
+	s.appendItemText(&s.items[idx], rest, "")
 	s.items[idx].FinishedAt = now
 	s.publishItemUpdateLocked(&s.items[idx], eventType)
 }
@@ -298,16 +327,20 @@ func (s *runSink) recordItemLocked(ev domain.TurnEvent) *domain.RunItem {
 				return nil
 			}
 			last := &s.items[len(s.items)-1]
-			last.Text += delta
+			s.appendItemText(last, delta, "")
 			last.FinishedAt = now
 			return last
 		}
 		delta := s.messageFilter.Chunk(ev.Delta, false)
+		if delta == "" {
+			return nil
+		}
 		s.itemCounter++
 		item := domain.RunItem{
 			RunID: s.runID, ItemID: "msg:" + strconv.Itoa(s.itemCounter),
-			Kind: domain.RunItemKindMessage, Text: delta, StartedAt: now, FinishedAt: now,
+			Kind: domain.RunItemKindMessage, StartedAt: now, FinishedAt: now,
 		}
+		s.appendItemText(&item, delta, "")
 		pushed := s.pushItemLocked(item)
 		s.messageItemID = pushed.ItemID
 		return pushed
@@ -316,6 +349,10 @@ func (s *runSink) recordItemLocked(ev domain.TurnEvent) *domain.RunItem {
 		if chunkText == "" {
 			return nil
 		}
+		separator := ""
+		if ev.Delta == "" {
+			separator = "\n"
+		}
 		if len(s.items) > 0 && s.items[len(s.items)-1].Kind == domain.RunItemKindReasoning &&
 			s.reasoningItemID == s.items[len(s.items)-1].ItemID {
 			chunk := s.reasoningFilter.Chunk(chunkText, false)
@@ -323,20 +360,20 @@ func (s *runSink) recordItemLocked(ev domain.TurnEvent) *domain.RunItem {
 				return nil
 			}
 			last := &s.items[len(s.items)-1]
-			if ev.Delta != "" {
-				last.Text += chunk
-			} else {
-				last.Text += "\n" + chunk
-			}
+			s.appendItemText(last, chunk, separator)
 			last.FinishedAt = now
 			return last
 		}
 		chunk := s.reasoningFilter.Chunk(chunkText, false)
+		if chunk == "" {
+			return nil
+		}
 		s.itemCounter++
 		item := domain.RunItem{
 			RunID: s.runID, ItemID: "reason:" + strconv.Itoa(s.itemCounter),
-			Kind: domain.RunItemKindReasoning, Text: chunk, StartedAt: now, FinishedAt: now,
+			Kind: domain.RunItemKindReasoning, StartedAt: now, FinishedAt: now,
 		}
+		s.appendItemText(&item, chunk, "")
 		pushed := s.pushItemLocked(item)
 		s.reasoningItemID = pushed.ItemID
 		return pushed

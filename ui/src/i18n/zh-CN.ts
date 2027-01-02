@@ -132,7 +132,9 @@ export const zhCN: MessageBundle = {
 
   // 可行动错误恢复
   'error.openAgents': '打开智能体设置',
-  'error.retryPrompt': '编辑并重试',
+  'error.retry': '重试',
+  'error.showFull': '展开完整错误',
+  'error.showLess': '收起',
   'error.openTerminal': '打开系统终端',
   'error.engineUnreachable': '无法连接本地引擎。',
   'notify.needsInput': '需要你的确认或回复',
@@ -462,6 +464,7 @@ export const zhCN: MessageBundle = {
   'runoutput.earlierLabel': '较早输出',
   'runoutput.runLabel': '运行输出',
   'runoutput.truncated': '较早的输出已被截断。',
+  'runoutput.truncatedFooter': '较早的输出已丢弃，仅保留本次运行的最新部分。',
   'runoutput.retry': '重试输出',
 
   // 文件与预览
