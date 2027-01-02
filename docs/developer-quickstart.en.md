@@ -6,19 +6,19 @@
 <a id="workbench-rc"></a>
 ## Download and Run a Release Archive
 
-Download the unsigned archive for your platform and `SHA256SUMS` from [v0.1.0-rc.2](https://github.com/TokenDanceLab/agenthub/releases/tag/v0.1.0-rc.2). Both archives include the web UI and licenses. You need Git on `PATH` and Go 1.22+ for the demo check. The packaged workbench runs without Node.js, pnpm or a separate database.
+Download the unsigned archive for your platform and `SHA256SUMS` from [v0.1.0-rc.3](https://github.com/TokenDanceLab/agenthub/releases/tag/v0.1.0-rc.3). Both archives include the web UI and licenses. You need Git on `PATH` and Go 1.22+ for the demo check. The packaged workbench runs without Node.js, pnpm or a separate database.
 
 Before extracting, compare the SHA-256 value with the matching line in `SHA256SUMS`. Run the command for your platform in the download directory.
 
 ```powershell
-(Get-FileHash ./agenthub-0.1.0-rc.2-windows-amd64.zip -Algorithm SHA256).Hash
+(Get-FileHash ./agenthub-0.1.0-rc.3-windows-amd64.zip -Algorithm SHA256).Hash
 ```
 
 ```sh
-sha256sum agenthub-0.1.0-rc.2-linux-amd64.tar.gz
+sha256sum agenthub-0.1.0-rc.3-linux-amd64.tar.gz
 ```
 
-| Platform | Offline demo in RC.2 | Your repository |
+| Platform | Offline demo in RC.3 | Your repository |
 |---|---|---|
 | Windows x64 | Open `agenthub-desktop.exe` and choose **Try offline demo** on the welcome screen; for the browser mode, run `agenthub.exe demo` in the extracted directory | Open `agenthub-desktop.exe` or use `agenthub.exe serve` as shown below |
 | Linux x64 | Run `./agenthub demo` in the extracted directory | Use `./agenthub serve` as shown below |
@@ -96,7 +96,7 @@ On desktop, click **Open folder** to authorize and open any folder via the nativ
 
 ### Try TokenDance Code
 
-[TokenDance Code](https://github.com/TokenDanceLab/tokendance-code) (`tokendance`) is the built-in first-party ACP runner (`tokendance-code`). When it is not installed, **Settings → Agents** offers **Download and install** for the official package (SHA-256 verified against `checksums.txt`, installed to `~/.tokendance/bin`; until the first official package is published only the source install entry is shown), or install it from source:
+[TokenDance Code](https://github.com/TokenDanceLab/tokendance-code) (`tokendance`) is the built-in first-party ACP runner (`tokendance-code`). When it is not installed, **Settings → Agents** offers **Download and install** for the official package (SHA-256 verified against `checksums.txt`, installed to `~/.tokendance/bin`; the official package has shipped since TokenDance Code v0.1.0), or install it from source:
 
 ```sh
 go install github.com/TokenDanceLab/tokendance-code/cmd/tokendance@latest

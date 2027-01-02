@@ -14,6 +14,13 @@ import (
 	sdk "github.com/coder/acp-go-sdk"
 )
 
+// Approval card display bounds. Paths and commands are redacted, then cut.
+const (
+	maxApprovalPathBytes    = 512
+	maxApprovalCmdBytes     = 240
+	maxApprovalSummaryBytes = 480
+)
+
 // truncateUTF8Bytes returns the longest prefix of s that fits in limit bytes
 // without splitting a UTF-8 rune.
 func truncateUTF8Bytes(s string, limit int) string {
@@ -37,8 +44,10 @@ type client struct {
 	abort   context.CancelCauseFunc
 	session atomic.Pointer[sdk.SessionId]
 	replies permissionReplies
-	// One client per prompt. Retain only announced edit paths, never file bodies.
-	edits pendingEdits
+	// One client per prompt. Tracks wire-ordered edit paths and display-only
+	// tool hints observed before permission requests. Never holds file bodies
+	// or participates in authorization.
+	pending pendingCalls
 
 	toolMu        sync.Mutex
 	seenCalls     map[sdk.ToolCallId]bool
@@ -87,6 +96,9 @@ func (c *client) relativeDisplayPaths(rawPaths []string) []string {
 		if c.sink != nil {
 			display = c.sink.Redact(display)
 		}
+		if len(display) > maxApprovalPathBytes {
+			display = truncateUTF8Bytes(display, maxApprovalPathBytes) + "…"
+		}
 		if _, dup := seen[display]; dup {
 			continue
 		}
@@ -99,26 +111,69 @@ func (c *client) relativeDisplayPaths(rawPaths []string) []string {
 	return out
 }
 
+// hintDisplayPaths adapts paths observed on an earlier tool_call update for
+// the approval card. Such a notification may name targets outside the
+// workspace, so these paths are redacted and bounded but never resolved or
+// used for classification. Multi-line or control-character paths are dropped.
+func (c *client) hintDisplayPaths(rawPaths []string) []string {
+	clean := make([]string, 0, len(rawPaths))
+	for _, p := range rawPaths {
+		if strings.ContainsFunc(p, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+			continue
+		}
+		clean = append(clean, p)
+	}
+	return c.relativeDisplayPaths(clean)
+}
+
+func approvalCommand(rawInput any) string {
+	m, ok := rawInput.(map[string]any)
+	if !ok {
+		return ""
+	}
+	for _, key := range []string{"command", "cmd", "command_line", "CommandLine"} {
+		if v, ok := m[key].(string); ok && strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
+}
+
+// approvalDisplayText redacts registered runtime secrets, then removes
+// credential-shaped command arguments and bounds the result. Tool names and
+// titles may embed a full command (for example "curl --token ..."), so every
+// display string goes through the same cleanup as the command field.
+func (c *client) approvalDisplayText(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	if c.sink != nil {
+		s = c.sink.Redact(s)
+	}
+	cleaned := sanitizeCommandForApproval(s)
+	if len(cleaned) > maxApprovalCmdBytes {
+		cleaned = truncateUTF8Bytes(cleaned, maxApprovalCmdBytes) + "…"
+	}
+	return cleaned
+}
+
+func (c *client) displayCommand(raw string) string {
+	return c.approvalDisplayText(raw)
+}
+
+func (c *client) displayTitle(raw string) string {
+	return c.approvalDisplayText(raw)
+}
+
 func (c *client) extractToolMetadata(rawInput any, locations []sdk.ToolCallLocation, content []sdk.ToolCallContent) (paths []string, cmd string) {
 	var rawPaths []string
 	if m, ok := rawInput.(map[string]any); ok {
 		if p, ok := harness.ActionPaths(m); ok {
 			rawPaths = append(rawPaths, p...)
 		}
-		for _, key := range []string{"command", "cmd", "command_line", "CommandLine"} {
-			if v, ok := m[key].(string); ok && strings.TrimSpace(v) != "" {
-				s := strings.TrimSpace(v)
-				if c.sink != nil {
-					s = c.sink.Redact(s)
-				}
-				cmd = sanitizeCommandForApproval(s)
-				if len(cmd) > 240 {
-					cmd = truncateUTF8Bytes(cmd, 240) + "…"
-				}
-				break
-			}
-		}
 	}
+	cmd = c.displayCommand(approvalCommand(rawInput))
 	for _, loc := range locations {
 		if loc.Path != "" {
 			rawPaths = append(rawPaths, loc.Path)

@@ -20,7 +20,8 @@ func (c *client) RequestPermission(ctx context.Context, p sdk.RequestPermissionR
 	if !c.bound(p.SessionId) {
 		return denied, nil
 	}
-	announced := c.edits.take(p.ToolCall.ToolCallId)
+	snap := c.pending.take(p.ToolCall.ToolCallId)
+	announced, hint, hasHint := snap.editPaths, snap.hint, snap.hasHint
 	if ctx.Err() != nil {
 		return denied, nil
 	}
@@ -40,6 +41,7 @@ func (c *client) RequestPermission(ctx context.Context, p sdk.RequestPermissionR
 		}
 	}
 	call := p.ToolCall
+	bare := call.Kind == nil && call.Title == nil && call.RawInput == nil && len(call.Locations) == 0 && call.Content == nil
 	raw, ok := call.RawInput.(map[string]any)
 	if !ok && call.RawInput != nil {
 		return denied, nil
@@ -111,7 +113,25 @@ func (c *client) RequestPermission(ctx context.Context, p sdk.RequestPermissionR
 	// cannot be misled by a benign display title.
 	displayCmd := ""
 	if rawCmd, ok := raw["command"].(string); ok && strings.TrimSpace(rawCmd) != "" {
-		displayCmd = sanitizeCommandForApproval(c.sink.Redact(rawCmd))
+		displayCmd = c.displayCommand(rawCmd)
+	}
+	// Some ACP bridges, such as DeepSeek Harness, send session/request_permission
+	// with only a toolCallId. Fill display-only context from the tool_call update
+	// observed earlier in wire order. The tier above stays classified from the
+	// request itself, so a prior notification can never relax authorization.
+	if bare && hasHint {
+		if title == "" {
+			title = hint.title
+		}
+		if kind == "" {
+			kind = string(hint.kind)
+		}
+		if len(paths) == 0 {
+			paths = c.hintDisplayPaths(hint.paths())
+		}
+		if displayCmd == "" && strings.TrimSpace(hint.command) != "" {
+			displayCmd = c.displayCommand(hint.command)
+		}
 	}
 	// Keep the authorization decision and the resolved target bound to the
 	// original input. Only display metadata crosses the persistence boundary.
@@ -127,13 +147,19 @@ func (c *client) RequestPermission(ctx context.Context, p sdk.RequestPermissionR
 	if err != nil {
 		return denied, nil
 	}
-	summary := cmp.Or(title, kind, "Unknown tool")
+	// The persisted summary is display text too: a bridge may put the full
+	// command in the title, so apply the same credential cleanup as the command.
+	displayTitle := c.displayTitle(title)
+	summary := cmp.Or(displayTitle, kind, "Unknown tool")
 	if displayCmd != "" {
-		if strings.TrimSpace(title) == "" || strings.TrimSpace(title) == displayCmd {
+		if displayTitle == "" || displayTitle == displayCmd {
 			summary = displayCmd
 		} else {
-			summary = title + " [cmd: " + displayCmd + "]"
+			summary = displayTitle + " [cmd: " + displayCmd + "]"
 		}
+	}
+	if len(summary) > maxApprovalSummaryBytes {
+		summary = truncateUTF8Bytes(summary, maxApprovalSummaryBytes) + "…"
 	}
 	var commandHash string
 	if tier == domain.PermissionTierT1 && strings.HasPrefix(scope, "command:") && displayCmd != "" {

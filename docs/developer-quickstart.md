@@ -6,19 +6,19 @@
 <a id="workbench-rc"></a>
 ## 下载与试用发行包
 
-前往 [v0.1.0-rc.2](https://github.com/TokenDanceLab/agenthub/releases/tag/v0.1.0-rc.2) 下载对应平台的压缩包与 `SHA256SUMS`。两包均未签名，已内嵌界面并附带许可文件。运行需要 `PATH` 中有 Git，演示检查需要 Go 1.22+。使用发行包无需安装 Node.js、pnpm 或外部数据库。
+前往 [v0.1.0-rc.3](https://github.com/TokenDanceLab/agenthub/releases/tag/v0.1.0-rc.3) 下载对应平台的压缩包与 `SHA256SUMS`。两包均未签名，已内嵌界面并附带许可文件。运行需要 `PATH` 中有 Git，演示检查需要 Go 1.22+。使用发行包无需安装 Node.js、pnpm 或外部数据库。
 
 在下载目录运行对应平台的命令，确认 SHA-256 与 `SHA256SUMS` 中同名条目一致后再解压。
 
 ```powershell
-(Get-FileHash ./agenthub-0.1.0-rc.2-windows-amd64.zip -Algorithm SHA256).Hash
+(Get-FileHash ./agenthub-0.1.0-rc.3-windows-amd64.zip -Algorithm SHA256).Hash
 ```
 
 ```sh
-sha256sum agenthub-0.1.0-rc.2-linux-amd64.tar.gz
+sha256sum agenthub-0.1.0-rc.3-linux-amd64.tar.gz
 ```
 
-| 平台 | RC.2 离线演示 | 使用自己的仓库 |
+| 平台 | RC.3 离线演示 | 使用自己的仓库 |
 |---|---|---|
 | Windows x64 | 打开 `agenthub-desktop.exe`，在欢迎页点 **Try offline demo**；浏览器模式在解压目录运行 `agenthub.exe demo` | 打开 `agenthub-desktop.exe`，或按下文运行 `agenthub.exe serve` |
 | Linux x64 | 在解压目录运行 `./agenthub demo` | 按下文运行 `./agenthub serve` |
@@ -96,7 +96,7 @@ go run ./shell
 
 ### 试用 TokenDance Code
 
-[TokenDance Code](https://github.com/TokenDanceLab/tokendance-code)（`tokendance`）是内置的官方第一方 ACP 运行器（`tokendance-code`）。未安装时可在 **Settings → Agents** 点击「下载并安装」获取官方安装包（核对 `checksums.txt` 中的 SHA-256 后安装到 `~/.tokendance/bin`；首个正式包发布前仅显示源码安装入口），或直接源码安装：
+[TokenDance Code](https://github.com/TokenDanceLab/tokendance-code)（`tokendance`）是内置的官方第一方 ACP 运行器（`tokendance-code`）。未安装时可在 **Settings → Agents** 点击「下载并安装」获取官方安装包（核对 `checksums.txt` 中的 SHA-256 后安装到 `~/.tokendance/bin`；官方安装包已随 TokenDance Code v0.1.0 发布），或直接源码安装：
 
 ```sh
 go install github.com/TokenDanceLab/tokendance-code/cmd/tokendance@latest
