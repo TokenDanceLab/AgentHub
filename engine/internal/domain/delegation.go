@@ -40,6 +40,7 @@ type DelegateTaskInput struct {
 	Isolation       string      `json:"isolation,omitempty"`
 	TargetBranch    string      `json:"target_branch,omitempty"`
 	RuntimeMode     RuntimeMode `json:"runtime_mode,omitempty"`
+	AutoWakeup      bool        `json:"auto_wakeup,omitempty"`
 }
 
 type DelegateTaskResult struct {
@@ -71,6 +72,23 @@ type SendToThreadResult struct {
 	Delivery DeliveryKind `json:"delivery"`
 	Run      *Run         `json:"run,omitempty"`
 	Queued   *QueuedTurn  `json:"queued,omitempty"`
+}
+
+type RollupDelegationsInput struct {
+	ParentThreadID string   `json:"parent_thread_id,omitempty"`
+	ChildThreadIDs []string `json:"child_thread_ids,omitempty"`
+	AutoDeliver    string   `json:"auto_deliver,omitempty"` // "" | "draft" | "queue" | "auto"
+}
+
+type RollupDelegationsResult struct {
+	ParentThreadID string       `json:"parent_thread_id"`
+	IncludedCount  int          `json:"included_count"`
+	PendingCount   int          `json:"pending_count"`
+	Summary        string       `json:"summary"`
+	ContextRefs    []ContextRef `json:"context_refs"`
+	Delivery       DeliveryKind `json:"delivery,omitempty"`
+	Run            *Run         `json:"run,omitempty"`
+	Queued         *QueuedTurn  `json:"queued,omitempty"`
 }
 
 // RuntimeModeRank orders runtime modes for narrowing-only checks. Invalid or

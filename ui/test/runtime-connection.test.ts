@@ -109,6 +109,7 @@ describe('Multi-environment client runtime & connection supervisor', () => {
       'delivery.committed',
       'thread.queue_updated',
       'thread.updated',
+      'thread.delegation_settled',
     ]
     for (const eventType of threadEvents) {
       expect(

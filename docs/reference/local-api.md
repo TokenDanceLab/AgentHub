@@ -65,8 +65,9 @@ GET 不带正文。JSON 正文最多 1 MiB，提交单个对象，拒绝未知�
 | `POST /api/v1/threads/{id}/runs` | `harness_id`、`instruction`、`model?`、`reasoning_effort?`、`resume_session?`（同一运行器优先原生续接；换运行器或分叉线程首轮自动注入有界脱敏 `<session_handoff>` / `<forked_context>`；传 `false` 清空上下文）、`runtime_mode?`、`context_refs?`（同项目线程/轮次引用，单轮最多注入 4 条有界脱敏上下文，跨项目返回 403） | 202 `Run` |
 | `POST /api/v1/threads/{id}/fork` | `after_run_id?`（默认最新终态 Agent 轮次，在途返回 409）、`title?`、`env_mode?`、`target_branch?`、`model?`、`reasoning_effort?`、`runtime_mode?`；仅记录谱系不复制历史 Run | 201 `{"thread": Thread}` |
 | `POST /api/v1/threads/{id}/merge-back` | `target_thread_id?`（默认 `parent_thread_id`，跨项目返回 403）、`run_id?`；提炼源线程精简脱敏结论返回可预填至目标线程的 `ContextRef` | 200 `MergeBackResult` |
-| `POST /api/v1/threads/{id}/delegate` | `task`、`title?`、`harness_id?`、`model?`、`reasoning_effort?`、`isolation?`（`shared` / `worktree`）、`target_branch?`、`runtime_mode?`（只缩不扩，越权 403；深度 ≤ 2、活跃子任务 ≤ 8；子运行零父历史隔离） | 201 `{"thread": Thread, "run": Run}` |
+| `POST /api/v1/threads/{id}/delegate` | `task`、`title?`、`harness_id?`、`model?`、`reasoning_effort?`、`isolation?`（`shared` / `worktree`）、`target_branch?`、`runtime_mode?`（只缩不扩，越权 403；深度 ≤ 2、活跃子任务 ≤ 8；子运行零父历史隔离）、`auto_wakeup?`（布尔，默认 `false`；为 `true` 时在该父线程挂载一次性自动唤醒，待全部已武装子任务收敛后仅触发一次，经 `SendToThread` 的 `auto` 模式回传汇总，并在父线程广播 `thread.delegation_settled`） | 201 `{"thread": Thread, "run": Run}` |
 | `GET /api/v1/threads/{id}/children` | 空，列出直接委派子线程的 `work_state`（`working`/`waiting_interaction`/`result_available`/`failed`/`cancelled`/`idle`）、脱敏摘要与触碰文件 | 200 `{"children": DelegationSummary[]}` |
+| `POST /api/v1/threads/{id}/children/rollup` | `child_thread_ids?`（缺省汇总该线程全部直接委派子线程）、`auto_deliver?`（`draft` / `queue` / `auto`，默认 `draft`） | 200 `{"parent_thread_id", "included_count", "pending_count", "summary", "context_refs", "delivery?", "run?", "queued?"}`；`summary` 经脱敏且有界（≤ 4,000 runes），`context_refs` 最多收录 4 条已完成子线程引用（`ContextRef`）；`draft` 仅返回汇总与引用、不启动或入队父线程轮次，`queue` / `auto` 沿用 `SendToThread` 投递语义，成功后返回 `delivery`（`started` / `queued`）及对应 `run?` / `queued?` |
 | `POST /api/v1/threads/{id}/send` | `instruction`、`mode?`（`auto` 空闲直启/繁忙入队，或 `queue`）、`harness_id?`、`model?`、`reasoning_effort?`、`runtime_mode?`（只缩不扩）、`resume_session?`、`context_refs?` | 201 `SendToThreadResult` |
 | `POST /api/v1/threads/{id}/cancel-tree` | 空，取消当前线程及全部活跃委派后代线程的在途 Run | 200 `{"cancelled_runs": number}` |
 | `POST /api/v1/threads/{id}/queue` | `harness_id`、`instruction`、`model?`、`reasoning_effort?`、`resume_session?`、`runtime_mode?`、`context_refs?`（入队校验并随队列持久化至派发） | 201 `QueuedTurn` |
@@ -155,7 +156,7 @@ GET 不带正文。JSON 正文最多 1 MiB，提交单个对象，拒绝未知�
 
 ## SSE 与输出补读
 
-[事件流](../../engine/internal/server/sse.go)先发送 `: connected`，默认每 15 秒发送 `: keepalive`。业务帧以 `event: change`、`event: delta` 或 `event: reset` 标识，`data` 为含 `kind`、`event_type` 和可选 `seq`、`thread_id`、`run_id`、`summary` 的 JSON 对象。`change` 与 `reset` 帧在 `seq > 0` 时附带 `id: <seq>`（供浏览器 `EventSource` 自动记录 `Last-Event-ID`）；`delta` 帧不写 `id:`，其 `seq` 仅在单个 Run 内递增。
+[事件流](../../engine/internal/server/sse.go)先发送 `: connected`，默认每 15 秒发送 `: keepalive`。业务帧以 `event: change`、`event: delta` 或 `event: reset` 标识，`data` 为含 `kind`、`event_type` 和可选 `seq`、`thread_id`、`run_id`、`summary` 的 JSON 对象。`change` 与 `reset` 帧在 `seq > 0` 时附带 `id: <seq>`（供浏览器 `EventSource` 自动记录 `Last-Event-ID`）；`delta` 帧不写 `id:`，其 `seq` 仅在单个 Run 内递增。带 `auto_wakeup: true` 委派的全部已武装子任务收敛且自动唤醒完成投递后，引擎在父线程广播 `change` 事件 `thread.delegation_settled`（`thread_id` 为父线程 ID），客户端收到后刷新父线程的委派条与详情。
 
 - **游标回放与 `reset`**：连接时优先读取查询参数 `?since=<seq>`（非负十进制整数，非法或负值在写出 SSE 响应头前返回 400 `INVALID_REQUEST`），否则回退读取请求头 `Last-Event-ID`（格式非法时忽略并视为 `0`）。当 `since > 0` 时，服务端先建立实时订阅再查询持久事件表，按 `seq` 升序回放遗漏的 `change` 事件并对重叠的实时 `change` 去重；最多回放 200 条。若 `since` 高于当前最新持久 `seq`（例如数据库重建）或遗漏事件超过 200 条，服务端下发 `event: reset`（`seq` 为当前最新持久序号，`summary` 为 `"cursor_ahead"` 或 `"replay_window_exceeded"`），随后继续推送新事件。
 

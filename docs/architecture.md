@@ -33,6 +33,8 @@ engine/embedded (composition root; assembles app on demand)
 
 `engine/embedded` 是唯一的组合根。启动时它加载内置与自定义运行器配置、锁定数据目录、恢复已授权项目与自定义工作树目录，完成启动对账后才开放回环服务。`agenthub serve` 与桌面宿主各自创建实例；同一数据目录同时只能有一个实例持有锁。
 
+TokenDance 三层栈的边界：L0 `TokenDance Agent SDK`（`agent-sdk-go`）→ L1 `TokenDance Code`（`tokendance-code`，CLI/ACP）→ L2 AgentHub（中立多 Agent 工作台）；AgentHub 只通过标准进程隔离 ACP 缝隙（`tokendance acp`）接入 `TokenDance Code`，与内部 Go 包零耦合。
+
 ## 一次任务的执行流
 
 1. **打开工作区。** 已授权目录（桌面端经系统目录选择器授权，浏览器端经 `--allow` 授权）可注册为 `Project`：普通文件夹、单个 Git 仓库、多仓父目录或受管 Scratch 临时区。文件树搜索与预览对所有目录可用；Git 能力由适配器按目录状态动态探测。

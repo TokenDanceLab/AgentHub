@@ -465,3 +465,53 @@ func TestSearchEndpoint(t *testing.T) {
 	svc.searchErr = domain.NewError(domain.ErrCodeInvalidRequest, "search query too long")
 	l.do(t, l.cli(t, "GET", "/api/v1/search?q=too-long", ""), 400, "INVALID_REQUEST")
 }
+
+func TestRollupDelegationEndpoint(t *testing.T) {
+	var rollupIn domain.RollupDelegationsInput
+	svc := &fakeService{
+		rollupInput: &rollupIn,
+		rollupResult: &domain.RollupDelegationsResult{
+			ParentThreadID: "t1",
+			IncludedCount:  2,
+			PendingCount:   1,
+			Summary:        "## Delegated tasks rollup\nSettled: 2 | Pending: 1",
+			ContextRefs:    []domain.ContextRef{{Kind: "turn", ThreadID: "c1", RunID: "r1", Title: "Child 1", Excerpt: "done"}},
+			Delivery:       domain.DeliveryQueued,
+			Queued:         &domain.QueuedTurn{QueueID: "q1", ThreadID: "t1", Instruction: "rollup"},
+		},
+	}
+	l := start(t, svc, Options{})
+
+	// Empty body is valid and defaults to an undelivered rollup.
+	res, raw := l.do(t, l.cli(t, "POST", "/api/v1/threads/t1/children/rollup", ""), 200, "")
+	if res.Header.Get("Content-Type") != "application/json" {
+		t.Fatalf("rollup content-type = %q", res.Header.Get("Content-Type"))
+	}
+	if rollupIn.ParentThreadID != "t1" || len(rollupIn.ChildThreadIDs) != 0 || rollupIn.AutoDeliver != "" {
+		t.Fatalf("rollup input = %+v", rollupIn)
+	}
+	var got domain.RollupDelegationsResult
+	if err := json.Unmarshal([]byte(raw), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.ParentThreadID != "t1" || got.IncludedCount != 2 || got.PendingCount != 1 || len(got.ContextRefs) != 1 ||
+		got.Delivery != domain.DeliveryQueued || got.Queued == nil || got.Queued.QueueID != "q1" {
+		t.Fatalf("rollup payload = %s", raw)
+	}
+
+	// Explicit filter and delivery decode into the service input.
+	l.do(t, l.cli(t, "POST", "/api/v1/threads/t1/children/rollup", `{"child_thread_ids":["c1","c2"],"auto_deliver":"auto"}`), 200, "")
+	if rollupIn.ParentThreadID != "t1" || len(rollupIn.ChildThreadIDs) != 2 || rollupIn.ChildThreadIDs[0] != "c1" || rollupIn.AutoDeliver != "auto" {
+		t.Fatalf("rollup input with filter = %+v", rollupIn)
+	}
+
+	l.do(t, l.cli(t, "POST", "/api/v1/threads/t1/children/rollup", `{"parent_thread_id":"other"}`), 400, "INVALID_REQUEST")
+	l.do(t, l.cli(t, "POST", "/api/v1/threads/t1/children/rollup", `{"unknown":true}`), 400, "INVALID_REQUEST")
+	l.do(t, l.cli(t, "POST", "/api/v1/threads/t1/children/rollup", "[]"), 400, "INVALID_REQUEST")
+	l.do(t, l.request(t, "POST", "/api/v1/threads/t1/children/rollup", "{}"), 401, "UNAUTHORIZED")
+
+	svc.rollupErr = domain.NewError(domain.ErrCodeInvalidRequest, "no settled delegated tasks to deliver")
+	l.do(t, l.cli(t, "POST", "/api/v1/threads/t1/children/rollup", `{"auto_deliver":"auto"}`), 400, "INVALID_REQUEST")
+	svc.rollupErr = domain.NewError(domain.ErrCodeNotFound, "thread not found")
+	l.do(t, l.cli(t, "POST", "/api/v1/threads/missing/children/rollup", `{}`), 404, "NOT_FOUND")
+}

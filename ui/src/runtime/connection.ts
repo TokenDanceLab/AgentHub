@@ -34,6 +34,7 @@ const THREAD_SCOPED_EVENT_PREFIXES = [
 const THREAD_SCOPED_EXACT_EVENTS = new Set([
   'thread.queue_updated',
   'thread.updated',
+  'thread.delegation_settled',
 ])
 
 function isThreadScopedEventType(eventType: string): boolean {

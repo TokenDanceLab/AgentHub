@@ -58,6 +58,7 @@ var collabTools = []tool{
 				"model":        {"type": "string", "description": "Optional model ID."},
 				"isolation":    {"type": "string", "enum": []string{"shared", "worktree"}, "description": "Workspace isolation. shared (default) runs in the project workspace; worktree requires a Git repository with commits."},
 				"runtime_mode": {"type": "string", "enum": []string{"supervised", "auto_edit", "full_access"}, "description": "Optional runtime mode ceiling; cannot exceed the caller thread's runtime mode."},
+				"auto_wakeup":  {"type": "boolean", "description": "Opt-in: when all delegated children converge, automatically wake this thread with a bounded rollup."},
 			},
 			Required: []string{"task"},
 		},
@@ -123,7 +124,7 @@ type collabToolSpec struct {
 var collabArgSpecs = map[string]collabToolSpec{
 	"list_agents": {allowed: map[string]string{}},
 	"delegate_task": {
-		allowed:  map[string]string{"task": "string", "title": "string", "harness_id": "string", "model": "string", "isolation": "string", "runtime_mode": "string"},
+		allowed:  map[string]string{"task": "string", "title": "string", "harness_id": "string", "model": "string", "isolation": "string", "runtime_mode": "string", "auto_wakeup": "boolean"},
 		required: []string{"task"},
 	},
 	"task_status": {
@@ -530,6 +531,7 @@ func (s *CollabServer) delegatedChild(ctx context.Context, args map[string]jsont
 }
 
 func (s *CollabServer) delegateTask(ctx context.Context, args map[string]jsontext.Value) (any, error) {
+	autoWakeup, _ := argBool(args, "auto_wakeup")
 	in := domain.DelegateTaskInput{
 		ParentThreadID: s.threadID,
 		Task:           argString(args, "task"),
@@ -538,6 +540,7 @@ func (s *CollabServer) delegateTask(ctx context.Context, args map[string]jsontex
 		Model:          argString(args, "model"),
 		Isolation:      argString(args, "isolation"),
 		RuntimeMode:    domain.RuntimeMode(argString(args, "runtime_mode")),
+		AutoWakeup:     autoWakeup,
 	}
 	result, err := s.client.DelegateTask(ctx, in)
 	if err != nil {

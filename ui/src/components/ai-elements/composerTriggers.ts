@@ -126,6 +126,15 @@ export function addContextRef(refs: ContextRef[] | undefined, ref: ContextRef): 
   return [...list, ref]
 }
 
+export function addContextRefs(
+  refs: ContextRef[] | undefined,
+  incoming: readonly ContextRef[],
+): ContextRef[] | undefined {
+  let next = refs
+  for (const ref of incoming) next = addContextRef(next, ref)
+  return next
+}
+
 export function removeContextRef(refs: ContextRef[] | undefined, key: string): ContextRef[] {
   return (refs ?? []).filter(ref => contextRefKey(ref) !== key)
 }

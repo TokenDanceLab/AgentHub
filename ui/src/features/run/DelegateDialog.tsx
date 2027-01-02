@@ -52,6 +52,7 @@ export function DelegateDialog({
   const agentId = useId()
   const taskId = useId()
   const workspaceLabelId = useId()
+  const autoWakeupId = useId()
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const inFlight = useRef(false)
   const options = useMemo(
@@ -65,6 +66,7 @@ export function DelegateDialog({
   const [harnessId, setHarnessId] = useState(preferredHarnessId)
   const [task, setTask] = useState('')
   const [isolation, setIsolation] = useState<'shared' | 'worktree'>('shared')
+  const [autoWakeup, setAutoWakeup] = useState(false)
   const [submitting, setSubmitting] = useState(false)
 
   useEffect(() => {
@@ -72,6 +74,7 @@ export function DelegateDialog({
     setHarnessId(preferredHarnessId)
     setTask('')
     setIsolation('shared')
+    setAutoWakeup(false)
     setSubmitting(false)
     inFlight.current = false
   }, [open, preferredHarnessId])
@@ -86,6 +89,7 @@ export function DelegateDialog({
         task: trimmed,
         harness_id: harnessId,
         ...(isGitRepo ? { isolation } : {}),
+        auto_wakeup: autoWakeup || undefined,
       })
       setTask('')
       onDelegated(result)
@@ -187,6 +191,17 @@ export function DelegateDialog({
                 </div>
               </div>
             )}
+
+            <label className="delegate-opt-in" htmlFor={autoWakeupId}>
+              <input
+                id={autoWakeupId}
+                type="checkbox"
+                checked={autoWakeup}
+                disabled={submitting}
+                onChange={event => setAutoWakeup(event.target.checked)}
+              />
+              <span>{t('delegate.autoWakeup')}</span>
+            </label>
           </div>
 
           <DialogFooter>

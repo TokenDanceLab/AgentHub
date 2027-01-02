@@ -219,6 +219,11 @@ func (s *Service) executeAgentRun(ctx context.Context, thread domain.Thread, run
 	if saved && next.State == domain.RunStateCompleted && next.ResourceState == domain.ResourceStateQuiescent {
 		s.dispatchNextQueued(thread.ThreadID)
 	}
+	if saved && next.State.IsTerminal() {
+		settleCtx, settleCancel := context.WithTimeout(context.Background(), wakeupCheckTimeout)
+		s.onDelegatedChildSettled(settleCtx, thread, run)
+		settleCancel()
+	}
 }
 
 func failCapture(next *domain.Run, cause error) {

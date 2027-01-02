@@ -252,6 +252,7 @@ type EngineService interface {
 	MergeBackContext(ctx context.Context, in MergeBackInput) (MergeBackResult, error)
 	DelegateTask(ctx context.Context, in DelegateTaskInput) (DelegateTaskResult, error)
 	ListChildDelegations(ctx context.Context, parentThreadID string) ([]DelegationSummary, error)
+	RollupChildDelegations(ctx context.Context, in RollupDelegationsInput) (RollupDelegationsResult, error)
 	GetDelegationStatus(ctx context.Context, childThreadID string) (DelegationSummary, error)
 	SendToThread(ctx context.Context, in SendToThreadInput) (SendToThreadResult, error)
 	CancelThreadTree(ctx context.Context, threadID string) (int, error)

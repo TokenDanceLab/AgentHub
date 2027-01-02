@@ -4,7 +4,8 @@ import type {
   Check, ContextRef, CreateThreadInput, DecideInteractionOptions, DelegateTaskInput, DelegateTaskResult,
   DelegationSummary, Delivery, EngineSnapshot, EnvironmentMeta, EnvironmentSettings, ForkThreadInput,
   HarnessProbeResult, HealthStatus, HistorySearchResult, Interaction, InteractionDecision, LiveDiffResult,
-  MergeBackInput, MergeBackResult, Mode, Project, QueuedTurn, Revision, RevisionDiff, Run, RunOutputPage,
+  MergeBackInput, MergeBackResult, Mode, Project, QueuedTurn, Revision, RevisionDiff, RollupDelegationsInput,
+  RollupDelegationsResult, Run, RunOutputPage,
   RuntimeMode, SendToThreadInput, SendToThreadResult, SkillSummary, Thread, ThreadDetail, ThreadTranscript,
   UpdateProjectInput, UpdateThreadInput, WorkspaceAttachment, WorkspaceFilePreview, WorkspaceFilesResult,
 } from '@/types/protocol'
@@ -178,6 +179,11 @@ export function createEngineClient(getConfig: () => Readonly<TransportConfig>) {
       request<DelegateTaskResult>('threads/' + enc(parentThreadId) + '/delegate', { body: input }),
     listChildDelegations: (parentThreadId: string, signal?: AbortSignal) =>
       request<{ children: DelegationSummary[] }>('threads/' + enc(parentThreadId) + '/children', { signal }),
+    rollupChildDelegations: (parentThreadId: string, input?: RollupDelegationsInput) =>
+      request<RollupDelegationsResult>('threads/' + enc(parentThreadId) + '/children/rollup', {
+        method: 'POST',
+        body: input ?? {},
+      }),
     sendToThread: (threadId: string, input: SendToThreadInput) =>
       request<SendToThreadResult>('threads/' + enc(threadId) + '/send', { body: input }),
     cancelThreadTree: (threadId: string) =>
