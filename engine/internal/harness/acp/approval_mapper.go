@@ -21,6 +21,7 @@ func (c *client) RequestPermission(ctx context.Context, p sdk.RequestPermissionR
 		return denied, nil
 	}
 	announced := c.edits.take(p.ToolCall.ToolCallId)
+	hint, hasHint := c.hints.take(p.ToolCall.ToolCallId)
 	if ctx.Err() != nil {
 		return denied, nil
 	}
@@ -40,6 +41,7 @@ func (c *client) RequestPermission(ctx context.Context, p sdk.RequestPermissionR
 		}
 	}
 	call := p.ToolCall
+	bare := call.Kind == nil && call.Title == nil && call.RawInput == nil && len(call.Locations) == 0 && call.Content == nil
 	raw, ok := call.RawInput.(map[string]any)
 	if !ok && call.RawInput != nil {
 		return denied, nil
@@ -111,7 +113,25 @@ func (c *client) RequestPermission(ctx context.Context, p sdk.RequestPermissionR
 	// cannot be misled by a benign display title.
 	displayCmd := ""
 	if rawCmd, ok := raw["command"].(string); ok && strings.TrimSpace(rawCmd) != "" {
-		displayCmd = sanitizeCommandForApproval(c.sink.Redact(rawCmd))
+		displayCmd = c.displayCommand(rawCmd)
+	}
+	// Some ACP bridges, such as DeepSeek Harness, send session/request_permission
+	// with only a toolCallId. Fill display-only context from the tool_call update
+	// observed earlier in wire order. The tier above stays classified from the
+	// request itself, so a prior notification can never relax authorization.
+	if bare && hasHint {
+		if title == "" {
+			title = hint.title
+		}
+		if kind == "" {
+			kind = string(hint.kind)
+		}
+		if len(paths) == 0 {
+			paths = c.hintDisplayPaths(hint.rawPaths)
+		}
+		if displayCmd == "" && strings.TrimSpace(hint.command) != "" {
+			displayCmd = c.displayCommand(hint.command)
+		}
 	}
 	// Keep the authorization decision and the resolved target bound to the
 	// original input. Only display metadata crosses the persistence boundary.

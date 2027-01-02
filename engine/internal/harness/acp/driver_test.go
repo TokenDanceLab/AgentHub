@@ -398,6 +398,23 @@ func (a *agent) Prompt(ctx context.Context, p sdk.PromptRequest) (sdk.PromptResp
 		send(sdk.UpdateAgentMessageText(string(encoded)))
 		return sdk.PromptResponse{StopReason: sdk.StopReasonEndTurn}, nil
 	}
+	if strings.HasPrefix(mode, "bare-permission") {
+		if mode == "bare-permission" {
+			send(sdk.StartToolCall("call-bare", "write", sdk.WithStartKind(sdk.ToolKindOther), sdk.WithStartStatus(sdk.ToolCallStatusInProgress), sdk.WithStartRawInput(map[string]any{"file_path": "src/new.txt", "content": "fixture-secret body"})))
+		}
+		reply, err := a.conn.RequestPermission(ctx, sdk.RequestPermissionRequest{
+			SessionId: p.SessionId, ToolCall: sdk.ToolCallUpdate{ToolCallId: "call-bare"},
+			Options: []sdk.PermissionOption{{Kind: sdk.PermissionOptionKindAllowOnce, Name: "Allow once", OptionId: "once"}},
+		})
+		if err != nil {
+			return sdk.PromptResponse{}, err
+		}
+		if reply.Outcome.Selected != nil {
+			send(sdk.UpdateAgentMessageText(string(reply.Outcome.Selected.OptionId)))
+		}
+		send(sdk.UpdateToolCall("call-bare", sdk.WithUpdateStatus(sdk.ToolCallStatusCompleted)))
+		return sdk.PromptResponse{StopReason: sdk.StopReasonEndTurn}, nil
+	}
 	send(sdk.UpdateAgentMessageText(mode))
 	if mode == "native-signals" {
 		send(sdk.SessionUpdate{Plan: &sdk.SessionUpdatePlan{Entries: []sdk.PlanEntry{

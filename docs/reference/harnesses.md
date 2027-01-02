@@ -102,4 +102,6 @@ AgentHub 用 Profile 描述如何启动本机运行器，用驱动处理协议�
 
 [ACP 客户端](../../engine/internal/harness/acp/client.go)在分级前收集本次权限请求中 `toolCall.rawInput`、`toolCall.locations` 和 `toolCall.content` 内的路径。即使原始参数中没有路径，只要请求自身的 diff 指向工作树内的文件，且符合写入规则，编辑操作就可以归为 T1。若路径仅来自同一工具调用先前的通知，经校验后可供界面展示，编辑请求仍为 T2，不能据此授予本轮权限。
 
+部分 ACP 桥接（如 DeepSeek Harness）的 `session/request_permission` 只带 `toolCallId` 和选项，不带工具类型、标题或路径。引擎按 `toolCallId` 关联该请求之前在线路上收到的 `tool_call` 更新，用其工具标题、类型、动作路径和命令补全审批卡摘要、目标路径与脱敏后的命令；这些元数据只用于展示（路径与命令脱敏并限长，含控制字符的路径丢弃，不保留文件正文或原始参数对象），权限分级仍只依据请求本身，先前通知不会把请求放宽为 T1 或 T0。没有可关联的先前更新时保持通用的 `Unknown tool` 展示。
+
 ACP 权限请求有效期为 5 分钟。取消、过期或已结束的请求不能重复决定。重启后待决项会被拒绝。允许工具执行与[批准修订交付](../architecture/delivery.md)是两次独立决定。
