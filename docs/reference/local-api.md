@@ -44,7 +44,7 @@ GET 不带正文。JSON 正文最多 1 MiB，提交单个对象，拒绝未知�
 | `GET /api/v1/projects/{id}/attachments/{name}` | 安全读取该项目已上传的附件原始字节流。 |
 | `GET /api/v1/revisions/{id}/diff` | 读取已冻结修订 Diff。可传 `content_digest` 核对身份，支持 `cursor` 翻页。 |
 | `GET /api/v1/runs/{id}/output` | 返回单个 Run 的输出窗口（含 `content` 与结构化 `items`），支持 `cursor`。未知 Run 返回 404。 |
-| `GET /api/v1/events` | `text/event-stream`。收到 `change` 后重新读取快照。 |
+| `GET /api/v1/events` | `text/event-stream`。支持 `?since=<seq>` 或 `Last-Event-ID` 补读遗漏事件；`change` 与 `reset` 帧附带 `id: <seq>`，超出回放窗口或游标超前时下发 `event: reset`。 |
 
 ## 项目、线程与执行
 
@@ -154,9 +154,11 @@ GET 不带正文。JSON 正文最多 1 MiB，提交单个对象，拒绝未知�
 
 ## SSE 与输出补读
 
-[事件流](../../engine/internal/server/sse.go)先发送 `: connected`，默认每 15 秒发送 `: keepalive`。业务帧以 `event: change` 或 `event: delta` 标识，`data` 为含 `kind`、`event_type` 和可选 `thread_id`、`run_id` 的 JSON 对象。订阅队列满时可能丢帧，当前没有基于 `Last-Event-ID` 的历史回放；按线程的增量刷新与 `since` / `reset` 补读是 RFC-008 Phase A 的未完成项。
+[事件流](../../engine/internal/server/sse.go)先发送 `: connected`，默认每 15 秒发送 `: keepalive`。业务帧以 `event: change`、`event: delta` 或 `event: reset` 标识，`data` 为含 `kind`、`event_type` 和可选 `seq`、`thread_id`、`run_id`、`summary` 的 JSON 对象。`change` 与 `reset` 帧在 `seq > 0` 时附带 `id: <seq>`（供浏览器 `EventSource` 自动记录 `Last-Event-ID`）；`delta` 帧不写 `id:`，其 `seq` 仅在单个 Run 内递增。
 
-1. 建立订阅后读取快照，收到 `change` 或重连时刷新，丢弃旧选择的迟到响应。当前 `change` 会使前端重读完整 `/api/v1/snapshot`。快照 `seq` 是持久事件水位，不能充当输出游标。
+- **游标回放与 `reset`**：连接时优先读取查询参数 `?since=<seq>`（非负十进制整数，非法或负值在写出 SSE 响应头前返回 400 `INVALID_REQUEST`），否则回退读取请求头 `Last-Event-ID`（格式非法时忽略并视为 `0`）。当 `since > 0` 时，服务端先建立实时订阅再查询持久事件表，按 `seq` 升序回放遗漏的 `change` 事件并对重叠的实时 `change` 去重；最多回放 200 条。若 `since` 高于当前最新持久 `seq`（例如数据库重建）或遗漏事件超过 200 条，服务端下发 `event: reset`（`seq` 为当前最新持久序号，`summary` 为 `"cursor_ahead"` 或 `"replay_window_exceeded"`），随后继续推送新事件。
+
+1. 建立订阅后读取快照，收到 `change` 或 `reset` 后刷新受影响状态（`reset` 或 `events.overflow` 需回退全量读取 `/api/v1/snapshot`），丢弃旧选择的迟到响应。快照 `seq` 是持久事件水位，不能充当输出游标。
 2. `delta` 事件的 `seq` 在每个 Run 内递增。发现缺口或重连时用 `GET /api/v1/runs/{id}/output?cursor=<最后连续序号>` 补读运行中的任务。
 3. Run 进入终态时，不带游标重读 `output`，以持久化窗口替换实时文本，确保不丢失尾帧。
 4. [输出窗口](../../engine/internal/app/output.go)保留最近 256 KiB 有效 UTF-8 与运行中最近 1,024 帧边界。无游标或 `reset: true` 时替换窗口，否则追加。

@@ -6,7 +6,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
+
+	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
 )
 
 func (s *Server) events(w http.ResponseWriter, r *http.Request) {
@@ -14,6 +18,20 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		return
 	}
+	var since int64
+	if raw := r.URL.Query().Get("since"); raw != "" {
+		n, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || n < 0 {
+			reject(w, domain.ErrCodeInvalidRequest)
+			return
+		}
+		since = n
+	} else if raw := strings.TrimSpace(r.Header.Get("Last-Event-ID")); raw != "" {
+		if n, err := strconv.ParseInt(raw, 10, 64); err == nil && n >= 0 {
+			since = n
+		}
+	}
+
 	ctl := http.NewResponseController(w)
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
@@ -31,7 +49,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
-	events, err := s.svc.SubscribeEvents(ctx)
+	events, err := s.svc.SubscribeEventsSince(ctx, since)
 	if err != nil {
 		writeJSON(w, 0, nil, err)
 		return
@@ -53,14 +71,18 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 			if !open {
 				return
 			}
-			if event.Kind != "delta" && event.Kind != "change" {
+			if event.Kind != "delta" && event.Kind != "change" && event.Kind != "reset" {
 				continue
 			}
 			data, marshalErr := json.Marshal(event)
 			if marshalErr != nil {
 				return
 			}
-			_, err = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event.Kind, data)
+			if (event.Kind == "change" || event.Kind == "reset") && event.Seq > 0 {
+				_, err = fmt.Fprintf(w, "id: %d\nevent: %s\ndata: %s\n\n", event.Seq, event.Kind, data)
+			} else {
+				_, err = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event.Kind, data)
+			}
 		}
 		if err != nil || ctl.Flush() != nil {
 			return

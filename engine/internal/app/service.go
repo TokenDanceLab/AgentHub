@@ -295,14 +295,158 @@ func (s *Service) lockThread(threadID string) func() {
 	return mu.Unlock
 }
 
-func (s *Service) publish(ev domain.LiveEvent) {
-	if s.events != nil {
-		s.events.Publish(ev)
+const maxEventReplay = 200
+
+func derefString(v *string) string {
+	if v == nil {
+		return ""
+	}
+	return *v
+}
+
+func isEphemeralChangeEvent(eventType string) bool {
+	switch eventType {
+	case "harness.probed", "harness.commands_updated", "project.git_initialized",
+		"workspace.attachment_saved", "run.storage_blocked", "events.overflow":
+		return true
+	default:
+		return false
 	}
 }
 
+func (s *Service) publish(ev domain.LiveEvent) {
+	if s.events == nil {
+		return
+	}
+	if ev.Kind == "change" && ev.Seq == 0 && !isEphemeralChangeEvent(ev.EventType) && s.store != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
+		seq, err := s.store.LatestEventSeq(ctx)
+		cancel()
+		if err == nil && seq > 0 {
+			ev.Seq = seq
+		}
+	}
+	s.events.Publish(ev)
+}
+
 func (s *Service) SubscribeEvents(ctx context.Context) (<-chan domain.LiveEvent, error) {
-	return s.events.Subscribe(ctx)
+	return s.SubscribeEventsSince(ctx, 0)
+}
+
+func (s *Service) SubscribeEventsSince(ctx context.Context, since int64) (<-chan domain.LiveEvent, error) {
+	if since <= 0 {
+		return s.events.Subscribe(ctx)
+	}
+	liveCtx, liveCancel := context.WithCancel(ctx)
+	// Subscribe to live events before querying the store so no event committed
+	// between the replay query and live forwarding can fall into a gap.
+	live, err := s.events.Subscribe(liveCtx)
+	if err != nil {
+		liveCancel()
+		return nil, err
+	}
+	if s.store == nil {
+		out := make(chan domain.LiveEvent, 64)
+		go func() {
+			defer close(out)
+			defer liveCancel()
+			select {
+			case out <- domain.LiveEvent{Kind: "reset", Summary: "store_unavailable"}:
+			case <-ctx.Done():
+				return
+			}
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case ev, ok := <-live:
+					if !ok {
+						return
+					}
+					select {
+					case out <- ev:
+					case <-ctx.Done():
+						return
+					}
+				}
+			}
+		}()
+		return out, nil
+	}
+
+	latestSeq, err := s.store.LatestEventSeq(ctx)
+	if err != nil {
+		liveCancel()
+		return nil, err
+	}
+
+	var missed []domain.Event
+	if since <= latestSeq {
+		missed, err = s.store.ListEventsSince(ctx, "", since, maxEventReplay+1)
+		if err != nil {
+			liveCancel()
+			return nil, err
+		}
+	}
+
+	out := make(chan domain.LiveEvent, 64)
+	go func() {
+		defer close(out)
+		defer liveCancel()
+		send := func(ev domain.LiveEvent) bool {
+			select {
+			case out <- ev:
+				return true
+			case <-ctx.Done():
+				return false
+			}
+		}
+
+		replayedUpTo := since
+		switch {
+		case since > latestSeq:
+			if !send(domain.LiveEvent{Kind: "reset", Seq: latestSeq, Summary: "cursor_ahead"}) {
+				return
+			}
+			replayedUpTo = latestSeq
+		case len(missed) > maxEventReplay:
+			if !send(domain.LiveEvent{Kind: "reset", Seq: latestSeq, Summary: "replay_window_exceeded"}) {
+				return
+			}
+			replayedUpTo = latestSeq
+		default:
+			for _, ev := range missed {
+				if !send(domain.LiveEvent{
+					Kind:      "change",
+					Seq:       ev.Seq,
+					ThreadID:  derefString(ev.ThreadID),
+					RunID:     derefString(ev.RunID),
+					EventType: ev.EventType,
+				}) {
+					return
+				}
+				replayedUpTo = ev.Seq
+			}
+		}
+
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case ev, ok := <-live:
+				if !ok {
+					return
+				}
+				if ev.Kind == "change" && ev.Seq > 0 && ev.Seq <= replayedUpTo {
+					continue
+				}
+				if !send(ev) {
+					return
+				}
+			}
+		}
+	}()
+	return out, nil
 }
 
 func (s *Service) UpdateEnvironmentSettings(ctx context.Context, in domain.EnvironmentSettingsPatch) (domain.EnvironmentMeta, error) {

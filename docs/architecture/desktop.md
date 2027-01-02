@@ -42,11 +42,9 @@
 [connection.ts](../../ui/src/runtime/connection.ts) 的 `createConnectionSupervisor` 为每个环境提供连接监督器，经 [events.ts](../../ui/src/lib/events.ts) 的 `subscribe` 接入，由 [controls.ts](../../ui/src/features/shell/controls.ts) 的 `useEngine` 消费；[client.ts](../../ui/src/runtime/client.ts) 的 `createEngineClient` 不持有全局单例，可按 `TransportConfig` 实例化多个环境客户端。以下行为由 [runtime-connection.test.ts](../../ui/test/runtime-connection.test.ts) 守卫：
 
 - **单一重连方**：传输重试只由监督器负责。同源浏览器使用原生 `EventSource`；带 Bearer 或自定义 `baseURL` 的连接使用 `fetch` SSE 流，断流后按 `computeBackoffMs` 执行抖动指数退避（300ms 起、25% 随机抖动、封顶 5s），仅在流成功建立后归零。
-- **前台探活**：页面回到前台（`visibilitychange`）或触发 `online` 时，先经 `probeHealth` 探测 `/api/v1/health`；探活成功且当前在线时补一次刷新，不拆健康流重连；探活失败或尚未在线时才重开流（探活失败先标记 `reconnecting`）。
+- **前台探活**：页面回到前台（`visibilitychange`）或触发 `online` 时，先经 `probeHealth` 探测 `/api/v1/health`；探活成功且当前在线时不拆健康流重连（仅当服务端 `seq` 高于本地游标或尚无游标时补一次全量刷新）；探活失败或尚未在线时才重开流（探活失败先标记 `reconnecting` 并触发补读）。
 - **连通性与同步状态分开**：传输层 `online` 只表示 SSE 连接是否连通；`syncing` 表示选中切换、写命令提交后或快照刷新中的同步状态，`locked = busy || syncing || !online`。快照刷新失败时令 `online` 为假并锁住写入，但重连横幅 `reconnecting` 仅在曾成功连接且持续离线超过 1.5s 宽限期后才显示（`scheduleReconnecting`）；恢复连通时立即清除。
-- **重连只补读**：连接建立、流恢复与 SSE `change` 帧经 50ms 去抖触发 `refreshSoon` → `/api/v1/snapshot` 重读当前快照，`delta` 帧携带 `seq` 交由状态层按序应用；每次 `refresh` 以新的 `AbortController` 中止未完成的旧请求，过期响应不覆盖新状态。写操作只通过 `submit()` 显式发起，要求当前 `online`、非写入中且持有连接；重连不会重放写命令。
-
-当前收到 `change` 后仍会重读完整快照（选中线程的全量详情）；按线程详情增量刷新与 SSE `since` / `reset` 补读尚未接入，计划见 [RFC-008](../rfcs/008-session-primitives-open-skills-dual-mcp.md) 第 7 节。
+- **游标补读与按线程增量刷新**：监督器从快照 `seq` 与 SSE `change` / `reset` 帧（`id:` 或载荷 `seq`，不采纳 `delta` 帧的轮次内序号）维护单调游标；重连时携带 `?since=<seq>`（`fetch` 流同时发送 `Last-Event-ID`），由服务端回放遗漏的 `change` 帧或下发 `event: reset` 回退全量快照，避免干净重连重复拉取全量快照。`classifyChangeEvent` 区分线程局部事件（`run.*`、`interaction.*`、`revision.*`、`check.*`、`decision.*`、`delivery.*`、`thread.queue_updated`、`thread.updated`）与结构性事件，并在 50ms 窗口内合并提示：单线程事件合并为 `{ scope: 'thread', threadId }`，跨线程、结构性事件或 `reset` 升级为 `{ scope: 'full' }`。目标为当前选中线程且无全量刷新在途时，`useEngine` 调用 `GET /api/v1/threads/{id}` 并经 `mergeThreadDetailIntoSnapshot` 不可变合并入现有快照（404 或线程缺失时自动回退 `/api/v1/snapshot`）；后台线程变化、切线程、显式刷新与写操作后仍拉取完整快照。每次 `refresh` 以新的 `AbortController` 中止未完成的旧请求，过期响应不覆盖新状态；`delta` 帧携带 `seq` 交由状态层按序应用。写操作只通过 `submit()` 显式发起，要求当前 `online`、非写入中且持有连接；重连不会重放写命令。
 
 ## 国际化
 

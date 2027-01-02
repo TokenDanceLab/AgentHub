@@ -1,6 +1,15 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { api, ApiError, type EngineSnapshot, type Thread } from '@/lib/api'
+import {
+  api,
+  ApiError,
+  type EngineSnapshot,
+  type RefreshHint,
+  type Run,
+  type Thread,
+  type ThreadDetail,
+  type ThreadSummary,
+} from '@/lib/api'
 import { subscribe } from '@/lib/events'
 import { i18nStore, translate } from '@/i18n'
 import type { DeltaEnvelope } from '@/types/workbench'
@@ -23,6 +32,89 @@ export function sameWorkspaceFolder(left: string, right: string): boolean {
   return !!a && a === b
 }
 
+function deriveThreadSummary(detail: ThreadDetail, previous?: ThreadSummary): ThreadSummary {
+  const runs = detail.runs ?? []
+  const latestAgent = runs
+    .filter(r => r.kind === 'agent')
+    .reduce<Run | undefined>((best, item) => (!best || item.attempt > best.attempt ? item : best), undefined)
+  const harnessId = latestAgent?.harness_id || previous?.harness_id
+
+  let badge: string
+  if ((detail.deliveries ?? []).some(d => d.state === 'uncertain')) {
+    badge = 'uncertain'
+  } else if (
+    runs.some(r => (r.resource_state === 'active' || r.resource_state === 'draining') && r.kind === 'agent' && r.state === 'waiting_interaction') ||
+    (detail.interactions ?? []).some(i => i.state === 'pending')
+  ) {
+    badge = 'waiting_interaction'
+  } else if (runs.some(r => r.resource_state === 'active' && r.kind === 'check')) {
+    badge = 'checking'
+  } else if (runs.some(r => r.resource_state === 'active' || r.resource_state === 'draining')) {
+    badge = 'running'
+  } else if (
+    detail.thread.state !== 'settled' &&
+    latestAgent &&
+    (latestAgent.state === 'failed' || latestAgent.state === 'cancelled' || latestAgent.state === 'interrupted')
+  ) {
+    badge = latestAgent.error_code === 'REVISION_CAPTURE_FAILED' ? 'capture_failed' : latestAgent.state
+  } else if (detail.thread.state === 'settled') {
+    badge = 'settled'
+  } else {
+    const latestRev = detail.revisions?.at(-1)
+    if (latestRev) {
+      let revBadge: string = latestRev.state === 'approved' ? 'verified' : latestRev.state
+      if (
+        (revBadge === 'verified' || revBadge === 'draft' || revBadge === 'check_failed') &&
+        detail.review &&
+        detail.review.revision_id === latestRev.revision_id
+      ) {
+        if ((detail.review.rerun_checks?.length ?? 0) > 0) {
+          revBadge = 'rerun_required'
+        } else if (revBadge === 'verified' && !detail.review.checks_passed) {
+          revBadge = 'check_failed'
+        }
+      }
+      badge = revBadge
+    } else {
+      badge = detail.thread.state
+    }
+  }
+
+  return harnessId ? { badge, harness_id: harnessId } : { badge }
+}
+
+export function mergeThreadDetailIntoSnapshot(
+  prev: EngineSnapshot,
+  detail: ThreadDetail,
+  selectedThreadId?: string,
+): EngineSnapshot | null {
+  if (!prev.threads) return null
+  const threadId = detail.thread.thread_id
+  const index = prev.threads.findIndex(item => item.thread_id === threadId)
+  if (index === -1) return null
+
+  const nextThreads = prev.threads.slice()
+  nextThreads[index] = detail.thread
+
+  const updateSelected =
+    prev.selected?.thread.thread_id === threadId ||
+    selectedThreadId === threadId
+
+  const nextSummaries = prev.thread_summaries
+    ? {
+        ...prev.thread_summaries,
+        [threadId]: deriveThreadSummary(detail, prev.thread_summaries[threadId]),
+      }
+    : undefined
+
+  return {
+    ...prev,
+    threads: nextThreads,
+    ...(nextSummaries ? { thread_summaries: nextSummaries } : {}),
+    ...(updateSelected ? { selected: detail } : {}),
+  }
+}
+
 export function useEngine(initial: string, unauthorized: () => void, restoredThread?: string, openedFolder?: string) {
   const [snapshot, setSnapshot] = useState<EngineSnapshot>()
   const [notice, setNotice] = useState('')
@@ -33,6 +125,7 @@ export function useEngine(initial: string, unauthorized: () => void, restoredThr
   const [busy, setBusy] = useState(false)
   const [liveDelta, setDelta] = useState<DeltaEnvelope | null>(null)
   const [draftProjectID, setDraftProjectID] = useState('')
+  const snapshotRef = useRef<EngineSnapshot | undefined>(undefined)
   const selection = useRef(initial)
   const preferred = useRef(restoredThread)
   const opened = useRef(initial ? undefined : openedFolder?.trim() || undefined)
@@ -41,6 +134,7 @@ export function useEngine(initial: string, unauthorized: () => void, restoredThr
   const reconnectTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const writing = useRef(false)
   const pending = useRef<AbortController | null>(null)
+  const fullRefreshInFlight = useRef(false)
   const current = useRef<EngineSnapshot['selected']>(undefined)
   const drafting = useRef(false)
 
@@ -70,12 +164,52 @@ export function useEngine(initial: string, unauthorized: () => void, restoredThr
     }
   }, [unauthorized])
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (hint?: RefreshHint) => {
+    const canIncremental =
+      hint?.scope === 'thread' &&
+      !drafting.current &&
+      !fullRefreshInFlight.current &&
+      !!snapshotRef.current &&
+      selection.current === hint.threadId
+
     pending.current?.abort()
     const controller = new AbortController()
     pending.current = controller
     const { signal } = controller
+
     try {
+      if (canIncremental && hint?.scope === 'thread') {
+        let detail: ThreadDetail | null = null
+        try {
+          detail = await api.threadDetail(hint.threadId, signal)
+        } catch (err) {
+          if (signal.aborted) return
+          if (err instanceof ApiError && err.status === 404) {
+            detail = null
+          } else {
+            throw err
+          }
+        }
+        if (signal.aborted) return
+        const prev = snapshotRef.current
+        const merged = detail && prev && !drafting.current && selection.current === hint.threadId
+          ? mergeThreadDetailIntoSnapshot(prev, detail, selection.current)
+          : null
+        if (merged && detail) {
+          current.current = detail
+          snapshotRef.current = merged
+          setSnapshot(merged)
+          setSyncing(false)
+          if (connection.current) {
+            everConnected.current = true
+            setOnline(true)
+            scheduleReconnecting(false)
+          }
+          return
+        }
+      }
+
+      fullRefreshInFlight.current = true
       const thread = drafting.current ? '' : selection.current
       let next = await api.snapshot(thread, signal)
       if (signal.aborted) return
@@ -115,6 +249,7 @@ export function useEngine(initial: string, unauthorized: () => void, restoredThr
         current.current = next.selected
         selection.current = next.selected?.thread.thread_id ?? ''
       }
+      snapshotRef.current = next
       setSnapshot(next)
       setSyncing(false)
       if (connection.current) {
@@ -128,6 +263,10 @@ export function useEngine(initial: string, unauthorized: () => void, restoredThr
         setOnline(false)
         scheduleReconnecting(true)
         report(error)
+      }
+    } finally {
+      if (pending.current === controller) {
+        fullRefreshInFlight.current = false
       }
     }
   }, [report, scheduleReconnecting])
@@ -148,13 +287,17 @@ export function useEngine(initial: string, unauthorized: () => void, restoredThr
           scheduleReconnecting(true)
         }
       },
-      refresh,
+      refresh(hint) {
+        void refresh(hint)
+      },
       event(ev) { eventType = ev.event_type },
       delta(run, text, seq, item) {
         if (current.current?.runs?.some(r => r.run_id === run)) {
           flushSync(() => setDelta({ run, text, seq, eventType, item, id: ++id }))
         }
       },
+    }, {
+      getInitialSeq: () => snapshotRef.current?.seq ?? 0,
     })
     return () => {
       stop()

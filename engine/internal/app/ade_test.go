@@ -92,6 +92,10 @@ func (*snapshotStore) GetEnvironment(context.Context) (domain.EnvironmentMeta, e
 	return domain.EnvironmentMeta{}, nil
 }
 
+func (*snapshotStore) LatestEventSeq(context.Context) (int64, error) {
+	return 0, nil
+}
+
 func TestSnapshotExposesHarnessCommandsInMemory(t *testing.T) {
 	st := &snapshotStore{snap: domain.EngineSnapshot{Seq: 1}}
 	svc, err := NewService(ServiceOptions{
@@ -148,6 +152,10 @@ func newDecisionStore(run domain.Run, thread domain.Thread) *decisionStore {
 
 func (*decisionStore) GetEnvironment(context.Context) (domain.EnvironmentMeta, error) {
 	return domain.EnvironmentMeta{}, nil
+}
+
+func (*decisionStore) LatestEventSeq(context.Context) (int64, error) {
+	return 0, nil
 }
 
 func (s *decisionStore) HasRunGrant(context.Context, string, string) (bool, error) {
