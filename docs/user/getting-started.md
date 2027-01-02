@@ -24,7 +24,7 @@
 
 引擎启动时不会启动任何运行器子进程。按需启用本机已安装的 Agent：
 
-1. 打开 **Settings → Agents**，启用已安装的运行器（如 TokenDance Code、Claude Code、Codex、Antigravity、Pi），或点击 **Add custom agent** 添加自定义 ACP / CLI Agent。
+1. 打开 **Settings → Agents**，启用已安装的运行器（如 TokenDance Code、Claude Code、Codex、Antigravity、Pi、DeepSeek Harness），或点击 **Add custom agent** 添加自定义 ACP / CLI Agent。
 2. 回到对话输入框，选择 Agent、模型与思考强度。对应 CLI 尚未登录时，工作台会提示终端登录命令（例如 `claude login`、`codex login`）。
 
 ## 4. 发送指令与查看结果

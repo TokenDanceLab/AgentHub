@@ -252,14 +252,22 @@ func (d *Driver) Probe(ctx context.Context, p domain.HarnessProfile) (domain.Pro
 }
 
 func (d *Driver) ProbeWithOptions(ctx context.Context, p domain.HarnessProfile, opts domain.ProbeOptions) (domain.ProbeResult, error) {
-	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	probeCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 	result := domain.ProbeResult{HarnessID: p.ID, Protocol: d.Protocol()}
 	req := domain.TurnRequest{Owner: domain.RunIdentity{RunID: domain.NewUUIDv7()}, WorkspacePath: os.TempDir(), SessionDir: opts.SessionDir}
 	p.Args = slices.Clone(p.Args)
 	harness.ApplyProviderTurnOptions(req, &p)
+	if preparer, ok := harness.AdapterFor(p.ID).(harness.ProbePreparer); ok {
+		cleanup, prepErr := preparer.PrepareProbe(&p)
+		if prepErr != nil {
+			result.Reason = "Could not prepare the probe session."
+			return result, domain.WrapError(domain.ErrCodeHarnessUnavailable, "could not prepare the probe session", prepErr)
+		}
+		defer cleanup()
+	}
 	var method string
-	_, err := d.runtime.Run(ctx, p, req, func(ctx context.Context, s domain.ProcStreams) (domain.TurnResult, error) {
+	_, err := d.runtime.Probe(probeCtx, p, req, func(ctx context.Context, s domain.ProcStreams) (domain.TurnResult, error) {
 		conn, resp, err := initialize(ctx, &client{ctx: ctx}, s)
 		if err != nil {
 			return domain.TurnResult{}, err
@@ -304,6 +312,15 @@ func (d *Driver) ProbeWithOptions(ctx context.Context, p domain.HarnessProfile, 
 	} else {
 		result.SessionResume = method != ""
 		result.SessionResumeMethod = method
+	}
+	// The runner's own report of its effective configuration fills only what the
+	// live session did not advertise. A failure here is not a probe failure.
+	if discoverer, ok := harness.AdapterFor(p.ID).(harness.ConfigDiscoverer); ok {
+		discoverCtx, stop := context.WithTimeout(ctx, 5*time.Second)
+		if raw, captureErr := d.runtime.CaptureOutput(discoverCtx, p, discoverer.ConfigCommand(p)); captureErr == nil {
+			harness.FillFromLocalConfig(&result, discoverer.ParseDiscoveredConfig(raw))
+		}
+		stop()
 	}
 	return result, err
 }

@@ -1545,6 +1545,7 @@ func baselineHasToolResult(req baselineChatRequest) bool {
 type baselineMock struct {
 	mu      sync.Mutex
 	bodies  []string
+	auths   []string
 	handler func(http.ResponseWriter, baselineChatRequest)
 }
 
@@ -1565,12 +1566,28 @@ func newBaselineMock(t *testing.T, handler func(http.ResponseWriter, baselineCha
 		}
 		m.mu.Lock()
 		m.bodies = append(m.bodies, string(raw))
+		m.auths = append(m.auths, r.Header.Get("Authorization"))
 		m.mu.Unlock()
 		m.handler(w, req)
 	})
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
 	return server, m
+}
+
+func (m *baselineMock) lastAuth() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.auths) == 0 {
+		return ""
+	}
+	return m.auths[len(m.auths)-1]
+}
+
+func (m *baselineMock) bodyCount() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.bodies)
 }
 
 func (m *baselineMock) hasBodyContaining(substr string) bool {

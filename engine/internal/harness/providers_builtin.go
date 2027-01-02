@@ -1,10 +1,13 @@
 package harness
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -19,6 +22,7 @@ func BuiltInAdapters() []ProviderAdapter {
 		agyAdapter{},
 		tokendanceCodeAdapter{},
 		piAdapter{},
+		dshAdapter{},
 	}
 }
 
@@ -274,13 +278,83 @@ func (tokendanceCodeAdapter) ID() string { return "tokendance-code" }
 func (tokendanceCodeAdapter) Profile() domain.HarnessProfile {
 	return domain.HarnessProfile{
 		ID: "tokendance-code", DisplayName: "TokenDance Code", Protocol: "acp", Executable: "tokendance", Args: []string{"acp"}, PromptMode: "acp", OutputFormat: "acp",
-		AuthEnvKeys:  []string{"TOKENDANCE_BASE_URL", "TOKENDANCE_MODEL", "TOKENDANCE_API_KEY", "AGENT_BASE_URL", "AGENT_MODEL", "AGENT_API_KEY"},
+		AuthEnvKeys:  []string{"TOKENDANCE_BASE_URL", "TOKENDANCE_MODEL", "TOKENDANCE_API_KEY", "TOKENDANCE_HOME", "AGENT_BASE_URL", "AGENT_MODEL", "AGENT_API_KEY"},
 		Capabilities: domain.HarnessCapabilities{Streaming: true, InteractivePermissions: true, SessionResume: true, MCPStdio: true, DiscardUnfinishedTurn: true},
 		SetupHints: &domain.HarnessSetupHints{
-			Install: "go install github.com/TokenDanceLab/tokendance-code/cmd/tokendance@latest",
-			Login:   "Set TOKENDANCE_BASE_URL, TOKENDANCE_MODEL, and TOKENDANCE_API_KEY",
+			Install:    "go install github.com/TokenDanceLab/tokendance-code/cmd/tokendance@latest",
+			Login:      "Run tokendance init (or edit ~/.tokendance/config.toml), or set TOKENDANCE_BASE_URL, TOKENDANCE_MODEL, and TOKENDANCE_API_KEY",
+			ConfigPath: "~/.tokendance/config.toml",
 		},
 	}
+}
+
+// CommandPolicy keeps the first-party runner out of opened projects: only an
+// explicit path, PATH outside the working directory and workspace, the official
+// install directory or the sidecar next to AgentHub can supply it.
+func (tokendanceCodeAdapter) CommandPolicy() CommandPolicy {
+	return CommandPolicy{Official: true, Confined: true}
+}
+
+// ConfigCommand is the runner's read-only, offline report of its effective
+// configuration. It reads no project files, needs no key and writes nothing.
+// Selector flags carried by the profile (for example --profile fast or
+// --config PATH) are forwarded so the report matches what the runner would use.
+func (tokendanceCodeAdapter) ConfigCommand(p domain.HarnessProfile) []string {
+	args := []string{"config", "show", "--json"}
+	for i := 0; i < len(p.Args); i++ {
+		arg := p.Args[i]
+		switch {
+		case arg == "--profile" || arg == "--config":
+			if i+1 < len(p.Args) {
+				args = append(args, arg, p.Args[i+1])
+				i++
+			}
+		case strings.HasPrefix(arg, "--profile=") || strings.HasPrefix(arg, "--config="):
+			args = append(args, arg)
+		}
+	}
+	return args
+}
+
+var (
+	discoveredModel  = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N}._:/@\[\]()+ -]{0,199}$`)
+	discoveredEffort = map[string]bool{"": true, "default": true, "none": true, "low": true, "medium": true, "high": true, "xhigh": true, "max": true}
+)
+
+// ParseDiscoveredConfig accepts only the documented flat object of string
+// fields. Anything else - a non-string field, an unknown model or effort, a
+// value that could be mistaken for a flag - yields no discovery at all.
+func (tokendanceCodeAdapter) ParseDiscoveredConfig(raw []byte) LocalConfigDiscovery {
+	var out LocalConfigDiscovery
+	var fields map[string]json.RawMessage
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if dec.Decode(&fields) != nil || fields == nil || dec.Decode(&struct{}{}) != io.EOF {
+		return out
+	}
+	text := func(key string) (string, bool) {
+		raw, ok := fields[key]
+		if !ok {
+			return "", true
+		}
+		var value *string
+		if json.Unmarshal(raw, &value) != nil || value == nil {
+			return "", false
+		}
+		return *value, true
+	}
+	model, okModel := text("model")
+	effort, okEffort := text("reasoning_effort")
+	_, okProtocol := text("protocol")
+	_, okProfile := text("profile")
+	if !okModel || !okEffort || !okProtocol || !okProfile || !discoveredEffort[effort] || (model != "" && !discoveredModel.MatchString(model)) {
+		return out
+	}
+	if model != "" {
+		out.CurrentModel = model
+		out.Models = []domain.HarnessOptionChoice{{ID: model}}
+	}
+	out.CurrentThoughtLevel = effort
+	return out
 }
 
 // ApplyTurnOptions exposes mutation tools without --auto-approve so every
@@ -339,10 +413,19 @@ func (piAdapter) ID() string { return "pi" }
 func (piAdapter) Profile() domain.HarnessProfile {
 	return domain.HarnessProfile{
 		ID: "pi", DisplayName: "Pi", Protocol: "cli", Executable: "pi", Args: []string{"-p", "--mode", "json", "{{prompt}}"}, PromptMode: "arg", OutputFormat: "stream-json",
+		AuthEnvKeys: []string{
+			"ANTHROPIC_API_KEY", "ANT_LING_API_KEY", "OPENAI_API_KEY", "DEEPSEEK_API_KEY", "NVIDIA_API_KEY", "GEMINI_API_KEY",
+			"COPILOT_GITHUB_TOKEN", "MISTRAL_API_KEY", "GROQ_API_KEY", "CEREBRAS_API_KEY", "XAI_API_KEY", "OPENROUTER_API_KEY",
+			"AI_GATEWAY_API_KEY", "ZAI_API_KEY", "ZAI_CODING_CN_API_KEY", "OPENCODE_API_KEY", "RADIUS_API_KEY", "TYPESAFE_API_KEY",
+			"HF_TOKEN", "FIREWORKS_API_KEY", "TOGETHER_API_KEY", "BASETEN_API_KEY", "KIMI_API_KEY", "META_API_KEY",
+			"MINIMAX_API_KEY", "MINIMAX_CN_API_KEY", "MOONSHOT_API_KEY", "QWEN_TOKEN_PLAN_TEAM_API_KEY", "QWEN_TOKEN_PLAN_TEAM_CN_API_KEY",
+			"QWEN_TOKEN_PLAN_INDIVIDUAL_API_KEY", "QWEN_TOKEN_PLAN_INDIVIDUAL_CN_API_KEY", "XIAOMI_API_KEY", "XIAOMI_TOKEN_PLAN_CN_API_KEY",
+			"XIAOMI_TOKEN_PLAN_AMS_API_KEY", "XIAOMI_TOKEN_PLAN_SGP_API_KEY",
+		},
 		Capabilities: domain.HarnessCapabilities{Streaming: true},
 		SetupHints: &domain.HarnessSetupHints{
-			Install:    "npm i -g @mariozechner/pi-coding-agent",
-			Login:      "pi /login",
+			Install:    "npm install -g --ignore-scripts @earendil-works/pi-coding-agent",
+			Login:      "pi auth login <provider>, or configure a provider in ~/.pi/agent/models.json",
 			ConfigPath: "~/.pi/agent/settings.json",
 		},
 	}
@@ -385,6 +468,7 @@ func (piAdapter) InspectLocalConfig(home string) LocalConfigDiscovery {
 			{ID: "medium", Name: "Medium"},
 			{ID: "high", Name: "High"},
 			{ID: "xhigh", Name: "Extra High"},
+			{ID: "max", Name: "Max"},
 		},
 	}
 	if home == "" {
@@ -398,7 +482,7 @@ func (piAdapter) InspectLocalConfig(home string) LocalConfigDiscovery {
 		}
 		if json.Unmarshal(raw, &settings) == nil {
 			if m := strings.TrimSpace(settings.DefaultModel); m != "" {
-				if p := strings.TrimSpace(settings.DefaultProvider); p != "" && !strings.Contains(m, "/") {
+				if p := strings.TrimSpace(settings.DefaultProvider); p != "" && !strings.HasPrefix(m, p+"/") {
 					out.CurrentModel = p + "/" + m
 				} else {
 					out.CurrentModel = m
@@ -424,7 +508,7 @@ func (piAdapter) InspectLocalConfig(home string) LocalConfigDiscovery {
 						continue
 					}
 					fullID := id
-					if provName != "" && !strings.Contains(id, "/") {
+					if provName != "" && !strings.HasPrefix(id, provName+"/") {
 						fullID = provName + "/" + id
 					}
 					out.Models = append(out.Models, domain.HarnessOptionChoice{
@@ -440,4 +524,66 @@ func (piAdapter) InspectLocalConfig(home string) LocalConfigDiscovery {
 		}
 	}
 	return out
+}
+
+// --- DeepSeek Harness (ACP) ---
+
+type dshAdapter struct{}
+
+func (dshAdapter) ID() string { return "dsh" }
+func (dshAdapter) Profile() domain.HarnessProfile {
+	return domain.HarnessProfile{
+		ID: "dsh", DisplayName: "DeepSeek Harness", Protocol: "acp", Executable: "dsh", Args: []string{"--profile", "acp"}, PromptMode: "acp", OutputFormat: "acp",
+		AuthEnvKeys:  []string{"DSH_HOME"},
+		Capabilities: domain.HarnessCapabilities{Streaming: true, InteractivePermissions: true, SessionResume: true, MCPStdio: true},
+		SetupHints: &domain.HarnessSetupHints{
+			Install:    "Install DeepSeek Harness (includes the dsh CLI)",
+			Login:      "Sign in to DeepSeek Harness, or configure ~/.dsh/settings.yaml",
+			ConfigPath: "~/.dsh/settings.yaml",
+		},
+	}
+}
+
+// CommandPolicy keeps a first-party runner out of opened projects: PATH entries
+// inside the working directory or workspace are never accepted.
+func (dshAdapter) CommandPolicy() CommandPolicy { return CommandPolicy{Confined: true} }
+
+// RunnerEnv lets the Electron-based CLI run as Node when AgentHub launches its
+// binary directly instead of through the installed shim.
+func (dshAdapter) RunnerEnv() map[string]string {
+	return map[string]string{"ELECTRON_RUN_AS_NODE": "1"}
+}
+
+func (dshAdapter) ApplyTurnOptions(domain.TurnRequest, *domain.HarnessProfile) {}
+func (dshAdapter) InspectLocalConfig(string) LocalConfigDiscovery {
+	return LocalConfigDiscovery{}
+}
+
+// PrepareProbe redirects the probe session's history to a temporary directory
+// so discovery never adds entries to the user's DeepSeek Harness sessions.
+func (dshAdapter) PrepareProbe(p *domain.HarnessProfile) (func(), error) {
+	if p == nil || argFlagSet(p.Args, "--patch") {
+		return func() {}, nil
+	}
+	dir, err := os.MkdirTemp("", "agenthub-dsh-probe-")
+	if err != nil {
+		return nil, err
+	}
+	cleanup := func() { _ = os.RemoveAll(dir) }
+	patch, err := json.Marshal([]map[string]any{
+		{"id": "session-persistence-jsonl", "config": map[string]any{"root": filepath.Join(dir, "sessions")}},
+		{"id": "session-projection-cache", "disabled": true},
+	})
+	if err != nil {
+		cleanup()
+		return nil, err
+	}
+	patchPath := filepath.Join(dir, "probe.json")
+	if err := os.WriteFile(patchPath, patch, 0o600); err != nil {
+		cleanup()
+		return nil, err
+	}
+	p.Args = slices.Clone(p.Args)
+	p.Args = append(p.Args, "--patch", patchPath)
+	return cleanup, nil
 }

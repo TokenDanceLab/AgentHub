@@ -87,7 +87,7 @@ func (s *Service) GetSnapshot(ctx context.Context, selectedThreadID string) (dom
 			installed[p.ID] = true
 			continue
 		}
-		_, _, resolveErr := harness.ResolveCommand(p.Executable, p.Args)
+		_, _, resolveErr := harness.ResolveProfileCommand(p, "")
 		installed[p.ID] = resolveErr == nil
 	}
 	snap.HarnessInstalled = installed

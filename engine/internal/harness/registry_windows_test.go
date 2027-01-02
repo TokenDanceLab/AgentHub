@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/TokenDanceLab/AgentHub/engine/internal/domain"
 )
 
 func TestResolveNpmCommand(t *testing.T) {
@@ -25,18 +27,19 @@ func TestResolveNpmCommand(t *testing.T) {
 	write(entry, "")
 	write(shim, "SET \"_prog=node\"\r\n\"%_prog%\"  \"%dp0%\\node_modules\\@sample\\adapter\\index.js\" %*\r\n")
 	args := []string{"-p", "a & b | %PATH% \"quoted\""}
-	exe, argv, err := ResolveCommand(shim, args)
+	profile := domain.HarnessProfile{ID: "npm-shim", Executable: shim, Args: args}
+	exe, argv, err := ResolveProfileCommand(profile, "")
 	if err != nil || exe != node || !slices.Equal(argv, append([]string{entry}, args...)) {
 		t.Fatalf("%q %#v %v", exe, argv, err)
 	}
 	if err := os.Remove(entry); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := ResolveCommand(shim, args); err == nil {
+	if _, _, err := ResolveProfileCommand(profile, ""); err == nil {
 		t.Fatal("accepted a missing entry point")
 	}
 	write(shim, "@echo off\r\ncustom %*")
-	if _, _, err := ResolveCommand(shim, args); err == nil {
+	if _, _, err := ResolveProfileCommand(profile, ""); err == nil {
 		t.Fatal("accepted a custom batch launcher")
 	}
 }

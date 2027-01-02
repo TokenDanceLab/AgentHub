@@ -3,7 +3,7 @@
 import type {
   Check, ContextRef, CreateThreadInput, DecideInteractionOptions, DelegateTaskInput, DelegateTaskResult,
   DelegationSummary, Delivery, EngineSnapshot, EnvironmentMeta, EnvironmentSettings, ForkThreadInput,
-  HarnessProbeResult, HealthStatus, HistorySearchResult, Interaction, InteractionDecision, LiveDiffResult,
+  HarnessInstallResult, HarnessProbeResult, HealthStatus, HistorySearchResult, Interaction, InteractionDecision, LiveDiffResult,
   MergeBackInput, MergeBackResult, Mode, Project, QueuedTurn, Revision, RevisionDiff, RollupDelegationsInput,
   RollupDelegationsResult, Run, RunOutputPage,
   RuntimeMode, SendToThreadInput, SendToThreadResult, SkillSummary, Thread, ThreadDetail, ThreadTranscript,
@@ -155,6 +155,8 @@ export function createEngineClient(getConfig: () => Readonly<TransportConfig>) {
       request<EnvironmentMeta>('environment/settings', { method: 'PATCH', body: settings }),
     probeHarness: (harnessId: string) =>
       request<HarnessProbeResult>('harnesses/' + enc(harnessId) + '/probe', { body: {} }),
+    installHarness: (harnessId: string) =>
+      request<HarnessInstallResult>('harnesses/' + enc(harnessId) + '/install', { body: {} }),
     registerProject: (workspace_root: string, name?: string) =>
       request<Project>('projects', { body: { workspace_root, ...(name ? { name } : {}) } }),
     updateProject: (projectId: string, input: UpdateProjectInput) =>

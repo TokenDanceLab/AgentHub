@@ -56,6 +56,7 @@ type ServiceOptions struct {
 	ProbeCachePath  string
 	DataDir         string
 	UserHome        string
+	RunnerInstall   harness.RunnerInstallOptions
 }
 
 type scopeProvider interface {
@@ -132,6 +133,8 @@ type Service struct {
 	dataDir     string
 	userHome    string
 
+	runnerInstall harness.RunnerInstallOptions
+
 	threadMu    sync.Mutex
 	threadLocks map[string]*sync.Mutex
 
@@ -177,6 +180,8 @@ func NewService(opts ServiceOptions) (*Service, error) {
 		scratchRoot: strings.TrimSpace(opts.ScratchRoot),
 		dataDir:     strings.TrimSpace(opts.DataDir),
 		userHome:    strings.TrimSpace(opts.UserHome),
+
+		runnerInstall: opts.RunnerInstall,
 	}
 	if svc.userHome == "" {
 		svc.userHome, _ = os.UserHomeDir()
@@ -636,6 +641,24 @@ func (s *Service) ProbeHarness(ctx context.Context, harnessID string) (domain.Pr
 	}
 	s.publish(domain.LiveEvent{Kind: "change", EventType: "harness.probed"})
 	return res, err
+}
+
+// InstallHarness downloads the official package for a first-party runner on
+// explicit user request. Nothing is fetched on a schedule or in the background.
+func (s *Service) InstallHarness(ctx context.Context, harnessID string) (domain.HarnessInstallResult, error) {
+	if harnessID != "tokendance-code" {
+		return domain.HarnessInstallResult{}, domain.NewError(domain.ErrCodeInvalidRequest, "one-click install is only available for TokenDance Code")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	defer cancel()
+	res, err := harness.InstallTokenDanceCode(ctx, s.runnerInstall)
+	if err != nil {
+		return res, err
+	}
+	if res.Installed {
+		s.publish(domain.LiveEvent{Kind: "change", EventType: "harness.installed"})
+	}
+	return res, nil
 }
 
 func (s *Service) cachedProbeStatus() map[string]domain.ProbeResult {

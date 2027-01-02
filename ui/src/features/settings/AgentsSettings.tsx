@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Plus, RefreshCw, Star, Trash2 } from 'lucide-react'
+import { Download, Plus, RefreshCw, Star, Trash2 } from 'lucide-react'
 import { HarnessIcon, HarnessProbeInfo, harnessSetupHint, ModelIcon } from '@/components/HarnessIcon'
 import { CopyButton } from '@/components/ai-elements/Message'
 import type { FavoriteModel } from '@/components/ai-elements/ModelPicker'
@@ -16,6 +16,15 @@ function agentName(h: Harness): string {
 }
 
 type Translate = (key: MessageKey, vars?: Record<string, string | number>) => string
+
+type InstallState =
+  | { status: 'idle' }
+  | { status: 'installing' }
+  | { status: 'installed'; version: string }
+  | { status: 'unavailable' }
+  | { status: 'failed'; message: string }
+
+const idleInstall: InstallState = { status: 'idle' }
 
 function formatAge(probedAt: number, t: Translate): string {
   const sec = Math.max(0, Math.floor((Date.now() - probedAt) / 1000))
@@ -46,7 +55,7 @@ export function AgentsSettings({
   onProbeHarness: (harnessId: string) => void
   onToggleFavorite: (harnessId: string, modelId: string, label?: string) => void
 }) {
-  const { snapshot, online, locked, submit } = useControls()
+  const { snapshot, online, locked, submit, refresh } = useControls()
   const { t } = useI18n()
   const harnesses = snapshot?.harnesses ?? []
   const installed = snapshot?.harness_installed
@@ -54,6 +63,7 @@ export function AgentsSettings({
   const [selectedId, setSelectedId] = useState(harnesses[0]?.id ?? '')
   const autoProbedRef = useRef<Set<string>>(new Set())
   const [addingAgent, setAddingAgent] = useState(false)
+  const [installState, setInstallState] = useState<InstallState>(idleInstall)
   const [customName, setCustomName] = useState('')
   const [customId, setCustomId] = useState('')
   const [customProto, setCustomProto] = useState<'acp' | 'cli'>('acp')
@@ -138,6 +148,22 @@ export function AgentsSettings({
     })
   }
 
+  async function installOfficialPackage() {
+    setInstallState({ status: 'installing' })
+    try {
+      const result = await api.installHarness('tokendance-code')
+      if (!result.installed) {
+        setInstallState({ status: 'unavailable' })
+        return
+      }
+      setInstallState({ status: 'installed', version: result.version ?? '' })
+      await refresh()
+      onProbeHarness('tokendance-code')
+    } catch (error) {
+      setInstallState({ status: 'failed', message: error instanceof Error ? error.message : String(error) })
+    }
+  }
+
   const activeProbe = activeHarness ? probeOf(activeHarness) : undefined
   const activeOnPath = activeHarness ? installed?.[activeHarness.id] : undefined
   const activeEnabled = activeHarness ? isAgentEnabled(activeHarness.id) : false
@@ -154,6 +180,7 @@ export function AgentsSettings({
     autoProbedRef.current.add(activeHarness.id)
     onProbeHarness(activeHarness.id)
   }, [online, activeHarness?.id, activeOnPath, activeProbe, probingHarnessId, onProbeHarness])
+  useEffect(() => { setInstallState(idleInstall) }, [activeHarness?.id])
   const activeHint = activeHarness ? harnessSetupHint(activeHarness) : {}
   const mcpSnippets = [
     {
@@ -442,12 +469,50 @@ export function AgentsSettings({
                   </div>
                 </div>
 
+                {activeHarness.id === 'tokendance-code' && activeOnPath === false && !demo && (
+                  <div className="settings-card-row">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-medium text-foreground">{t('settings.agents.officialPackage')}</p>
+                      <p className="mt-1 text-xs text-muted-foreground">{t('settings.agents.officialPackageDesc')}</p>
+                      <div className="mt-2">
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="secondary"
+                          disabled={!online || locked || installState.status === 'installing'}
+                          onClick={() => void installOfficialPackage()}
+                        >
+                          <Download size={12}/>
+                          {installState.status === 'installing' ? t('settings.agents.installingPackage') : t('settings.agents.downloadPackage')}
+                        </Button>
+                      </div>
+                      {installState.status === 'installed' && (
+                        <p role="status" className="mt-2 text-xs text-muted-foreground">
+                          {t('settings.agents.packageInstalled', { version: installState.version })}
+                        </p>
+                      )}
+                      {installState.status === 'unavailable' && (
+                        <p role="status" className="mt-2 text-xs text-muted-foreground">{t('settings.agents.packageUnavailable')}</p>
+                      )}
+                      {installState.status === 'failed' && (
+                        <p role="status" className="mt-2 text-xs text-muted-foreground">
+                          {t('settings.agents.packageFailed', { message: installState.message })}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 {(activeInstall || activeAuthHint) && (
                   <div className="settings-card-row">
                     <div className="min-w-0 flex-1 flex flex-col gap-2.5">
                       {activeInstall && (
                         <div>
-                          <p className="text-xs font-medium text-foreground">{t('settings.agents.setupCommand')}</p>
+                          <p className="text-xs font-medium text-foreground">
+                            {activeHarness.id === 'tokendance-code' && activeOnPath === false
+                              ? t('settings.agents.installFromSource')
+                              : t('settings.agents.setupCommand')}
+                          </p>
                           <div className="agent-setup-strip mt-1.5">
                             <code className="min-w-0 flex-1 truncate" title={activeInstall}>{activeInstall}</code>
                             <CopyButton

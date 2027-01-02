@@ -224,7 +224,7 @@ func TestHydrateFromLocalConfigMergesCacheAndSynthesizes(t *testing.T) {
 	if pi.CurrentModel != "anthropic/claude-sonnet-4-5" || pi.CurrentThoughtLevel != "high" || pi.ThoughtLevelConfigID != "thinking" {
 		t.Fatalf("pi local config not hydrated: %+v", pi)
 	}
-	if len(pi.Models) != 3 || len(pi.ThoughtLevels) != 6 {
+	if len(pi.Models) != 3 || len(pi.ThoughtLevels) != 7 {
 		t.Fatalf("pi catalog sizes: models=%d levels=%d", len(pi.Models), len(pi.ThoughtLevels))
 	}
 	for _, m := range pi.Models {

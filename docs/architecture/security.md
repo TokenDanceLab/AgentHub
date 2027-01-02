@@ -57,6 +57,9 @@ AgentHub 是运行在本机用户会话内的单用户引擎，不是多租户�
 - **不出现在持久化数据中**：密钥值不写入 SQLite、快照、事件、审批展示、运行项或导出文本；[探测缓存](../../engine/internal/harness/cache.go)只保存模型、思考强度、版本与时间等非密元数据。
 - **出向 MCP 配置**：只允许 `${ENV_NAME}` 变量引用。启动会话时从宿主环境物化，并登记进该 Run 的 `OutputFilter` 脱敏词表；变量缺失或为空时整台 server 跳过并记录脱敏提示；判断会话陈旧只用非密指纹。校验规则与错误码见[本机 HTTP 与 SSE API](../reference/local-api.md#mcp-config)。
 - **Skills**：`SKILL.md` 只作为不可信文本进入上下文，不执行其中的命令。数据目录与用户目录的 Skill 默认启用；仓库内 `.agents/skills` 与 `.claude/skills` 默认禁用，需要用户在项目范围内按内容哈希显式批准（见 [Skills、MCP 与会话记录](../user/skills-and-mcp.md)）。
+- **第一方运行器解析**：[ResolveProfileCommand](../../engine/internal/harness/registry.go) 对受限 Profile（`tokendance-code` 与 `dsh`）拒绝位于进程工作目录或本轮工作区内的 `PATH` 条目（含经符号链接指入的条目）以及任何相对路径；`~/.tokendance/bin` 与 AgentHub 同目录 sidecar 只作为 `PATH` 之后的兜底，且只对第一方适配器生效。打开的项目无法用同名程序冒充 `tokendance` 或 `dsh`。
+- **官方安装包下载**：[InstallTokenDanceCode](../../engine/internal/harness/install.go) 只在用户显式点击「下载并安装」时由 `POST /api/v1/harnesses/{id}/install` 触发，不自动检查更新、不后台升级。下载客户端是引擎中唯一跟随重定向的客户端，仅允许 HTTPS 且跳转目标限定为 GitHub 发布主机（最多 5 跳）；先按同 Release 的 `checksums.txt` 校验 SHA-256 与长度，通过后才替换 `~/.tokendance/bin` 下的可执行文件，失败保留旧版本。错误信息只含主机名和固定文案，不回显带签名的重定向地址。
+- **配置发现子进程**：`tokendance config show --json` 以与运行轮次相同的净化环境和 5 秒超时在中性临时目录执行，stdout 上限 64 KiB；只解析四个白名单字符串字段并校验取值，超时、非零退出或非法输出一律视为无发现，不透传原始输出；输出永不含密钥。详见[运行器 Profile](../reference/harnesses.md)。
 
 ## 6. 文件系统与宿主越界防护
 

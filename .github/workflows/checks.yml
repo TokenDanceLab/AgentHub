@@ -2,11 +2,11 @@ name: checks
 
 # 3 branch-protection required jobs always report: validate, backend-required,
 # and frontend-required. Aggregators evaluate path-filtered lanes fail-closed.
+# Runs only for pull requests and manual dispatch: a merged PR already passed
+# these checks, so pushes to master do not repeat the whole matrix.
 # Architecture guard: docs/architecture/deployment-and-ci.md + docs/governance/verifier-map.md.
 on:
   pull_request:
-    branches: [master]
-  push:
     branches: [master]
   workflow_dispatch:
 

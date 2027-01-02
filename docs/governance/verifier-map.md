@@ -10,7 +10,7 @@
 |---|---|---|
 | 提交消息符合 Conventional Commits | `scripts/verify/verify-commit-messages.sh` | checks.yml → validate |
 | Python 脚本静态检查（ruff） | `pyproject.toml` | checks.yml → validate |
-| CI 安全/合同门禁保持接线 | `scripts/verify/verify-ci-invariants.py` | checks.yml → validate |
+| CI 安全/合同门禁保持接线与触发面（仅 PR 与手动触发，不重复跑 push） | `scripts/verify/verify-ci-invariants.py` | checks.yml → validate |
 | 仓库不得提交 secret | `scripts/verify/check-secrets.sh` | checks.yml → validate |
 | 依赖安全扫描（`ui/` 与 `engine/`） | `scripts/verify/verify-vulnerability-gates.sh` | checks.yml → vuln-scan-js / engine-check |
 | Go 安全扫描 fail-closed | `scripts/verify/verify-gosec-gates.sh` | checks.yml → engine-check |

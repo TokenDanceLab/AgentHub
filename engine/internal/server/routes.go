@@ -340,6 +340,7 @@ func (s *Server) routes() *http.ServeMux {
 		writeJSON(w, http.StatusOK, map[string]any{"harnesses": profiles}, err)
 	})
 	mux.HandleFunc("POST /api/v1/harnesses/{id}/probe", action(http.StatusOK, svc.ProbeHarness))
+	mux.HandleFunc("POST /api/v1/harnesses/{id}/install", action(http.StatusOK, svc.InstallHarness))
 
 	// Projects
 	mux.HandleFunc("POST /api/v1/projects", command(http.StatusCreated, svc.RegisterProject))

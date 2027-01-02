@@ -31,6 +31,29 @@ type ProviderAdapter interface {
 	ApplyTurnOptions(req domain.TurnRequest, p *domain.HarnessProfile)
 }
 
+// ConfigDiscoverer is implemented by adapters whose installed runner reports
+// its effective configuration through a read-only, offline subcommand. Drivers
+// run that subcommand only while probing, never at startup, and pass the
+// profile so selector flags such as --profile or --config reach the report.
+type ConfigDiscoverer interface {
+	ConfigCommand(p domain.HarnessProfile) []string
+	ParseDiscoveredConfig(raw []byte) LocalConfigDiscovery
+}
+
+// RunnerEnvProvider is implemented by adapters whose runner needs fixed,
+// non-secret environment values (for example an Electron CLI that must run as
+// Node when its binary is launched directly).
+type RunnerEnvProvider interface {
+	RunnerEnv() map[string]string
+}
+
+// ProbePreparer is optionally implemented by adapters whose runner persists
+// probe sessions or needs probe-only arguments. Implementations append to
+// p.Args and return a cleanup function that runs after the probe exits.
+type ProbePreparer interface {
+	PrepareProbe(p *domain.HarnessProfile) (cleanup func(), err error)
+}
+
 func AdapterFor(id string) ProviderAdapter {
 	for _, a := range BuiltInAdapters() {
 		if a.ID() == id {
@@ -62,24 +85,7 @@ func NormalizeProbeResult(res *domain.ProbeResult, home string) {
 	}
 	if a := AdapterFor(res.HarnessID); a != nil {
 		local := a.InspectLocalConfig(home)
-		if len(res.Models) == 0 && len(local.Models) > 0 {
-			res.Models = slices.Clone(local.Models)
-		}
-		if res.CurrentModel == "" && local.CurrentModel != "" {
-			res.CurrentModel = local.CurrentModel
-		}
-		if res.CurrentModel != "" && !slices.ContainsFunc(res.Models, func(c domain.HarnessOptionChoice) bool { return c.ID == res.CurrentModel }) {
-			res.Models = append([]domain.HarnessOptionChoice{{ID: res.CurrentModel}}, res.Models...)
-		}
-		if len(res.ThoughtLevels) == 0 && len(local.ThoughtLevels) > 0 {
-			res.ThoughtLevels = slices.Clone(local.ThoughtLevels)
-		}
-		if res.ThoughtLevelConfigID == "" && local.ThoughtLevelConfigID != "" {
-			res.ThoughtLevelConfigID = local.ThoughtLevelConfigID
-		}
-		if res.CurrentThoughtLevel == "" && local.CurrentThoughtLevel != "" {
-			res.CurrentThoughtLevel = local.CurrentThoughtLevel
-		}
+		FillFromLocalConfig(res, local)
 		if local.Warning != "" {
 			if res.Reason == "" {
 				res.Reason = local.Warning
@@ -98,6 +104,29 @@ func NormalizeProbeResult(res *domain.ProbeResult, home string) {
 	for i := range res.ThoughtLevels {
 		t := &res.ThoughtLevels[i]
 		t.Name = FormatEffortName(t.ID, t.Name)
+	}
+}
+
+// FillFromLocalConfig applies discovery values only where the live probe found
+// none, so a runner's own session options always win.
+func FillFromLocalConfig(res *domain.ProbeResult, local LocalConfigDiscovery) {
+	if len(res.Models) == 0 && len(local.Models) > 0 {
+		res.Models = slices.Clone(local.Models)
+	}
+	if res.CurrentModel == "" && local.CurrentModel != "" {
+		res.CurrentModel = local.CurrentModel
+	}
+	if res.CurrentModel != "" && !slices.ContainsFunc(res.Models, func(c domain.HarnessOptionChoice) bool { return c.ID == res.CurrentModel }) {
+		res.Models = append([]domain.HarnessOptionChoice{{ID: res.CurrentModel}}, res.Models...)
+	}
+	if len(res.ThoughtLevels) == 0 && len(local.ThoughtLevels) > 0 {
+		res.ThoughtLevels = slices.Clone(local.ThoughtLevels)
+	}
+	if res.ThoughtLevelConfigID == "" && local.ThoughtLevelConfigID != "" {
+		res.ThoughtLevelConfigID = local.ThoughtLevelConfigID
+	}
+	if res.CurrentThoughtLevel == "" && local.CurrentThoughtLevel != "" {
+		res.CurrentThoughtLevel = local.CurrentThoughtLevel
 	}
 }
 
@@ -338,6 +367,8 @@ func DetectVendor(id, name, harnessID string) string {
 		return "opencode"
 	case "pi":
 		return "pi"
+	case "dsh":
+		return "deepseek"
 	default:
 		return ""
 	}

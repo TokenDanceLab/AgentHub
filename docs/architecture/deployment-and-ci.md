@@ -5,7 +5,7 @@
 
 ## CI：3 个 required checks
 
-`.github/workflows/checks.yml` 由路径过滤驱动，`concurrency` 取消同一 PR 旧运行。`master` 分支保护要求以下 3 个稳定 required check 全绿。仓内由 `scripts/verify/verify-ci-invariants.py` 检查工作流接线，分支保护设置须在 GitHub 单独核对：
+`.github/workflows/checks.yml` 只在 `pull_request`（目标 `master`）与手动 `workflow_dispatch` 时触发，由路径过滤驱动，`concurrency` 取消同一 PR 旧运行。合入 `master` 不再重复整套门禁：squash 合入的内容已在 PR 上通过同一套检查，主干需要复验时手动触发 `workflow_dispatch`。`master` 分支保护要求以下 3 个稳定 required check 全绿。仓内由 `scripts/verify/verify-ci-invariants.py` 检查工作流接线与触发面，分支保护设置须在 GitHub 单独核对：
 
 | required check | 作用 |
 |---|---|
@@ -17,6 +17,7 @@
 
 - 聚合 job 用 `if: always()` 汇总结果；路径未选中时报告受控 no-op success，`changes` 失败时 fail-closed。
 - `validate` 与安全门禁 fail-closed，禁用 `continue-on-error` 或 `|| true`。
+- 不监听 `push`；`verify-ci-invariants.py` 拒绝重新引入 `push` 触发或非 `master` 的 PR 目标。
 
 <a id="workbench-release"></a>
 ## 版本、Tag 与发布纪律

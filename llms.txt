@@ -1,6 +1,6 @@
 # AgentHub
 
-> AgentHub is a local-first desktop and browser workbench for coding agents. Run TokenDance Code (`tokendance acp`), Claude Code, Codex, and other ACP/CLI agents across any folder, queue follow-up turns while they run, and review files and diffs in one place. These links describe the source tree; use the matching release tag for an installed build.
+> AgentHub is a local-first desktop and browser workbench for coding agents. Run TokenDance Code (`tokendance acp`), Claude Code, Codex, DeepSeek Harness, Pi, and other ACP/CLI agents across any folder, queue follow-up turns while they run, and review files and diffs in one place. These links describe the source tree; use the matching release tag for an installed build.
 
 ## Start here
 

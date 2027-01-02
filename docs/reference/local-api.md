@@ -26,7 +26,7 @@ GET 不带正文。JSON 正文最多 1 MiB，提交单个对象，拒绝未知�
 | 路径 | 说明 |
 |---|---|
 | `GET /api/v1/health` | 轻量级存活性与新鲜度探针，返回 `{"ok":true,"environment_id":"…","epoch":1,"seq":…}`，供前端连接监督器切回前台或网络恢复时探活。 |
-| `GET /api/v1/snapshot` | 返回 `seq`、`environment`、`projects`、`threads`、`thread_summaries`、`harnesses`、`harness_installed`（无子进程 `PATH` 检测）、`harness_status`（按需探测缓存）、`harness_commands`（按运行器 ID 存放的内存级 ACP 斜杠命令，见[输出项与运行器命令](#run-items)）和 `check_templates`。追加 `?thread_id=…` 获取 `selected`，未知线程返回 404。 |
+| `GET /api/v1/snapshot` | 返回 `seq`、`environment`、`projects`、`threads`、`thread_summaries`、`harnesses`、`harness_installed`（无子进程的可执行文件解析检查，含 `tokendance-code` 的官方安装目录与 sidecar）、`harness_status`（按需探测缓存）、`harness_commands`（按运行器 ID 存放的内存级 ACP 斜杠命令，见[输出项与运行器命令](#run-items)）和 `check_templates`。追加 `?thread_id=…` 获取 `selected`，未知线程返回 404。 |
 | `GET /api/v1/search` | 跨未归档线程全文检索线程标题、Run 指令与已持久化的 `run_items` 消息，返回 `{"matches":[…]}`。参数 `q` 为 2–120 个 Unicode 字符（不足 2 字符直接返回空 `matches`）；可选 `project_id` 限定项目；可选 `limit`（默认 20，上限 50；非正数或非法值返回 400 `INVALID_REQUEST`）。结果按线程去重，命中片段经环境敏感词过滤器脱敏。 |
 | `GET /api/v1/threads/{id}` | 返回单个线程的 `ThreadDetail`：`thread`、`active_session_ref`（可选，取该线程各 Run 中最近一个非空 `harness_session_ref`，无则省略）、`runs`、`queue?`、`review?`、`interactions`、`revisions`、`checks`、`decisions`、`deliveries`、`allowed_actions`、`blockers`。不返回全量快照；未知线程返回 404。 |
 | `GET /api/v1/skills?project_id=…` | 返回 `{"skills":[…]}`，每项为 `SkillSummary`：`name`、`description`、`source`（`data` / `user` / `project`）、`path`、`content_hash`、`user_invocable`、`disabled`、`disabled_by?`（`environment` / `project` / `both`）、`approval_required`、`approved`。带 `project_id` 时合并环境级与项目级 `disabled_skills` 并额外扫描项目根；省略时只扫描数据目录与用户目录且仅应用环境级禁用；无结果为 `[]`；未知项目返回 404。发现顺序与批准规则见[Skills、MCP 与会话记录](../user/skills-and-mcp.md)和[Skill 发现与解析规则](#skill-discovery)。 |
@@ -54,6 +54,7 @@ GET 不带正文。JSON 正文最多 1 MiB，提交单个对象，拒绝未知�
 | 请求 | 输入 | 成功响应 |
 |---|---|---|
 | `POST /api/v1/harnesses/{id}/probe` | 空 | 200 `ProbeResult`（含 `auth_required`、`models`、`current_model`、`thought_levels`、`current_thought_level`，以及 ACP 探测的 `mcp_stdio`、`mcp_http`、`mcp_sse`） |
+| `POST /api/v1/harnesses/{id}/install` | 空。仅 `tokendance-code` 支持，其他 ID 返回 400 `INVALID_REQUEST`。显式触发一次官方安装包下载并校验安装到 `~/.tokendance/bin`，成功后广播 `harness.installed` | 200 `HarnessInstallResult`（`available`、`installed`、`version?`、`path?`、`reason?`）；无官方包时 `available:false` 且不报错，下载或校验失败返回 503 `HARNESS_UNAVAILABLE` |
 | `POST /api/v1/projects` | `workspace_root`、`name?`、`settings?`（含 `mcp_servers?`、`disabled_skills?`、`approved_skills?`，MCP 与禁用列表的校验与规范化同环境设置）。任意已授权目录 | 201 `Project`（重复路径返回已有项目） |
 | `PATCH /api/v1/projects/{id}` | `name?`、`pinned?`、`state?`、`settings?`（含 `default_env_mode?`、`worktree_root?`、`branch_prefix?`、`default_runtime_mode?`、`default_branch?`、`ignore_repositories?`、`mcp_servers?`、`disabled_skills?`、`approved_skills?`；省略的字段保留项目原值，`[]` 清空数组字段，`approved_skills` 传 `{}` 清空映射） | 200 `Project` |
 | `DELETE /api/v1/projects/{id}` | 空 | 200 `{"ok":true}`（软归档，不删磁盘文件） |

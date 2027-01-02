@@ -279,6 +279,7 @@ type EngineService interface {
 	Deliver(ctx context.Context, in DeliverInput) (Delivery, error)
 	ListHarnesses(ctx context.Context) ([]HarnessProfile, error)
 	ProbeHarness(ctx context.Context, harnessID string) (ProbeResult, error)
+	InstallHarness(ctx context.Context, harnessID string) (HarnessInstallResult, error)
 	SubscribeEvents(ctx context.Context) (<-chan LiveEvent, error)
 	SubscribeEventsSince(ctx context.Context, since int64) (<-chan LiveEvent, error)
 }

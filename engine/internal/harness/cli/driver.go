@@ -33,7 +33,7 @@ func (d *Driver) Probe(ctx context.Context, p domain.HarnessProfile) (domain.Pro
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
-	_, _, err := harness.ResolveCommand(p.Executable, p.Args)
+	_, _, err := harness.ResolveProfileCommand(p, "")
 	result.Available = err == nil
 	if err != nil {
 		result.Reason = err.Error()

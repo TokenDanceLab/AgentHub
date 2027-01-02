@@ -600,6 +600,16 @@ type HarnessSetupHints struct {
 	ConfigPath string `json:"config_path,omitempty"`
 }
 
+// HarnessInstallResult reports an explicit, user-initiated install of an
+// official first-party runner package.
+type HarnessInstallResult struct {
+	Available bool   `json:"available"`
+	Installed bool   `json:"installed"`
+	Version   string `json:"version,omitempty"`
+	Path      string `json:"path,omitempty"`
+	Reason    string `json:"reason,omitempty"`
+}
+
 type HarnessProfile struct {
 	ID           string              `json:"id"`
 	DisplayName  string              `json:"display_name"`

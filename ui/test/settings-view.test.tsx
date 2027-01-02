@@ -5,9 +5,10 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { SettingsView, type SettingsSection } from '@/features/settings/SettingsView'
 import { Engine } from '@/features/shell/controls'
-import { api, type EngineSnapshot } from '@/lib/api'
+import { api, ApiError, type EngineSnapshot } from '@/lib/api'
 import type { HostBootstrap } from '@/lib/host'
 import type { ThemePreference } from '@/lib/theme'
+import type { RefreshHint } from '@/types/protocol'
 
 afterEach(() => {
   cleanup()
@@ -40,7 +41,13 @@ const snapshot: EngineSnapshot = {
 
 function renderSettings(
   section: SettingsSection,
-  extra?: { onProbeHarness?: (id: string) => void; onSetThemePreference?: (pref: ThemePreference) => void; host?: HostBootstrap },
+  extra?: {
+    onProbeHarness?: (id: string) => void
+    onSetThemePreference?: (pref: ThemePreference) => void
+    host?: HostBootstrap
+    snapshot?: EngineSnapshot
+    refresh?: (hint?: RefreshHint) => Promise<void>
+  },
 ) {
   const onSectionChange = vi.fn()
   const onClose = vi.fn()
@@ -48,7 +55,7 @@ function renderSettings(
   render(
     <Engine.Provider
       value={{
-        snapshot,
+        snapshot: extra?.snapshot ?? snapshot,
         online: true,
         reconnecting: false,
         busy: false,
@@ -57,7 +64,7 @@ function renderSettings(
         liveDelta: null,
         notice: '',
         dismiss: vi.fn(),
-        refresh: vi.fn(),
+        refresh: extra?.refresh ?? vi.fn(),
         report: vi.fn(),
         select: vi.fn(),
         startDraft: vi.fn(),
@@ -85,6 +92,26 @@ function renderSettings(
     </Engine.Provider>,
   )
   return { onSectionChange, onClose }
+}
+
+function tokenDanceSnapshot(installed: boolean): EngineSnapshot {
+  return {
+    ...snapshot,
+    harnesses: [
+      {
+        id: 'tokendance-code',
+        display_name: 'TokenDance Code',
+        protocol: 'acp',
+        capabilities: { interactive_permissions: true, session_resume: true },
+        setup_hints: {
+          install: 'go install github.com/TokenDanceLab/tokendance-code/cmd/tokendance@latest',
+          login: 'Set TOKENDANCE_BASE_URL, TOKENDANCE_MODEL, and TOKENDANCE_API_KEY',
+          config_path: '~/.tokendance/config.toml',
+        },
+      },
+    ],
+    harness_installed: { 'tokendance-code': installed },
+  }
 }
 
 describe('SettingsView', () => {
@@ -124,6 +151,55 @@ describe('SettingsView', () => {
     expect(onProbeHarness).toHaveBeenCalledTimes(2)
     expect(onProbeHarness).toHaveBeenLastCalledWith('claude-acp')
     expect(screen.getByText('Ctrl+1')).toBeTruthy()
+  })
+
+  test('uninstalled TokenDance Code installs the official package only on an explicit click', async () => {
+    const user = userEvent.setup()
+    const onProbeHarness = vi.fn()
+    const refresh = vi.fn()
+    const install = vi.spyOn(api, 'installHarness').mockResolvedValue({ available: true, installed: true, version: 'v0.1.0' })
+    renderSettings('agents', { onProbeHarness, refresh, snapshot: tokenDanceSnapshot(false) })
+
+    expect(install).not.toHaveBeenCalled()
+    expect(screen.getByText('Install from source')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Download and install' }))
+
+    expect(install).toHaveBeenCalledTimes(1)
+    expect(install).toHaveBeenCalledWith('tokendance-code')
+    expect(await screen.findByText('Installed v0.1.0. Checking the runner…')).toBeTruthy()
+    expect(refresh).toHaveBeenCalled()
+    expect(onProbeHarness).toHaveBeenCalledWith('tokendance-code')
+  })
+
+  test('TokenDance Code without a published package points back to the source install', async () => {
+    const user = userEvent.setup()
+    const install = vi.spyOn(api, 'installHarness').mockResolvedValue({ available: false, installed: false, reason: 'none yet' })
+    renderSettings('agents', { snapshot: tokenDanceSnapshot(false) })
+
+    await user.click(screen.getByRole('button', { name: 'Download and install' }))
+
+    expect(install).toHaveBeenCalledWith('tokendance-code')
+    expect(await screen.findByText('No official package has been published yet. Use the source install command instead.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Download and install' })).toBeTruthy()
+  })
+
+  test('a failed TokenDance Code install reports the reason and keeps the source entry', async () => {
+    const user = userEvent.setup()
+    const onProbeHarness = vi.fn()
+    vi.spyOn(api, 'installHarness').mockRejectedValue(new ApiError(503, 'HARNESS_UNAVAILABLE', 'the package checksum does not match the release checksums'))
+    renderSettings('agents', { onProbeHarness, snapshot: tokenDanceSnapshot(false) })
+
+    await user.click(screen.getByRole('button', { name: 'Download and install' }))
+
+    expect(await screen.findByText('Install failed: the package checksum does not match the release checksums. The previously installed version is unchanged.')).toBeTruthy()
+    expect(onProbeHarness).not.toHaveBeenCalled()
+    expect(screen.getByText('Install from source')).toBeTruthy()
+  })
+
+  test('installed TokenDance Code offers no package download', () => {
+    renderSettings('agents', { snapshot: tokenDanceSnapshot(true) })
+    expect(screen.queryByRole('button', { name: 'Download and install' })).toBeNull()
+    expect(screen.queryByText('Install from source')).toBeNull()
   })
 
   test('about tab displays version and runtime diagnostics', () => {
