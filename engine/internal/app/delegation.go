@@ -747,7 +747,7 @@ func (s *Service) onDelegatedChildSettled(ctx context.Context, thread domain.Thr
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
-		wakeCtx, cancel := context.WithTimeout(context.Background(), rollupDeliveryTimeout)
+		wakeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollupDeliveryTimeout)
 		defer cancel()
 		_, _ = s.RollupChildDelegations(wakeCtx, domain.RollupDelegationsInput{
 			ParentThreadID: parentID,

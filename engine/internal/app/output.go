@@ -691,7 +691,7 @@ func (s *Service) recordFailure(ctx context.Context, id string, failure pendingF
 			s.wg.Add(1)
 			go func(threadID, runID string, state domain.RunState) {
 				defer s.wg.Done()
-				settleCtx, cancel := context.WithTimeout(context.Background(), wakeupCheckTimeout)
+				settleCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), wakeupCheckTimeout)
 				defer cancel()
 				thread, threadErr := s.store.GetThread(settleCtx, threadID)
 				if threadErr != nil {
