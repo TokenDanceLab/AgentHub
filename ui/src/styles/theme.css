@@ -281,14 +281,6 @@
   }
 }
 
-html[data-text-size="sm"] {
-  font-size: 14.5px;
-}
-
-html[data-text-size="lg"] {
-  font-size: 17.5px;
-}
-
 .app-drag {
   --app-region: drag;
   -webkit-app-region: drag;

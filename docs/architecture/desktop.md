@@ -6,7 +6,7 @@
 
 | 边界 | 浏览器 | MyGo 桌面 |
 |---|---|---|
-| 启动 | `agenthub serve` 提供同源页面，用户兑换一次性链接 | [shell/main.go](../../shell/main.go) 基于 MyGo `v1.0.0-beta.20`（[shell/go.mod](../../shell/go.mod)），以 GUI 子系统（Windows `-ldflags "-H=windowsgui"`，经 [gen-win-syso.py](../../scripts/release/gen-win-syso.py) 嵌入图标与 `VS_VERSIONINFO`）启动同进程引擎并加载内嵌页面 `mygo://localhost/`；开发期支持 `--dev-url` 直连 Vite 热更新；可带可选位置参数 `<folder>` 直接打开并登记目录 |
+| 启动 | `agenthub serve` 提供同源页面，用户兑换一次性链接 | [shell/main.go](../../shell/main.go) 基于 MyGo `v1.0.0-beta.20`（[shell/go.mod](../../shell/go.mod)），以 GUI 子系统（Windows `-ldflags "-H=windowsgui"`，经 [gen-win-syso.py](../../scripts/release/gen-win-syso.py) 嵌入全套高 DPI 图标、`VS_VERSIONINFO` 与 `PerMonitorV2` / `longPathAware` 清单）启动同进程引擎并加载内嵌页面 `mygo://localhost/`；采用 `TitleBarHiddenInset` 原生窗口栏与 `w.SetIcon`，支持 `ZoomControl` 缩放持久化、主题同步与默认数据目录单实例前置唤醒；开发期支持 `--dev-url` 直连 Vite 热更新；可带可选位置参数 `<folder>` 直接打开并登记目录 |
 | 连接 | 使用同源 Cookie，写请求（`POST/PATCH/DELETE`）附加 CSRF 头 | `HostService.Bootstrap` 提供当前引擎 URL、Bearer 和演示状态。Windows WebView2 的 HTTP Origin 为 `http://mygo.localhost` |
 | 目录授权 | `--allow` 可重复指定可登记根目录 | `PickProjectDirectory` 弹出系统目录选择器，将用户选择的任意文件夹加入授权范围并注册为 `Project`；`PickDirectory` 用于选择自定义 Worktree 根目录 |
 | 原生打开 | 路径复制 | `OpenDirectory`、`OpenFile` 与 `OpenTerminal` 校验调用页来源与目标路径后拉起系统文件管理器、默认程序与终端；`OpenDataDir` 打开应用数据目录，`Notify` 发送系统通知，`SetAttentionCount` 同步窗口标题、托盘提示与角标 |
@@ -63,6 +63,7 @@
   - `OpenFile` 仅接受受信调用页，先经 [escape.go](../../shell/escape.go) 的 `existingFile` 解析符号链接得到规范路径并确认目标为已存在的普通文件，再核对位于引擎当前授权根目录内（目录、缺失文件、指向目录的链接与越权符号链接均拒绝），随后以参数数组直接拉起系统默认程序（Windows `rundll32.exe url.dll,FileProtocolHandler`，macOS `open`，Linux `xdg-open`），不经过 shell；演示模式、宿主关闭或开启器不可用时返回错误。
   - `SetAttentionCount` 接收非负计数（负数归零；拒绝非受信调用页与已关闭宿主），在 UI 线程按序设置窗口标题与托盘提示为 `(N) AgentHub`（零时 `AgentHub`）并调用 `mygo.App.SetBadgeCount(N)`。页面在等待介入线程集合变化时同步 `document.title` 并以 best-effort 方式调用该方法，失败不阻塞工作台。
   - 窗口尺寸与位置由 [window_state.go](../../shell/window_state.go) 持久化到 `<data_dir>/window-state.json`（非演示模式且具备数据目录时启用，单文件上限 64 KiB，键长 ≤64 字符，临时文件原子替换写入）；读取时按当前连接的显示器工作区与最小尺寸 `800×580` 夹紧，尺寸被改写时丢弃旧像素坐标交由 MyGo 重新适配。
+  - 桌面显示偏好由 [desktop_prefs.go](../../shell/desktop_prefs.go) 原子持久化到 `<data_dir>/desktop-prefs.json`（上限 16 KiB）：包含 `theme_source`（`system` / `light` / `dark`）、`zoom_factor`（`[0.75, 1.50]`，驱动 WebView 原生 `Page.SetZoomFactor` 并支持 `Ctrl/Cmd + 滚轮` 与 `Ctrl/Cmd + +/-/0`）和 `close_behavior`（`quit` / `tray`），经受信 RPC `SetZoomFactor`、`GetZoomFactor`、`SetThemeSource`、`SetCloseBehavior` 同步；普通默认数据目录启动优先申请单实例锁，次实例静默退出并唤醒现有窗口。
   - 启动位置参数 `<folder>` 最多一个，不能与 `--demo` 同用，且必须是已存在目录；启动时在 10 秒超时内经 `AllowAndRegisterProject` 授权并登记为项目，通过 `BootstrapInfo.opened_folder` 告知前端。
   - 同一数据目录已有引擎运行（或 CLI 持有数据目录锁）时，桌面壳启动返回 `ENGINE_LOCKED`：`start` 将其识别为 `errEngineLocked`，由 `handleStartError` 发送标题为 `AgentHub` 的原生通知「AgentHub is already running. Switch to the existing AgentHub window instead of starting a second copy.」，通知不可用时向 stderr 输出同句提示并以正常退出（0）收尾，不视为启动故障。
   - `StartDemo` 保留主引擎，另启临时演示实例，返回新的连接信息和 `demo_thread_id`。演示期间禁用目录选择、文件打开与数据目录打开。仅 `can_exit_demo` 为真时使用 `ExitDemo`，切回主引擎并关闭临时演示实例。进入与退出时均清空宿主内存草稿副本。`--demo` 直接以演示作为唯一引擎，不能与 `--data-dir`、`--harnesses` 或 `<folder>` 同用。

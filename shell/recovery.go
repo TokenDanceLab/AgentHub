@@ -57,7 +57,11 @@ func watchRenderer(w *mygo.Window, entry string) *renderRecovery {
 	w.Page().OnRenderProcessGone(r.gone)
 	w.Page().OnDidFinishLoad(r.loaded)
 	w.Page().OnDidFailLoad(r.failed)
-	w.OnClose(func(*mygo.CloseEvent) { r.stop() })
+	w.OnClose(func(e *mygo.CloseEvent) {
+		if e == nil || !e.DefaultPrevented() {
+			r.stop()
+		}
+	})
 	off := mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { r.stop() })
 	w.OnClosed(func() {
 		r.stop()

@@ -3,7 +3,8 @@ import { Blocks, Cpu, FolderGit2, Info, Keyboard, Search, SearchX, Sliders, X } 
 import { Button } from '@/components/ui'
 import type { FavoriteModel } from '@/components/ai-elements/ModelPicker'
 import { api, type EnvironmentSettings, type HarnessProbeResult, type Project } from '@/lib/api'
-import type { HostBootstrap } from '@/lib/host'
+import type { CloseBehavior, HostBootstrap } from '@/lib/host'
+import type { ThemePreference } from '@/lib/theme'
 import type { SettingsSection } from '@/state/workbenchStore'
 import { projectName } from '@/features/projects/ProjectsRail'
 import { useControls } from '@/features/shell/controls'
@@ -50,8 +51,14 @@ type Props = {
   onSectionChange: (next: SettingsSection) => void
   project?: Project
   host: HostBootstrap
-  dark: boolean
-  onSetDark: (dark: boolean) => void
+  themePreference: ThemePreference
+  onSetThemePreference: (pref: ThemePreference) => void
+  zoom?: number
+  onZoomIn?: () => void
+  onZoomOut?: () => void
+  onResetZoom?: () => void
+  closeBehavior?: CloseBehavior
+  onSetCloseBehavior?: (mode: CloseBehavior) => void
   harnessStatus: Record<string, HarnessProbeResult>
   probingHarnessId: string
   favorites: FavoriteModel[]
@@ -75,8 +82,14 @@ export function SettingsView({
   onSectionChange,
   project,
   host,
-  dark,
-  onSetDark,
+  themePreference,
+  onSetThemePreference,
+  zoom,
+  onZoomIn,
+  onZoomOut,
+  onResetZoom,
+  closeBehavior,
+  onSetCloseBehavior,
   harnessStatus,
   probingHarnessId,
   favorites,
@@ -180,7 +193,9 @@ export function SettingsView({
             t('settings.general.interface'),
             t('settings.language'),
             t('settings.appearance'),
-            t('settings.textSize'),
+            t('settings.zoom'),
+            t('settings.sidebarThreads'),
+            t('settings.closeBehavior'),
             t('settings.notifications'),
             t('settings.defaultMode'),
             t('settings.defaultAutonomy'),
@@ -197,6 +212,9 @@ export function SettingsView({
             t('settings.shortcuts.group.navigation'),
             t('settings.shortcuts.group.models'),
             t('settings.shortcuts.group.composer'),
+            t('settings.shortcuts.zoomIn'),
+            t('settings.shortcuts.zoomOut'),
+            t('settings.shortcuts.zoomReset'),
           ],
         },
       ],
@@ -387,7 +405,18 @@ export function SettingsView({
           <div className="settings-content">
             <div className={section === 'agents' ? 'settings-container settings-container-wide' : 'settings-container'}>
               {section === 'general' && (
-                <GeneralSettings envDefaults={envDefaults} desktop={desktop} dark={dark} onSetDark={onSetDark}/>
+                <GeneralSettings
+                  envDefaults={envDefaults}
+                  desktop={desktop}
+                  themePreference={themePreference}
+                  onSetThemePreference={onSetThemePreference}
+                  zoom={zoom}
+                  onZoomIn={onZoomIn}
+                  onZoomOut={onZoomOut}
+                  onResetZoom={onResetZoom}
+                  closeBehavior={closeBehavior}
+                  onSetCloseBehavior={onSetCloseBehavior}
+                />
               )}
               {section === 'agents' && (
                 <AgentsSettings

@@ -195,7 +195,7 @@
 .settings-nav-item[aria-current="page"] {
   background: var(--surface-selected);
   color: var(--foreground);
-  font-weight: 560;
+  font-weight: 600;
 }
 .settings-nav-item > svg { flex: none; }
 .settings-nav-badge {
@@ -261,7 +261,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 560;
+  font-weight: 600;
   color: var(--foreground);
 }
 
@@ -285,7 +285,7 @@
 }
 .settings-header h1 {
   font-size: 19px;
-  font-weight: 620;
+  font-weight: 600;
   letter-spacing: -0.025em;
   color: var(--foreground);
   overflow-wrap: anywhere;
@@ -419,6 +419,22 @@
   background: var(--surface-elevated);
   color: var(--foreground);
   box-shadow: var(--shadow-composer);
+}
+.settings-segmented button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.settings-zoom-control button {
+  padding: 5px 9px;
+}
+.settings-zoom-control .settings-zoom-value {
+  min-width: 54px;
+  justify-content: center;
+  background: var(--surface-elevated);
+  color: var(--foreground);
+  box-shadow: var(--shadow-composer);
+  font-family: var(--font-mono);
+  font-size: 12px;
 }
 
 .autonomy-grid {
@@ -651,7 +667,7 @@
 .agents-master-item > svg { flex: none; }
 .agents-master-item strong {
   font-size: 12.5px;
-  font-weight: 560;
+  font-weight: 600;
   color: var(--foreground);
 }
 .agents-master-item p {

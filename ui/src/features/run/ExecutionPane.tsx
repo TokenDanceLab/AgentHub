@@ -711,13 +711,14 @@ function TurnHeader({ run, name, waiting, showModel }: { run: Run; name: string;
   const details = [formattedModel, formattedEffort, turnDuration(run)].filter(Boolean).join(' · ')
   return (
     <div className="turn-heading" title={details || undefined}>
-      {formattedModel ? (
-        <ModelIcon modelId={run.model} modelName={formattedModel} harnessId={run.harness_id} size={18}/>
-      ) : (
-        <HarnessIcon id={run.harness_id} size={18}/>
-      )}
+      <HarnessIcon id={run.harness_id} size={16}/>
       <strong>{demo ? 'AgentHub' : name.replace(/ \(ACP\)$/, '')}</strong>
-      {showModel && formattedModel && <span className="text-subtle-foreground">{formattedModel}</span>}
+      {showModel && formattedModel && (
+        <span className="turn-model-chip">
+          <ModelIcon modelId={run.model} modelName={formattedModel} harnessId={run.harness_id} size={13}/>
+          <span>{formattedModel}</span>
+        </span>
+      )}
       <TurnStatus run={run} active={active} waiting={waiting}/>
       {!!run.created_at && (
         <time dateTime={new Date(run.created_at).toISOString()}>

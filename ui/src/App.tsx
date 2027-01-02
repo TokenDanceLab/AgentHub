@@ -5,9 +5,12 @@ import { Button, Dialog, DialogContent, DialogTitle } from '@/components/ui'
 import { api, type HarnessProbeResult, type Project } from '@/lib/api'
 import {
   bootstrapHost, exitDesktopDemo, openDirectory, openExternalUrl, openTerminal,
-  pickProjectDirectory, setDesktopAttentionCount, startDesktopDemo, type HostBootstrap,
+  pickProjectDirectory, setDesktopAttentionCount, setDesktopCloseBehavior, startDesktopDemo,
+  type CloseBehavior, type HostBootstrap,
 } from '@/lib/host'
+import { useDisplayZoom } from '@/lib/displayZoom'
 import { formatShortcut } from '@/lib/platform'
+import { useThemePreference, type ThemePreference } from '@/lib/theme'
 import { useI18n } from '@/i18n'
 import { useStore } from '@/lib/store'
 import { harnessActions, harnessStore } from '@/state/harnessStore'
@@ -43,39 +46,13 @@ export function App() {
         : { status: 'disconnected', reason: 'expired', error: '' },
     )
   }, [])
-  const [dark, setDark] = useState(() => {
-    try {
-      return localStorage.getItem('agenthub.theme') !== 'light'
-    } catch {
-      return true
-    }
-  })
-  const themeMounted = useRef(false)
-
-  useEffect(() => {
-    const mode = dark ? 'dark' : 'light'
-    const root = document.documentElement
-    if (themeMounted.current) {
-      root.classList.add('no-transitions')
-    }
-    root.dataset.theme = mode
-    try {
-      localStorage.setItem('agenthub.theme', mode)
-    } catch {
-      // Sandboxed hosts can deny storage; the in-memory theme still applies.
-    }
-    const meta = document.querySelector('meta[name="color-scheme"]')
-    if (meta) meta.setAttribute('content', mode)
-    if (themeMounted.current) {
-      void root.offsetHeight
-      const id = window.requestAnimationFrame(() => root.classList.remove('no-transitions'))
-      return () => {
-        window.cancelAnimationFrame(id)
-        root.classList.remove('no-transitions')
-      }
-    }
-    themeMounted.current = true
-  }, [dark])
+  const desktopThemeSource = connection.status === 'ready' ? connection.host.themeSource : undefined
+  const {
+    preference: themePreference,
+    dark,
+    setPreference: setThemePreference,
+    toggleDark,
+  } = useThemePreference(desktopThemeSource)
 
   useEffect(() => {
     let active = true
@@ -95,8 +72,9 @@ export function App() {
         onHostChange={host => setConnection({ status: 'ready', host })}
         unauthorized={unauthorized}
         dark={dark}
-        onSetDark={setDark}
-        toggle={() => setDark(!dark)}
+        themePreference={themePreference}
+        onSetThemePreference={setThemePreference}
+        toggle={toggleDark}
       />
     )
   }
@@ -131,14 +109,16 @@ function Workbench({
   onHostChange,
   unauthorized,
   dark,
-  onSetDark,
+  themePreference,
+  onSetThemePreference,
   toggle,
 }: {
   host: HostBootstrap
   onHostChange: (next: HostBootstrap) => void
   unauthorized: () => void
   dark: boolean
-  onSetDark: (dark: boolean) => void
+  themePreference: ThemePreference
+  onSetThemePreference: (pref: ThemePreference) => void
   toggle: () => void
 }) {
   const engine = useEngine(host.demoThreadID || '', unauthorized, host.recovery?.state.thread_id, host.openedFolder)
@@ -158,6 +138,19 @@ function Workbench({
   const [findRequest, setFindRequest] = useState(0)
   const [navHistory, setNavHistory] = useState<{ ids: string[]; index: number }>({ ids: [], index: -1 })
   const desktop = host.mode === 'desktop'
+  const displayZoom = useDisplayZoom({ desktop, initialZoom: host.zoomFactor })
+  const [closeBehavior, setCloseBehaviorState] = useState<CloseBehavior>(() => host.closeBehavior ?? 'quit')
+
+  useEffect(() => {
+    if (host.closeBehavior) setCloseBehaviorState(host.closeBehavior)
+  }, [host.closeBehavior])
+
+  const handleCloseBehaviorChange = useCallback((next: CloseBehavior) => {
+    setCloseBehaviorState(next)
+    if (desktop) {
+      void setDesktopCloseBehavior(next)
+    }
+  }, [desktop])
   const detail = draftProjectID ? undefined : snapshot?.selected
   const harnesses = snapshot?.harnesses ?? []
   const harnessInstalled = snapshot?.harness_installed
@@ -492,7 +485,7 @@ function Workbench({
         <aside className="ah-rail">
           <div className="rail-header app-drag">
             <div className="brand">
-              <img src={logo} alt="" width="22"/>
+              <img src={logo} alt="" width={18} height={18} className="shrink-0 rounded-[4px]"/>
               <strong>AgentHub</strong>
             </div>
             <div className="rail-history">
@@ -518,6 +511,7 @@ function Workbench({
             detail={detail}
             demo={demo}
             desktop={desktop}
+            nativeTitleBar={Boolean(host.nativeTitleBar)}
             canExitDemo={!!host.canExitDemo}
             locked={locked}
             workspacePath={workspacePath}
@@ -667,8 +661,14 @@ function Workbench({
           onSectionChange={section => workbenchActions.setSettingsSection(section)}
           project={settingsView.projectId ? projects.find(p => p.project_id === settingsView.projectId) : undefined}
           host={host}
-          dark={dark}
-          onSetDark={onSetDark}
+          themePreference={themePreference}
+          onSetThemePreference={onSetThemePreference}
+          zoom={displayZoom.zoom}
+          onZoomIn={() => displayZoom.zoomIn()}
+          onZoomOut={() => displayZoom.zoomOut()}
+          onResetZoom={() => displayZoom.resetZoom()}
+          closeBehavior={closeBehavior}
+          onSetCloseBehavior={handleCloseBehaviorChange}
           harnessStatus={harnessStatus}
           probingHarnessId={probingHarnessId}
           favorites={favorites}
@@ -680,6 +680,12 @@ function Workbench({
           onExitDemo={desktop && host.canExitDemo ? leaveDemo : undefined}
           onClose={() => workbenchActions.closeSettings()}
         />
+      )}
+
+      {displayZoom.hudLabel && (
+        <div className="ah-zoom-hud" role="status" aria-live="polite">
+          {displayZoom.hudLabel}
+        </div>
       )}
 
       <Dialog open={!!modal} onOpenChange={open => !open && workbenchActions.setModal(undefined)}>

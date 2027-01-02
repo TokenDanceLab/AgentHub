@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate crisp antialiased AgentHub icon PNG and Windows COFF (.syso) icon/version resource.
+"""Generate crisp antialiased AgentHub icon PNG and Windows COFF (.syso) icon/version/manifest resource.
 
 Uses Python standard library only so builds stay reproducible on Windows and Linux without windres.
 """
@@ -147,6 +147,52 @@ def build_version_info(version: str) -> bytes:
     return _ver_node("VS_VERSION_INFO", 0, fixed, children=[str_file_info, var_file_info])
 
 
+def build_manifest_xml(version: str) -> bytes:
+    """Build a UTF-8 Windows application manifest (PerMonitorV2 DPI, longPathAware, Common Controls v6)."""
+    major, minor, patch, build = _parse_version_tuple(version)
+    ver_str = f"{major}.{minor}.{patch}.{build}"
+    xml = f"""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <assemblyIdentity
+    version="{ver_str}"
+    processorArchitecture="amd64"
+    name="TokenDanceLab.AgentHub"
+    type="win32"/>
+  <dependency>
+    <dependentAssembly>
+      <assemblyIdentity
+        type="win32"
+        name="Microsoft.Windows.Common-Controls"
+        version="6.0.0.0"
+        processorArchitecture="*"
+        publicKeyToken="6595b64144ccf1df"
+        language="*"/>
+    </dependentAssembly>
+  </dependency>
+  <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
+    <application>
+      <!-- Windows 10 and Windows 11 -->
+      <supportedOS Id="{{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}}"/>
+      <!-- Windows 8.1 -->
+      <supportedOS Id="{{1f676c76-80e1-4239-95bb-83d0f6d0da78}}"/>
+      <!-- Windows 8 -->
+      <supportedOS Id="{{4a2f28e3-53b9-4441-ba9c-d69d4a4a6e38}}"/>
+      <!-- Windows 7 -->
+      <supportedOS Id="{{35138b9a-5d96-4fbd-8e2d-a2440225f93a}}"/>
+    </application>
+  </compatibility>
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware>
+      <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2, PerMonitor</dpiAwareness>
+      <longPathAware xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">true</longPathAware>
+    </windowsSettings>
+  </application>
+</assembly>
+"""
+    return xml.encode("utf-8")
+
+
 def build_group_icon(entries: list[tuple[int, int, bytes]]) -> bytes:
     """Build RT_GROUP_ICON payload for PNG icon resources."""
     out = bytearray(struct.pack("<HHH", 0, 1, len(entries)))
@@ -257,7 +303,7 @@ def main() -> int:
     args = parser.parse_args()
 
     version = args.version.strip() or workbench_manifest(ROOT)["version"]
-    icon_sizes = [16, 32, 48, 64, 256]
+    icon_sizes = [16, 20, 24, 32, 40, 48, 64, 256]
     rendered = [(idx + 1, sz, render_icon_png(sz)) for idx, sz in enumerate(icon_sizes)]
 
     args.png.write_bytes(rendered[-1][2])  # crisp 256x256 icon.png
@@ -268,6 +314,7 @@ def main() -> int:
         resources.append((3, res_id, lang_en_us, png))  # RT_ICON = 3
     resources.append((14, 1, lang_en_us, build_group_icon(rendered)))  # RT_GROUP_ICON = 14
     resources.append((16, 1, lang_en_us, build_version_info(version)))  # RT_VERSION = 16
+    resources.append((24, 1, lang_en_us, build_manifest_xml(version)))  # RT_MANIFEST = 24
 
     args.syso.write_bytes(build_rsrc_coff_amd64(resources))
     print(f"Generated {args.png.name} ({len(rendered[-1][2])} B) and {args.syso.name} ({args.syso.stat().st_size} B) for v{version}")

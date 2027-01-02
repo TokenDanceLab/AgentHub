@@ -19,6 +19,7 @@ export function WorkbenchToolbar({
   detail,
   demo,
   desktop,
+  nativeTitleBar = false,
   canExitDemo,
   locked,
   workspacePath,
@@ -37,6 +38,7 @@ export function WorkbenchToolbar({
   detail?: ThreadDetail
   demo: boolean
   desktop: boolean
+  nativeTitleBar?: boolean
   canExitDemo: boolean
   locked: boolean
   workspacePath: string
@@ -133,7 +135,7 @@ export function WorkbenchToolbar({
         </button>
       )}
 
-      {desktop && (
+      {desktop && !nativeTitleBar && (
         <div className="ah-window app-no-drag">
           <Button size="icon-xs" variant="ghost" aria-label={t('window.minimize')} title={t('window.minimize')} onClick={desktopWindow.minimize}>
             <Minus size={14}/>
@@ -141,7 +143,14 @@ export function WorkbenchToolbar({
           <Button size="icon-xs" variant="ghost" aria-label={t('window.maximize')} title={t('window.maximize')} onClick={desktopWindow.toggleMaximize}>
             <Square size={11}/>
           </Button>
-          <Button size="icon-xs" variant="ghost" aria-label={t('window.close')} title={t('window.close')} onClick={desktopWindow.close}>
+          <Button
+            size="icon-xs"
+            variant="ghost"
+            className="hover:bg-destructive hover:text-destructive-foreground"
+            aria-label={t('window.close')}
+            title={t('window.close')}
+            onClick={desktopWindow.close}
+          >
             <X size={14}/>
           </Button>
         </div>

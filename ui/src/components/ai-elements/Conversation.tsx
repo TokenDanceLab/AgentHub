@@ -47,7 +47,7 @@ export function ConversationScrollButton() {
       size="xs"
       variant="secondary"
       aria-label={t('thread.jumpToLatest')}
-      className="scroll-bottom-pill absolute bottom-3 left-1/2 z-10 -translate-x-1/2 rounded-full border border-border-strong bg-surface-elevated/95 px-3 text-xs text-muted-foreground shadow-sm backdrop-blur-sm hover:bg-surface-hover hover:text-foreground"
+      className="scroll-bottom-pill absolute bottom-4 left-1/2 z-10 -translate-x-1/2 rounded-full border border-border-strong bg-surface-elevated/95 px-3 text-xs text-muted-foreground shadow-sm backdrop-blur-sm hover:bg-surface-hover hover:text-foreground"
       onClick={() => void scrollToBottom({ animation: 'instant' })}
     >
       <ChevronDown size={13} aria-hidden="true"/>
