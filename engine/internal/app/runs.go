@@ -97,7 +97,7 @@ func (s *Service) startRunLocked(ctx context.Context, in domain.StartRunInput) (
 	}
 
 	runCtx, cancel := context.WithCancel(context.Background())
-	sink := &runSink{svc: s, threadID: thread.ThreadID, runID: run.RunID, harnessID: run.HarnessID, canResume: profile.Capabilities.SessionResume}
+	sink := &runSink{svc: s, threadID: thread.ThreadID, runID: run.RunID, harnessID: run.HarnessID, canResume: profile.Capabilities.SessionResume, discardUnfinishedTurn: in.DiscardUnfinishedTurn}
 	s.runsMu.Lock()
 	s.runs[run.RunID] = activeRun{cancel: cancel, harness: run.HarnessID, output: sink}
 	s.runsMu.Unlock()
@@ -141,16 +141,17 @@ func (s *Service) executeAgentRun(ctx context.Context, thread domain.Thread, run
 	}
 	profile, _ := s.harnesses.Get(run.HarnessID)
 	req := domain.TurnRequest{
-		Owner:           domain.RunIdentity{ThreadID: thread.ThreadID, RunID: run.RunID, Attempt: run.Attempt},
-		ProjectID:       thread.ProjectID,
-		WorkspacePath:   thread.WorkspacePath,
-		ReadOnlyRoots:   s.attachmentReadRoots(thread.ThreadID, thread.ProjectID),
-		Instruction:     prompt,
-		ResumeSessionID: resumeID,
-		SessionDir:      s.harnessSessionDir(run.HarnessID),
-		RuntimeMode:     runtimeMode,
-		Model:           run.Model,
-		ReasoningEffort: run.ReasoningEffort,
+		Owner:                 domain.RunIdentity{ThreadID: thread.ThreadID, RunID: run.RunID, Attempt: run.Attempt},
+		ProjectID:             thread.ProjectID,
+		WorkspacePath:         thread.WorkspacePath,
+		ReadOnlyRoots:         s.attachmentReadRoots(thread.ThreadID, thread.ProjectID),
+		Instruction:           prompt,
+		ResumeSessionID:       resumeID,
+		SessionDir:            s.harnessSessionDir(run.HarnessID),
+		RuntimeMode:           runtimeMode,
+		Model:                 run.Model,
+		ReasoningEffort:       run.ReasoningEffort,
+		DiscardUnfinishedTurn: sink.discardUnfinishedTurn,
 	}
 	var res domain.TurnResult
 	var err error

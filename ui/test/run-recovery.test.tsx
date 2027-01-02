@@ -184,6 +184,27 @@ test('a rate-limited turn offers Retry without sending the user to agent setup',
   expect(onManageAgents).not.toHaveBeenCalled()
 })
 
+test('an unfinished turn is retried only by discarding it, and the retry resumes the session', async () => {
+  const { onManageAgents } = renderFailedTurn({
+    error_message: 'HARNESS_UNFINISHED_TURN: The previous turn was interrupted with unfinished tool calls (exec, edit). Discard them and retry to continue this session.',
+    error_code: 'HARNESS_UNFINISHED_TURN',
+    harness_session_ref: 'session-7',
+  })
+
+  expect(screen.getByText('The previous turn was interrupted with unfinished tool calls (exec, edit). Discard them and retry to continue this session.')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+  expect(screen.queryByRole('button', { name: CONFIGURE })).toBeNull()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Discard & retry' }))
+  await waitFor(() => expect(api.startRun).toHaveBeenCalledTimes(1))
+  expect(api.startRun).toHaveBeenCalledWith('th-err', 'claude-acp', 'Refactor store', true, 'auto_edit', {
+    model: undefined,
+    reasoning_effort: undefined,
+    discard_unfinished_turn: true,
+  })
+  expect(onManageAgents).not.toHaveBeenCalled()
+})
+
 test('a long diagnostic is clamped until the reader asks for the full error', () => {
   const stderr = Array.from({ length: 12 }, (_, index) => `stderr line ${index + 1}`).join('\n')
   renderFailedTurn({ error_message: `HARNESS_UNAVAILABLE: ACP initialize failed (exit code 1, stderr: ${stderr})` })

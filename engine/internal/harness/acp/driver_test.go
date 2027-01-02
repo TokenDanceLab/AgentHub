@@ -353,6 +353,26 @@ func (a *agent) Prompt(ctx context.Context, p sdk.PromptRequest) (sdk.PromptResp
 	if mode == "peer-cancel" {
 		return sdk.PromptResponse{StopReason: sdk.StopReasonCancelled}, nil
 	}
+	if strings.HasPrefix(mode, "unfinished-turn") {
+		data := any(map[string]any{
+			"kind": "unfinished_turn",
+			"unresolved": []any{
+				map[string]any{"id": "call_1", "name": "exec"},
+				map[string]any{"id": "call_2", "name": "edit"},
+				map[string]any{"id": "call_3", "name": "exec untrusted-peer-text"},
+				map[string]any{"id": "call_4", "name": "exec"},
+				"untrusted-peer-text",
+			},
+			"openAttempt": "untrusted-peer-text",
+		})
+		switch mode {
+		case "unfinished-turn-other-kind":
+			data = map[string]any{"kind": "untrusted-peer-text"}
+		case "unfinished-turn-text-data":
+			data = "untrusted-peer-text"
+		}
+		return sdk.PromptResponse{}, &sdk.RequestError{Code: -32003, Message: "unfinished turn: untrusted-peer-text", Data: data}
+	}
 	if a.mode == "resume-only" {
 		if err := a.conn.SessionUpdate(ctx, sdk.SessionNotification{SessionId: "other", Update: sdk.UpdateAgentMessageText("unrelated output")}); err != nil {
 			return sdk.PromptResponse{}, err
@@ -362,6 +382,11 @@ func (a *agent) Prompt(ctx context.Context, p sdk.PromptRequest) (sdk.PromptResp
 		if err := a.conn.SessionUpdate(ctx, sdk.SessionNotification{SessionId: p.SessionId, Update: update}); err != nil {
 			os.Exit(8)
 		}
+	}
+	if mode == "echo-meta" {
+		encoded, _ := json.Marshal(p.Meta)
+		send(sdk.UpdateAgentMessageText(string(encoded)))
+		return sdk.PromptResponse{StopReason: sdk.StopReasonEndTurn}, nil
 	}
 	send(sdk.UpdateAgentMessageText(mode))
 	if mode == "native-signals" {
@@ -646,6 +671,82 @@ func TestPeerCancelledTurn(t *testing.T) {
 	want := []string{"initialize", "session/load", "session/prompt", "initialize", "session/resume", "session/prompt"}
 	if err != nil || !res.Quiescent || res.StopReason != "end_turn" || res.SessionID != req.ResumeSessionID || !slices.Equal(supervisor.requests, want) {
 		t.Fatal(res, err, supervisor.requests)
+	}
+}
+
+func TestUnfinishedTurnRefusalIsTypedAndSanitized(t *testing.T) {
+	for _, tc := range []struct{ mode, code, message string }{
+		{"unfinished-turn", string(domain.ErrCodeHarnessUnfinishedTurn), "The previous turn was interrupted with unfinished tool calls (exec, edit). Discard them and retry to continue this session."},
+		{"unfinished-turn-other-kind", string(domain.ErrCodeHarnessUnavailable), "ACP prompt failed"},
+		{"unfinished-turn-text-data", string(domain.ErrCodeHarnessUnavailable), "ACP prompt failed"},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			d, p, req, s, _ := fixture(t, "codex-acp", tc.mode)
+			res, err := d.RunTurn(t.Context(), p, req, s)
+			var de *domain.Error
+			if !errors.As(err, &de) || string(de.Code) != tc.code || de.Message != tc.message || !res.Quiescent {
+				t.Fatalf("result=%+v err=%v", res, err)
+			}
+			events, _ := json.Marshal(s.events)
+			if strings.Contains(err.Error(), "untrusted-peer-text") || strings.Contains(string(events), "untrusted-peer-text") {
+				t.Fatalf("peer text leaked: err=%v events=%s", err, events)
+			}
+		})
+	}
+}
+
+func TestUnfinishedTurnToolsValidation(t *testing.T) {
+	tool := func(name any) any { return map[string]any{"id": "call", "name": name} }
+	for _, tc := range []struct {
+		name  string
+		data  any
+		names []string
+		ok    bool
+	}{
+		{"nil", nil, nil, false},
+		{"text", "unfinished_turn", nil, false},
+		{"other kind", map[string]any{"kind": "other"}, nil, false},
+		{"no tools", map[string]any{"kind": "unfinished_turn"}, nil, true},
+		{"mixed", map[string]any{"kind": "unfinished_turn", "unresolved": []any{
+			tool("exec"), tool("exec"), tool("Exec"), tool(""), tool(7), tool(strings.Repeat("a", 33)), tool(strings.Repeat("a", 32)), tool("a1_-z"), tool("a b"), "exec",
+		}}, []string{"exec", strings.Repeat("a", 32), "a1_-z"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			names, ok := unfinishedTurnTools(tc.data)
+			if ok != tc.ok || !slices.Equal(names, tc.names) {
+				t.Fatalf("unfinishedTurnTools = %v, %v; want %v, %v", names, ok, tc.names, tc.ok)
+			}
+		})
+	}
+}
+
+func TestDiscardUnfinishedTurnMeta(t *testing.T) {
+	for _, tc := range []struct {
+		name, profile string
+		discard       bool
+		want          string
+	}{
+		{"not requested", "tokendance-code", false, "null"},
+		{"requested", "tokendance-code", true, `{"tokendancelab.com/discardUnfinishedTurn":true}`},
+		{"runner without the extension", "codex-acp", true, "null"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, p, req, s, _ := fixture(t, tc.profile, "echo-meta")
+			req.DiscardUnfinishedTurn = tc.discard
+			res, err := d.RunTurn(t.Context(), p, req, s)
+			if err != nil || !res.Quiescent || res.StopReason != "end_turn" {
+				t.Fatalf("result=%+v err=%v", res, err)
+			}
+			var deltas []string
+			for _, e := range s.events {
+				if e.Kind == "text_delta" {
+					deltas = append(deltas, e.Delta)
+				}
+			}
+			if !slices.Equal(deltas, []string{tc.want}) {
+				t.Fatalf("prompt _meta = %v, want %q", deltas, tc.want)
+			}
+		})
 	}
 }
 

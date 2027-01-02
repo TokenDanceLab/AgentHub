@@ -21,10 +21,11 @@ const (
 )
 
 type runSink struct {
-	svc             *Service
-	threadID, runID string
-	harnessID       string
-	canResume       bool
+	svc                   *Service
+	threadID, runID       string
+	harnessID             string
+	canResume             bool
+	discardUnfinishedTurn bool
 
 	mu                sync.Mutex
 	filter            proc.OutputFilter

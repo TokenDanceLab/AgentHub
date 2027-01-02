@@ -129,14 +129,15 @@ type UpdateThreadInput struct {
 }
 
 type StartRunInput struct {
-	ThreadID        string       `json:"thread_id,omitempty"`
-	HarnessID       string       `json:"harness_id"`
-	Model           string       `json:"model,omitempty"`
-	ReasoningEffort string       `json:"reasoning_effort,omitempty"`
-	Instruction     string       `json:"instruction"`
-	ResumeSession   bool         `json:"resume_session,omitempty"`
-	RuntimeMode     RuntimeMode  `json:"runtime_mode,omitempty"`
-	ContextRefs     []ContextRef `json:"context_refs,omitempty"`
+	ThreadID              string       `json:"thread_id,omitempty"`
+	HarnessID             string       `json:"harness_id"`
+	Model                 string       `json:"model,omitempty"`
+	ReasoningEffort       string       `json:"reasoning_effort,omitempty"`
+	Instruction           string       `json:"instruction"`
+	ResumeSession         bool         `json:"resume_session,omitempty"`
+	RuntimeMode           RuntimeMode  `json:"runtime_mode,omitempty"`
+	ContextRefs           []ContextRef `json:"context_refs,omitempty"`
+	DiscardUnfinishedTurn bool         `json:"discard_unfinished_turn,omitempty"`
 }
 
 type EnqueueTurnInput struct {

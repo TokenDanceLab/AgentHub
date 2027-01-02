@@ -42,7 +42,7 @@ AgentHub 用 Profile 描述如何启动本机运行器，用驱动处理协议�
 | `prompt_mode`、`output_format` | ACP 可都填 `acp`。CLI 默认 `arg`、`text`，也支持 `stdin`、`stream-json`。 |
 | `auth_env_keys` | 允许传入该进程的环境变量名称列表。只写名称，凭据由启动环境提供。 |
 | `config_paths` | 字符串数组形式的配置元数据。需要传给程序的配置路径应按其参数格式写入 `args`。 |
-| `capabilities` | 布尔字段 `streaming`、`interactive_permissions`、`session_resume`、`mcp_stdio`、`mcp_http`、`native_skills`、`session_fork`、`steer`（JSON 字段同名，false 省略）。新 ACP 配置默认允许协商续接并开启 `mcp_stdio`；CLI 强制关闭交互授权、会话续接与全部 MCP 能力，经设置接口创建的自定义 CLI 固定为 `streaming` 加可配置的 `native_skills`。内置 ACP Profile 声明 `mcp_stdio: true`、`mcp_http: false`、`native_skills: false`；`session_fork` 与 `steer` 目前只是预留能力位，驱动尚未消费。 |
+| `capabilities` | 布尔字段 `streaming`、`interactive_permissions`、`session_resume`、`discard_unfinished_turn`、`mcp_stdio`、`mcp_http`、`native_skills`、`session_fork`、`steer`（JSON 字段同名，false 省略）。新 ACP 配置默认允许协商续接并开启 `mcp_stdio`；CLI 强制关闭交互授权、会话续接与全部 MCP 能力，经设置接口创建的自定义 CLI 固定为 `streaming` 加可配置的 `native_skills`。内置 ACP Profile 声明 `mcp_stdio: true`、`mcp_http: false`、`native_skills: false`；`session_fork` 与 `steer` 目前只是预留能力位，驱动尚未消费。`discard_unfinished_turn` 只在内置 TokenDance Code Profile 上为 `true`，驱动仅在用户明确放弃未完成轮次时消费。 |
 
 [命令解析](../../engine/internal/harness/registry.go)在切换工作目录前确定可执行文件。Windows 支持原生程序和可识别的标准 npm Node 启动脚本。CLI 的 `arg` 模式替换参数中的 `{{prompt}}`，未设置占位符时追加一个参数。`stdin` 模式从标准输入传入指令。`stream-json` 逐行解析，最后一次助手终态可以在进程正常退出时仍指示请求失败。
 
@@ -58,6 +58,8 @@ AgentHub 用 Profile 描述如何启动本机运行器，用驱动处理协议�
 - **ACP 探测与模型发现**：在临时目录启动单次进程（带该 Profile 显式声明的 `auth_env_keys`），执行 `initialize` 协商能力，并尝试打开临时会话（若返回 JSON-RPC `-32000` 且对端声明 `authMethods`，尝试非交互 `authenticate` 后重试一次）以解析 `configOptions` 中的模型列表（`category="model"`）与思考强度（`category="thought_level"` / `"thinking"`）；若对端声明 `sessionCapabilities.close`，随即关闭临时会话释放资源。若仍需登录，`available` 为 `true` 且 `auth_required` 为 `true`，提示用户先在终端完成对应登录（如 `claude login`、`codex login`、`agy acp --login`）。
 
 [ACP 驱动](../../engine/internal/harness/acp/driver.go)通过标准输入输出通信（Windows 下后台子进程均使用 `CREATE_NO_WINDOW`，不弹出控制台黑框），每轮通过 `initialize` 重新握手，双方协议版本必须匹配。新会话使用 `session/new`（必要时执行 `authenticate`）。若线程或本次 Run 指定了 `model` 或 `reasoning_effort` 且与会话当前值不同，驱动在发送 `session/prompt` 之前调用 `session/set_config_option` 下发配置。设置 `resume_session: true` 时引擎仅查看同一 Thread、同一运行器的最近一轮 Agent 记录。最近一轮没有可续接的引用时，不能回退到更早的会话。
+
+运行器以 JSON-RPC `-32003`（`data.kind` 为 `unfinished_turn`）拒绝 `session/prompt` 时，本轮以 `HARNESS_UNFINISHED_TURN` 失败，文案只列出通过格式校验的未完成工具名，不透传对端的自由文本。用户确认放弃后，下一次 `session/prompt` 附带 `_meta["tokendancelab.com/discardUnfinishedTurn"] = true`（仅当 Profile 声明 `discard_unfinished_turn`）。
 
 | 本次协商结果 | `session_resume_method` | 续接行为 |
 |---|---|---|

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"net/http"
@@ -40,8 +41,15 @@ const (
 	baselinePeerPermission = "baseline-peer-permission"
 )
 
+var baselineHelperMarker = flag.String("baseline-helper-marker", "", "record this process's pid and parent pid in the file, then block until killed")
+
 // TestBaselineHelperProcess is invoked as a subprocess by the hardening tests.
 func TestBaselineHelperProcess(t *testing.T) {
+	if marker := *baselineHelperMarker; marker != "" {
+		_ = os.WriteFile(marker, []byte(fmt.Sprintf("%d %d\n", os.Getpid(), os.Getppid())), 0o600)
+		time.Sleep(time.Minute)
+		os.Exit(0)
+	}
 	role := os.Getenv("AH_BASELINE_ROLE")
 	if role == "" {
 		return
@@ -341,6 +349,54 @@ func TestBaselineHardeningSelfContained(t *testing.T) {
 			}
 		}
 	})
+}
+
+func baselineText(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+func waitBaselineHelperPIDs(t *testing.T, marker string) (helper, runner int) {
+	t.Helper()
+	deadline := time.Now().Add(30 * time.Second)
+	for time.Now().Before(deadline) {
+		raw, err := os.ReadFile(marker) // #nosec G304 -- test-owned marker file.
+		if err == nil {
+			fields := strings.Fields(string(raw))
+			if len(fields) == 2 {
+				helper, err1 := strconv.Atoi(fields[0])
+				runner, err2 := strconv.Atoi(fields[1])
+				if err1 == nil && err2 == nil && helper > 1 && runner > 1 {
+					return helper, runner
+				}
+			}
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	t.Fatalf("exec helper never recorded its pids in %s", marker)
+	return 0, 0
+}
+
+// waitBaselineRunnerDead waits for the runner to exit before another engine
+// opens the same session journal. A grandchild can outlive a killed runner on
+// operating systems without a process group kill, so it is only cleaned up.
+func waitBaselineRunnerDead(t *testing.T, runner, helper int) {
+	t.Helper()
+	deadline := time.Now().Add(20 * time.Second)
+	for processAlive(runner) && time.Now().Before(deadline) {
+		time.Sleep(25 * time.Millisecond)
+	}
+	if processAlive(runner) {
+		t.Fatalf("runner process %d survived the engine crash", runner)
+	}
+	if processAlive(helper) {
+		t.Logf("exec helper %d outlived the runner; killing it", helper)
+		if proc, err := os.FindProcess(helper); err == nil {
+			_ = proc.Kill()
+		}
+	}
 }
 
 func resolveBaselineTokenDanceSource(t *testing.T) (src, head string) {
@@ -785,6 +841,74 @@ func TestDualBinaryAgentHubAndTokenDanceCode(t *testing.T) {
 		}
 	})
 
+	t.Run("UnfinishedTurnRecoveryAfterEngineCrash", func(t *testing.T) {
+		helperExe, err := os.Executable()
+		requireOK(t, err)
+		marker := filepath.Join(t.TempDir(), "helper-pids.txt")
+		mock, recorder := newBaselineMock(t, func(w http.ResponseWriter, req baselineChatRequest) {
+			prompt := baselineLastUserText(req)
+			stream := newBaselineChatStream(w, "chat-unfinished", req.Model)
+			if strings.Contains(prompt, "start the helper") {
+				argsRaw, _ := json.Marshal(map[string]any{
+					"command": helperExe,
+					"args":    []string{"-test.run=^TestBaselineHelperProcess$", "-baseline-helper-marker=" + marker},
+				})
+				stream.send(map[string]any{"tool_calls": []any{map[string]any{
+					"index": 0, "id": "call_exec_1", "type": "function",
+					"function": map[string]any{"name": "exec", "arguments": string(argsRaw)},
+				}}}, "")
+				stream.send(map[string]any{}, "tool_calls")
+				stream.done()
+				return
+			}
+			stream.send(map[string]any{"content": "RECOVERED-ACK"}, "")
+			stream.send(map[string]any{}, "stop")
+			stream.done()
+		})
+		dataDir, workspace := t.TempDir(), t.TempDir()
+		harnessFile := writeBaselineHarnessFile(t, tdBinary, mock.URL, "chat")
+		first := startBaselineServe(t, ahBinary, dataDir, []string{workspace}, harnessFile)
+		project := first.client.registerProject(t, workspace)
+		thread := first.client.createThread(t, domain.CreateThreadInput{
+			ProjectID: project.ProjectID, Title: "Unfinished turn", EnvMode: domain.EnvModeLocal,
+			RuntimeMode: domain.RuntimeModeSupervised, Model: "mock-model",
+		})
+
+		run1 := first.client.startRun(t, thread.ThreadID, "start the helper", false)
+		interaction := first.client.waitPendingInteraction(t, thread.ThreadID, run1.RunID)
+		first.client.decide(t, interaction.InteractionID, run1.RunID, domain.InteractionStateApprovedOnce)
+		helperPID, runnerPID := waitBaselineHelperPIDs(t, marker)
+		first.crash()
+		waitBaselineRunnerDead(t, runnerPID, helperPID)
+
+		second := startBaselineServe(t, ahBinary, dataDir, []string{workspace}, harnessFile)
+		run2 := second.client.startRun(t, thread.ThreadID, "continue after the crash", true)
+		done2 := second.client.waitTerminal(t, thread.ThreadID, run2.RunID)
+		if done2.State != domain.RunStateFailed || done2.ResourceState != domain.ResourceStateQuiescent ||
+			done2.ErrorCode == nil || *done2.ErrorCode != string(domain.ErrCodeHarnessUnfinishedTurn) ||
+			done2.ErrorMessage == nil || !strings.Contains(*done2.ErrorMessage, "unfinished tool calls (exec)") {
+			t.Fatalf("retry without discard: state=%s code=%v message=%v", done2.State, baselineText(done2.ErrorCode), baselineText(done2.ErrorMessage))
+		}
+		if recorder.hasBodyContaining("continue after the crash") {
+			t.Fatal("refused prompt reached the model")
+		}
+
+		run3 := second.client.startRunDiscardingUnfinishedTurn(t, thread.ThreadID, "continue after the crash")
+		done3 := second.client.waitTerminal(t, thread.ThreadID, run3.RunID)
+		if done3.State != domain.RunStateCompleted || done3.ResourceState != domain.ResourceStateQuiescent {
+			t.Fatalf("discard retry = %+v", done3)
+		}
+		if done2.HarnessSessionRef == nil || done3.HarnessSessionRef == nil || *done3.HarnessSessionRef != *done2.HarnessSessionRef {
+			t.Fatalf("discard retry changed the session: %v -> %v", baselineText(done2.HarnessSessionRef), baselineText(done3.HarnessSessionRef))
+		}
+		if page := second.client.runOutput(t, run3.RunID); !strings.Contains(page.Content, "RECOVERED-ACK") {
+			t.Fatalf("discard retry output = %q", page.Content)
+		}
+		if !recorder.hasBodyContaining("continue after the crash") {
+			t.Fatal("discarded prompt never reached the model")
+		}
+	})
+
 	t.Run("WorktreeLiveDiffCheckAndBranchDelivery", func(t *testing.T) {
 		mock, _ := newBaselineMock(t, func(w http.ResponseWriter, req baselineChatRequest) {
 			stream := newBaselineChatStream(w, "chat-worktree", req.Model)
@@ -941,6 +1065,7 @@ func writeBaselineHarnessFile(t *testing.T, tokendanceBinary, mockURL, protocol 
 			"prompt_mode": "acp", "output_format": "acp",
 			"capabilities": map[string]any{
 				"streaming": true, "session_resume": true, "interactive_permissions": true, "mcp_stdio": true,
+				"discard_unfinished_turn": true,
 			},
 		}},
 	}
@@ -1059,6 +1184,19 @@ func (p *baselineServeProcess) stop() {
 	})
 }
 
+// crash kills the engine outright, so its runs are interrupted without the
+// explicit cancel that would let the runner close them cleanly.
+func (p *baselineServeProcess) crash() {
+	p.stopOne.Do(func() {
+		_ = p.cmd.Process.Kill()
+		select {
+		case <-p.done:
+		case <-time.After(8 * time.Second):
+		}
+		_ = os.Remove(filepath.Join(p.dataDir, "runtime.json"))
+	})
+}
+
 type baselineClient struct {
 	t     *testing.T
 	base  string
@@ -1126,6 +1264,15 @@ func (c *baselineClient) startRun(t *testing.T, threadID, instruction string, re
 	var run domain.Run
 	c.expect(t, http.MethodPost, "/api/v1/threads/"+threadID+"/runs", domain.StartRunInput{
 		HarnessID: "tokendance-code", Instruction: instruction, ResumeSession: resume,
+	}, http.StatusAccepted, &run)
+	return run
+}
+
+func (c *baselineClient) startRunDiscardingUnfinishedTurn(t *testing.T, threadID, instruction string) domain.Run {
+	t.Helper()
+	var run domain.Run
+	c.expect(t, http.MethodPost, "/api/v1/threads/"+threadID+"/runs", domain.StartRunInput{
+		HarnessID: "tokendance-code", Instruction: instruction, ResumeSession: true, DiscardUnfinishedTurn: true,
 	}, http.StatusAccepted, &run)
 	return run
 }

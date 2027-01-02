@@ -11,7 +11,7 @@ export type ComposerStart = (
   instruction: string,
   resume: boolean,
   runtimeMode: RuntimeMode,
-  options?: { model?: string; reasoningEffort?: string; contextRefs?: ContextRef[] },
+  options?: { model?: string; reasoningEffort?: string; contextRefs?: ContextRef[]; discardUnfinishedTurn?: boolean },
 ) => Promise<boolean>
 
 export type ModelSelection = { harnessId: string; model: string; reasoningEffort: string }
@@ -255,11 +255,12 @@ export function useComposer({
         ? (editingQueuedModeRef.current ?? mode)
         : mode
       const contextRefs = options?.contextRefs?.length ? options.contextRefs : undefined
-      if (options?.model || options?.reasoningEffort || contextRefs) {
+      if (options?.model || options?.reasoningEffort || contextRefs || options?.discardUnfinishedTurn) {
         await api.startRun(thread.thread_id, id, instruction, resume, effectiveMode, {
           model: options?.model,
           reasoning_effort: options?.reasoningEffort,
           ...(contextRefs ? { context_refs: contextRefs } : {}),
+          ...(options?.discardUnfinishedTurn ? { discard_unfinished_turn: true } : {}),
         })
       } else {
         await api.startRun(thread.thread_id, id, instruction, resume, effectiveMode)

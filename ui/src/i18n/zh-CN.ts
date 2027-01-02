@@ -133,6 +133,7 @@ export const zhCN: MessageBundle = {
   // 可行动错误恢复
   'error.openAgents': '打开智能体设置',
   'error.retry': '重试',
+  'error.discardAndRetry': '放弃并重试',
   'error.showFull': '展开完整错误',
   'error.showLess': '收起',
   'error.openTerminal': '打开系统终端',

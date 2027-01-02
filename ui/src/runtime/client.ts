@@ -196,7 +196,7 @@ export function createEngineClient(getConfig: () => Readonly<TransportConfig>) {
       instruction: string,
       resume_session: boolean,
       runtime_mode?: RuntimeMode,
-      options?: { model?: string; reasoning_effort?: string; context_refs?: ContextRef[] },
+      options?: { model?: string; reasoning_effort?: string; context_refs?: ContextRef[]; discard_unfinished_turn?: boolean },
     ) =>
       request<Run>('threads/' + enc(threadId) + '/runs', {
         body: {
@@ -207,6 +207,7 @@ export function createEngineClient(getConfig: () => Readonly<TransportConfig>) {
           ...(options?.model ? { model: options.model } : {}),
           ...(options?.reasoning_effort ? { reasoning_effort: options.reasoning_effort } : {}),
           ...(options?.context_refs?.length ? { context_refs: options.context_refs } : {}),
+          ...(options?.discard_unfinished_turn ? { discard_unfinished_turn: true } : {}),
         },
       }),
     cancelRun: (runId: string) => request<{ ok: boolean }>('runs/' + enc(runId) + '/cancel', { body: {} }),

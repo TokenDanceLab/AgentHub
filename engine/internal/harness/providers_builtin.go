@@ -275,7 +275,7 @@ func (tokendanceCodeAdapter) Profile() domain.HarnessProfile {
 	return domain.HarnessProfile{
 		ID: "tokendance-code", DisplayName: "TokenDance Code", Protocol: "acp", Executable: "tokendance", Args: []string{"acp"}, PromptMode: "acp", OutputFormat: "acp",
 		AuthEnvKeys:  []string{"TOKENDANCE_BASE_URL", "TOKENDANCE_MODEL", "TOKENDANCE_API_KEY", "AGENT_BASE_URL", "AGENT_MODEL", "AGENT_API_KEY"},
-		Capabilities: domain.HarnessCapabilities{Streaming: true, InteractivePermissions: true, SessionResume: true, MCPStdio: true},
+		Capabilities: domain.HarnessCapabilities{Streaming: true, InteractivePermissions: true, SessionResume: true, MCPStdio: true, DiscardUnfinishedTurn: true},
 		SetupHints: &domain.HarnessSetupHints{
 			Install: "go install github.com/TokenDanceLab/tokendance-code/cmd/tokendance@latest",
 			Login:   "Set TOKENDANCE_BASE_URL, TOKENDANCE_MODEL, and TOKENDANCE_API_KEY",
