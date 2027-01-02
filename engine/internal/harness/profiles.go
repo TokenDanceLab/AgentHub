@@ -75,9 +75,9 @@ func LoadProfiles(configPath string) ([]domain.HarnessProfile, error) {
 			profiles = append(profiles, domain.HarnessProfile{DisplayName: key.ID})
 		}
 		p := &profiles[i]
-		// Before these built-ins existed, a complete profile under these IDs ran
+		// Before this built-in existed, a complete profile under this ID ran
 		// a custom executable with no implicit provider credentials or args.
-		if (key.ID == "tdagent-acp" || key.ID == "tokendance-code") && key.Executable != "" {
+		if key.ID == "tokendance-code" && key.Executable != "" {
 			if key.Protocol != "" {
 				*p = domain.HarnessProfile{DisplayName: key.ID}
 			}

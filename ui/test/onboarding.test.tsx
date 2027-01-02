@@ -23,13 +23,13 @@ const harnesses: Harness[] = [
     setup_hints: { install: INSTALL_COMMAND, login: ENV_HINT },
   },
   {
-    id: 'tdagent-acp',
-    display_name: 'TokenDance Agent (ACP)',
+    id: 'agy',
+    display_name: 'Antigravity (ACP)',
     protocol: 'acp',
     capabilities,
     setup_hints: {
-      install: 'go install github.com/TokenDanceLab/agent-sdk-go/cmd/tdagent@latest',
-      login: 'Set AGENT_API_KEY and AGENT_MODEL',
+      install: 'Install Antigravity CLI (agy)',
+      login: 'agy auth login',
     },
   },
 ]
@@ -74,7 +74,7 @@ describe('WelcomeHero onboarding', () => {
     const user = userEvent.setup()
     const writeText = vi.fn(async (_value: string) => {})
     setClipboard(writeText)
-    const onOpenAgents = renderHero({ 'claude-acp': false, 'tokendance-code': false, 'tdagent-acp': false })
+    const onOpenAgents = renderHero({ 'claude-acp': false, 'tokendance-code': false, 'agy': false })
 
     expect(screen.getByText(QUICK_START_LABEL)).toBeTruthy()
     expect(screen.getByText(INSTALL_COMMAND)).toBeTruthy()
@@ -101,7 +101,7 @@ describe('WelcomeHero onboarding', () => {
   })
 
   test('orders TokenDance Code first in the icon strip and hides quick-start once a harness is ready', () => {
-    renderHero({ 'claude-acp': true, 'tokendance-code': true, 'tdagent-acp': false })
+    renderHero({ 'claude-acp': true, 'tokendance-code': true, 'agy': false })
 
     expect(screen.getAllByRole('img').map(el => el.getAttribute('aria-label')))
       .toEqual(['TokenDance Code', 'Claude Code (ACP)'])
@@ -111,7 +111,7 @@ describe('WelcomeHero onboarding', () => {
   })
 
   test('keeps the icon strip when only other harnesses are installed', () => {
-    renderHero({ 'claude-acp': true, 'tokendance-code': false, 'tdagent-acp': false })
+    renderHero({ 'claude-acp': true, 'tokendance-code': false, 'agy': false })
 
     expect(screen.getAllByRole('img').map(el => el.getAttribute('aria-label')))
       .toEqual(['Claude Code (ACP)'])
@@ -136,7 +136,7 @@ const snapshot: EngineSnapshot = {
   projects: [],
   threads: [],
   harnesses,
-  harness_installed: { 'claude-acp': true, 'tokendance-code': false, 'tdagent-acp': false },
+  harness_installed: { 'claude-acp': true, 'tokendance-code': false, 'agy': false },
   check_templates: [],
 }
 
@@ -185,7 +185,7 @@ describe('AgentsSettings TokenDance Code setup', () => {
     setClipboard(writeText)
     renderAgents()
 
-    expect(screen.getByRole('tab', { name: /TokenDance Agent/ })).toBeTruthy()
+    expect(screen.getByRole('tab', { name: /Antigravity/ })).toBeTruthy()
     await user.click(screen.getByRole('tab', { name: /TokenDance Code/ }))
 
     expect(screen.getByText('Setup command')).toBeTruthy()

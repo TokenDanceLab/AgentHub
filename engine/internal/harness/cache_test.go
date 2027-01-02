@@ -155,7 +155,6 @@ func TestHydrateFromLocalConfigMergesCacheAndSynthesizes(t *testing.T) {
 		"codex-acp":    false,
 		"opencode-acp": false,
 		"agy":          false,
-		"tdagent-acp":  false,
 		"pi":           true,
 	}
 	cached := map[string]domain.ProbeResult{

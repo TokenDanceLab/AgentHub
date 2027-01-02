@@ -20,8 +20,15 @@ func TestLoadProfiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var ids []string
+	for _, p := range profiles {
+		ids = append(ids, p.ID)
+	}
+	if !slices.Equal(ids, []string{"codex-acp", "claude-acp", "opencode-acp", "agy", "tokendance-code", "pi"}) {
+		t.Fatalf("built-in harness IDs = %v", ids)
+	}
 	builtins := NewRegistry(profiles)
-	for _, id := range []string{"codex-acp", "claude-acp", "opencode-acp", "agy", "tokendance-code", "tdagent-acp"} {
+	for _, id := range []string{"codex-acp", "claude-acp", "opencode-acp", "agy", "tokendance-code"} {
 		p, ok := builtins.Get(id)
 		if !ok || p.Protocol != "acp" || !p.Capabilities.SessionResume {
 			t.Errorf("%s should negotiate session loading: %+v", id, p)
@@ -34,13 +41,6 @@ func TestLoadProfiles(t *testing.T) {
 		!slices.Equal(tcCode.AuthEnvKeys, []string{"TOKENDANCE_BASE_URL", "TOKENDANCE_MODEL", "TOKENDANCE_API_KEY", "AGENT_BASE_URL", "AGENT_MODEL", "AGENT_API_KEY"}) ||
 		tcCode.SetupHints == nil || !strings.Contains(tcCode.SetupHints.Install, "tokendance-code/cmd/tokendance") {
 		t.Fatalf("unexpected tokendance-code profile: %+v", tcCode)
-	}
-	td, ok := builtins.Get("tdagent-acp")
-	if !ok || td.DisplayName != "TokenDance Agent (ACP)" || td.Executable != "tdagent" ||
-		!slices.Equal(td.Args, []string{"acp"}) || td.PromptMode != "acp" || td.OutputFormat != "acp" ||
-		!td.Capabilities.Streaming || td.Capabilities.InteractivePermissions ||
-		!slices.Equal(td.AuthEnvKeys, []string{"AGENT_BASE_URL", "AGENT_MODEL", "AGENT_API_KEY"}) {
-		t.Fatalf("unexpected tdagent profile: %+v", td)
 	}
 	builtinCount := len(profiles)
 	conf := `{"profiles":[{"id":"codex-acp","executable":"custom-codex","args":["--acp"]},
@@ -96,7 +96,6 @@ func TestCustomTokenDanceLauncherRequiresExplicitCredentials(t *testing.T) {
 		id          string
 		defaultAuth []string
 	}{
-		{"tdagent-acp", []string{"AGENT_BASE_URL", "AGENT_MODEL", "AGENT_API_KEY"}},
 		{"tokendance-code", []string{"TOKENDANCE_BASE_URL", "TOKENDANCE_MODEL", "TOKENDANCE_API_KEY", "AGENT_BASE_URL", "AGENT_MODEL", "AGENT_API_KEY"}},
 	} {
 		for _, tc := range []struct {

@@ -29,7 +29,6 @@ const harnessIcons = new Map([
   ['pi', pi],
   ['dsh', deepseek],
   ['tokendance-code', logo],
-  ['tdagent-acp', logo],
   ['demo', logo],
 ])
 
@@ -123,8 +122,6 @@ export function harnessSetupHint(target: Harness | string): HarnessSetupHints {
         install: 'go install github.com/TokenDanceLab/tokendance-code/cmd/tokendance@latest',
         login: 'Set TOKENDANCE_BASE_URL, TOKENDANCE_MODEL, and TOKENDANCE_API_KEY',
       }
-    case 'tdagent-acp':
-      return { install: 'go install github.com/TokenDanceLab/agent-sdk-go/cmd/tdagent@latest', login: 'Set AGENT_API_KEY and AGENT_MODEL' }
     case 'pi':
       return { install: 'npm i -g @mariozechner/pi-coding-agent', login: 'pi /login', config_path: '~/.pi/agent/settings.json' }
     default:

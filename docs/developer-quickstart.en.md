@@ -94,21 +94,21 @@ On desktop, click **Open folder** to authorize and open any folder via the nativ
 - Both desktop and `serve` accept `--harnesses <profile-file>` and `--data-dir <dir>` (single-host exclusive lock per directory). With `serve`, you can also run `agenthub submit --thread <thread-id>` from a second terminal.
 - The desktop host preserves per-thread drafts and runner selections in memory across unexpected view reloads and clears them on normal quit.
 
-### Try TokenDance Agent
+### Try TokenDance Code
 
-[TokenDance Agent](https://github.com/TokenDanceLab/agent-sdk-go/tree/v0.5.0/cmd/tdagent) (`tdagent`) is an optional external ACP runner. Install it separately and ensure the Go bin directory is on `PATH`:
+[TokenDance Code](https://github.com/TokenDanceLab/tokendance-code) (`tokendance`) is the built-in first-party ACP runner (`tokendance-code`). Install it separately and ensure the Go bin directory is on `PATH`:
 
 ```sh
-go install github.com/TokenDanceLab/agent-sdk-go/cmd/tdagent@v0.5.0
+go install github.com/TokenDanceLab/tokendance-code/cmd/tokendance@latest
 ```
 
-For an offline smoke run, save this profile outside the repository as `harnesses.json`:
+Export `TOKENDANCE_BASE_URL` (including `/v1`), `TOKENDANCE_MODEL`, and `TOKENDANCE_API_KEY` before launching; when unset, they fall back to `AGENT_BASE_URL`, `AGENT_MODEL`, and `AGENT_API_KEY`. Alternatively run `tokendance init` once to save the protocol, base URL, and model in your OS user config directory; the key is still provided through `TOKENDANCE_API_KEY`. Then choose **TokenDance Code** in the composer agent selector.
+
+For an offline smoke run without a model, save this profile outside the repository as `harnesses.json` and pass `--harnesses <profile-path>` when launching the desktop or browser host:
 
 ```json
-[{"id":"tdagent-acp","args":["acp","--offline"],"auth_env_keys":[]}]
+[{"id":"tokendance-code","args":["acp","--offline"],"auth_env_keys":[]}]
 ```
-
-Pass `--harnesses <profile-path>` when launching the desktop or browser host and choose **TokenDance Agent (ACP)** in the composer agent selector. To resume sessions across restarts, append `"--session-dir", "/absolute/path/to/sessions"` to `args`. To connect a live model, remove the offline override and export `AGENT_BASE_URL` (including `/v1`), `AGENT_MODEL`, and optionally `AGENT_API_KEY`.
 
 ### UI Development with Live Reload
 

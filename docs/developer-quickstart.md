@@ -94,21 +94,21 @@ go run ./shell
 - 桌面端与 `serve` 均支持 `--harnesses <配置文件>` 与 `--data-dir <目录>`（同一目录仅允许单宿主独占）。使用 `serve` 时亦可在另一终端运行 `agenthub submit --thread <thread-id>` 手动捕获修订。
 - 切换线程时，桌面端在内存中保留当前线程与未发送草稿；视图异常退出时自动恢复窗口并保留草稿，正常退出后清空。
 
-### 试用 TokenDance Agent
+### 试用 TokenDance Code
 
-[TokenDance Agent](https://github.com/TokenDanceLab/agent-sdk-go/tree/v0.5.0/cmd/tdagent)（`tdagent`）是可选的外部 ACP 运行器，可单独安装并加入 `PATH`：
+[TokenDance Code](https://github.com/TokenDanceLab/tokendance-code)（`tokendance`）是内置的官方第一方 ACP 运行器（`tokendance-code`），可单独安装并加入 `PATH`：
 
 ```sh
-go install github.com/TokenDanceLab/agent-sdk-go/cmd/tdagent@v0.5.0
+go install github.com/TokenDanceLab/tokendance-code/cmd/tokendance@latest
 ```
 
-离线验证可准备仓外 `harnesses.json`：
+启动前设置 `TOKENDANCE_BASE_URL`（含 `/v1`）、`TOKENDANCE_MODEL` 与 `TOKENDANCE_API_KEY`，未设置时回退到 `AGENT_BASE_URL`、`AGENT_MODEL` 与 `AGENT_API_KEY`；也可以先运行 `tokendance init` 把协议、base URL 与模型写入用户配置目录，密钥仍通过 `TOKENDANCE_API_KEY` 提供。在线程输入框的运行器选择器中选择 **TokenDance Code**。
+
+无需模型的离线验证可准备仓外 `harnesses.json`，启动桌面端或浏览器时传入 `--harnesses <配置文件路径>`：
 
 ```json
-[{"id":"tdagent-acp","args":["acp","--offline"],"auth_env_keys":[]}]
+[{"id":"tokendance-code","args":["acp","--offline"],"auth_env_keys":[]}]
 ```
-
-启动桌面端或浏览器时传入 `--harnesses <配置文件路径>`，在线程输入框的运行器选择器中选择 **TokenDance Agent (ACP)**。需要跨重启续接会话时，为 `args` 追加 `"--session-dir", "/absolute/path/to/sessions"`；连接在线模型时移除离线参数，并在启动前设置 `AGENT_BASE_URL`（含 `/v1`）、`AGENT_MODEL` 与可选的 `AGENT_API_KEY`。
 
 ### 前端热更新
 
