@@ -20,8 +20,8 @@ func (c *client) RequestPermission(ctx context.Context, p sdk.RequestPermissionR
 	if !c.bound(p.SessionId) {
 		return denied, nil
 	}
-	announced := c.edits.take(p.ToolCall.ToolCallId)
-	hint, hasHint := c.hints.take(p.ToolCall.ToolCallId)
+	snap := c.pending.take(p.ToolCall.ToolCallId)
+	announced, hint, hasHint := snap.editPaths, snap.hint, snap.hasHint
 	if ctx.Err() != nil {
 		return denied, nil
 	}
@@ -127,7 +127,7 @@ func (c *client) RequestPermission(ctx context.Context, p sdk.RequestPermissionR
 			kind = string(hint.kind)
 		}
 		if len(paths) == 0 {
-			paths = c.hintDisplayPaths(hint.rawPaths)
+			paths = c.hintDisplayPaths(hint.paths())
 		}
 		if displayCmd == "" && strings.TrimSpace(hint.command) != "" {
 			displayCmd = c.displayCommand(hint.command)
@@ -147,13 +147,19 @@ func (c *client) RequestPermission(ctx context.Context, p sdk.RequestPermissionR
 	if err != nil {
 		return denied, nil
 	}
-	summary := cmp.Or(title, kind, "Unknown tool")
+	// The persisted summary is display text too: a bridge may put the full
+	// command in the title, so apply the same credential cleanup as the command.
+	displayTitle := c.displayTitle(title)
+	summary := cmp.Or(displayTitle, kind, "Unknown tool")
 	if displayCmd != "" {
-		if strings.TrimSpace(title) == "" || strings.TrimSpace(title) == displayCmd {
+		if displayTitle == "" || displayTitle == displayCmd {
 			summary = displayCmd
 		} else {
-			summary = title + " [cmd: " + displayCmd + "]"
+			summary = displayTitle + " [cmd: " + displayCmd + "]"
 		}
+	}
+	if len(summary) > maxApprovalSummaryBytes {
+		summary = truncateUTF8Bytes(summary, maxApprovalSummaryBytes) + "…"
 	}
 	var commandHash string
 	if tier == domain.PermissionTierT1 && strings.HasPrefix(scope, "command:") && displayCmd != "" {

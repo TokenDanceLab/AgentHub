@@ -122,6 +122,23 @@ func TestPendingToolCallHintEnrichesBarePermissionDisplay(t *testing.T) {
 			secretFree:  []string{"fixture-secret"},
 		},
 		{
+			name:        "hint title command credentials sanitized and deduplicated",
+			update:      `{"sessionUpdate":"tool_call","toolCallId":"call-1","title":"curl --token raw-tok https://example.test","kind":"execute","status":"in_progress","rawInput":{"command":"curl --token raw-tok https://example.test"}}`,
+			wantTier:    domain.PermissionTierT2,
+			wantSummary: "curl --token [REDACTED] https://example.test",
+			wantKind:    "execute",
+			wantCommand: "curl --token [REDACTED] https://example.test",
+			secretFree:  []string{"raw-tok"},
+		},
+		{
+			name:        "hint title credentials sanitized without command field",
+			update:      `{"sessionUpdate":"tool_call","toolCallId":"call-1","title":"curl -H Authorization: Bearer bear-999 API_KEY=k999","kind":"other","status":"in_progress"}`,
+			wantTier:    domain.PermissionTierT2,
+			wantSummary: "curl -H Authorization: Bearer [REDACTED] API_KEY=[REDACTED]",
+			wantKind:    "other",
+			secretFree:  []string{"bear-999", "k999"},
+		},
+		{
 			name:        "control character path dropped",
 			update:      `{"sessionUpdate":"tool_call","toolCallId":"call-1","title":"write","kind":"other","status":"in_progress","rawInput":{"file_path":"bad\npath"}}`,
 			wantTier:    domain.PermissionTierT2,
@@ -266,6 +283,59 @@ func TestBarePermissionWithoutHintKeepsGenericDisplay(t *testing.T) {
 		meta := decodeApprovalMeta(t, r.PayloadJSON)
 		if r.ActionSummary != "custom" || !slices.Equal(meta.Paths, []string{"src/request.txt"}) {
 			t.Fatalf("request metadata replaced by hint: %+v / %+v", r, meta)
+		}
+	})
+}
+
+func TestHintPartialUpdatesAndExplicitClears(t *testing.T) {
+	t.Run("locations update preserves untouched diff paths", func(t *testing.T) {
+		c, s := hintFixture(t)
+		observeFrames(t, c,
+			updateFrame("session", `{"sessionUpdate":"tool_call","toolCallId":"call-p","title":"edit","kind":"edit","status":"in_progress","locations":[{"path":"safe.go"}],"content":[{"type":"diff","path":"../outside.go","newText":"body"}]}`),
+			updateFrame("session", `{"sessionUpdate":"tool_call_update","toolCallId":"call-p","locations":[{"path":"safe.go"}]}`),
+			permissionFrame("session", "call-p"),
+		)
+		if _, err := c.RequestPermission(t.Context(), barePermission("call-p")); err != nil {
+			t.Fatal(err)
+		}
+		r := <-s.requests
+		meta := decodeApprovalMeta(t, r.PayloadJSON)
+		if r.ActionSummary != "edit" || meta.Kind != "edit" || !slices.Equal(meta.Paths, []string{"safe.go", "../outside.go"}) {
+			t.Fatalf("partial update dropped untouched diff path: summary=%q meta=%+v", r.ActionSummary, meta)
+		}
+	})
+
+	t.Run("explicit empty content and command clear cached fields while keeping untouched fields", func(t *testing.T) {
+		c, s := hintFixture(t)
+		observeFrames(t, c,
+			updateFrame("session", `{"sessionUpdate":"tool_call","toolCallId":"call-c","title":"shell","kind":"execute","status":"in_progress","locations":[{"path":"keep.go"}],"content":[{"type":"diff","path":"stale.go"}],"rawInput":{"command":"echo old","file_path":"stale_raw.go"}}`),
+			updateFrame("session", `{"sessionUpdate":"tool_call_update","toolCallId":"call-c","content":[],"rawInput":{"command":""}}`),
+			permissionFrame("session", "call-c"),
+		)
+		if _, err := c.RequestPermission(t.Context(), barePermission("call-c")); err != nil {
+			t.Fatal(err)
+		}
+		r := <-s.requests
+		meta := decodeApprovalMeta(t, r.PayloadJSON)
+		if r.ActionSummary != "shell" || r.CommandText != "" || meta.Command != "" || !slices.Equal(meta.Paths, []string{"keep.go"}) {
+			t.Fatalf("explicit clear left stale fields: summary=%q cmd=%q meta=%+v", r.ActionSummary, r.CommandText, meta)
+		}
+	})
+
+	t.Run("clearing all fields removes hint completely", func(t *testing.T) {
+		c, s := hintFixture(t)
+		observeFrames(t, c,
+			updateFrame("session", `{"sessionUpdate":"tool_call","toolCallId":"call-z","title":"write","kind":"edit","locations":[{"path":"a.go"}],"content":[{"type":"diff","path":"b.go"}],"rawInput":{"command":"echo x"}}`),
+			updateFrame("session", `{"sessionUpdate":"tool_call_update","toolCallId":"call-z","title":"","kind":"","locations":[],"content":[],"rawInput":{}}`),
+			permissionFrame("session", "call-z"),
+		)
+		if _, err := c.RequestPermission(t.Context(), barePermission("call-z")); err != nil {
+			t.Fatal(err)
+		}
+		r := <-s.requests
+		meta := decodeApprovalMeta(t, r.PayloadJSON)
+		if r.ActionSummary != "Unknown tool" || meta.Kind != "" || len(meta.Paths) != 0 || meta.Command != "" {
+			t.Fatalf("cleared hint persisted stale values: summary=%q meta=%+v", r.ActionSummary, meta)
 		}
 	})
 }
