@@ -1,9 +1,12 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { SettingsView, type SettingsSection } from '@/features/settings/SettingsView'
 import { Engine } from '@/features/shell/controls'
 import { api, type EngineSnapshot } from '@/lib/api'
+import type { HostBootstrap } from '@/lib/host'
 import type { ThemePreference } from '@/lib/theme'
 
 afterEach(() => {
@@ -37,7 +40,7 @@ const snapshot: EngineSnapshot = {
 
 function renderSettings(
   section: SettingsSection,
-  extra?: { onProbeHarness?: (id: string) => void; onSetThemePreference?: (pref: ThemePreference) => void },
+  extra?: { onProbeHarness?: (id: string) => void; onSetThemePreference?: (pref: ThemePreference) => void; host?: HostBootstrap },
 ) {
   const onSectionChange = vi.fn()
   const onClose = vi.fn()
@@ -67,7 +70,7 @@ function renderSettings(
       <SettingsView
         section={section}
         onSectionChange={onSectionChange}
-        host={{ mode: 'desktop', baseURL: 'http://127.0.0.1:43120', demoMode: false, appVersion: 'v0.1.0-rc.1', dataDir: '/tmp/ah' }}
+        host={extra?.host ?? { mode: 'desktop', baseURL: 'http://127.0.0.1:43120', demoMode: false, appVersion: 'v0.1.0-rc.1', dataDir: '/tmp/ah' }}
         themePreference="dark"
         onSetThemePreference={extra?.onSetThemePreference ?? vi.fn()}
         harnessStatus={{}}
@@ -128,6 +131,19 @@ describe('SettingsView', () => {
     expect(screen.getByText('v0.1.0-rc.1')).toBeTruthy()
     expect(screen.getByText('http://127.0.0.1:43120')).toBeTruthy()
     expect(screen.getByText('/tmp/ah')).toBeTruthy()
+  })
+
+  test('about tab falls back to the manifest version when the browser host has none', async () => {
+    const user = userEvent.setup()
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    renderSettings('about', { host: { mode: 'web', baseURL: 'http://127.0.0.1:43120', demoMode: false } })
+
+    const { version } = JSON.parse(readFileSync(resolve('package.json'), 'utf8')) as { version: string }
+    expect(screen.getByText(version)).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Copy diagnostics' }))
+    expect(JSON.parse(writeText.mock.calls[0][0]).appVersion).toBe(version)
+    Reflect.deleteProperty(navigator, 'clipboard')
   })
 
   test('settings search filters with highlights, clears with Escape, and jumps with Enter', async () => {
