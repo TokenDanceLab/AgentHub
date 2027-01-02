@@ -167,11 +167,8 @@ export function AgentsSettings({
       command: 'codex mcp add agenthub -- agenthub mcp --thread <thread-id>',
     },
   ]
-  const activeCommand = activeProbe?.auth_required
-    ? activeHint.login
-    : activeOnPath === false
-      ? activeHint.install
-      : undefined
+  const activeInstall = activeHint.install
+  const activeAuthHint = activeHint.login
   const activeCustomProfile = activeHarness?.custom
     ? envDefaults.custom_harnesses?.find(c => c.id === activeHarness.id)
     : undefined
@@ -445,17 +442,33 @@ export function AgentsSettings({
                   </div>
                 </div>
 
-                {activeCommand && (
+                {(activeInstall || activeAuthHint) && (
                   <div className="settings-card-row">
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs font-medium text-foreground">{t('settings.agents.setupCommand')}</p>
-                      <div className="agent-setup-strip mt-1.5">
-                        <code className="truncate">{activeCommand}</code>
-                        <CopyButton
-                          value={activeCommand}
-                          label={t('settings.agents.copySetupCommand', { name: agentName(activeHarness) })}
-                        />
-                      </div>
+                    <div className="min-w-0 flex-1 flex flex-col gap-2.5">
+                      {activeInstall && (
+                        <div>
+                          <p className="text-xs font-medium text-foreground">{t('settings.agents.setupCommand')}</p>
+                          <div className="agent-setup-strip mt-1.5">
+                            <code className="min-w-0 flex-1 truncate" title={activeInstall}>{activeInstall}</code>
+                            <CopyButton
+                              value={activeInstall}
+                              label={t('settings.agents.copySetupCommand', { name: agentName(activeHarness) })}
+                            />
+                          </div>
+                        </div>
+                      )}
+                      {activeAuthHint && (
+                        <div>
+                          <p className="text-xs font-medium text-foreground">{t('settings.agents.authHint')}</p>
+                          <div className="agent-setup-strip mt-1.5">
+                            <code className="min-w-0 flex-1 truncate" title={activeAuthHint}>{activeAuthHint}</code>
+                            <CopyButton
+                              value={activeAuthHint}
+                              label={t('settings.agents.copyAuthHint', { name: agentName(activeHarness) })}
+                            />
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
                 )}

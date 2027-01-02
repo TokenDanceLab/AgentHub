@@ -125,8 +125,10 @@ export const zhCN: MessageBundle = {
   'welcome.noAgentsTitle': '尚未在 PATH 检测到本地智能体',
   'welcome.noAgentsBody': '安装 Claude Code、Codex、Antigravity 或 Pi 即可接入，也可先一键体验内置离线演示。',
   'welcome.configureAgents': '配置智能体',
-  'welcome.noAgentsShort': '尚未接入 Agent',
-  'welcome.addAgent': '添加 Agent',
+  'welcome.quickStart': '快速接入 TokenDance Code，或连接 Claude Code / Codex',
+  'welcome.setup': '配置',
+  'welcome.copyInstallCommand': '复制安装命令',
+  'welcome.copied': '已复制',
 
   // 可行动错误恢复
   'error.openAgents': '打开智能体设置',
@@ -629,6 +631,7 @@ export const zhCN: MessageBundle = {
   'settings.agents.discoveredModelsDesc': '点亮星标即可置顶到快捷切换栏。',
   'settings.agents.configPath': '配置文件',
   'settings.agents.setupCommand': '配置命令',
+  'settings.agents.authHint': '登录与环境变量',
   'settings.agents.launchConfig': '启动配置',
   'settings.agents.addCustom': '添加自定义智能体',
   'settings.agents.newCustomTitle': '新建自定义智能体',
@@ -657,6 +660,7 @@ export const zhCN: MessageBundle = {
   'settings.agents.deleteCustom': '删除自定义智能体 {name}',
   'settings.agents.showInPicker': '在模型选择器中显示 {name}',
   'settings.agents.copySetupCommand': '复制 {name} 配置命令',
+  'settings.agents.copyAuthHint': '复制 {name} 登录提示',
   'settings.agents.pinnedFavorites': '置顶收藏模型',
   'settings.agents.pinnedFavoritesDesc': '在输入框选择器中点亮星标即可置顶，支持 Ctrl+1–9 快速切换。',
   'settings.agents.noFavorites': '尚未收藏任何模型。',

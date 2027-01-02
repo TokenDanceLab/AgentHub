@@ -664,6 +664,8 @@ type TurnRequest struct {
 	ReadOnlyRoots   []string
 	Instruction     string
 	ResumeSessionID string
+	// SessionDir is a host-owned writable directory for persistent session journals.
+	SessionDir      string
 	RuntimeMode     RuntimeMode
 	Model           string
 	ReasoningEffort string

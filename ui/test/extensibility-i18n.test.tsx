@@ -218,8 +218,8 @@ test('WelcomeHero displays installed local agents or setup guidance when none ar
       onOpenAgents={onOpenAgents}
     />,
   )
-  expect(screen.getByText(/No agents connected yet/i)).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: 'Add agent' }))
+  expect(screen.getByText('Get started with TokenDance Code, or connect Claude Code / Codex')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Setup' }))
   expect(onOpenAgents).toHaveBeenCalledTimes(2)
 })
 

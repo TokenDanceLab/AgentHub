@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -587,8 +588,22 @@ func (s *Service) ListHarnesses(_ context.Context) ([]domain.HarnessProfile, err
 	return s.harnesses.List(), nil
 }
 
+// harnessSessionDir returns the host-owned persistent session journal directory
+// for a runner that supports session/resume, creating it when a data directory
+// is configured.
+func (s *Service) harnessSessionDir(harnessID string) string {
+	if s.dataDir == "" || harnessID != "tokendance-code" {
+		return ""
+	}
+	dir := filepath.Join(s.dataDir, "harness-sessions", harnessID)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return ""
+	}
+	return dir
+}
+
 func (s *Service) ProbeHarness(ctx context.Context, harnessID string) (domain.ProbeResult, error) {
-	res, err := s.harnesses.Probe(ctx, harnessID)
+	res, err := s.harnesses.ProbeWithOptions(ctx, harnessID, domain.ProbeOptions{SessionDir: s.harnessSessionDir(harnessID)})
 	if res.HarnessID == "" {
 		res.HarnessID = harnessID
 	}

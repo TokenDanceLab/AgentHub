@@ -25,6 +25,7 @@ import (
 // contract, not platform process-tree containment.
 type testSupervisor struct {
 	cmd       *exec.Cmd
+	args      []string
 	requests  []string
 	cancelled atomic.Bool
 	notified  atomic.Bool
@@ -36,6 +37,7 @@ func (s *testSupervisor) Start(_ context.Context, p domain.ProcSpec) (domain.Pro
 	if err != nil || !strings.EqualFold(p.Executable, self) {
 		return streams, errors.New("expected test executable")
 	}
+	s.args = append([]string(nil), p.Args...)
 	cmd := exec.Command(p.Executable, p.Args...) // #nosec G204 -- restricted to this test executable.
 	cmd.Dir, cmd.Env = p.Dir, p.Env
 	s.cmd = cmd
@@ -498,6 +500,40 @@ func fixture(t *testing.T, profile, mode string) (*Driver, domain.HarnessProfile
 	p.Executable = exe // Use the offline stdio peer with the built-in argv.
 	req := domain.TurnRequest{Owner: domain.RunIdentity{RunID: "run"}, Instruction: mode, WorkspacePath: t.TempDir()}
 	return d, p, req, &sink{requests: make(chan domain.PermissionRequest, 2), mode: mode}, supervisor
+}
+
+func TestTokenDanceCodeProbeAndTurnApplyAdapterOptions(t *testing.T) {
+	t.Run("probe", func(t *testing.T) {
+		d, p, _, _, supervisor := fixture(t, "tokendance-code", "allow")
+		p.Args = []string{"both"}
+		sessionDir := t.TempDir()
+		probe, err := d.ProbeWithOptions(t.Context(), p, domain.ProbeOptions{SessionDir: sessionDir})
+		if err != nil || !probe.Available || !probe.SessionResume || probe.SessionResumeMethod != "resume" {
+			t.Fatalf("probe = %+v err=%v", probe, err)
+		}
+		wantArgs := []string{"both", "--allow-edit", "--allow-create", "--allow-exec", "--session-dir", sessionDir}
+		if !slices.Equal(supervisor.args, wantArgs) {
+			t.Fatalf("probe args = %v, want %v", supervisor.args, wantArgs)
+		}
+	})
+	t.Run("turn", func(t *testing.T) {
+		d, p, req, s, supervisor := fixture(t, "tokendance-code", "allow")
+		p.Args = []string{"both"}
+		sessionDir := t.TempDir()
+		req.Model = "mock-model"
+		req.SessionDir = sessionDir
+		res, err := d.RunTurn(t.Context(), p, req, s)
+		if err != nil || !res.Quiescent || res.StopReason != "end_turn" {
+			t.Fatalf("RunTurn = %+v err=%v", res, err)
+		}
+		wantArgs := []string{"both", "--allow-edit", "--allow-create", "--allow-exec", "--model", "mock-model", "--session-dir", sessionDir}
+		if !slices.Equal(supervisor.args, wantArgs) {
+			t.Fatalf("turn args = %v, want %v", supervisor.args, wantArgs)
+		}
+		if slices.Contains(supervisor.requests, "session/set_config_option") {
+			t.Fatalf("turn sent session/set_config_option without advertised options: %v", supervisor.requests)
+		}
+	})
 }
 
 func TestProbeAndMissingExecutable(t *testing.T) {

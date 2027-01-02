@@ -147,6 +147,7 @@ func (s *Service) executeAgentRun(ctx context.Context, thread domain.Thread, run
 		ReadOnlyRoots:   s.attachmentReadRoots(thread.ThreadID, thread.ProjectID),
 		Instruction:     prompt,
 		ResumeSessionID: resumeID,
+		SessionDir:      s.harnessSessionDir(run.HarnessID),
 		RuntimeMode:     runtimeMode,
 		Model:           run.Model,
 		ReasoningEffort: run.ReasoningEffort,

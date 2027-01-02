@@ -112,6 +112,17 @@ type HarnessDriver interface {
 	Cancel(ctx context.Context, owner RunIdentity) error
 }
 
+// ProbeOptions carries host-owned runtime directories needed during discovery.
+type ProbeOptions struct {
+	SessionDir string
+}
+
+// ProbeRequester is optionally implemented by drivers whose capability
+// discovery depends on host runtime options such as a persistent session dir.
+type ProbeRequester interface {
+	ProbeWithOptions(ctx context.Context, profile HarnessProfile, opts ProbeOptions) (ProbeResult, error)
+}
+
 type InteractionBroker interface {
 	RequestPermission(ctx context.Context, req PermissionRequest) (InteractionOutcome, error)
 }
