@@ -3,7 +3,7 @@
 > 何时读：评估第一方内置运行器方案、通用 ACP/CLI 协议边界、或主流 Harness 深度适配判据时读；当前接入规范见 [harnesses.md](../reference/harnesses.md)。
 
 - **状态**：Draft（讨论稿，未排期）
-- **进展注记**：独立第一方产品仓 `TokenDanceLab/tokendance-code`（`tokendance acp`）是官方唯一第一方 ACP 运行器（`tokendance-code`），经标准进程隔离 ACP 缝隙接入，不导入其内部 Go 包；AgentHub 不再内置第二套第一方 Agent。
+- **进展注记**：独立第一方产品仓 `TokenDanceLab/tokendance-code`（`tokendance acp`）是官方唯一第一方 ACP 运行器（`tokendance-code`），经标准进程隔离 ACP 缝隙接入，不导入其内部 Go 包；AgentHub 不再内置第二套第一方 Agent。DeepSeek Harness 随上游提供原生 ACP，已以 `dsh --profile acp` 接入；Pi 继续以 CLI 驱动接入并补齐 provider 凭据变量与思考档位。两者都走通用驱动，不引入按运行器名字的特判。
 - **关联文档**：[运行器接入参考](../reference/harnesses.md) · [RFC-007 ADE 重塑](archive/007-project-thread-ade-model.md) · [RFC-002 历史背景](archive/002-harness-drivers-and-process-tree.md)
 
 本提案讨论两个方向的后续演进：一是第一方内置运行器的收敛与分发方式（现为 `tokendance-code`）；二是确立多 Harness 接入的长期工程铁律与渐进深化判据。
@@ -41,7 +41,7 @@
 | **TokenDance Code** | `tokendance acp`（官方第一方 ACP） | 沿标准进程隔离 ACP 缝隙演进，不导入内部 Go 包 | 独立仓发布节奏、权限与续接兼容达标 |
 | **Claude Code** | `claude-agent-acp`（ACP） | 保持 ACP 为主，必要时评估独立适配进程 | 出现 ACP 明确缺口且不引入 Go 制品对 Node 的硬依赖 |
 | **Codex** | `codex-acp`（ACP） | 保留 ACP，按需评估原生 App Server 适配 | 实证在会话恢复、审批或事件保真度上有显著收益 |
-| **DeepSeek Harness** | `dsh`（文本 CLI） | 保持 CLI，待上游支持 ACP 后补充 ACP Profile | 上游版本实测握手通过，文本模式不伪造交互审批 |
+| **DeepSeek Harness** | `dsh --profile acp`（ACP） | 保持 ACP；探测用临时 `--patch` 隔离会话历史，不伪造交互审批 | 真实 key 实测握手、模型与思考档位发现通过；续接与权限随上游版本核对 |
 | **Antigravity** | `agy`（ACP） | 保持 ACP | 按实际发布版本持续核对启动参数、握手与续接 |
-| **Pi** | `pi -p --mode json`（CLI） | 保留 JSON CLI，按需插拔交互式 RPC 驱动 | 验证多轮会话、取消与工具事件退出语义 |
+| **Pi** | `pi -p --mode json`（CLI） | 保留 JSON CLI，按需插拔交互式 RPC 驱动 | 真实 key 实测 JSON 事件流、`--model` / `--thinking` 与本地配置模型发现通过；多轮会话、取消与工具事件退出语义仍待评估 |
 | **OpenCode** | `opencode acp`（ACP） | 保持 ACP，按需评估原生服务 API | 出现可复现的模型选择、历史或事件缺口 |

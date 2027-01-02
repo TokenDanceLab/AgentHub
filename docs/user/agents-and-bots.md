@@ -15,7 +15,8 @@
 | Antigravity (`agy`) | ACP | `agy acp` | `agy acp --login` |
 | OpenCode (`opencode-acp`) | ACP | `opencode acp` | 随本地配置 |
 | TokenDance Code (`tokendance-code`) | ACP | `tokendance acp` | 环境变量 `TOKENDANCE_BASE_URL` / `TOKENDANCE_API_KEY` |
-| Pi (`pi`) | CLI | `pi -p --mode json {{prompt}}` | 本地 `~/.pi/agent/models.json` |
+| Pi (`pi`) | CLI | `pi -p --mode json {{prompt}}` | 本地 `~/.pi/agent/models.json`，或由启动环境提供 `ANTHROPIC_API_KEY` 等 provider 环境变量 |
+| DeepSeek Harness (`dsh`) | ACP | `dsh --profile acp` | 登录 DeepSeek Harness，或配置 `~/.dsh/settings.yaml` |
 
 选择某个运行器后，点击单条刷新（或在输入框切换该运行器）会按需探测可用模型与思考强度，并结合本机已有配置显示模型名与厂商图标。CLI 运行器的探测只检查可执行文件与本地配置，不启动交互式会话。
 

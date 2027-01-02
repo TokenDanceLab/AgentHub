@@ -28,6 +28,8 @@ func TestFormatModelNameAndVendor(t *testing.T) {
 		{"zhipu/glm-4.5", "", "opencode-acp", "GLM-4.5", "zhipu"},
 		{"xai/grok-3", "", "opencode-acp", "Grok 3", "grok"},
 		{"default", "default", "claude-acp", "Default", "anthropic"},
+		{"deepseek-v4-flash", "deepseek-v4-flash", "dsh", "DeepSeek V4 Flash", "deepseek"},
+		{"gateway-model", "", "dsh", "Gateway Model", "deepseek"},
 	}
 	for _, tc := range cases {
 		gotName := FormatModelName(tc.id, tc.rawName)
@@ -74,7 +76,7 @@ func TestLocalConfigDiscoveryAndNormalizeProbeResult(t *testing.T) {
 	}
 	piRes := domain.ProbeResult{HarnessID: "pi", Protocol: "cli", Available: true}
 	NormalizeProbeResult(&piRes, home)
-	if piRes.CurrentModel != "anthropic/claude-sonnet-4-5" || piRes.CurrentThoughtLevel != "high" || len(piRes.ThoughtLevels) != 6 {
+	if piRes.CurrentModel != "anthropic/claude-sonnet-4-5" || piRes.CurrentThoughtLevel != "high" || len(piRes.ThoughtLevels) != 7 || piRes.ThoughtLevels[6].ID != "max" {
 		t.Fatalf("unexpected pi probe: %+v", piRes)
 	}
 	if len(piRes.Models) != 2 || piRes.Models[0].Name != "Claude Sonnet 4.5" || piRes.Models[1].Vendor != "deepseek" {
@@ -86,6 +88,28 @@ func TestLocalConfigDiscoveryAndNormalizeProbeResult(t *testing.T) {
 	wantArgs := []string{"-p", "--mode", "json", "--model", "deepseek/deepseek-r1", "--thinking", "xhigh", "{{prompt}}"}
 	if !slices.Equal(piProfile.Args, wantArgs) {
 		t.Fatalf("pi args = %v, want %v", piProfile.Args, wantArgs)
+	}
+
+	// Model IDs may contain slashes (for example a gateway's routing prefix);
+	// defaultProvider still qualifies them.
+	if err := os.WriteFile(filepath.Join(piDir, "settings.json"), []byte(`{"defaultProvider":"magpie","defaultModel":"auto/deepseek-v4.1-flash","defaultThinkingLevel":"medium"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(piDir, "models.json"), []byte(`{"providers":{"magpie":{"models":[{"id":"auto/deepseek-v4.1-flash","name":"Auto"}]}}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	slashedRes := domain.ProbeResult{HarnessID: "pi", Protocol: "cli", Available: true}
+	NormalizeProbeResult(&slashedRes, home)
+	if slashedRes.CurrentModel != "magpie/auto/deepseek-v4.1-flash" || len(slashedRes.Models) != 1 || slashedRes.Models[0].ID != "magpie/auto/deepseek-v4.1-flash" {
+		t.Fatalf("slashed pi default discovery = %+v", slashedRes)
+	}
+	if err := os.WriteFile(filepath.Join(piDir, "settings.json"), []byte(`{"defaultProvider":"magpie","defaultModel":"magpie/auto/deepseek-v4.1-flash"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	qualifiedRes := domain.ProbeResult{HarnessID: "pi", Protocol: "cli", Available: true}
+	NormalizeProbeResult(&qualifiedRes, home)
+	if qualifiedRes.CurrentModel != "magpie/auto/deepseek-v4.1-flash" {
+		t.Fatalf("qualified pi default was prefixed twice: %q", qualifiedRes.CurrentModel)
 	}
 }
 

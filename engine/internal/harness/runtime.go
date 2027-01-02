@@ -5,6 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"os"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -13,6 +17,39 @@ import (
 )
 
 type EnvBuilder func(authKeys []string) ([]string, error)
+
+var runnerEnvKey = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// withRunnerEnv merges the fixed environment an adapter declares for its
+// runner. Keys must be plain identifiers and values come from built-in code,
+// never from user input.
+func withRunnerEnv(env []string, harnessID string) []string {
+	a := AdapterFor(harnessID)
+	provider, ok := a.(RunnerEnvProvider)
+	if !ok {
+		return env
+	}
+	extra := provider.RunnerEnv()
+	if len(extra) == 0 {
+		return env
+	}
+	out := slices.Clone(env)
+	for _, key := range slices.Sorted(maps.Keys(extra)) {
+		if !runnerEnvKey.MatchString(key) {
+			continue
+		}
+		kept := out[:0]
+		for _, item := range out {
+			name, _, found := strings.Cut(item, "=")
+			if found && strings.EqualFold(name, key) {
+				continue
+			}
+			kept = append(kept, item)
+		}
+		out = append(kept, key+"="+extra[key])
+	}
+	return out
+}
 
 // PromptInstruction prepends the engine-injected skill context for drivers
 // that do not declare native skill support. Native-skill runners receive the
@@ -41,12 +78,23 @@ func (r *Runtime) Cancel(_ context.Context, owner domain.RunIdentity) error {
 
 type Exchange func(context.Context, domain.ProcStreams) (domain.TurnResult, error)
 
+// Run executes a turn whose runner may not be resolved from the workspace.
 func (r *Runtime) Run(ctx context.Context, p domain.HarnessProfile, req domain.TurnRequest, exchange Exchange) (domain.TurnResult, error) {
+	return r.run(ctx, p, req, req.WorkspacePath, exchange)
+}
+
+// Probe executes a discovery exchange that belongs to no workspace, so only the
+// process working directory is excluded from the executable lookup.
+func (r *Runtime) Probe(ctx context.Context, p domain.HarnessProfile, req domain.TurnRequest, exchange Exchange) (domain.TurnResult, error) {
+	return r.run(ctx, p, req, "", exchange)
+}
+
+func (r *Runtime) run(ctx context.Context, p domain.HarnessProfile, req domain.TurnRequest, workspace string, exchange Exchange) (domain.TurnResult, error) {
 	result := domain.TurnResult{Quiescent: true}
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
-	exe, args, err := ResolveCommand(p.Executable, p.Args)
+	exe, args, err := ResolveProfileCommand(p, workspace)
 	if err != nil {
 		return result, err
 	}
@@ -61,6 +109,7 @@ func (r *Runtime) Run(ctx context.Context, p domain.HarnessProfile, req domain.T
 	if env == nil {
 		env = []string{}
 	}
+	env = withRunnerEnv(env, p.ID)
 	parentCtx := ctx
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -156,4 +205,63 @@ func (r *Runtime) Run(ctx context.Context, p domain.HarnessProfile, req domain.T
 		}
 	}
 	return result, err
+}
+
+const maxCapturedOutputBytes = 64 << 10
+
+// CaptureOutput runs a read-only runner subcommand in an empty temporary
+// directory with the profile's sanitized environment and returns its bounded
+// stdout. A timeout, an abnormal exit or oversized output yields an error, and
+// nothing the runner wrote beyond those bytes is surfaced.
+func (r *Runtime) CaptureOutput(ctx context.Context, p domain.HarnessProfile, args []string) ([]byte, error) {
+	failed := domain.NewError(domain.ErrCodeHarnessUnavailable, "runner configuration discovery failed")
+	if r.Factory == nil || r.EnvBuilder == nil {
+		return nil, failed
+	}
+	exe, _, err := ResolveProfileCommand(p, "")
+	if err != nil {
+		return nil, err
+	}
+	env, err := r.EnvBuilder(p.AuthEnvKeys)
+	if err != nil {
+		return nil, err
+	}
+	if env == nil {
+		env = []string{}
+	}
+	env = withRunnerEnv(env, p.ID)
+	dir, err := os.MkdirTemp("", "agenthub-runner-")
+	if err != nil {
+		return nil, failed
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	supervisor := r.Factory()
+	if supervisor == nil {
+		return nil, failed
+	}
+	defer func() { _ = supervisor.Close() }()
+	streams, err := supervisor.Start(ctx, domain.ProcSpec{Dir: dir, Executable: exe, Args: slices.Clone(args), Env: env, Grace: 2 * time.Second})
+	if err != nil {
+		return nil, failed
+	}
+	if streams.Stderr != nil {
+		defer func() { _ = streams.Stderr.Close() }()
+		go func() { _, _ = io.Copy(io.Discard, streams.Stderr) }()
+	}
+	if streams.Stdin != nil {
+		_ = streams.Stdin.Close()
+	}
+	var out []byte
+	var readErr error
+	if streams.Stdout != nil {
+		out, readErr = io.ReadAll(io.LimitReader(streams.Stdout, maxCapturedOutputBytes+1))
+		_ = streams.Stdout.Close()
+	}
+	wait, done := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer done()
+	exit, waitErr := supervisor.WaitQuiescent(wait)
+	if ctx.Err() != nil || readErr != nil || waitErr != nil || len(out) > maxCapturedOutputBytes || exit.Code != 0 || exit.Signal != "" || exit.Forced {
+		return nil, failed
+	}
+	return out, nil
 }

@@ -96,13 +96,13 @@ On desktop, click **Open folder** to authorize and open any folder via the nativ
 
 ### Try TokenDance Code
 
-[TokenDance Code](https://github.com/TokenDanceLab/tokendance-code) (`tokendance`) is the built-in first-party ACP runner (`tokendance-code`). Install it separately and ensure the Go bin directory is on `PATH`:
+[TokenDance Code](https://github.com/TokenDanceLab/tokendance-code) (`tokendance`) is the built-in first-party ACP runner (`tokendance-code`). When it is not installed, **Settings → Agents** offers **Download and install** for the official package (SHA-256 verified against `checksums.txt`, installed to `~/.tokendance/bin`; until the first official package is published only the source install entry is shown), or install it from source:
 
 ```sh
 go install github.com/TokenDanceLab/tokendance-code/cmd/tokendance@latest
 ```
 
-Export `TOKENDANCE_BASE_URL` (including `/v1`), `TOKENDANCE_MODEL`, and `TOKENDANCE_API_KEY` before launching; when unset, they fall back to `AGENT_BASE_URL`, `AGENT_MODEL`, and `AGENT_API_KEY`. Alternatively run `tokendance init` once to save the protocol, base URL, and model in your OS user config directory; the key is still provided through `TOKENDANCE_API_KEY`. Then choose **TokenDance Code** in the composer agent selector.
+The runner is resolved in this order: explicit path → `PATH` → `~/.tokendance/bin` → the sidecar next to the AgentHub executable, and `PATH` entries inside the process working directory or the workspace are rejected. Run `tokendance init` to write the protocol, base URL, model, and key to `~/.tokendance/config.toml` (TokenDance Code is the only interpreter of its config; `TOKENDANCE_HOME` selects the config directory); or export `TOKENDANCE_BASE_URL` (including `/v1`), `TOKENDANCE_MODEL`, and `TOKENDANCE_API_KEY`, falling back to `AGENT_BASE_URL`, `AGENT_MODEL`, and `AGENT_API_KEY`. Then choose **TokenDance Code** in the composer agent selector.
 
 For an offline smoke run without a model, save this profile outside the repository as `harnesses.json` and pass `--harnesses <profile-path>` when launching the desktop or browser host:
 

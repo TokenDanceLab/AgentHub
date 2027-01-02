@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -26,6 +27,7 @@ import (
 type testSupervisor struct {
 	cmd       *exec.Cmd
 	args      []string
+	specs     []domain.ProcSpec
 	requests  []string
 	cancelled atomic.Bool
 	notified  atomic.Bool
@@ -38,6 +40,7 @@ func (s *testSupervisor) Start(_ context.Context, p domain.ProcSpec) (domain.Pro
 		return streams, errors.New("expected test executable")
 	}
 	s.args = append([]string(nil), p.Args...)
+	s.specs = append(s.specs, p)
 	cmd := exec.Command(p.Executable, p.Args...) // #nosec G204 -- restricted to this test executable.
 	cmd.Dir, cmd.Env = p.Dir, p.Env
 	s.cmd = cmd
@@ -100,6 +103,13 @@ func TestMain(m *testing.M) {
 	if os.Getenv("TEST_ACP_CHILD") == "stall" {
 		<-time.After(time.Minute)
 		os.Exit(12)
+	}
+	if len(os.Args) >= 4 && os.Args[1] == "config" && os.Args[2] == "show" && os.Args[3] == "--json" {
+		_, _ = fmt.Fprint(os.Stdout, os.Getenv("TEST_ACP_CONFIG_SHOW"))
+		if os.Getenv("TEST_ACP_CONFIG_EXIT") != "" {
+			os.Exit(2)
+		}
+		os.Exit(0)
 	}
 	if len(os.Args) == 2 && os.Args[1] == "permission-boundaries" {
 		runPermissionPeer()
@@ -537,8 +547,15 @@ func TestTokenDanceCodeProbeAndTurnApplyAdapterOptions(t *testing.T) {
 			t.Fatalf("probe = %+v err=%v", probe, err)
 		}
 		wantArgs := []string{"both", "--allow-edit", "--allow-create", "--allow-exec", "--session-dir", sessionDir}
-		if !slices.Equal(supervisor.args, wantArgs) {
-			t.Fatalf("probe args = %v, want %v", supervisor.args, wantArgs)
+		if len(supervisor.specs) != 2 || !slices.Equal(supervisor.specs[0].Args, wantArgs) {
+			t.Fatalf("probe started %d processes: %+v", len(supervisor.specs), supervisor.specs)
+		}
+		discovery := supervisor.specs[1]
+		if !slices.Equal(discovery.Args, []string{"config", "show", "--json"}) || discovery.Dir == "" || discovery.Dir == os.TempDir() || discovery.ScopeID != "" {
+			t.Fatalf("unexpected discovery process: %+v", discovery)
+		}
+		if probe.CurrentModel != "" || len(probe.Models) != 0 {
+			t.Fatalf("a runner without config show produced a discovery: %+v", probe)
 		}
 	})
 	t.Run("turn", func(t *testing.T) {
@@ -559,6 +576,82 @@ func TestTokenDanceCodeProbeAndTurnApplyAdapterOptions(t *testing.T) {
 			t.Fatalf("turn sent session/set_config_option without advertised options: %v", supervisor.requests)
 		}
 	})
+}
+
+func TestTokenDanceCodeProbeDiscoversRunnerConfig(t *testing.T) {
+	probe := func(t *testing.T, mode, payload, exit string) domain.ProbeResult {
+		t.Helper()
+		d, p, _, _, _ := fixture(t, "tokendance-code", "allow")
+		p.Args = []string{mode}
+		d.runtime.EnvBuilder = func([]string) ([]string, error) {
+			return []string{"TEST_ACP_CHILD=run", "TEST_ACP_CONFIG_SHOW=" + payload, "TEST_ACP_CONFIG_EXIT=" + exit}, nil
+		}
+		result, err := d.ProbeWithOptions(t.Context(), p, domain.ProbeOptions{})
+		if err != nil || !result.Available {
+			t.Fatalf("probe = %+v err=%v", result, err)
+		}
+		return result
+	}
+	t.Run("fills what the session does not advertise", func(t *testing.T) {
+		result := probe(t, "both", `{"model":"cfg-model","protocol":"responses","reasoning_effort":"high","profile":""}`, "")
+		if result.CurrentModel != "cfg-model" || len(result.Models) != 1 || result.Models[0].ID != "cfg-model" || result.CurrentThoughtLevel != "high" {
+			t.Fatalf("discovery = %+v", result)
+		}
+	})
+	t.Run("live session options win", func(t *testing.T) {
+		result := probe(t, "config", `{"model":"cfg-model","reasoning_effort":"high"}`, "")
+		if len(result.Models) != 2 || result.CurrentModel != "opus" || len(result.ThoughtLevels) != 3 || result.CurrentThoughtLevel != "medium" {
+			t.Fatalf("discovery overrode the live session: %+v", result)
+		}
+	})
+	for _, tc := range []struct{ name, payload, exit string }{
+		{"flag-like model", `{"model":"--base-url"}`, ""},
+		{"not json", `tokendance: config is invalid`, ""},
+		{"empty", ``, ""},
+		{"nonzero exit", `{"model":"cfg-model"}`, "2"},
+	} {
+		t.Run(tc.name+" is not a discovery", func(t *testing.T) {
+			result := probe(t, "both", tc.payload, tc.exit)
+			if result.CurrentModel != "" || len(result.Models) != 0 || result.CurrentThoughtLevel != "" || !result.Available {
+				t.Fatalf("probe = %+v", result)
+			}
+		})
+	}
+}
+
+func TestTokenDanceCodeProbeForwardsConfigSelector(t *testing.T) {
+	d, p, _, _, supervisor := fixture(t, "tokendance-code", "allow")
+	p.Args = []string{"both", "--profile", "fast"}
+	d.runtime.EnvBuilder = func([]string) ([]string, error) {
+		return []string{"TEST_ACP_CHILD=run", `TEST_ACP_CONFIG_SHOW={"model":"cfg-model","reasoning_effort":"low"}`}, nil
+	}
+	result, err := d.ProbeWithOptions(t.Context(), p, domain.ProbeOptions{})
+	if err != nil || !result.Available || result.CurrentModel != "cfg-model" || result.CurrentThoughtLevel != "low" {
+		t.Fatalf("probe = %+v err=%v", result, err)
+	}
+	if len(supervisor.specs) != 2 || !slices.Equal(supervisor.specs[1].Args, []string{"config", "show", "--json", "--profile", "fast"}) {
+		t.Fatalf("config discovery specs = %+v", supervisor.specs)
+	}
+}
+
+func TestDshProbeIsolatesSessionHistory(t *testing.T) {
+	d, p, _, _, supervisor := fixture(t, "dsh", "allow")
+	p.Args = []string{"--profile", "acp"}
+	d.runtime.EnvBuilder = func([]string) ([]string, error) { return []string{"TEST_ACP_CHILD=run"}, nil }
+	result, err := d.ProbeWithOptions(t.Context(), p, domain.ProbeOptions{})
+	if err != nil || !result.Available {
+		t.Fatalf("probe = %+v err=%v", result, err)
+	}
+	if len(supervisor.args) < 4 || !slices.Equal(supervisor.args[:3], []string{"--profile", "acp", "--patch"}) {
+		t.Fatalf("probe args = %v", supervisor.args)
+	}
+	patchPath := supervisor.args[3]
+	if !strings.HasPrefix(filepath.Base(patchPath), "probe.json") {
+		t.Fatalf("unexpected patch path %q", patchPath)
+	}
+	if _, err := os.Stat(filepath.Dir(patchPath)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("probe temp directory survived cleanup: %v", err)
+	}
 }
 
 func TestProbeAndMissingExecutable(t *testing.T) {

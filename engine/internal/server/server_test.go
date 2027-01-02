@@ -423,6 +423,10 @@ func (*fakeService) ProbeHarness(_ context.Context, id string) (domain.ProbeResu
 	return domain.ProbeResult{HarnessID: id, Available: true}, nil
 }
 
+func (*fakeService) InstallHarness(_ context.Context, id string) (domain.HarnessInstallResult, error) {
+	return domain.HarnessInstallResult{Available: true, Installed: true, Version: "v0.1.0", Path: id}, nil
+}
+
 func (f *fakeService) SubscribeEvents(ctx context.Context) (<-chan domain.LiveEvent, error) {
 	return f.SubscribeEventsSince(ctx, 0)
 }

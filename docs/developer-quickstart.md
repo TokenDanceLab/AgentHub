@@ -96,13 +96,13 @@ go run ./shell
 
 ### 试用 TokenDance Code
 
-[TokenDance Code](https://github.com/TokenDanceLab/tokendance-code)（`tokendance`）是内置的官方第一方 ACP 运行器（`tokendance-code`），可单独安装并加入 `PATH`：
+[TokenDance Code](https://github.com/TokenDanceLab/tokendance-code)（`tokendance`）是内置的官方第一方 ACP 运行器（`tokendance-code`）。未安装时可在 **Settings → Agents** 点击「下载并安装」获取官方安装包（核对 `checksums.txt` 中的 SHA-256 后安装到 `~/.tokendance/bin`；首个正式包发布前仅显示源码安装入口），或直接源码安装：
 
 ```sh
 go install github.com/TokenDanceLab/tokendance-code/cmd/tokendance@latest
 ```
 
-启动前设置 `TOKENDANCE_BASE_URL`（含 `/v1`）、`TOKENDANCE_MODEL` 与 `TOKENDANCE_API_KEY`，未设置时回退到 `AGENT_BASE_URL`、`AGENT_MODEL` 与 `AGENT_API_KEY`；也可以先运行 `tokendance init` 把协议、base URL 与模型写入用户配置目录，密钥仍通过 `TOKENDANCE_API_KEY` 提供。在线程输入框的运行器选择器中选择 **TokenDance Code**。
+运行器按显式路径 → `PATH` → `~/.tokendance/bin` → 与 AgentHub 同目录 sidecar 的顺序查找，`PATH` 中位于进程工作目录或工作区内的条目会被拒绝。运行 `tokendance init` 把协议、base URL、模型与密钥写入 `~/.tokendance/config.toml`（TokenDance Code 是配置的唯一解释者，`TOKENDANCE_HOME` 可指定配置目录）；也可以用环境变量 `TOKENDANCE_BASE_URL`（含 `/v1`）、`TOKENDANCE_MODEL` 与 `TOKENDANCE_API_KEY`，未设置时回退到 `AGENT_*`。在线程输入框的运行器选择器中选择 **TokenDance Code**。
 
 无需模型的离线验证可准备仓外 `harnesses.json`，启动桌面端或浏览器时传入 `--harnesses <配置文件路径>`：
 

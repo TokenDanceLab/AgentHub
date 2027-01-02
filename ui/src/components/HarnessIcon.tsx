@@ -120,10 +120,20 @@ export function harnessSetupHint(target: Harness | string): HarnessSetupHints {
     case 'tokendance-code':
       return {
         install: 'go install github.com/TokenDanceLab/tokendance-code/cmd/tokendance@latest',
-        login: 'Set TOKENDANCE_BASE_URL, TOKENDANCE_MODEL, and TOKENDANCE_API_KEY',
+        login: 'Run tokendance init (or edit ~/.tokendance/config.toml), or set TOKENDANCE_BASE_URL, TOKENDANCE_MODEL, and TOKENDANCE_API_KEY',
       }
     case 'pi':
-      return { install: 'npm i -g @mariozechner/pi-coding-agent', login: 'pi /login', config_path: '~/.pi/agent/settings.json' }
+      return {
+        install: 'npm install -g --ignore-scripts @earendil-works/pi-coding-agent',
+        login: 'pi auth login <provider>, or configure a provider in ~/.pi/agent/models.json',
+        config_path: '~/.pi/agent/settings.json',
+      }
+    case 'dsh':
+      return {
+        install: 'Install DeepSeek Harness (includes the dsh CLI)',
+        login: 'Sign in to DeepSeek Harness, or configure ~/.dsh/settings.yaml',
+        config_path: '~/.dsh/settings.yaml',
+      }
     default:
       return {}
   }

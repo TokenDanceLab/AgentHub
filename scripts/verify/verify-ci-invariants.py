@@ -40,6 +40,11 @@ POLICY = {
         "required_jobs": REQUIRED_CHECKS,
         "must_always_report": REQUIRED_CHECKS,
         "exact_check_names": REQUIRED_CHECKS,
+        # Merged PRs already ran these checks; pushes to master must not repeat them.
+        "triggers": {
+            "pull_request": ("master",),
+            "workflow_dispatch": None,
+        },
         "verifier_jobs": {
             "vuln-scan-js": "verify-vulnerability-gates.sh",
         },
@@ -202,8 +207,42 @@ def check_ui(jobs, errors):
             break
 
 
+def workflow_triggers(workflow):
+    # PyYAML parses the bare YAML 1.1 key `on` as boolean True.
+    if "on" in workflow:
+        return workflow["on"]
+    return workflow.get(True)
+
+
+def check_triggers(name, workflow, requirements, errors):
+    expected = requirements.get("triggers")
+    if expected is None:
+        return
+    triggers = workflow_triggers(workflow)
+    if not isinstance(triggers, dict):
+        errors.append(f"{name}: workflow triggers must be a mapping")
+        return
+    for trigger in triggers:
+        if trigger == "push":
+            errors.append(f"{name}: must not trigger on push; pull_request and workflow_dispatch only")
+        elif trigger not in expected:
+            errors.append(f"{name}: unexpected trigger '{trigger}'")
+    for trigger, value in expected.items():
+        if trigger not in triggers:
+            errors.append(f"{name}: missing trigger '{trigger}'")
+            continue
+        if trigger == "pull_request":
+            config = triggers[trigger]
+            branches = config.get("branches") if isinstance(config, dict) else None
+            if list(branches or []) != list(value):
+                errors.append(f"{name}: pull_request must target {list(value)} only")
+        elif value is None and triggers[trigger] not in (None, {}):
+            errors.append(f"{name}: trigger '{trigger}' must stay manual without event filters")
+
+
 def check_workflow(name, workflow, requirements, errors):
     jobs = workflow.get("jobs") or {}
+    check_triggers(name, workflow, requirements, errors)
     if name == "checks.yml":
         check_engine(jobs, errors)
         check_aggregators(jobs, errors)
@@ -468,7 +507,8 @@ def run_self_test():
     def check_case(name, patch, expected):
         job = jobs[name] | patch if patch is not None else None
         errors = []
-        check_workflow("checks.yml", {"jobs": jobs | {name: job}}, POLICY["checks.yml"], errors)
+        policy = {key: value for key, value in POLICY["checks.yml"].items() if key != "triggers"}
+        check_workflow("checks.yml", {"jobs": jobs | {name: job}}, policy, errors)
         if (expected is None and errors) or (expected and not any(expected in error for error in errors)):
             raise AssertionError(f"expected {expected!r} for {name}, got {errors!r}")
 
@@ -503,6 +543,40 @@ def run_self_test():
         ({"run": "\n".join(reversed(build["run"].splitlines()))}, "out of order"),
     ):
         check_case("ui-check", {"steps": [step | patch if step is build else step for step in steps]}, expected)
+
+    trigger_requirements = {
+        "required_jobs": (),
+        "triggers": {"pull_request": ("master",), "workflow_dispatch": None},
+    }
+    for label, triggers, expected in (
+        ("pr-and-dispatch", {"pull_request": {"branches": ["master"]}, "workflow_dispatch": None}, None),
+        ("empty-dispatch", {"pull_request": {"branches": ["master"]}, "workflow_dispatch": {}}, None),
+        ("push-added", {"pull_request": {"branches": ["master"]}, "push": {"branches": ["master"]}, "workflow_dispatch": None}, "must not trigger on push"),
+        ("other-branch", {"pull_request": {"branches": ["develop"]}, "workflow_dispatch": None}, "pull_request must target"),
+        ("list-form", {"pull_request": ["master"], "workflow_dispatch": None}, "pull_request must target"),
+        ("missing-dispatch", {"pull_request": {"branches": ["master"]}}, "missing trigger 'workflow_dispatch'"),
+        ("unexpected-trigger", {"pull_request": {"branches": ["master"]}, "workflow_dispatch": None, "schedule": [{"cron": "0 0 * * *"}]}, "unexpected trigger 'schedule'"),
+        ("filtered-dispatch", {"pull_request": {"branches": ["master"]}, "workflow_dispatch": {"inputs": {}}}, "must stay manual"),
+    ):
+        errors = []
+        check_workflow("fixture.yml", {"on": triggers}, trigger_requirements, errors)
+        message = "; ".join(errors)
+        if expected and expected not in message:
+            raise AssertionError(f"trigger {label}: expected {expected!r}, got {message!r}")
+        if not expected and errors:
+            raise AssertionError(f"trigger {label}: expected no errors, got {message!r}")
+
+    checks_doc = yaml.safe_load(checks.read_text(encoding="utf-8"))
+    trigger_errors = []
+    check_workflow("checks.yml", checks_doc, {"required_jobs": (), "triggers": POLICY["checks.yml"]["triggers"]}, trigger_errors)
+    if trigger_errors:
+        raise AssertionError(f"checked-in checks.yml triggers: {trigger_errors!r}")
+    on_key = "on" if "on" in checks_doc else True
+    duplicated = checks_doc | {on_key: dict(checks_doc[on_key] | {"push": {"branches": ["master"]}})}
+    duplicate_errors = []
+    check_workflow("checks.yml", duplicated, {"required_jobs": (), "triggers": POLICY["checks.yml"]["triggers"]}, duplicate_errors)
+    if not any("must not trigger on push" in error for error in duplicate_errors):
+        raise AssertionError(f"push trigger was not rejected: {duplicate_errors!r}")
 
     check_aggregator_behavior(jobs)
 

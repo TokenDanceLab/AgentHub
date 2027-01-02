@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -173,19 +172,14 @@ func SaveProbeCache(path string, results map[string]domain.ProbeResult) error {
 }
 
 // InstalledMap reports, for every profile in the registry, whether its
-// executable currently resolves on PATH.
+// executable currently resolves from an explicit path, PATH or a sidecar.
 func (r *Registry) InstalledMap() map[string]bool {
 	out := make(map[string]bool)
 	if r == nil {
 		return out
 	}
 	for _, p := range r.List() {
-		exe := strings.TrimSpace(p.Executable)
-		if exe == "" {
-			out[p.ID] = false
-			continue
-		}
-		_, err := exec.LookPath(exe)
+		_, _, err := ResolveProfileCommand(p, "")
 		out[p.ID] = err == nil
 	}
 	return out

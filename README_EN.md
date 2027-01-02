@@ -5,11 +5,11 @@
 
   **One workbench for all your coding agents, built for effortless daily development.**
 
-  Drive Claude Code, Codex, Antigravity, Pi, [TokenDance Code](https://github.com/TokenDanceLab/tokendance-code) (`tokendance acp`), and custom [ACP / CLI agents](docs/user/agents-and-bots.md) from one desktop app or browser tab. Open a folder, start a task, and review results in clear conversation, file, and diff views.
+  Drive Claude Code, Codex, Antigravity, Pi, DeepSeek Harness, [TokenDance Code](https://github.com/TokenDanceLab/tokendance-code) (`tokendance acp`), and custom [ACP / CLI agents](docs/user/agents-and-bots.md) from one desktop app or browser tab. Open a folder, start a task, and review results in clear conversation, file, and diff views.
 
   [Live Workbench](https://hub.tokendancelab.com/#preview) · [Download](https://github.com/TokenDanceLab/agenthub/releases) · [User Guide](docs/user/getting-started.md) · [Developer Quickstart](docs/developer-quickstart.en.md) · [Docs](docs/README.md) · [中文](README.md)
 
-  [![CI](https://img.shields.io/github/actions/workflow/status/TokenDanceLab/agenthub/checks.yml?branch=master&style=flat-square&label=CI)](https://github.com/TokenDanceLab/agenthub/actions/workflows/checks.yml)
+  [![CI](https://img.shields.io/github/actions/workflow/status/TokenDanceLab/agenthub/checks.yml?event=pull_request&style=flat-square&label=CI)](https://github.com/TokenDanceLab/agenthub/actions/workflows/checks.yml)
   [![Stars](https://img.shields.io/github/stars/TokenDanceLab/agenthub?style=flat-square)](https://github.com/TokenDanceLab/agenthub/stargazers)
   [![License](https://img.shields.io/badge/license-Apache--2.0-lightgrey?style=flat-square)](LICENSE)
 </div>
@@ -22,7 +22,7 @@
 
 Run several tasks in parallel without bouncing between terminals and web UIs. Each thread picks its own agent, model, and reasoning effort, so you can switch tasks while keeping every conversation, run trail, and workspace intact.
 
-- **Multi-agent orchestration**: Claude Code, Codex, Antigravity, Pi, [TokenDance Code](https://github.com/TokenDanceLab/tokendance-code) (`tokendance acp`), and custom ACP / CLI agents work side by side, each thread moving at its own pace—with seamless cross-agent handoff, turn fork/merge-back, `#thread` context references, and `/delegate` sub-task delegation.
+- **Multi-agent orchestration**: Claude Code, Codex, Antigravity, Pi, DeepSeek Harness, [TokenDance Code](https://github.com/TokenDanceLab/tokendance-code) (`tokendance acp`), and custom ACP / CLI agents work side by side, each thread moving at its own pace—with seamless cross-agent handoff, turn fork/merge-back, `#thread` context references, and `/delegate` sub-task delegation.
 - **Queue follow-ups mid-run**: Keep typing while an agent works. Follow-ups go into a persistent queue and dispatch in order after the current turn finishes; edit or cancel queued messages any time.
 - **A clear trail of work**: Tool calls, file edits, and reasoning fold into collapsible activity cards, leaving conclusions and key artifacts in the conversation; live diffs and file previews keep review fast.
 - **Per-thread autonomy**: Pick `Supervised`, `Auto-edit`, or `Full access` per task and handle decisions inline. Project settings, thread history, and run logs stay on your machine (see [Security Model](docs/architecture/security.md)).

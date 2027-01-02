@@ -24,22 +24,37 @@ func TestLoadProfiles(t *testing.T) {
 	for _, p := range profiles {
 		ids = append(ids, p.ID)
 	}
-	if !slices.Equal(ids, []string{"codex-acp", "claude-acp", "opencode-acp", "agy", "tokendance-code", "pi"}) {
+	if !slices.Equal(ids, []string{"codex-acp", "claude-acp", "opencode-acp", "agy", "tokendance-code", "pi", "dsh"}) {
 		t.Fatalf("built-in harness IDs = %v", ids)
 	}
 	builtins := NewRegistry(profiles)
-	for _, id := range []string{"codex-acp", "claude-acp", "opencode-acp", "agy", "tokendance-code"} {
+	for _, id := range []string{"codex-acp", "claude-acp", "opencode-acp", "agy", "tokendance-code", "dsh"} {
 		p, ok := builtins.Get(id)
 		if !ok || p.Protocol != "acp" || !p.Capabilities.SessionResume {
 			t.Errorf("%s should negotiate session loading: %+v", id, p)
 		}
 	}
+	dsh, ok := builtins.Get("dsh")
+	if !ok || dsh.DisplayName != "DeepSeek Harness" || dsh.Executable != "dsh" ||
+		!slices.Equal(dsh.Args, []string{"--profile", "acp"}) || dsh.PromptMode != "acp" || dsh.OutputFormat != "acp" ||
+		!dsh.Capabilities.Streaming || !dsh.Capabilities.InteractivePermissions || !dsh.Capabilities.SessionResume || !dsh.Capabilities.MCPStdio ||
+		dsh.Capabilities.DiscardUnfinishedTurn || !slices.Equal(dsh.AuthEnvKeys, []string{"DSH_HOME"}) ||
+		dsh.SetupHints == nil || dsh.SetupHints.ConfigPath != "~/.dsh/settings.yaml" {
+		t.Fatalf("unexpected dsh profile: %+v", dsh)
+	}
+	piProfile, ok := builtins.Get("pi")
+	if !ok || piProfile.DisplayName != "Pi" || !slices.Equal(piProfile.Args, []string{"-p", "--mode", "json", "{{prompt}}"}) ||
+		!piProfile.Capabilities.Streaming || piProfile.Capabilities.InteractivePermissions || piProfile.Capabilities.SessionResume ||
+		!slices.Contains(piProfile.AuthEnvKeys, "DEEPSEEK_API_KEY") || !slices.Contains(piProfile.AuthEnvKeys, "OPENROUTER_API_KEY") ||
+		piProfile.SetupHints == nil || !strings.Contains(piProfile.SetupHints.Install, "@earendil-works/pi-coding-agent") {
+		t.Fatalf("unexpected pi profile: %+v", piProfile)
+	}
 	tcCode, ok := builtins.Get("tokendance-code")
 	if !ok || tcCode.DisplayName != "TokenDance Code" || tcCode.Executable != "tokendance" ||
 		!slices.Equal(tcCode.Args, []string{"acp"}) || tcCode.PromptMode != "acp" || tcCode.OutputFormat != "acp" ||
 		!tcCode.Capabilities.Streaming || !tcCode.Capabilities.InteractivePermissions || !tcCode.Capabilities.SessionResume || !tcCode.Capabilities.MCPStdio ||
-		!slices.Equal(tcCode.AuthEnvKeys, []string{"TOKENDANCE_BASE_URL", "TOKENDANCE_MODEL", "TOKENDANCE_API_KEY", "AGENT_BASE_URL", "AGENT_MODEL", "AGENT_API_KEY"}) ||
-		tcCode.SetupHints == nil || !strings.Contains(tcCode.SetupHints.Install, "tokendance-code/cmd/tokendance") {
+		!slices.Equal(tcCode.AuthEnvKeys, []string{"TOKENDANCE_BASE_URL", "TOKENDANCE_MODEL", "TOKENDANCE_API_KEY", "TOKENDANCE_HOME", "AGENT_BASE_URL", "AGENT_MODEL", "AGENT_API_KEY"}) ||
+		tcCode.SetupHints == nil || !strings.Contains(tcCode.SetupHints.Install, "tokendance-code/cmd/tokendance") || tcCode.SetupHints.ConfigPath != "~/.tokendance/config.toml" {
 		t.Fatalf("unexpected tokendance-code profile: %+v", tcCode)
 	}
 	builtinCount := len(profiles)
@@ -96,7 +111,7 @@ func TestCustomTokenDanceLauncherRequiresExplicitCredentials(t *testing.T) {
 		id          string
 		defaultAuth []string
 	}{
-		{"tokendance-code", []string{"TOKENDANCE_BASE_URL", "TOKENDANCE_MODEL", "TOKENDANCE_API_KEY", "AGENT_BASE_URL", "AGENT_MODEL", "AGENT_API_KEY"}},
+		{"tokendance-code", []string{"TOKENDANCE_BASE_URL", "TOKENDANCE_MODEL", "TOKENDANCE_API_KEY", "TOKENDANCE_HOME", "AGENT_BASE_URL", "AGENT_MODEL", "AGENT_API_KEY"}},
 	} {
 		for _, tc := range []struct {
 			fields     string

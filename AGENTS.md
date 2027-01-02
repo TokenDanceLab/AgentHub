@@ -21,10 +21,10 @@
 
 - **Always（默认遵守）**
   - 先读代码与真实日志再下判断；按影响面跑真实命令验证，PR 中附上命令、结果与未测项。
-  - **修 Bug 须反向验证**：新增回归测试须确认去掉修复必红、加上修复才绿，证明测试真的守住了故障路径。
+  - **修 Bug 须反向验证**：新增回归测试须确认去掉修复必红、加上修复才绿，证明测试真的守住了故障路径。测试夹具必须自带上限，不依赖被测代码终止；反向验证用 `python scripts/verify/reverse-check.py <mutations.json>` 在临时副本上单条限时执行，不得在工作树原地改坏再还原。
   - **审码聚焦行为与不变量**：人工与 AI 审码优先核验复现条件、边界情况以及被删改代码原本守护的不变量；不纠缠已由工具接管的排版或主观命名挑刺。
   - **0.x 零垫片清理**：0.x 阶段废弃旧结构或旧接口时，在同一批次删净旧实现、调用方与过期测试，不留过渡垫片或双轨代码。
-  - 从最新 origin/master 在 `.worktrees/<topic>` 开短分支；每个工作树仅允许一个写入者；一主题一 PR，提交遵循 Conventional Commits（推送前运行 `bash scripts/verify/verify-commit-messages.sh origin/master HEAD` 与 `git diff --check`）。
+  - 从最新 origin/master 在 `.worktrees/<topic>` 开短分支；每个工作树仅允许一个写入者；一集成分支一 PR：相关功能先在本地各自验证并合入一条集成分支，全量回归通过后开一个 PR（不按小功能逐个开 PR），提交遵循 Conventional Commits（推送前运行 `bash scripts/verify/verify-commit-messages.sh origin/master HEAD` 与 `git diff --check`）。
   - 优先用清晰命名、显式状态枚举、窄接口和行为测试表达意图，**不写复述代码的解释性注释**；仅保留许可头、平台/协议/上游怪癖、linter 指令、公开 API 契约及非显然并发/安全原因（Why）。
 - **Ask First（先确认再做）**
   - 破坏性协议或存储 schema 变更、新增外部重量级依赖、修改发版规则或分支保护、删除模块或大规模删文件、对外发布版本。

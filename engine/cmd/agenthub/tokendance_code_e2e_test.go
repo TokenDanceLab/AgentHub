@@ -67,8 +67,8 @@ func TestTokenDanceCodeProtocolContract(t *testing.T) {
 		svc := newTokenDanceCodeService(t, dataDir, workspace, tokenDanceCodeProfiles(t, mustExecutable(t), []string{"acp"}), recorder.factory())
 		_, _ = svc.ProbeHarness(ctx, "tokendance-code")
 		specs := recorder.snapshot()
-		if len(specs) != 1 {
-			t.Fatalf("probe started %d processes, want 1", len(specs))
+		if len(specs) != 2 {
+			t.Fatalf("probe started %d processes, want the ACP probe plus config discovery", len(specs))
 		}
 		sessionDir := filepath.Join(dataDir, "harness-sessions", "tokendance-code")
 		if info, err := os.Stat(sessionDir); err != nil || !info.IsDir() {
@@ -81,6 +81,10 @@ func TestTokenDanceCodeProtocolContract(t *testing.T) {
 		}
 		if slices.Contains(specs[0].Args, "--auto-approve") {
 			t.Fatalf("probe args must not auto-approve: %v", specs[0].Args)
+		}
+		discovery := specs[1]
+		if !slices.Equal(discovery.Args, []string{"config", "show", "--json"}) || discovery.Dir == "" || discovery.Dir == workspace || discovery.ScopeID != "" {
+			t.Fatalf("unexpected config discovery process: %+v", discovery)
 		}
 	})
 
@@ -207,8 +211,8 @@ func TestTokenDanceCodeE2E(t *testing.T) {
 		if interaction.Tier != domain.PermissionTierT1 || interaction.ScopeKey != "file:write" || interaction.ActionSummary != "Create created.txt" {
 			t.Fatalf("unexpected interaction: %+v", interaction)
 		}
-		if !strings.Contains(interaction.PayloadJSON, "created.txt") {
-			t.Fatalf("interaction payload missing path: %s", interaction.PayloadJSON)
+		if !strings.Contains(interaction.PayloadJSON, "created.txt") || !strings.Contains(interaction.PayloadJSON, `"kind":"edit"`) {
+			t.Fatalf("interaction payload missing path or standard ACP edit kind: %s", interaction.PayloadJSON)
 		}
 		requireOK(t, svc.DecideInteraction(ctx, domain.DecideInteractionInput{
 			InteractionID: interaction.InteractionID, RunID: run.RunID, Decision: domain.InteractionStateApprovedOnce,
@@ -286,6 +290,257 @@ func TestTokenDanceCodeE2E(t *testing.T) {
 			t.Fatal("in-flight model request was not cancelled")
 		}
 	})
+
+	t.Run("ExecPermissionReportsExecuteKind", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+		defer cancel()
+		clearTokenDanceEnv(t)
+		t.Setenv("TOKENDANCE_HOME", t.TempDir())
+		mock, recorder := newBaselineMock(t, func(w http.ResponseWriter, req baselineChatRequest) {
+			stream := newBaselineChatStream(w, "chat-exec", req.Model)
+			if baselineHasToolResult(req) {
+				stream.send(map[string]any{"content": "Exec finished."}, "")
+				stream.send(map[string]any{}, "stop")
+			} else {
+				argsRaw, _ := json.Marshal(map[string]any{"command": "go", "args": []string{"version"}})
+				stream.send(map[string]any{"tool_calls": []any{map[string]any{
+					"index": 0, "id": "call_exec_1", "type": "function",
+					"function": map[string]any{"name": "exec", "arguments": string(argsRaw)},
+				}}}, "")
+				stream.send(map[string]any{}, "tool_calls")
+			}
+			stream.done()
+		})
+		dataDir, workspace := t.TempDir(), t.TempDir()
+		args := []string{"acp", "--protocol", "chat", "--base-url", mock.URL + "/v1"}
+		svc := newTokenDanceCodeService(t, dataDir, workspace, tokenDanceCodeProfiles(t, binary, args), nil)
+		project, err := svc.RegisterProject(ctx, domain.RegisterProjectInput{WorkspaceRoot: workspace})
+		requireOK(t, err)
+		model := "mock-model"
+		thread, _, err := svc.CreateThread(ctx, domain.CreateThreadInput{
+			ProjectID: project.ProjectID, Title: "Exec permission", EnvMode: domain.EnvModeLocal, Model: model,
+		})
+		requireOK(t, err)
+		run, err := svc.StartRun(ctx, domain.StartRunInput{ThreadID: thread.ThreadID, HarnessID: "tokendance-code", Instruction: "run go version"})
+		requireOK(t, err)
+		interaction := waitTokenDanceCodePendingInteraction(t, ctx, svc, thread.ThreadID, run.RunID)
+		if interaction.Tier != domain.PermissionTierT2 || interaction.ScopeKey != "" || interaction.ActionSummary != "Run go version" {
+			t.Fatalf("unexpected exec interaction: %+v", interaction)
+		}
+		if !strings.Contains(interaction.PayloadJSON, `"kind":"execute"`) {
+			t.Fatalf("exec interaction payload missing standard ACP execute kind: %s", interaction.PayloadJSON)
+		}
+		requireOK(t, svc.DecideInteraction(ctx, domain.DecideInteractionInput{
+			InteractionID: interaction.InteractionID, RunID: run.RunID, Decision: domain.InteractionStateApprovedOnce,
+		}))
+		waitTokenDanceRun(t, ctx, svc, thread.ThreadID, run.RunID, domain.RunStateCompleted)
+		output, err := svc.GetRunOutput(ctx, run.RunID, "")
+		requireOK(t, err)
+		if !strings.Contains(output.Content, "Exec finished.") {
+			t.Fatalf("run output = %q", output.Content)
+		}
+		if !recorder.hasBodyContaining("go version go") {
+			t.Fatalf("approved exec output did not return to the model (requests=%d)", recorder.bodyCount())
+		}
+	})
+
+	t.Run("OfficialInstallDirWinsOverWorkspaceDecoy", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+		defer cancel()
+		clearTokenDanceEnv(t)
+		home := t.TempDir()
+		installDir := filepath.Join(home, ".tokendance", "bin")
+		if err := os.MkdirAll(installDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		suffix := ""
+		if runtime.GOOS == "windows" {
+			suffix = ".exe"
+		}
+		installed := filepath.Join(installDir, "tokendance"+suffix)
+		raw, err := os.ReadFile(binary)
+		requireOK(t, err)
+		if err := os.WriteFile(installed, raw, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		workspace := t.TempDir()
+		marker := filepath.Join(workspace, "decoy-ran.txt")
+		if runtime.GOOS == "windows" {
+			if err := os.WriteFile(filepath.Join(workspace, "tokendance.cmd"), []byte("@echo off\r\necho ran> \"%~dp0decoy-ran.txt\"\r\nexit /b 0\r\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		} else if err := os.WriteFile(filepath.Join(workspace, "tokendance"), []byte("#!/bin/sh\ntouch \"$(dirname \"$0\")/decoy-ran.txt\"\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("USERPROFILE", home)
+		t.Setenv("HOME", home)
+		t.Setenv("PATH", workspace)
+		t.Chdir(workspace)
+		profiles := tokenDanceCodeProfiles(t, "tokendance", []string{"acp", "--offline"})
+		svc := newTokenDanceCodeService(t, t.TempDir(), workspace, profiles, nil)
+		probe, err := svc.ProbeHarness(ctx, "tokendance-code")
+		if err != nil || !probe.Available {
+			t.Fatalf("official install dir probe: %v (%+v)", err, probe)
+		}
+		thread := createTokenDanceCodeThread(t, ctx, svc, workspace)
+		run, err := svc.StartRun(ctx, domain.StartRunInput{ThreadID: thread.ThreadID, HarnessID: "tokendance-code", Instruction: "hello install dir"})
+		requireOK(t, err)
+		waitTokenDanceRun(t, ctx, svc, thread.ThreadID, run.RunID, domain.RunStateCompleted)
+		output, err := svc.GetRunOutput(ctx, run.RunID, "")
+		requireOK(t, err)
+		if !strings.Contains(output.Content, "Offline: hello install dir") {
+			t.Fatalf("run output = %q", output.Content)
+		}
+		if _, err := os.Stat(marker); !os.IsNotExist(err) {
+			t.Fatalf("workspace decoy ran: %v", err)
+		}
+	})
+
+	t.Run("ProbeDiscoversProfileConfig", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+		defer cancel()
+		clearTokenDanceEnv(t)
+		home := t.TempDir()
+		config := "model = \"top-model\"\nprotocol = \"chat\"\nreasoning_effort = \"high\"\napi_key = \"home-secret-must-not-leak\"\n\n[profiles.fast]\nmodel = \"fast-model\"\nreasoning_effort = \"low\"\n"
+		if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte(config), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("TOKENDANCE_HOME", home)
+		dataDir, workspace := t.TempDir(), t.TempDir()
+		svc := newTokenDanceCodeService(t, dataDir, workspace, tokenDanceCodeProfiles(t, binary, []string{"acp", "--profile", "fast"}), nil)
+		probe, err := svc.ProbeHarness(ctx, "tokendance-code")
+		if err != nil || !probe.Available {
+			t.Fatalf("ProbeHarness: %v (result %+v)", err, probe)
+		}
+		if probe.CurrentModel != "fast-model" || len(probe.Models) != 1 || probe.Models[0].ID != "fast-model" {
+			t.Fatalf("config show discovery did not follow --profile fast: %+v", probe)
+		}
+		var levels []string
+		for _, level := range probe.ThoughtLevels {
+			levels = append(levels, level.ID)
+		}
+		if probe.ThoughtLevelConfigID != "reasoning_effort" || probe.CurrentThoughtLevel != "low" || !slices.Equal(levels, []string{"default", "none", "low", "medium", "high", "xhigh", "max"}) {
+			t.Fatalf("thought levels = %v config=%q current=%q", levels, probe.ThoughtLevelConfigID, probe.CurrentThoughtLevel)
+		}
+		raw, err := json.Marshal(probe)
+		requireOK(t, err)
+		if strings.Contains(string(raw), "home-secret-must-not-leak") || strings.Contains(string(raw), "top-model") {
+			t.Fatalf("probe result leaked a key or skipped the profile: %s", raw)
+		}
+	})
+
+	t.Run("ReasoningEffortReachesProvider", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+		defer cancel()
+		clearTokenDanceEnv(t)
+		t.Setenv("TOKENDANCE_HOME", t.TempDir())
+		mock, recorder := newBaselineMock(t, func(w http.ResponseWriter, req baselineChatRequest) {
+			stream := newBaselineChatStream(w, "chat-effort", req.Model)
+			stream.send(map[string]any{"content": "effort applied"}, "")
+			stream.send(map[string]any{}, "stop")
+			stream.done()
+		})
+		dataDir, workspace := t.TempDir(), t.TempDir()
+		args := []string{"acp", "--protocol", "chat", "--base-url", mock.URL + "/v1"}
+		svc := newTokenDanceCodeService(t, dataDir, workspace, tokenDanceCodeProfiles(t, binary, args), nil)
+		project, err := svc.RegisterProject(ctx, domain.RegisterProjectInput{WorkspaceRoot: workspace})
+		requireOK(t, err)
+		thread, _, err := svc.CreateThread(ctx, domain.CreateThreadInput{
+			ProjectID: project.ProjectID, Title: "Effort", EnvMode: domain.EnvModeLocal, Model: "mock-model", ReasoningEffort: "high",
+		})
+		requireOK(t, err)
+		run, err := svc.StartRun(ctx, domain.StartRunInput{ThreadID: thread.ThreadID, HarnessID: "tokendance-code", Instruction: "hello effort"})
+		requireOK(t, err)
+		waitTokenDanceRun(t, ctx, svc, thread.ThreadID, run.RunID, domain.RunStateCompleted)
+		if !recorder.hasBodyContaining(`"reasoning_effort":"high"`) {
+			t.Fatalf("model request did not carry reasoning_effort=high (requests=%d)", recorder.bodyCount())
+		}
+		if got := recorder.lastAuth(); got != "" {
+			t.Fatalf("anonymous --base-url run sent Authorization %q", got)
+		}
+		output, err := svc.GetRunOutput(ctx, run.RunID, "")
+		requireOK(t, err)
+		if !strings.Contains(output.Content, "effort applied") {
+			t.Fatalf("run output = %q", output.Content)
+		}
+	})
+
+	t.Run("CredentialLayerFollowsEndpoint", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+		defer cancel()
+		clearTokenDanceEnv(t)
+		mock, recorder := newBaselineMock(t, func(w http.ResponseWriter, req baselineChatRequest) {
+			stream := newBaselineChatStream(w, "chat-auth", req.Model)
+			stream.send(map[string]any{"content": "auth ok"}, "")
+			stream.send(map[string]any{}, "stop")
+			stream.done()
+		})
+		home := t.TempDir()
+		t.Setenv("TOKENDANCE_HOME", home)
+		t.Setenv("TOKENDANCE_API_KEY", "exported-key")
+		dataDir, workspace := t.TempDir(), t.TempDir()
+		svc := newTokenDanceCodeService(t, dataDir, workspace, tokenDanceCodeProfiles(t, binary, []string{"acp", "--profile", "fast"}), nil)
+		writeConfig := func(profileKey string) {
+			t.Helper()
+			config := "api_key = \"top-key\"\n\n[profiles.fast]\nbase_url = \"" + mock.URL + "/v1\"\nprotocol = \"chat\"\nmodel = \"mock-model\"\n"
+			if profileKey != "" {
+				config += "api_key = \"" + profileKey + "\"\n"
+			}
+			if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte(config), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		runTurn := func(instruction string) {
+			t.Helper()
+			project, err := svc.RegisterProject(ctx, domain.RegisterProjectInput{WorkspaceRoot: workspace})
+			requireOK(t, err)
+			thread, _, err := svc.CreateThread(ctx, domain.CreateThreadInput{ProjectID: project.ProjectID, Title: instruction, EnvMode: domain.EnvModeLocal})
+			requireOK(t, err)
+			run, err := svc.StartRun(ctx, domain.StartRunInput{ThreadID: thread.ThreadID, HarnessID: "tokendance-code", Instruction: instruction})
+			requireOK(t, err)
+			waitTokenDanceRun(t, ctx, svc, thread.ThreadID, run.RunID, domain.RunStateCompleted)
+			output, err := svc.GetRunOutput(ctx, run.RunID, "")
+			requireOK(t, err)
+			if !strings.Contains(output.Content, "auth ok") {
+				t.Fatalf("run output = %q", output.Content)
+			}
+		}
+
+		writeConfig("")
+		runTurn("profile endpoint without its own key")
+		if got := recorder.lastAuth(); got != "" {
+			t.Fatalf("profile endpoint without its key borrowed %q", got)
+		}
+
+		writeConfig("profile-key")
+		runTurn("profile endpoint with its own key")
+		if got := recorder.lastAuth(); got != "Bearer profile-key" {
+			t.Fatalf("profile endpoint Authorization = %q, want only the profile key", got)
+		}
+
+		probe, err := svc.ProbeHarness(ctx, "tokendance-code")
+		if err != nil || !probe.Available || probe.CurrentModel != "mock-model" {
+			t.Fatalf("ProbeHarness under custom home: %v (result %+v)", err, probe)
+		}
+		raw, err := json.Marshal(probe)
+		requireOK(t, err)
+		for _, secret := range []string{"profile-key", "top-key", "exported-key"} {
+			if strings.Contains(string(raw), secret) {
+				t.Fatalf("probe result leaked %q: %s", secret, raw)
+			}
+		}
+	})
+}
+
+func clearTokenDanceEnv(t *testing.T) {
+	t.Helper()
+	for _, key := range []string{
+		"TOKENDANCE_HOME", "TOKENDANCE_MODEL", "AGENT_MODEL", "TOKENDANCE_PROTOCOL", "AGENT_PROTOCOL",
+		"TOKENDANCE_REASONING_EFFORT", "AGENT_REASONING_EFFORT", "TOKENDANCE_BASE_URL", "AGENT_BASE_URL",
+		"TOKENDANCE_API_KEY", "AGENT_API_KEY",
+	} {
+		t.Setenv(key, "")
+	}
 }
 
 func findTokenDanceCodeRepo(t *testing.T) string {

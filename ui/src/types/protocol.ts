@@ -69,6 +69,14 @@ export type HarnessSetupHints = {
   config_path?: string
 }
 
+export type HarnessInstallResult = {
+  available: boolean
+  installed: boolean
+  version?: string
+  path?: string
+  reason?: string
+}
+
 export type CustomHarnessProfile = {
   id: string
   display_name: string

@@ -188,7 +188,8 @@ describe('AgentsSettings TokenDance Code setup', () => {
     expect(screen.getByRole('tab', { name: /Antigravity/ })).toBeTruthy()
     await user.click(screen.getByRole('tab', { name: /TokenDance Code/ }))
 
-    expect(screen.getByText('Setup command')).toBeTruthy()
+    expect(screen.getByText('Official package')).toBeTruthy()
+    expect(screen.getByText('Install from source')).toBeTruthy()
     expect(screen.getByText(INSTALL_COMMAND)).toBeTruthy()
     expect(screen.getByText('Sign-in & environment')).toBeTruthy()
     expect(screen.getByText(ENV_HINT)).toBeTruthy()
